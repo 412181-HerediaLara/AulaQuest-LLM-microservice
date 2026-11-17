@@ -61,4 +61,20 @@ class CalibrationRepetitionPropertiesTest {
     assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 16_385))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-output-tokens");
   }
+
+  @Test
+  void parallelCasesDefaultsToFiveAndAcceptsOneToTen() {
+    assertThat(new CalibrationRepetitionProperties(3).parallelCases()).isEqualTo(5);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096).parallelCases()).isEqualTo(5);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096, 1).parallelCases()).isEqualTo(1);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096, 10).parallelCases()).isEqualTo(10);
+  }
+
+  @Test
+  void parallelCasesOutsideOneToTenIsRejected() {
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 4096, 0))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-cases");
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 4096, 11))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-cases");
+  }
 }

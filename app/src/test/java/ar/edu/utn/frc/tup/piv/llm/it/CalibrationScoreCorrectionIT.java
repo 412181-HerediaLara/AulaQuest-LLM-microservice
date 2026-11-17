@@ -35,7 +35,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /** Corrección de puntajes sin perder el trabajo, una prueba por fila de la tabla:
  * nota de referencia (0 llamadas), aceptar las del modelo (0), reintento de un caso
  * (solo ese caso, 3 llamadas) y re-veredicto (0). La original no cambia nunca. */
-@TestPropertySource(properties = {"llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8",
+// parallel-cases=1: el proveedor de prueba guioniza las primeras llamadas (malformedFirst, dispersedFirst) y
+// asume que son las del primer caso, o sea casos en serie.
+@TestPropertySource(properties = {"llm.calibration.parallel-cases=1", "llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8",
     "llm.calibration.repetitions=3", "llm.calibration.parallel-repetitions=3"})
 class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
   /** Notas que el proveedor de prueba devuelve; coinciden con las de referencia del caso. */

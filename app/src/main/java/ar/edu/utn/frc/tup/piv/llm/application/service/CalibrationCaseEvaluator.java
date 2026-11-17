@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -54,25 +55,38 @@ final class CalibrationCaseEvaluator {
   private final Duration callTimeout;
   /** Repeticiones de un caso que corren a la vez; 1 las evalúa en serie. */
   private final int parallel;
+  /** Casos de la corrida que corren a la vez. */
+  private final ParallelCases cases;
   /** Hilos virtuales de las repeticiones: no mantienen un pool ocioso y se
    * cierran con {@link #close()}. */
   private final ExecutorService workers = Executors.newThreadPerTaskExecutor(
       Thread.ofVirtual().name("calibration-repetition-", 0).factory());
 
   CalibrationCaseEvaluator(CalibrationProviderPort providerParam, CalibrationCredentialPort usageParam,
-      ObjectMapper jsonParam, CalibrationInferencePolicy policyParam, int repetitionsParam,
-      Duration callTimeoutParam, int parallelParam) {
+      ObjectMapper jsonParam, CalibrationInferencePolicy policyParam,
+      CalibrationRepetitionProperties repetitionsParam, Duration callTimeoutParam) {
     this.provider = providerParam;
     this.usage = usageParam;
     this.json = jsonParam;
     this.policy = policyParam;
-    this.repetitions = repetitionsParam;
+    this.repetitions = repetitionsParam.repetitions();
     this.callTimeout = callTimeoutParam;
-    this.parallel = parallelParam;
+    this.parallel = repetitionsParam.parallelRepetitions();
+    this.cases = new ParallelCases(repetitionsParam.parallelCases());
   }
 
-  /** Corta las repeticiones que sigan en vuelo y libera los hilos. */
+  /** Arranca la evaluación de los casos de la corrida (ver {@link ParallelCases}).
+   * @param count cantidad de casos
+   * @param evaluate evalúa el caso de esa posición
+   * @param <T> resultado de un caso
+   * @return resultados por posición */
+  <T> ParallelCases.Results<T> startCases(int count, java.util.function.IntFunction<T> evaluate) {
+    return cases.start(count, evaluate);
+  }
+
+  /** Corta los casos y repeticiones que sigan en vuelo y libera los hilos. */
   void close() {
+    cases.close();
     workers.shutdownNow();
   }
 

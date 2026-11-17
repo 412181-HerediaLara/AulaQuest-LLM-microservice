@@ -137,8 +137,8 @@ public class RealCalibrationExecutor {
         this.publisher);
     this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
-    this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy, repetitions,
-        timing.callTimeout(), dependencies.repetitions().parallelRepetitions());
+    this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy,
+        dependencies.repetitions(), timing.callTimeout());
     this.prompts = new CalibrationEvaluationPrompts(json);
     this.guard = guardParam;
     this.activation = handlers.activation();
@@ -378,18 +378,25 @@ public class RealCalibrationExecutor {
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
     String profileHash = profileHash(execution);
-    for (var item : execution.content().cases()) {
-      CaseSlot slot = slotOf(runId, completed + 1, total);
-      RepeatedScores<Dimension> repeated = standardScores(slot, run, item, profileHash, reused.get(item.id()));
-      if (repeated.failed()) {
-        failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
-      } else {
-        fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
-        Map<Dimension, Integer> model = repeated.median();
-        runs.saveCase(runId, item, model, execution.scoring().weights(), repeated.repetitions());
-        all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
+    var cases = execution.content().cases();
+    var results = evaluator.<RepeatedScores<Dimension>>startCases(total, index -> standardScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profileHash, reused.get(cases.get(index).id())));
+    try {
+      for (var item : cases) {
+        CaseSlot slot = slotOf(runId, completed + 1, total);
+        RepeatedScores<Dimension> repeated = results.await(completed);
+        if (repeated.failed()) {
+          failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
+        } else {
+          fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
+          Map<Dimension, Integer> model = repeated.median();
+          runs.saveCase(runId, item, model, execution.scoring().weights(), repeated.repetitions());
+          all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
+        }
+        runs.progress(runId, ++completed * PROGRESS_SCALE / total);
       }
-      runs.progress(runId, ++completed * PROGRESS_SCALE / total);
+    } finally {
+      results.cancel();
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
@@ -441,20 +448,27 @@ public class RealCalibrationExecutor {
     List<Map<String, Integer>> allHuman = new ArrayList<>();
     List<Map<String, Integer>> allModel = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
-    for (var item : execution.content().cases()) {
-      CaseSlot slot = slotOf(runId, completed + 1, total);
-      RepeatedScores<String> repeated = modularScores(slot, run, item, profile, reused.get(item.id()));
-      if (repeated.failed()) {
-        failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
-      } else {
-        fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
-        Map<String, Integer> dynamicScores = repeated.median();
-        runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights(),
-            repeated.repetitions());
-        allHuman.add(item.dynamicHumanScores());
-        allModel.add(dynamicScores);
+    var cases = execution.content().cases();
+    var results = evaluator.<RepeatedScores<String>>startCases(total, index -> modularScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id())));
+    try {
+      for (var item : cases) {
+        CaseSlot slot = slotOf(runId, completed + 1, total);
+        RepeatedScores<String> repeated = results.await(completed);
+        if (repeated.failed()) {
+          failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
+        } else {
+          fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
+          Map<String, Integer> dynamicScores = repeated.median();
+          runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights(),
+              repeated.repetitions());
+          allHuman.add(item.dynamicHumanScores());
+          allModel.add(dynamicScores);
+        }
+        runs.progress(runId, ++completed * PROGRESS_SCALE / total);
       }
-      runs.progress(runId, ++completed * PROGRESS_SCALE / total);
+    } finally {
+      results.cancel();
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
     var metrics = CalibrationMetrics.assessDynamic(

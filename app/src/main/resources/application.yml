@@ -121,6 +121,11 @@ llm:
     # límite de tasa bajo conviene reducirlo. 1 = en serie. Rango permitido: 1 a 5.
     # Default 5: con las 5 repeticiones a la vez la mediana de la corrida bajó de 301 s a 181 s (arnés).
     parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:5}
+    # Casos de una misma corrida que se evalúan a la vez. Las llamadas simultáneas máximas son
+    # parallel-cases x parallel-repetitions. Medido con el arnés (deepseek-v4.1-flash, 5 casos x 5
+    # repeticiones): con los casos en serie cada uno tarda ~40 s y la corrida p50 = 199 s, p95 = 323 s,
+    # por encima del objetivo de 3 min. 1 = casos en serie (comportamiento anterior). Rango: 1 a 10.
+    parallel-cases: ${LLM_CALIBRATION_PARALLEL_CASES:5}
     # Tope de tokens de salida de cada llamada de calibración, propio de la calibración (el evaluador de
     # intentos usa llm.evaluation.max-output-tokens). Medido con deepseek-v4.1-flash: con 2048, 13 de 800
     # llamadas llegaron cortadas por longitud (finish_reason=LENGTH, JSON incompleto o vacío). Rango: 512 a 16384.

@@ -81,7 +81,7 @@ class RealCalibrationExecutorAiDisabledTest {
   private RealCalibrationExecutor createExecutor(CourseAiGuard guard, UUID courseId) {
     var dependencies = new CalibrationExecutorDependencies(
         json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)), skills, budget,
-        configuredThresholds(courseId), new CalibrationRepetitionProperties(1));
+        configuredThresholds(courseId), new CalibrationRepetitionProperties(1, 15, 5, 4096, 1));
     return new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion, guard);
   }
@@ -230,7 +230,7 @@ class RealCalibrationExecutorAiDisabledTest {
 
     var dependencies = new CalibrationExecutorDependencies(
         json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)), skills, budget,
-        configuredThresholds(courseId), new CalibrationRepetitionProperties(1));
+        configuredThresholds(courseId), new CalibrationRepetitionProperties(1, 15, 5, 4096, 1));
     // Usa constructor de 6 argumentos
     var executor = new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion);

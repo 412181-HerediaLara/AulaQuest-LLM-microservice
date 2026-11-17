@@ -170,6 +170,39 @@ class CalibrationProviderAdapterTest {
     assertThat(waits).containsExactly(2_000L, 4_000L);
   }
 
+  // Con los casos y las repeticiones a la vez, cada llamada reintenta por su cuenta: ninguna se pierde.
+  @Test
+  void concurrentRateLimitedCallsEachRetryOnTheirOwnAndNoneIsLost() throws Exception {
+    var concurrentWaits = java.util.Collections.synchronizedList(new ArrayList<Long>());
+    when(credentials.get(KEY)).thenReturn(Optional.empty());
+    var shared = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
+        new CalibrationProviderAdapter.Retries(3, Duration.ofSeconds(2)), concurrentWaits::add);
+    var attemptsByPrompt = new java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>();
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenAnswer(invocation -> {
+      String prompt = invocation.getArgument(2, ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation.class).prompt();
+      if (attemptsByPrompt.computeIfAbsent(prompt, key -> new java.util.concurrent.atomic.AtomicInteger())
+          .incrementAndGet() == 1) {
+        throw limited();
+      }
+      return new ProviderReply("{}", 3, 2, "fp");
+    });
+
+    try (var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var futures = new ArrayList<java.util.concurrent.Future<Integer>>();
+      for (int index = 0; index < 10; index++) {
+        var invocation = new CalibrationProviderInvocation("openai/gpt-oss-120b", "caso " + index, null,
+            Duration.ofSeconds(5));
+        futures.add(workers.submit(() -> shared.invoke(DEPLOYMENT, copy(), invocation).inputTokens()));
+      }
+      for (var future : futures) {
+        assertThat(future.get()).isEqualTo(3);
+      }
+    }
+
+    verify(gateway, times(20)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(concurrentWaits).hasSize(10).containsOnly(2_000L);
+  }
+
   // Was 15 s, 30 s and 60 s; the short waits now double from 2 s and stop at 10 s.
   @Test
   void afterTheLastRetryTheRateLimitGoesUp_andTheWaitNeverPassesTenSeconds() {
