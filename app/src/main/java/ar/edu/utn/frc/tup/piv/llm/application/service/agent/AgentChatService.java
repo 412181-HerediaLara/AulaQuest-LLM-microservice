@@ -252,8 +252,13 @@ public class AgentChatService {
     List<DocumentChunk> evidence = List.of();
     List<DocumentChunk> nearby = List.of();
     NotebookRuntime runtime = notebookRuntime();
+    Optional<String> previousSummary = Optional.empty();
     if (notebook && runtime != null) {
-      var retrieved = runtime.retrieve(courseCohortId, student, text, selection.documents(), ownSourcesSet);
+      previousSummary = NotebookSummaries.previous(AgentChatHistory.recent(chats,
+          new AgentChatHistory.Owner(courseCohortId, student.delegatedUserId()), chosen.conversationId(),
+          CONTEXT_MESSAGES));
+      var retrieved = runtime.retrieve(courseCohortId, student, NotebookSummaries.searchText(previousSummary, text),
+          selection.documents(), ownSourcesSet);
       evidence = retrieved.evidence();
       nearby = retrieved.nearby();
     } else if (!selection.documents().isEmpty()) {
@@ -274,7 +279,8 @@ public class AgentChatService {
     String learnerId = student.delegatedUserId().toString();
     var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
     try {
-      return generateReply(courseCohortId, student, text, chosen, new Retrieved(evidence, nearby, notebook));
+      return generateReply(courseCohortId, student, text, chosen,
+          new Retrieved(evidence, nearby, notebook, NotebookSummaries.block(previousSummary)));
     } catch (RuntimeException | Error failure) {
       limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
       throw failure;
@@ -283,8 +289,10 @@ public class AgentChatService {
 
   /** @param evidence fragmentos que respaldan la pregunta
    * @param nearby fragmentos cercanos cuando no hay respaldo
-   * @param notebook si responde como el cuaderno del alumno */
-  private record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby, boolean notebook) { }
+   * @param notebook si responde como el cuaderno del alumno
+   * @param previousSummary bloque con el último resumen, o vacío */
+  private record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby, boolean notebook,
+      String previousSummary) { }
 
   private Reply generateReply(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen,
       Retrieved retrieved) {
@@ -305,7 +313,8 @@ public class AgentChatService {
         priorMessages(courseCohortId, student, chosen.conversationId(), scope.documents()));
     String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported,
         new AgentPromptBuilder.ChatMaterial(scope.units(), scope.unitOfDocument(), selection.chosen(), notebook),
-        new AgentPromptBuilder.ChatTurn(background, text, TutorPersonality.preferences(profile)));
+        new AgentPromptBuilder.ChatTurn(background, text,
+            TutorPersonality.preferences(profile) + retrieved.previousSummary()));
     String systemPrompt = notebook ? AgentPromptBuilder.notebookSystemPrompt(profile)
         : AgentPromptBuilder.CHAT_SYSTEM_PROMPT;
     AgentConversation.Model model = (system, user) -> generate(courseCohortId, student, system, user);
@@ -314,8 +323,9 @@ public class AgentChatService {
     if (parsed.text().isBlank()) {
       return new Reply(EMPTY_REPLY, AgentReply.Kind.SMALL_TALK, List.of());
     }
+    AgentReply.Kind kind = NotebookSummaries.kind(parsed.kind(), notebook);
     String body = AgentConversation.fit(model, parsed.text(),
-        AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.CHAT_ANSWER_MAX_CHARS, notebook));
+        NotebookSummaries.budget(kind, notebook, notebookRuntime()));
     if (notebook) {
       var publishable = replyGuard.review(body, systemPrompt);
       if (publishable.isEmpty()) {
@@ -323,14 +333,14 @@ public class AgentChatService {
       }
       body = publishable.get();
     }
-    List<AgentChatPort.Citation> citations = parsed.kind() == AgentReply.Kind.MATERIAL
+    List<AgentChatPort.Citation> citations = kind.cites()
         ? AgentCitationBuilder.build(material, text, limits.metrics()).stream()
             .map(c -> new AgentChatPort.Citation(c.documentId(), c.documentName(), c.pageNumber(), c.excerpt(),
                 ownSourcesSet != null && ownSourcesSet.contains(c.documentId()) ? "own" : "course"))
             .toList()
         : List.of();
-    LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", parsed.kind(), courseCohortId);
-    return new Reply(AgentReply.publishable(parsed.kind(), body, notebook), parsed.kind(), citations);
+    LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", kind, courseCohortId);
+    return new Reply(AgentReply.publishable(kind, body, notebook), kind, citations);
   }
 
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId,
@@ -389,6 +399,7 @@ public class AgentChatService {
         case COURSE_TOPIC -> "course_topic";
         case SMALL_TALK -> "small_talk";
         case OFF_TOPIC -> "off_topic";
+        case SUMMARY -> "summary";
       };
     }
   }

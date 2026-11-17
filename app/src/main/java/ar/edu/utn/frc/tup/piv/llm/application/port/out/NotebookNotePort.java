@@ -32,6 +32,17 @@ public interface NotebookNotePort {
    * @return la fuente guardada, en cola para leerse */
   NotebookSource insert(NewNote note);
 
+  /** @param courseCohortId curso
+   * @param learnerId alumno dueño
+   * @param messageId resumen del agente
+   * @return la nota que se guardó desde ese resumen, si hay una */
+  Optional<NotebookSource> findGenerated(UUID courseCohortId, UUID learnerId, UUID messageId);
+
+  /** Recuerda de qué resumen salió la nota, si no lo sabía ya.
+   * @param sourceId nota
+   * @param messageId resumen del agente */
+  void markGenerated(UUID sourceId, UUID messageId);
+
   /** @param id fuente
    * @param courseCohortId curso
    * @param learnerId alumno

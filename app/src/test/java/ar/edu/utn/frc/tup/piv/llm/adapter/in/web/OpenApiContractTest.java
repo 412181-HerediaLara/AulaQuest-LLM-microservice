@@ -143,7 +143,7 @@ class OpenApiContractTest {
         "/courses/{courseId}/agent/notebook/messages");
   }
 
-  // El SDD 19 del cuaderno publica la 4.90.0 (F8 y F9: seguridad y perfil del profesor), la vigente.
+  // El SDD 19 del cuaderno publica la 4.90.0 (F8 y F9: seguridad y perfil del profesor).
   @Test
   @SuppressWarnings("unchecked")
   void notebookTutorProfileContractPublished490WithItsChangeEntryRoutesAndCatalog() throws IOException {
@@ -151,7 +151,6 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.90.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.90.0");
     for (String path : List.of("/courses/{courseId}/agent/notebook/profile",
         "/courses/{courseId}/agent/notebook/conversations/{conversationId}/profile")) {
@@ -173,6 +172,28 @@ class OpenApiContractTest {
     assertThat(((Map<String, Object>) input.get("display_name")).get("maxLength")).isEqualTo(40);
     assertThat(((Map<String, Object>) schemas.get("NotebookTutorProfile")).get("required").toString())
         .contains("source", "options", "limits");
+  }
+
+  // El SDD 19 del cuaderno publica la 4.91.0 (F10 y F11: resúmenes y preguntas de práctica), la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookSummariesContractPublished491WithTheSummaryKindTheSaveRouteAndTheGeneratedFlag() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+
+    assertThat(info.get("version")).isEqualTo("4.91.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.91.0");
+    assertThat((Map<String, Object>) paths.get(
+        "/courses/{courseId}/agent/notebook/messages/{messageId}/save-as-note")).containsOnlyKeys("post");
+    Map<String, Object> schemas = schemas();
+    Map<String, Object> message =
+        (Map<String, Object>) ((Map<String, Object>) schemas.get("AgentChatMessage")).get("properties");
+    assertThat(((Map<String, Object>) message.get("kind")).get("enum"))
+        .isEqualTo(List.of("material", "course_topic", "small_talk", "off_topic", "summary"));
+    Map<String, Object> source =
+        (Map<String, Object>) ((Map<String, Object>) schemas.get("NotebookSource")).get("properties");
+    assertThat(source).containsKey("generated");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).

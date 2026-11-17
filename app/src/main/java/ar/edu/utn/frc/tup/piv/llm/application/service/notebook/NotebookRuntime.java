@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Dependencias del cuaderno que el chat del agente necesita: la búsqueda
@@ -26,19 +27,24 @@ public class NotebookRuntime {
   private final SupportPolicyPort policies;
   /** Perfil del profesor que eligió el alumno. */
   private final TutorProfileService profiles;
+  /** Largo máximo de un resumen (SDD 19, F10). */
+  private final int summaryLimit;
   /** Clasificador de intención del tutor (capa 4). */
   private TutorIntentClassifier classifier = TutorIntentClassifier.disabled();
 
   /** @param retrievalParam búsqueda combinada sobre ambos corpus
    * @param sourcesParam fuentes propias del alumno
    * @param policiesParam política de respaldo vigente
-   * @param profilesParam perfil del profesor que eligió el alumno */
+   * @param profilesParam perfil del profesor que eligió el alumno
+   * @param summaryMaxCharsParam largo máximo de un resumen */
   public NotebookRuntime(NotebookRetrieval retrievalParam, NotebookSourceService sourcesParam,
-      SupportPolicyPort policiesParam, TutorProfileService profilesParam) {
+      SupportPolicyPort policiesParam, TutorProfileService profilesParam,
+      @Value("${llm.agent.notebook.summary-max-chars:4000}") int summaryMaxCharsParam) {
     this.retrieval = retrievalParam;
     this.sources = sourcesParam;
     this.policies = policiesParam;
     this.profiles = profilesParam;
+    this.summaryLimit = summaryMaxCharsParam;
   }
 
   /** Fragmentos recuperados para responder una pregunta del cuaderno.
@@ -65,6 +71,11 @@ public class NotebookRuntime {
         ownSources);
     var result = retrieval.retrieve(query, policies.current());
     return new Retrieved(result.evidence(), result.nearby());
+  }
+
+  /** @return largo máximo de un resumen, en caracteres */
+  public int summaryMaxChars() {
+    return summaryLimit;
   }
 
   /** Usa el clasificador de intención del tutor; sin él, la capa 4 no corta.

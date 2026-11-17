@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.90.0
+  version: 4.91.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.91.0 (cuaderno del alumno, SDD 19 F10 y F11: resúmenes y preguntas de práctica)
+
+    Aditiva. En el chat del cuaderno el alumno puede pedir un resumen de un tema escribiéndolo, y el agente responde con un título en Markdown y el resumen, con sus citas: el mensaje llega con `kind: summary` (valor nuevo de `AgentChatMessage.kind`; un cliente que no lo conoce puede mostrarlo como texto). Un resumen tiene hasta 4.000 caracteres (`llm.agent.notebook.summary-max-chars`); si el alumno pide cambios en el mensaje siguiente, el agente devuelve el resumen corregido como otro mensaje `summary`. Si las fuentes elegidas no cubren el tema, la respuesta es `course_topic`, como cualquier pregunta. Pedir o mejorar un resumen consume lo mismo que cualquier mensaje. Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/save-as-note` (body opcional `{title}`): guarda ese resumen como nota propia en formato `md`, con sus fuentes al final, y responde 202 con la nota en cola; guardarlo de nuevo devuelve la misma nota. Es una nota más: cuenta para `limits.max_own_sources` y se edita, etiqueta y borra como las demás. Errores: 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` si el mensaje no existe, es de otro alumno o no es un resumen; 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`; 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` si el resumen es más corto que una nota. `NotebookSource` suma `generated` (`true` en una nota guardada desde un resumen; vuelve a `false` si se borra el mensaje). Las preguntas de práctica no cambian el contrato: el alumno le pide al cuaderno que le tome preguntas y todo pasa en el chat, con mensajes comunes. Migración V276.
 
     ## Cambios de la 4.90.0 (cuaderno del alumno, SDD 19 F8 y F9: seguridad y perfil del profesor)
 
@@ -1944,6 +1948,15 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The sources and labels of the notebook, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages/{messageId}/save-as-note:
+    post:
+      summary: 'Save a summary of the agent as an own note (the pin)'
+      description: 'Only the active student of the course, for their own summaries (kind summary). Saves the stored text of the message as a markdown note with its sources at the end; the client never sends the text. Saving the same summary again returns the same note. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a message that does not exist, is of another student or is not a summary; 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED; 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE when the summary is shorter than a note.'
+      operationId: saveNotebookSummaryAsNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {title: {type: string, maxLength: 255, description: 'Title of the note; without it, the title of the summary'}}}}}}
+      responses: {'202': {description: The note, queued if new, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
     get:
       summary: 'History of a conversation of the notebook'
@@ -11446,6 +11459,7 @@ components:
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
         failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
+        generated: {type: boolean, description: 'Since 4.91.0: a note saved from a summary of the agent. Always false for course sources.'}
     NotebookNoteRequest:
       type: object
       required: [title, content, format]
@@ -11552,7 +11566,7 @@ components:
         id: {type: string, format: uuid}
         role: {type: string, enum: [student, agent]}
         text: {type: string}
-        kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic], description: 'Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
+        kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic, summary], description: 'summary since 4.91.0, only in the notebook: a summary of a topic with its citations, that can be saved as a note. Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
         citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
         created_at: {type: string, format: date-time}
     AgentChatCitation:

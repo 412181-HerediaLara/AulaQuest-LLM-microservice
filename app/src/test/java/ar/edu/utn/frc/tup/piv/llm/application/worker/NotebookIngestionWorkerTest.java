@@ -73,7 +73,7 @@ class NotebookIngestionWorkerTest {
 
   private Claim claim(NotebookSourceKind kind, int attempts, byte[] bytes) {
     var source = new NotebookSource(UUID.randomUUID(), COURSE, UUID.randomUUID(), kind, "fuente", "https://x.org/a",
-        NotebookSourceState.RUNNING, null, OffsetDateTime.now());
+        NotebookSourceState.RUNNING, null, OffsetDateTime.now(), false);
     var claim = new Claim(source, TOKEN, attempts, bytes,
         ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     when(queue.claimNext(any())).thenReturn(java.util.Optional.of(claim));

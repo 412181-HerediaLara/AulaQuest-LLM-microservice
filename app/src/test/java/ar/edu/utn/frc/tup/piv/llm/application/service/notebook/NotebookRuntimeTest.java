@@ -25,7 +25,7 @@ class NotebookRuntimeTest {
   private final NotebookSourceService sources = mock(NotebookSourceService.class);
   private final SupportPolicyPort policies = mock(SupportPolicyPort.class);
   private final TutorProfileService profiles = mock(TutorProfileService.class);
-  private final NotebookRuntime runtime = new NotebookRuntime(retrieval, sources, policies, profiles);
+  private final NotebookRuntime runtime = new NotebookRuntime(retrieval, sources, policies, profiles, 4000);
 
   @Test
   void itRetrievesWithThePolicyThatIsInForce() {
@@ -83,4 +83,8 @@ class NotebookRuntimeTest {
     assertThat(runtime.classify("hola", java.time.Duration.ofSeconds(1))).isEqualTo(decided);
   }
 
+  @Test
+  void theLengthOfASummaryIsTheConfiguredOne() {
+    assertThat(runtime.summaryMaxChars()).isEqualTo(4000);
+  }
 }

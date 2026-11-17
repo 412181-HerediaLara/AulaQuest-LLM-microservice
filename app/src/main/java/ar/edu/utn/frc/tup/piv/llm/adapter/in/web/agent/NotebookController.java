@@ -99,7 +99,7 @@ public class NotebookController {
     access.requireAvailable(courseId);
     var items = new java.util.ArrayList<SourceView>(chat.sources(courseId, student).stream()
         .map(source -> new SourceView(source.id(), source.name(), "course", source.kind(), source.unit(),
-            "ready", List.of(), null))
+            "ready", List.of(), null, false))
         .toList());
     var ownList = own.list(courseId, student);
     var sourceIds = ownList.stream().map(NotebookSource::id).toList();
@@ -313,9 +313,10 @@ public class NotebookController {
   public record SourcesView(List<SourceView> items, List<LabelView> labels) { }
 
   // Una fuente del cuaderno. origin: course u own; kind: file, link, video, note u
-  // other; state: queued, running, ready o failed; unit y failure, nullables.
+  // other; state: queued, running, ready o failed; unit y failure, nullables;
+  // generated: nota guardada desde un resumen del agente.
   public record SourceView(UUID id, String name, String origin, String kind, String unit, String state,
-      List<String> labels, FailureView failure) {
+      List<String> labels, FailureView failure, boolean generated) {
     /** @param source fuente propia del alumno
      * @return cómo se ve en el listado */
     static SourceView ofOwn(NotebookSource source) {
@@ -329,7 +330,7 @@ public class NotebookController {
       var failure = source.failure();
       return new SourceView(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT),
           null, source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
-          failure == null ? null : new FailureView(failure.message(), failure.retryable()));
+          failure == null ? null : new FailureView(failure.message(), failure.retryable()), source.generated());
     }
   }
 

@@ -150,9 +150,9 @@ class NotebookControllerTest {
     when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
         new AgentChatSources.Source(UUID.randomUUID(), "Pilas.pdf", "Unidad 1", "file")));
     var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.LINK, "example.com/a",
-        "https://example.com/a", NotebookSourceState.READY, null, AT);
+        "https://example.com/a", NotebookSourceState.READY, null, AT, false);
     var failed = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
-        NotebookSourceState.FAILED, "DOCUMENT_PASSWORD_PROTECTED", AT);
+        NotebookSourceState.FAILED, "DOCUMENT_PASSWORD_PROTECTED", AT, false);
     when(own.list(eq(COURSE), any())).thenReturn(List.of(ready, failed));
 
     var items = controller.sources(COURSE).items();
@@ -222,7 +222,7 @@ class NotebookControllerTest {
   void theOwnSourcesCarryTheirLabelsAndTheNotebookListsThem() {
     signIn();
     var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
-        NotebookSourceState.READY, null, AT);
+        NotebookSourceState.READY, null, AT, false);
     var label = new NotebookLabel(UUID.randomUUID(), COURSE, STUDENT, "parcial", "#f00", AT);
     when(own.list(eq(COURSE), any())).thenReturn(List.of(ready));
     when(labels.labelNamesBySources(eq(COURSE), any(), eq(List.of(ready.id()))))

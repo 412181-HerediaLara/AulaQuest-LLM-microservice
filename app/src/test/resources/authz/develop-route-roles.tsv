@@ -461,3 +461,4 @@ ManagedCreditController.readiness	llm.budget-admin.write	ADMIN
 NotebookProfileController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookProfileController.save	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookProfileController.reset	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSummaryController.saveAsNote	llm.conversation.write	ADMIN,PROFESSOR,STUDENT

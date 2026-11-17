@@ -38,6 +38,8 @@ public class JdbcAgentChat implements AgentChatPort {
   /** Las dos filas de un turno. */
   private static final String TURN_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
       + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and request_key = ?";
+  /** Una respuesta del agente al alumno: misma consulta que un turno, por id. */
+  private static final String AGENT_MESSAGE_SQL = TURN_SQL.replace("request_key = ?", "id = ? and role = 'agent'");
   /** Alta de un mensaje. */
   private static final String INSERT = "insert into llm.agent_chat_messages (organization_id, course_cohort_id,"
       + " learner_id, role, content, reply_kind, citations, request_key, request_id, traceparent,"
@@ -134,6 +136,13 @@ public class JdbcAgentChat implements AgentChatPort {
     }
     return turn(courseCohortId, learnerId, turn.requestKey())
         .orElseThrow(() -> new IllegalStateException("El turno recién guardado no se pudo leer"));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<Message> agentMessage(UUID courseCohortId, UUID learnerId, UUID messageId) {
+    return jdbc.query(AGENT_MESSAGE_SQL, (rs, n) -> message(rs), organizations.organizationFilter(),
+        courseCohortId, learnerId, messageId).stream().findFirst();
   }
 
   private Message message(ResultSet rs) throws SQLException {

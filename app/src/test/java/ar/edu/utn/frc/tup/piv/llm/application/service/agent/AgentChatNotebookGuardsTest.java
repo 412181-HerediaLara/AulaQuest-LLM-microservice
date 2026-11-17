@@ -89,6 +89,7 @@ class AgentChatNotebookGuardsTest {
     when(ragContext.contextFor(eq(COURSE), anyString(), eq(Set.of(DOC)))).thenReturn(
         new TutorRagContextPort.RagContext(List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk))));
     when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of());
+    when(runtime.summaryMaxChars()).thenReturn(4000);
     when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
         .thenReturn(new NotebookRuntime.Retrieved(List.of(chunk), List.of()));
     ObjectProvider<NotebookRuntime> provider = mock(ObjectProvider.class);
@@ -263,4 +264,53 @@ class AgentChatNotebookGuardsTest {
     verify(runtime, never()).classify(anyString(), any());
   }
 
+  @Test
+  void aSummaryKeepsItsTitleItsLengthAndItsCitationsAndIsSavedAsASummary() {
+    String summary = "## Pilas\n" + "Una pila saca primero lo último que entró. ".repeat(40);
+    modelSays("[RESUMEN] " + summary);
+
+    var turn = askNotebook("¿Me hacés un resumen sobre pilas?", null);
+
+    assertThat(turn.reply().kind()).isEqualTo("summary");
+    assertThat(turn.reply().content()).isEqualTo(summary.strip()).hasSizeGreaterThan(1200);
+    assertThat(turn.reply().citations()).isNotEmpty();
+  }
+
+  @Test
+  void askingForChangesSendsTheWholePreviousSummaryAndSearchesWithItsTitle() {
+    String previous = "## Microservicios\n" + "Un microservicio es chico. ".repeat(60);
+    when(chats.recent(any(), any(), anyInt())).thenReturn(List.of(
+        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "un resumen",
+            new AgentChatPort.MessageDetails(null, List.of()), java.time.OffsetDateTime.now(), UUID.randomUUID()),
+        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, previous,
+            new AgentChatPort.MessageDetails("summary", List.of()), java.time.OffsetDateTime.now(), UUID.randomUUID())));
+    modelSays("[RESUMEN] ## Microservicios\nMás corto.");
+
+    askNotebook("Hacelo más corto", null);
+
+    verify(runtime).retrieve(eq(COURSE), eq(ACTOR), eq("Microservicios\nHacelo más corto"), any(), any());
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue()).startsWith("<resumen_anterior>\n" + previous.strip() + "\n</resumen_anterior>");
+  }
+
+  @Test
+  void aSummaryWithoutAnythingInTheSourcesIsNotASummary() {
+    when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
+        .thenReturn(new NotebookRuntime.Retrieved(List.of(), List.of()));
+    modelSays("[RESUMEN] ## Grafos\nNo sé.");
+
+    var turn = askNotebook("Un resumen de grafos", null);
+
+    assertThat(turn.reply().kind()).isEqualTo("course_topic");
+  }
+
+  @Test
+  void theBubbleTreatsASummaryTagAsAnAnswerWithTheMaterial() {
+    modelSays("[RESUMEN] ## Pilas\nUna pila es LIFO.");
+
+    var turn = service.ask(COURSE, ACTOR, QUESTION, null, UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+  }
 }
