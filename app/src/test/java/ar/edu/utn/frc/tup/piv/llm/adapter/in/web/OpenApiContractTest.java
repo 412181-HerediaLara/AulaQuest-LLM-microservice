@@ -113,7 +113,7 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.82.0");
   }
 
-  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7), la vigente.
+  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7); la 4.90.0 (corrector de prácticos) es la vigente.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -121,14 +121,16 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.89.0");
+    assertThat(info.get("version")).isEqualTo("4.90.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
         .contains("## Cambios de la 4.87.0")
         .contains("## Cambios de la 4.88.0")
-        .contains("## Cambios de la 4.89.0");
+        .contains("## Cambios de la 4.89.0")
+        .contains("## Cambios de la 4.90.0");
     assertThat(paths).containsKeys(
+        "/admin/practical-grader-models", "/admin/courses/{courseId}/practical-grader-budget",
         "/courses/{courseId}/agent/notebook/sources/notes",
         "/courses/{courseId}/agent/notebook/sources/notes/{sourceId}",
         "/courses/{courseId}/agent/notebook/sources/files",

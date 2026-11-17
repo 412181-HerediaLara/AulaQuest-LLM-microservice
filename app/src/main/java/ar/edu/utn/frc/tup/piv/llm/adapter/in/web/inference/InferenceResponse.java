@@ -14,7 +14,7 @@ import java.util.List;
 //  - aiHoldUntil: fin de la retención de política, solo con WAITING.
 //  - failure: fallo, solo con FAILED.
 //  - output: salida original, o null.
-//  - run: modelo, uso, gasto y fin de la generación.
+//  - run: modelo, uso, gasto, fin de la generación y con qué key se corrigió.
 //  - timeline: fechas de la operación.
 public record InferenceResponse(@JsonUnwrapped Identity identity,
     @JsonProperty("waiting_reason") String waitingReason, @JsonProperty("ai_hold_until") Instant aiHoldUntil,
@@ -49,8 +49,24 @@ public record InferenceResponse(@JsonUnwrapped Identity identity,
   /** @param model modelo, o {@code null}
    * @param usage tokens, o {@code null}
    * @param cost gasto
-   * @param finishReason fin de la generación, o {@code null} */
-  public record Run(Model model, Usage usage, Cost cost, @JsonProperty("finish_reason") String finishReason) { }
+   * @param finishReason fin de la generación, o {@code null}
+   * @param credential con qué key se corrigió, o {@code null} si no se sabe (recibos viejos) */
+  public record Run(Model model, Usage usage, Cost cost, @JsonProperty("finish_reason") String finishReason,
+      @JsonProperty("credential") @JsonInclude(JsonInclude.Include.NON_NULL) CredentialUse credential) {
+    /** Run without credential information.
+     * @param model model, or {@code null}
+     * @param usage tokens, or {@code null}
+     * @param cost spend
+     * @param finishReason end of the generation, or {@code null} */
+    public Run(Model model, Usage usage, Cost cost, String finishReason) {
+      this(model, usage, cost, finishReason, null);
+    }
+  }
+
+  /** @param scope PERSONAL (the teacher key) or ORGANIZATION (the organization key)
+   * @param fallbackReason why the organization graded instead of the teacher key, only with ORGANIZATION */
+  public record CredentialUse(@JsonProperty("scope") String scope,
+      @JsonProperty("fallback_reason") @JsonInclude(JsonInclude.Include.NON_NULL) String fallbackReason) { }
 
   /** @param provider proveedor
    * @param modelId modelo

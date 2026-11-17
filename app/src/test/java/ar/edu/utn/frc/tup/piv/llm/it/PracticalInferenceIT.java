@@ -136,6 +136,12 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(done.path("usage").path("measurement").asText()).isEqualTo("PROVIDER_REPORTED");
     assertThat(done.path("cost").path("state").asText()).isEqualTo("CHARGED");
     assertThat(done.path("finish_reason").asText()).isEqualTo("STOP");
+    // The receipt says which key graded; the course has no teacher key, so the organization did.
+    assertThat(done.path("credential").path("scope").asText()).isEqualTo("ORGANIZATION");
+    assertThat(done.path("credential").path("fallback_reason").asText()).isEqualTo("NO_TEACHER_KEY");
+    assertThat(jdbc.queryForMap("select credential_scope, fallback_reason from llm.inference_operations"
+        + " where course_cohort_id = ? and inference_id = ?", course, id))
+        .containsEntry("credential_scope", "ORGANIZATION").containsEntry("fallback_reason", "NO_TEACHER_KEY");
     assertThat(done.path("dispatched_at").asText()).isNotBlank();
     assertThat(done.path("completed_at").asText()).isNotBlank();
     assertThat(jdbc.queryForObject("select request_payload is null from llm.inference_operations"

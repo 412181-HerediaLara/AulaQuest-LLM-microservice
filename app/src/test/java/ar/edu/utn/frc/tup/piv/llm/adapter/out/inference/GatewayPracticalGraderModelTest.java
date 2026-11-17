@@ -107,6 +107,59 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
+  void aTeacherKeyFailureFallsBackToTheOrganizationAndSaysSo() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    var calls = new AtomicInteger();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      if (calls.incrementAndGet() == 1) {
+        throw new ProviderException("X", "la key falló", null, ProviderFailure.http(401));
+      }
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(
+        ModelRun.Credential.organization(ModelRun.FallbackReason.TEACHER_KEY_REJECTED));
+  }
+
+  @Test
+  void aTeacherKeyThatServesSaysPersonal() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(ModelRun.Credential.personal());
+  }
+
+  @Test
+  void withoutATeacherKeyTheOrganizationGradesAndSaysThereWasNone() {
+    assigned();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(
+        ModelRun.Credential.organization(ModelRun.FallbackReason.NO_TEACHER_KEY));
+  }
+
+  @Test
   void theTeacherKeyRouteSendsTheSessionHeader() {
     assigned();
     var routing = mock(PersonalKeyRouting.class);
