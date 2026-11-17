@@ -67,7 +67,8 @@ class GoldenSetProposalDomainTest {
         () -> new ProposedGoldenCase("LOW", TURNS, Map.of(), Map.of("a", "x".repeat(2001))),
         () -> new ProposedGoldenCase.Turn("SYSTEM", "x"),
         () -> new ProposedGoldenCase.Turn("TUTOR", ""),
-        () -> new ProposedGoldenCase.Turn("TUTOR", null))) {
+        () -> new ProposedGoldenCase.Turn("TUTOR", null),
+        () -> new ProposedGoldenCase.Generation(0, false))) {
       assertThatThrownBy(bad::run).isInstanceOf(InvalidAuthoringOutputException.class);
     }
     assertThat(new ProposedGoldenCase("HIGH", TURNS, null, null).referenceScores()).isEmpty();

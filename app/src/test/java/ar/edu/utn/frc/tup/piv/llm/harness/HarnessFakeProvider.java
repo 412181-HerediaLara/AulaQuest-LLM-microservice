@@ -32,8 +32,8 @@ final class HarnessFakeProvider implements AutoCloseable {
   /** Marca única dentro del Markdown de la skill del arnés: si está en el prompt, la skill llegó. */
   static final String SKILL_TOKEN = "HARNESS-SKILL-MARK-7F3A";
 
-  /** Primera línea de la plantilla de sistema de la propuesta asistida de casos (golden-case-v4). */
-  static final String GENERATOR_TASK = "TAREA: CASO_GOLDEN_SET_V4";
+  /** Primera línea de la plantilla de sistema de la propuesta asistida de casos (golden-case-v5). */
+  static final String GENERATOR_TASK = "TAREA: CASO_GOLDEN_SET_V5";
 
   /**
    * Sesgo fijo con el que el evaluador falso puntúa los casos que generó (nota pedida + sesgo, entre 0 y

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRateLimitProp
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -11,9 +12,11 @@ import org.springframework.context.annotation.Configuration;
  * (`llm.calibration.verdict`) la cantidad de repeticiones por caso
  * (`llm.calibration.repetitions`) y los tiempos de la corrida
  * (`llm.calibration.call-timeout-ms`, `llm.calibration.time-budget-ms`) y el
- * límite de tasa del proveedor (`llm.calibrations.rate-limit`). */
+ * límite de tasa del proveedor (`llm.calibrations.rate-limit`) y las
+ * regeneraciones de la propuesta asistida (`llm.golden-set-proposal`). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({CalibrationVerdictProperties.class, CalibrationRepetitionProperties.class,
-    CalibrationTimingProperties.class, CalibrationRateLimitProperties.class})
+    CalibrationTimingProperties.class, CalibrationRateLimitProperties.class,
+    GoldenSetProposalProperties.class})
 public class CalibrationVerdictConfiguration {
 }

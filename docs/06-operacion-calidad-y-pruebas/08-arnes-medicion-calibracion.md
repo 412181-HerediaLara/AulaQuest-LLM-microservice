@@ -142,6 +142,15 @@ Corrida con `harness.golden=generated`: `deepseek-v4.1-flash` como generador y e
 
 3. **Interpretación.** Al generador le cuesta escribir conversaciones tan flojas como pide el objetivo, y una calibración con casos generados aceptados sin tocar sale fuera de tolerancia. El docente tiene que revisar las notas en las tarjetas (el ensayo anticipa el desvío) o usar las correcciones de G.
 
+### Medida correctiva: plantilla v5 y ensayo como filtro
+
+Decisión: la referencia del modo generated sigue siendo el objetivo (TARGET) y el ensayo del evaluador **nunca** pasa a ser la referencia, porque sería circular (el evaluador calibrado contra sí mismo). El sesgo se corrige en el generador:
+
+1. Plantilla `golden-case-system-v5.txt` (`generator_version` `golden-case-v5`): la conversación tiene que mostrar la conducta del ancla del nivel en cada dimensión, sobre todo las bajas.
+2. El ensayo filtra: un caso cuyo ensayo queda fuera de la tolerancia del veredicto D se regenera hasta `llm.golden-set-proposal.max-regenerations` veces (default 2; 0 reproduce el comportamiento anterior) y se queda el intento de menor desvío; cada caso guarda `generation.attempts` y `generation.outsideTolerance`.
+
+Para medir su efecto se repite la corrida de casos generados (comando de arriba). Cada regeneración suma una llamada de generación y un ensayo por caso: con 6 sets × 5 casos, de 60 a 180 llamadas de generación en el peor caso (`max-regenerations=2`) en vez de 60. Subir `-Dharness.maxCalls` en consecuencia. Para comparar contra la v4 medida, correr con `llm.golden-set-proposal.max-regenerations=0` y con el default.
+
 ## Presupuesto de llamadas
 
 - Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).

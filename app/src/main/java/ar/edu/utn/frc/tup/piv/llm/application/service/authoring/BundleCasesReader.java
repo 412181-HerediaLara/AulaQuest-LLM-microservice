@@ -74,7 +74,7 @@ final class BundleCasesReader {
     if (turns.isEmpty() || scores.isEmpty() || reasons.isEmpty() || rehearsal.isEmpty()) {
       return null;
     }
-    return new ProposedGoldenCase(level, turns.get(), scores.get(), reasons.get(), rehearsal.get(), null);
+    return new ProposedGoldenCase(level, turns.get(), scores.get(), reasons.get(), rehearsal.get(), null, null);
   }
 
   private static Optional<List<ProposedGoldenCase.Turn>> transcript(BundleReader reader, JsonNode node, String path) {

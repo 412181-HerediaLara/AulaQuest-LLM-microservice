@@ -22,6 +22,33 @@ Fecha: 2026-10-22. Siempre disponible: el interruptor `llm.evaluation.detailed-p
    del curso con el mismo contrato que la calibración (`generator_version` `golden-case-v3`), para que lo
    sugerido sea lo que el modelo puntuaría. Sin `dimensions`, la misma ruta sigue devolviendo las
    plantillas de siempre.
+
+   **Casos que muestran la nota pedida (`golden-case-v5`).** La referencia de cada caso sigue siendo el
+   vector objetivo (procedencia `TARGET`). La medición con el arnés (`harness.golden=generated`,
+   deepseek-v4.1-flash) mostró que con la plantilla v4 el evaluador puntuaba los casos generados +6,0 sobre
+   el objetivo (+9,4 en objetivos menores a 40): al generador le costaba escribir alumnos tan flojos como se
+   le pedía. Se corrige en el generador, con dos medidas:
+
+   - La plantilla `golden-case-system-v5.txt` pide que cada dimensión se vea en un turno concreto según la
+     conducta del ancla del nivel (en uno bajo, errores visibles que el alumno no corrige solo, sin razonar
+     ni mencionar casos borde, dependiente del tutor, sin «mejorar» hacia el final).
+   - El ensayo del evaluador, que se calcula por caso, **filtra**: si se aleja del objetivo más que la
+     tolerancia del veredicto D (nota final del caso mayor que `llm.calibration.verdict.max-case-final-error`
+     o alguna dimensión mayor que `max-dimension-error`), el caso se regenera con el mismo objetivo y una nota
+     que dice en qué dimensiones quedó por encima o por debajo y por cuánto. Se reintenta hasta
+     `llm.golden-set-proposal.max-regenerations` veces (default 2, rango 0 a 5; 0 apaga el filtro) y se
+     conserva el intento de menor desvío. Cada regeneración es una llamada más al generador, por el AI
+     Gateway, y entra en su presupuesto (como máximo `casos × (1 + max-regenerations)` llamadas de
+     generación, más un ensayo por cada una).
+
+   El resultado guarda por caso `generation` (opcional): `attempts` (intentos que llevó) y
+   `outsideTolerance` (si el elegido quedó fuera de tolerancia). Es informativo; los campos existentes no
+   cambian.
+
+   **Por qué el ensayo es filtro y no referencia.** Si el ensayo fuera la referencia, el evaluador se
+   calibraría contra sí mismo: el veredicto daría ~0 de error por construcción y no mediría nada. Es el
+   problema de circularidad (C2). Como filtro solo decide qué conversación se queda; la nota que el docente
+   ve y confirma sigue saliendo del objetivo.
 4. **Aprobar o editar.** El docente carga los casos que quiere con el flujo de siempre
    (`POST /courses/{courseId}/golden-sets/{versionId}/cases`), confirmando o corrigiendo las notas. Después
    aprueba el prompt en la versión de rúbrica en borrador con

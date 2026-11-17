@@ -10,8 +10,10 @@ import java.util.Set;
 // @param referenceScores nota por dimensión, 0-100 (objetivo si TARGET_SOURCE)
 // @param scoreJustifications por qué cada nota @param rehearsalScores ensayo
 // @param referenceSource origen de la referencia, o null si es docente
+// @param generation cómo se generó (intentos y tolerancia), o null si no se midió
 public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<String, Integer> referenceScores,
-    Map<String, String> scoreJustifications, Map<String, Integer> rehearsalScores, String referenceSource) {
+    Map<String, String> scoreJustifications, Map<String, Integer> rehearsalScores, String referenceSource,
+    Generation generation) {
   /** Procedencia de la referencia cuando es el vector objetivo y no lo decide
    * el modelo. */
   public static final String TARGET_SOURCE = "TARGET";
@@ -33,7 +35,7 @@ public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<
    * @param justifications justificaciones */
   public ProposedGoldenCase(String level, List<Turn> conversation, Map<String, Integer> scores,
       Map<String, String> justifications) {
-    this(level, conversation, scores, justifications, Map.of(), null);
+    this(level, conversation, scores, justifications, Map.of(), null, null);
   }
 
   /** Valida la forma; las claves se comparan con {@link #requireKeys}. */
@@ -75,6 +77,21 @@ public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<
       throw new InvalidAuthoringOutputException("rehearsal scores must cover exactly the rubric keys");
     }
     return this;
+  }
+
+  /** Cómo se generó un caso de la propuesta asistida (informativo).
+   * @param attempts intentos de generación que llevó, desde 1
+   * @param outsideTolerance si el elegido quedó fuera de tolerancia */
+  public record Generation(int attempts, boolean outsideTolerance) {
+    /** Mínimo de intentos. */
+    private static final int MIN_ATTEMPTS = 1;
+
+    /** Exige al menos un intento. */
+    public Generation {
+      if (attempts < MIN_ATTEMPTS) {
+        throw new InvalidAuthoringOutputException("generation attempts must be at least 1");
+      }
+    }
   }
 
   /** @param role STUDENT o TUTOR

@@ -79,7 +79,7 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
     var scores = high.path("suggestion").path("reference_scores");
     assertThat(scores.path("autonomia").asInt()).isBetween(15, 95);
     assertThat(scores.path("claridad").asInt()).isBetween(15, 95);
-    assertThat(high.path("suggestion").path("generator_version").asText()).isEqualTo("golden-case-v4");
+    assertThat(high.path("suggestion").path("generator_version").asText()).isEqualTo("golden-case-v5");
 
     String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
     String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))

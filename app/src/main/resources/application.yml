@@ -134,6 +134,15 @@ llm:
     # corridas colgadas: al superarlo no se invocan más casos y la corrida falla. El objetivo de 3 min
     # se mide en el arnés, no con este tope. Rango: 60000 a 3600000.
     time-budget-ms: ${LLM_CALIBRATION_TIME_BUDGET_MS:600000}
+  # Propuesta asistida de casos (golden set): el ensayo del evaluador sobre cada caso generado funciona como
+  # filtro, nunca como referencia (la referencia sigue siendo el objetivo). Si el ensayo se aleja del objetivo
+  # más que la tolerancia del veredicto D (nota final > max-case-final-error o alguna dimensión >
+  # max-dimension-error), el caso se regenera hasta este número de veces y se queda el intento de menor
+  # desvío. Cada regeneración es una llamada más al generador, por el AI Gateway. 0 lo apaga. Rango: 0 a 5.
+  # Default 2: con deepseek-v4.1-flash y la plantilla v4, el evaluador puntuó los casos generados +6,0 sobre
+  # el objetivo (MAE 9,6; 9 de 30 casos con error final > 10) y el ensayo anticipó el desvío (+7,6).
+  golden-set-proposal:
+    max-regenerations: ${LLM_GOLDEN_SET_PROPOSAL_MAX_REGENERATIONS:2}
   # Calibración: cada caso reintenta las fallas pasajeras del proveedor: 429 (cupo por minuto de una
   # cuenta gratuita), 5xx, timeouts, cortes de red, capacidad limitada y respuestas vacías. Espera
   # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas

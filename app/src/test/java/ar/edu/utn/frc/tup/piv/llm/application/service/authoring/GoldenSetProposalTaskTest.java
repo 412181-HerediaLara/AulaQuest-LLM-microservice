@@ -12,6 +12,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -22,6 +24,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputExcepti
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -39,7 +43,23 @@ class GoldenSetProposalTaskTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final EvaluatorAuthoringModelPort model = mock(EvaluatorAuthoringModelPort.class);
   private final ProposedCaseScorer scorer = mock(ProposedCaseScorer.class);
-  private final GoldenSetProposalTask task = new GoldenSetProposalTask(model, scorer, mapper);
+  // Sin regeneraciones: el comportamiento de antes del filtro.
+  private final GoldenSetProposalTask task = taskWith(0);
+
+  private GoldenSetProposalTask taskWith(int maxRegenerations) {
+    return new GoldenSetProposalTask(model, scorer, mapper, new GoldenSetProposalProperties(maxRegenerations),
+        new CalibrationVerdictProperties(BigDecimal.valueOf(5), 10, 20));
+  }
+
+  private static Map<String, Integer> shifted(Map<String, Integer> target, int by) {
+    Map<String, Integer> moved = new LinkedHashMap<>();
+    target.forEach((key, value) -> moved.put(key, value >= 50 ? value - by : value + by));
+    return moved;
+  }
+
+  private static String variant(String student) {
+    return GOOD.replace("no sé", student);
+  }
 
   private String input(int count) throws Exception {
     return mapper.writeValueAsString(new GoldenSetProposalInput("Mirá la autonomía", "Sumá una lista", "ch-1",
@@ -72,18 +92,18 @@ class GoldenSetProposalTaskTest {
     assertThat(result.externalChallengeId()).isEqualTo("ch-1");
     assertThat(result.provenance()).isEqualTo(
         new GoldenSetProposalResult.Provenance(GoldenSetProposalTask.GENERATOR_VERSION, "fake-model"));
-    assertThat(GoldenSetProposalTask.GENERATOR_VERSION).isEqualTo("golden-case-v4");
+    assertThat(GoldenSetProposalTask.GENERATOR_VERSION).isEqualTo("golden-case-v5");
   }
 
   @Test
-  void eachCaseAsksForItsOwnTargetAndTheV4Template() throws Exception {
+  void eachCaseAsksForItsOwnTargetAndTheV5Template() throws Exception {
     reply(GOOD);
     List<Map<String, Integer>> targets = TargetScorePlan.plan(KEYS, 3, SEED);
 
     task.run(input(3), SEED);
 
     var user = ArgumentCaptor.forClass(String.class);
-    verify(model, times(3)).ask(contains("TAREA: CASO_GOLDEN_SET_V4"), user.capture());
+    verify(model, times(3)).ask(contains("TAREA: CASO_GOLDEN_SET_V5"), user.capture());
     verify(model, times(3)).ask(contains("cada evidencia en español"), anyString());
     verify(model, times(3)).ask(contains("Dejá sin traducir los roles STUDENT y TUTOR, las claves del JSON"),
         anyString());
@@ -150,5 +170,131 @@ class GoldenSetProposalTaskTest {
     assertThat(result.cases()).hasSize(3);
     assertThat(result.cases()).allSatisfy(c -> assertThat(c.referenceSource())
         .isEqualTo(ProposedGoldenCase.TARGET_SOURCE));
+  }
+
+  @Test
+  void aCaseWhoseRehearsalFallsOutsideToleranceIsRegeneratedAndTheClosestAttemptWins() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    when(model.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(variant("primero"), "f", "m1"),
+        new ModelInvocationResult(variant("segundo"), "f", "m2"), new ModelInvocationResult(variant("tercero"), "f", "m3"));
+    when(scorer.score(anyList(), anyString(), anyList(), anyString()))
+        .thenReturn(shifted(target, 30), shifted(target, 12), shifted(target, 40));
+
+    var result = mapper.readValue(taskWith(2).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    var user = ArgumentCaptor.forClass(String.class);
+    verify(model, times(3)).ask(contains("CASO_GOLDEN_SET_V5"), user.capture());
+    assertThat(user.getAllValues().get(0)).doesNotContain("REINTENTO");
+    assertThat(user.getAllValues().get(1)).contains("OBJETIVO: " + mapper.writeValueAsString(target))
+        .contains("REINTENTO").contains("autonomia: quedó por").contains("en 30");
+    var chosen = result.cases().get(0);
+    assertThat(chosen.transcript().get(0).content()).isEqualTo("segundo");
+    assertThat(chosen.rehearsalScores()).isEqualTo(shifted(target, 12));
+    assertThat(chosen.generation()).isEqualTo(new ProposedGoldenCase.Generation(3, true));
+    assertThat(chosen.referenceScores()).isEqualTo(target);
+    assertThat(chosen.referenceSource()).isEqualTo(ProposedGoldenCase.TARGET_SOURCE);
+    assertThat(result.provenance().modelId()).isEqualTo("m2");
+  }
+
+  @Test
+  void theFeedbackSaysWhichDimensionsWereAboveAndWhichBelow() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    Map<String, Integer> mixed = new LinkedHashMap<>(target);
+    mixed.put("autonomia", Math.min(100, target.get("autonomia") + 30));
+    mixed.put("claridad", Math.max(0, target.get("claridad") - 30));
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(mixed, target);
+
+    taskWith(1).run(input(1), SEED);
+
+    var user = ArgumentCaptor.forClass(String.class);
+    verify(model, times(2)).ask(anyString(), user.capture());
+    assertThat(user.getAllValues().get(1)).contains("autonomia: quedó por encima en")
+        .contains("claridad: quedó por debajo en");
+  }
+
+  @Test
+  void aCaseBackInsideToleranceStopsRegeneratingAndRecordsItsAttempts() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 30), shifted(target, 5));
+
+    var result = mapper.readValue(taskWith(5).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    verify(model, times(2)).ask(anyString(), anyString());
+    assertThat(result.cases().get(0).generation()).isEqualTo(new ProposedGoldenCase.Generation(2, false));
+  }
+
+  @Test
+  void aCaseInsideToleranceIsGeneratedOnce() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 10));
+
+    var result = mapper.readValue(taskWith(2).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    verify(model, times(1)).ask(anyString(), anyString());
+    assertThat(result.cases().get(0).generation()).isEqualTo(new ProposedGoldenCase.Generation(1, false));
+  }
+
+  @Test
+  void zeroRegenerationsKeepsTheSingleCallBehaviourEvenWhenTheRehearsalIsFar() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 2, SEED).get(0);
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 40));
+
+    var result = mapper.readValue(taskWith(0).run(input(2), SEED), GoldenSetProposalResult.class);
+
+    verify(model, times(2)).ask(anyString(), anyString());
+    assertThat(result.cases()).allSatisfy(c -> assertThat(c.generation().attempts()).isEqualTo(1));
+    assertThat(result.cases().get(0).generation().outsideTolerance()).isTrue();
+  }
+
+  @Test
+  void theRegenerationCapIsRespected() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 40));
+
+    var result = mapper.readValue(taskWith(3).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    verify(model, times(4)).ask(anyString(), anyString());
+    assertThat(result.cases().get(0).generation()).isEqualTo(new ProposedGoldenCase.Generation(4, true));
+  }
+
+  @Test
+  void aRegenerationThatBreaksTheShapeKeepsTheCaseAlreadyGenerated() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    when(model.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(variant("valido"), "f", "m"),
+        new ModelInvocationResult("{\"transcript\":\"x\"}", "f", "m"));
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 30));
+
+    var result = mapper.readValue(taskWith(1).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    assertThat(result.cases().get(0).transcript().get(0).content()).isEqualTo("valido");
+    assertThat(result.cases().get(0).generation()).isEqualTo(new ProposedGoldenCase.Generation(2, true));
+  }
+
+  @Test
+  void aCaseWithoutRehearsalSignalIsNotRegenerated() throws Exception {
+    reply(GOOD);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(Map.of());
+
+    var result = mapper.readValue(taskWith(2).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    verify(model, times(1)).ask(anyString(), anyString());
+    assertThat(result.cases().get(0).generation()).isEqualTo(new ProposedGoldenCase.Generation(1, false));
+  }
+
+  @Test
+  void aWorseRegenerationNeverReplacesTheBetterAttempt() throws Exception {
+    var target = TargetScorePlan.plan(KEYS, 1, SEED).get(0);
+    when(model.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(variant("mejor"), "f", "m"),
+        new ModelInvocationResult(variant("peor"), "f", "m"));
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(shifted(target, 15), shifted(target, 40));
+
+    var result = mapper.readValue(taskWith(1).run(input(1), SEED), GoldenSetProposalResult.class);
+
+    assertThat(result.cases().get(0).transcript().get(0).content()).isEqualTo("mejor");
   }
 }

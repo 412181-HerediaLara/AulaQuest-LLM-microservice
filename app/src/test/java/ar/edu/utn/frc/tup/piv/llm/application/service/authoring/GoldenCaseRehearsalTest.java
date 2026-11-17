@@ -23,7 +23,7 @@ class GoldenCaseRehearsalTest {
   void theWireShowsTheReferenceAndTheRehearsalAsSeparateFields() throws Exception {
     var target = new ProposedGoldenCase("LOW", TURNS, Map.of("autonomia", 25, "claridad", 85),
         Map.of("autonomia", "pide todo", "claridad", "claro"), Map.of("autonomia", 40, "claridad", 60),
-        ProposedGoldenCase.TARGET_SOURCE);
+        ProposedGoldenCase.TARGET_SOURCE, null);
     var bundle = new GoldenCasesBundle(List.of(target), null);
 
     JsonNode written = mapper.readTree(mapper.writeValueAsString(RubricBundleJson.writeCases(bundle, KEYS)));
@@ -101,10 +101,10 @@ class GoldenCaseRehearsalTest {
   @Test
   void aRehearsalWithOtherKeysOrOutOfRangeIsRejected() {
     assertThatThrownBy(() -> new ProposedGoldenCase("LOW", TURNS, Map.of("autonomia", 20, "claridad", 30),
-        Map.of("autonomia", "a", "claridad", "b"), Map.of("autonomia", 101, "claridad", 30), null))
+        Map.of("autonomia", "a", "claridad", "b"), Map.of("autonomia", 101, "claridad", 30), null, null))
         .isInstanceOf(InvalidAuthoringOutputException.class);
     var keyMismatch = new ProposedGoldenCase("LOW", TURNS, Map.of("autonomia", 20, "claridad", 30),
-        Map.of("autonomia", "a", "claridad", "b"), Map.of("autonomia", 50), null);
+        Map.of("autonomia", "a", "claridad", "b"), Map.of("autonomia", 50), null, null);
     assertThatThrownBy(() -> keyMismatch.requireKeys(KEYS)).isInstanceOf(InvalidAuthoringOutputException.class);
   }
 
