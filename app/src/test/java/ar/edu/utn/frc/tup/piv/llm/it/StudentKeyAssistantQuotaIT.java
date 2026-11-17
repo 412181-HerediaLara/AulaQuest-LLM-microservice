@@ -70,6 +70,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
   final UUID student = UUID.randomUUID();
+  UUID catalogOpenAi;
   final UUID studentCredential = UUID.randomUUID();
   final UUID attempt = UUID.randomUUID();
   @Value("${llm.assistant.daily-steps.assisted:150}")
@@ -127,6 +128,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     }
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by)"
         + " values (?,1,10,?) on conflict (course_cohort_id,version) do nothing", course(), TEACHER);
+    catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
     studentKeyAndPolicy();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);
@@ -134,6 +136,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
 
   @AfterEach
   void cleanUp() {
+    ByokCatalogSeed.withdraw(jdbc, catalogOpenAi);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.course_student_key_model where course_cohort_id = ?", course());
@@ -170,8 +173,9 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
         + "model_id,deployment_id,position) values (?,?,'openai','code_agent','pinned-model-quota',?,0)",
         TestOrganization.ID, course(), PINNED_DEPLOYMENT);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,false,true,?,now()) on conflict do nothing",
-        TestOrganization.ID, PINNED_DEPLOYMENT, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,false,true,?,now(),true,?,now()) on conflict do nothing",
+        TestOrganization.ID, PINNED_DEPLOYMENT, TEACHER, TEACHER);
   }
 
   void chat(String secret) throws Exception {

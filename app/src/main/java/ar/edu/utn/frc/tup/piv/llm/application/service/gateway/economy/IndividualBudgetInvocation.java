@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditEconomyModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
@@ -16,12 +17,16 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.dao.DataAccessException;
 
 /** Admite la solicitud completa antes de clasificar, vectorizar o generar. */
 @Component
 public final class IndividualBudgetInvocation {
+  /** Rechazos fail-closed, con la cohorte y sin datos del alumno. */
+  private static final Logger LOGGER = LoggerFactory.getLogger(IndividualBudgetInvocation.class);
   /** Margen del permiso durable frente al timeout lógico. */
   private static final Duration LEASE_MARGIN = Duration.ofSeconds(5);
   /** Respeta el máximo técnico del ledger. */
@@ -36,19 +41,24 @@ public final class IndividualBudgetInvocation {
   private final CourseAiModePort modes;
   /** Métricas sin etiquetas de alumno o cuenta. */
   private final MeterRegistry meters;
+  /** Modo económico persistido: MANAGED nunca despacha sin débito. */
+  private final CreditEconomyModePort economies;
 
   /** @param budgetsParam crédito
    * @param ledgerParam ledger canónico
    * @param quotesParam precios
    * @param modesParam modo de cohorte
-   * @param metersParam observabilidad */
+   * @param metersParam observabilidad
+   * @param economiesParam modo TRACKING/MANAGED de la cohorte */
   public IndividualBudgetInvocation(IndividualBudgetService budgetsParam, ProviderCostLedgerPort ledgerParam,
-      ProviderCostQuotes quotesParam, CourseAiModePort modesParam, MeterRegistry metersParam) {
+      ProviderCostQuotes quotesParam, CourseAiModePort modesParam, MeterRegistry metersParam,
+      CreditEconomyModePort economiesParam) {
     budgets = budgetsParam;
     ledger = ledgerParam;
     quotes = quotesParam;
     modes = modesParam;
     meters = metersParam;
+    economies = economiesParam;
   }
 
   /** @return si este despliegue utiliza el nuevo recorrido en vez de tarifas fijas */
@@ -56,10 +66,30 @@ public final class IndividualBudgetInvocation {
     return budgets.settings().mode() != IndividualBudgetSettings.Mode.OFF;
   }
 
-  /** @param course cohorte
+  /** Una cohorte MANAGED fuera de la configuración ENFORCE también exige la
+   * admisión: ahí se rechaza en vez de despachar sin débito.
+   * @param course cohorte
    * @return si se requiere la nueva admisión para este flujo */
   public boolean enforces(UUID course) {
-    return budgets.settings().enforces(course);
+    return budgets.settings().enforces(course) || managed(course);
+  }
+
+  /** Si el modo no se puede leer y la cohorte no se vio antes en MANAGED,
+   * rige V1: una falla transitoria no corta las cohortes TRACKING.
+   * @param course cohorte
+   * @return si la cohorte está en MANAGED: ningún despacho del alumno sale
+   *     sin admisión */
+  public boolean managed(UUID course) {
+    if (course == null) {
+      return false;
+    }
+    try {
+      return economies.managed(course);
+    } catch (DataAccessException unavailable) {
+      meters.counter("llm.gateway.economy.mode.unreadable").increment();
+      LOGGER.warn("No se pudo leer el modo económico de la cohorte {}; rige V1", course, unavailable);
+      return false;
+    }
   }
 
   /** @param <T> respuesta existente
@@ -86,7 +116,15 @@ public final class IndividualBudgetInvocation {
       Supplier<T> body, boolean multidomain) {
     var course = request.attribution().courseCohortId();
     if (!budgets.settings().enforces(course)) {
-      return body.get();
+      if (!managed(course)) {
+        return body.get();
+      }
+      // Fail-closed: MANAGED salió de ENFORCE por configuración. Sin admisión
+      // no hay reserva ni débito, ni siquiera para una key personal que M1
+      // puede reemplazar por la del sistema al despachar: no se despacha.
+      meters.counter("llm.gateway.economy.managed.unenforced", "reason", "MANAGED").increment();
+      LOGGER.warn("Despacho rechazado: cohorte {} en MANAGED sin ENFORCE", course);
+      throw new StudentBudgetRejected(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, null);
     }
     try {
       return protectedInvoke(request, timeout, stages, body, multidomain);

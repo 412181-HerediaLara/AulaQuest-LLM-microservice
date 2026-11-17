@@ -26,8 +26,8 @@ class FunctionAvailabilityPolicyTest {
 
   @ParameterizedTest
   @EnumSource(value = ModelFunction.class, mode = EnumSource.Mode.EXCLUDE,
-      names = {"SOCIAL_MODERATION", "SOCIAL_MODERATION_QUEUE", "SOCIAL_MODERATION_BATCH", "AGENT", "GENERATOR"})
-  void theDefaultIsOrganizationWithFallbackForEveryFunctionButGeneratorAndAgent(ModelFunction function) {
+      names = {"SOCIAL_MODERATION", "SOCIAL_MODERATION_QUEUE", "SOCIAL_MODERATION_BATCH", "GENERATOR"})
+  void theDefaultIsOrganizationWithFallbackForEveryFunctionButGenerator(ModelFunction function) {
     var policy = FunctionAvailabilityPolicy.defaultFor(function);
 
     assertThat(policy.mode()).as("modo").isEqualTo(FunctionMode.ORGANIZATION);
@@ -39,15 +39,16 @@ class FunctionAvailabilityPolicyTest {
   }
 
   @Test
-  void generatorDefaultsWithoutFallbackAndAgentHasNoModeOfItsOwn() {
+  void generatorDefaultsWithoutFallbackAndAgentHasItsOwnMode() {
     var generator = FunctionAvailabilityPolicy.defaultFor(ORG, ModelFunction.GENERATOR);
     var agent = FunctionAvailabilityPolicy.defaultFor(ORG, ModelFunction.AGENT);
 
     assertThat(generator.fallbackToOrganization()).as("GENERATOR no cae a la organización").isFalse();
     assertThat(generator.mode()).as("GENERATOR modo").isEqualTo(FunctionMode.ORGANIZATION);
     assertThat(generator.organizationId()).as("organización").isEqualTo(ORG);
-    assertThat(agent.mode()).as("AGENT hereda").isNull();
-    assertThat(agent.effectiveAt(NOW)).as("AGENT sin modo efectivo propio").isEmpty();
+    assertThat(agent.mode()).as("AGENT ya no hereda: modo propio").isEqualTo(FunctionMode.ORGANIZATION);
+    assertThat(agent.effectiveAt(NOW)).as("AGENT con modo efectivo propio").contains(FunctionMode.ORGANIZATION);
+    assertThat(agent.fallbackToOrganization()).as("AGENT con respaldo, como las demás").isTrue();
   }
 
   @Test
@@ -60,15 +61,16 @@ class FunctionAvailabilityPolicyTest {
   }
 
   @Test
-  void agentRejectsAnOwnModeOrPendingChangeAndOtherFunctionsRequireAMode() {
+  void agentAcceptsAnOwnModeAndPendingChangeAndEveryFunctionRequiresAMode() {
     var pending = new PendingModeChange(FunctionMode.OFF, NOW, ADMIN, NOW);
 
+    var agent = new FunctionAvailabilityPolicy(
+        ORG, ModelFunction.AGENT, FunctionMode.TEACHER_KEY_ONLY, true, null, null, 72, pending, 1, ADMIN, NOW);
+    assertThat(agent.mode()).as("AGENT con modo").isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(agent.effectiveAt(NOW)).as("AGENT con pendiente vencido").contains(FunctionMode.OFF);
     assertThatThrownBy(() -> new FunctionAvailabilityPolicy(
-        ORG, ModelFunction.AGENT, FunctionMode.OFF, true, null, null, 72, null, 1, ADMIN, NOW))
-        .as("AGENT con modo").isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new FunctionAvailabilityPolicy(
-        ORG, ModelFunction.AGENT, null, true, null, null, 72, pending, 1, ADMIN, NOW))
-        .as("AGENT con pendiente").isInstanceOf(IllegalArgumentException.class);
+        ORG, ModelFunction.AGENT, null, true, null, null, 72, null, 1, ADMIN, NOW))
+        .as("AGENT sin modo").isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> policy(null, null)).as("TUTOR sin modo").isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -151,6 +153,6 @@ class FunctionAvailabilityPolicyTest {
 
   private static FunctionPolicyHistoryEntry entry(ModelFunction function, String reason) {
     return new FunctionPolicyHistoryEntry(ORG, function, PolicyHistoryAction.CHANGED, null, FunctionMode.OFF, true,
-        null, null, 72, NOW, ADMIN, reason, null);
+        null, null, 72, NOW, ADMIN, reason, null, null);
   }
 }

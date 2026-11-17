@@ -86,7 +86,7 @@ La política es por función (`ModelFunction`) y la key del docente va por uso (
 |---|---|---|---|
 | GENERATOR | GENERATOR | la del docente que pide | Una por docente, no por curso: no hay reemplazo ni aviso al dueño. En TEACHER_KEY_ONLY cada docente necesita la suya |
 | TUTOR, MODERATOR, AUTHORING, PRACTICAL_GRADER | la propia | la del curso | — |
-| AGENT (función AGENT o TUTOR heredada) | la del TUTOR | la de AGENT del curso | Es una key aparte de la del tutor, como hoy |
+| AGENT | la propia (desde V276 y el contrato 4.95.0; antes mandaba la del TUTOR) | la de AGENT del curso | Es una key aparte de la del tutor. Sin modelo asignado, o con la fila deshabilitada, el agente queda apagado: nunca usa los modelos del TUTOR |
 | OPEN_ANSWER_GRADER sin modelo propio (sale con EVALUATOR) | OPEN_ANSWER_GRADER | la de EVALUATOR del curso | Mismo modelo calibrado |
 | EVALUATOR | EVALUATOR | la de EVALUATOR del curso | Mismo modelo calibrado |
 | EMBEDDING, desde cualquier dominio | EMBEDDING | la de EMBEDDING del curso | Se resuelve por función y curso, no por dominio. La ingesta y el reindexado usan el curso del documento |
@@ -117,6 +117,14 @@ ADR-029 queda vigente salvo en los puntos siguientes. Cada enmienda dice qué ca
 
 - Créditos comprados en Mercado.
 - Avisos fuera de in-app (correo, Telegram y similares).
+
+## Enmienda del 2026-11-13 (excepciones por curso)
+
+El alcance incorpora excepciones por curso porque el ADMIN necesita poder elegir en qué cursos rige una política de función distinta de la regla general de su organización. La regla de la organización sigue siendo el default; cada excepción reemplaza la política completa para esa función y ese curso, sin herencia campo por campo. AGENT hereda el modo efectivo de TUTOR en el curso, y TUTOR y AGENT dependen del MODERATOR efectivo de ese mismo curso.
+
+Solo el ADMIN crea, cambia y quita excepciones en esta fase. Quitar una excepción es un cambio de modo hacia la política de la organización, con motivo, vigencia y aviso según las reglas existentes; se conserva la fila inactiva. Una baja programada mantiene activa la excepción hasta su fecha efectiva (`pending_removal=true`), y un PUT que la modifique cancela esa baja (propuesto). Los conflictos de versión usan `CONFLICT` (409). La organización del curso se toma de `llm.course_organizations`; si no hay fila se usa la organización por defecto. Si no coincide con la organización del request, se responde `LLM_COURSE_COHORT_NOT_FOUND` (404); tpi-llm no consulta tpi-courses para comprobar existencia y acepta el curso cuando la regla de organización coincide. GET y DELETE responden el mismo 404 si no hay excepción activa; history conserva el historial después de la baja y responde 404 solo si no existe fila ni historial. Para una excepción MODERATOR se confirma el impacto sobre TUTOR y AGENT del curso con la misma validación del PUT organizacional. La política organizacional no modifica ni incluye en impacto o avisos a los cursos con excepción activa. La API, las validaciones, el aislamiento del curso por organización, el conteo `course_exceptions` y el historial propuesto quedan detallados en la [adenda de contrato](../../../contracts/adendas/modos-por-funcion.md#18-excepciones-por-curso). La forma propuesta para consultar historial es `/function-policies/{function}/courses/{courseId}/history`.
+
+Las mismas excepciones pueden aplicarse o quitarse en lote de 1 a 200 cursos con atomicidad, versiones por curso, motivo común e historial por curso; el cálculo de impacto admite el mismo conjunto y devuelve totales y desglose por curso.
 
 ## Consecuencias
 

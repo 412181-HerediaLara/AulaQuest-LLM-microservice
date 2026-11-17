@@ -64,13 +64,14 @@ public class FakeFunctionDefaultsSeed implements ApplicationRunner {
     this.organizationId = organizationIdParam;
   }
 
-  /** Siembra, de forma idempotente, la asignación fake de TUTOR y EVALUATOR
-   * si todavía no tienen ninguna.
+  /** Siembra, de forma idempotente, la asignación fake de TUTOR, EVALUATOR y
+   * AGENT (que desde V276 no hereda del tutor) si todavía no tienen ninguna.
    * @param args argumentos de arranque de la aplicación (no se usan). */
   @Override
   public void run(ApplicationArguments args) {
     seedIfMissing(ModelFunction.TUTOR, FakeProviderAdapter.TUTOR_MODEL_ID);
     seedIfMissing(ModelFunction.EVALUATOR, FakeProviderAdapter.EVALUATOR_MODEL_ID);
+    seedIfMissing(ModelFunction.AGENT, FakeProviderAdapter.TUTOR_MODEL_ID);
   }
 
   /** Asigna el modelo fake a la función de {@code DEV_ORGANIZATION_ID} solo si

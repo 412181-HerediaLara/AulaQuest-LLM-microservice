@@ -49,6 +49,8 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   private final UUID student = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
+  private final UUID openaiCredential = UUID.randomUUID();
+  private final UUID geminiCredential = UUID.randomUUID();
   private final UUID openaiCode = UUID.randomUUID();
   private final UUID geminiCode = UUID.randomUUID();
   private final UUID openaiTutor = UUID.randomUUID();
@@ -61,10 +63,14 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
         + " values (?,?,'openai-compatible',?,'{}'::jsonb,?,?,'sk-s...6677',?,'ACTIVE')", TestOrganization.ID,
         systemCredential, "Sistema " + systemCredential, system.value(), system.nonce(), TEACHER);
-    deployment(systemDeployment, "sys-model");
-    deployment(openaiCode, "openai-model");
-    deployment(geminiCode, "gemini-model");
-    deployment(openaiTutor, "openai-tutor-model");
+    // Desde #508 el proveedor de la key sale del despliegue que habilita el ADMIN (ByokProviderId):
+    // openai es openai-compatible con la URL fija de OpenAI y gemini, su propio adaptador.
+    credential(openaiCredential, "openai-compatible", "{\"baseUrl\":\"https://api.openai.com/v1\"}");
+    credential(geminiCredential, "gemini", "{}");
+    deployment(systemDeployment, systemCredential, "openai-compatible", "sys-model");
+    deployment(openaiCode, openaiCredential, "openai-compatible", "openai-model");
+    deployment(geminiCode, geminiCredential, "gemini", "gemini-model");
+    deployment(openaiTutor, openaiCredential, "openai-compatible", "openai-tutor-model");
     enable(openaiCode, false, true);
     enable(geminiCode, false, true);
     enable(openaiTutor, true, false);
@@ -119,6 +125,35 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
       }
     }
     assertThat(view.get("courses").get(0).get("admitted_providers")).isEmpty();
+  }
+
+  @Test
+  void strictConfiguredModeFallsBackWhenNoLevelAdmitsStudentKeys() throws Exception {
+    UUID strict = course(ONLY);
+    for (String[] setting : List.of(new String[] {"tutor", "OFF"},
+        new String[] {"code_agent", "TEACHER_KEY_ONLY"})) {
+      jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at)"
+          + " values (?,?,?,?,now()) on conflict (organization_id,function) do update set mode = excluded.mode",
+          TestOrganization.ID, setting[0], setting[1], TEACHER);
+    }
+    JsonNode view = call(strict.toString(), 200).get("courses").get(0);
+    var response = mvc.perform(get("/api/llm/assistant/student-key-mode").param("course_id", strict.toString())
+        .header("X-Principal-Type", "service").header("X-Service-Id", "practical-challenge-service")
+        .header("X-Service-Scopes", "MS,llm.assistant.step")
+        .header("X-Organization-Id", TestOrganization.ID.toString())).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+    JsonNode mode = json.readTree(response.getContentAsString());
+    for (JsonNode result : List.of(view, mode)) {
+      assertThat(result.get("practice_mode").asText()).isEqualTo("SYSTEM_ONLY");
+      assertThat(result.get("configured_practice_mode").asText()).isEqualTo(ONLY);
+      for (JsonNode level : result.get("levels")) {
+        assertThat(level.get("byok_applicable").asBoolean()).isFalse();
+      }
+    }
+    assertThat(view.get("byok_available").asBoolean()).isFalse();
+    assertThat(level(view, "SOCRATIC_TUTOR").get("unavailable_reason").asText()).isEqualTo("FUNCTION_DISABLED");
+    assertThat(mode.get("levels").get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
+    assertThat(mode.get("levels").get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
   }
 
   @Test
@@ -317,16 +352,26 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     return id;
   }
 
-  private void deployment(UUID id, String model) {
+  private void credential(UUID id, String providerKey, String configuration) {
+    var secret = crypto.encrypt("{\"apiKey\":\"sk-admin-" + providerKey + "-0011223344556677\"}");
+    jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
+        + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
+        + " values (?,?,?,?,?::jsonb,?,?,'sk-a...6677',?,'ACTIVE')", TestOrganization.ID, id, providerKey,
+        "BYOK " + providerKey + " " + id, configuration, secret.value(), secret.nonce(), TEACHER);
+  }
+
+  private void deployment(UUID id, UUID credential, String providerKey, String model) {
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,"
-        + "model_version,capabilities,evaluator_state) values (?,?,'openai-compatible','1',?,'1','{}'::jsonb,"
-        + "'CANDIDATE')", id, systemCredential, model);
+        + "model_version,capabilities,evaluator_state) values (?,?,?,'1',?,'1','{}'::jsonb,"
+        + "'CANDIDATE')", id, credential, providerKey, model);
   }
 
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
+    // El ADMIN acepta el modelo para ASISTIDO y AGENTE: Gemini no tiene retención conocida.
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,?,?,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
-        TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,?,?,?,now(),true,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
+        TEACHER, TEACHER);
   }
 
   private void pin(UUID target, String provider, String function, UUID deployment, String model) {

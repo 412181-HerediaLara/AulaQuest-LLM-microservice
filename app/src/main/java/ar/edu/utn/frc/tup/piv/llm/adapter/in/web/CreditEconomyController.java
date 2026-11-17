@@ -42,12 +42,13 @@ public class CreditEconomyController {
   }
 
   /** @param course cohort
-   * @return teacher capacity and financial version */
+   * @return teacher capacity and financial version; an organization ADMIN
+   *     reads it without enrollment */
   @RequirePermission(value = BUDGET_READ, sensitive = true,
       legacyRoles = {ADMIN_ROLE, DOCENTE_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE})
   @GetMapping("/economy")
   public CreditEconomyResponses.Course economy(@PathVariable UUID course) {
-    var access = authorization.require(course, BUDGET_READ, Membership.READ);
+    var access = authorization.require(course, BUDGET_READ, Membership.TEACHER_OR_ADMIN);
     return CreditEconomyResponses.course(queries.course(access.scope()));
   }
 
@@ -96,12 +97,13 @@ public class CreditEconomyController {
 
   /** @param course cohort
    * @param student beneficiary within the authorized course
-   * @return safe reduction limits and financial rights */
+   * @return safe reduction limits and financial rights; teacher of the
+   *     cohort or organization ADMIN */
   @RequirePermission(value = BUDGET_READ, sensitive = true,
       legacyRoles = {ADMIN_ROLE, DOCENTE_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE})
   @GetMapping("/students/{student}")
   public CreditEconomyResponses.Student student(@PathVariable UUID course, @PathVariable UUID student) {
-    var access = authorization.require(course, BUDGET_READ, Membership.READ);
+    var access = authorization.require(course, BUDGET_READ, Membership.TEACHER_OR_ADMIN);
     return CreditEconomyResponses.Student.from(queries.student(access.scope(), student));
   }
 

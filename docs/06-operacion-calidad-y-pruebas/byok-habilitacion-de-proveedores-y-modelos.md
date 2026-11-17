@@ -6,14 +6,14 @@ Regla de oro: ninguna key, ni completa ni en fragmento, va en este archivo, en l
 
 ## 1. Alcance
 
-- Gemini ya está en el catálogo (`StudentKeyCatalog`) pero **apagado por defecto**: `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS=openai` (`application.yml`, `admitted-providers`).
-- Mientras `gemini` no figure en esa lista, no se puede dar de alta ni usar una key de Gemini.
+- Los proveedores salen de los modelos que el ADMIN marca en `/admin/byok-models` (cualquier adaptador; véase la sección 7). Gemini sigue **apagado por defecto**: `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` vacío admite todos menos `gemini` (`application.yml`, `admitted-providers`).
+- Mientras `gemini` no figure explícitamente en esa lista, no se puede dar de alta ni usar una key de Gemini.
 - Este checklist completo, con evidencia, es lo que hay que tener antes de encenderlo. Un modelo nuevo para el nivel socrático requiere además la sección 4.
 
 ## 2. Requisitos
 
 - Una **key propia de quien verifica**, creada en Google AI Studio.
-- El catálogo exige prefijo `AIza` y un largo entre 20 y 256 caracteres. Cualquier otro formato (por ejemplo, uno que empiece con `AQ.`) se rechaza con 422 `STUDENT_KEY_FORMAT`; eso no es un bug, es el comportamiento esperado.
+- Para Gemini solo se valida el largo (la key de AI Studio puede empezar con `AIza` o con un formato nuevo como `AQ.`); no se rechaza por prefijo.
 - La key la carga la persona. Ningún agente la lee ni la escribe; no se pega en archivos, logs ni PRs.
 - Un entorno de prueba (local o staging) con `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS=openai,gemini`. Nunca se prueba primero en producción.
 
@@ -56,9 +56,9 @@ Sin esa evidencia guardada, el modelo **no se marca**.
 
 ## 5. Cómo se enciende y se revierte
 
-- **Encender:** definir `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS=openai,gemini` en el entorno y reiniciar el servicio.
+- **Encender:** definir `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS=openai,gemini` (con valores es una lista permitida: sumá los demás proveedores que sigan ofreciéndose) y reiniciar el servicio.
 - **Quién aprueba:** el dueño del servicio (Tech Lead de `llm-service`) con los checklists de las secciones 3 y 4 completos y la evidencia enlazada. Quien verifica no aprueba su propia habilitación.
-- **Revertir:** quitar `gemini` de la lista (volver a `openai`) y reiniciar. Las keys de Gemini ya guardadas quedan **sin uso** (no se borran ni se exponen); al volver a encender se pueden reutilizar.
+- **Revertir:** quitar `gemini` de la lista (o volver a vaciarla) y reiniciar. Las keys de Gemini ya guardadas quedan **sin uso** (no se borran ni se exponen; el alumno las ve con `offered=false` y puede borrarlas); al volver a encender se pueden reutilizar.
 
 ## 6. AC-L5 — `store:false` con una key real de OpenAI
 
@@ -73,3 +73,18 @@ Mismo formato, con una key propia de OpenAI de quien verifica (cargada por la pe
 | ☐ | `ai_call_log` | `credential_scope=STUDENT`, `routing_reason=STUDENT` | | | |
 
 Cualquier captura debe tapar la cabecera `Authorization` y cualquier fragmento de la key antes de guardarse.
+
+## 7. Habilitar un proveedor nuevo (cualquier adaptador)
+
+El proveedor del alumno sale de un modelo de chat que el ADMIN habilita; no hay código que tocar. Para ofrecer, por ejemplo, Groq, DeepSeek, OpenRouter o Mistral (`openai-compatible`) o Anthropic:
+
+| ✔ | Paso | Notas |
+|---|---|---|
+| ☐ | Cargar la credencial del sistema (global o del curso) con la **URL pública https** del servicio y registrar el modelo de chat | Una URL http, un nombre interno o una IP privada no se ofrece. |
+| ☐ | Anotar el identificador del proveedor: `openai`, `gemini`, `anthropic` o el host con guiones (`api.groq.com` es `api-groq-com`) | Es el `{provider}` de `/me/assistant-key/{provider}` y el valor de `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS`. |
+| ☐ | `PUT /admin/byok-models`: marcar el modelo para `tutor` y/o `code_agent` | |
+| ☐ | Declarar `retention_class` según lo que dice el proveedor (si no se sabe, `UNKNOWN`) | Por defecto solo `api.openai.com` es `FORCED_NO_STORE`. |
+| ☐ | Si el modelo es `UNKNOWN`/`OWNER_VISIBLE_POSSIBLE` y se lo quiere en ASISTIDO y AGENTE, aceptarlo (`accepted_for_assisted_levels=true`) | Queda registrado quién y cuándo. Sin aceptación solo atiende al tutor socrático. |
+| ☐ | Si el host no publica `GET /models`, `probe_mode=CHAT_1_TOKEN` | La prueba de la key gasta un token con ese modelo. |
+| ☐ | Si `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` tiene valores, sumar el identificador | Vacío admite todos menos Gemini. |
+| ☐ | Probar con una key propia de quien verifica: alta, prueba de conexión y un turno en cada nivel que corresponda | La key no va en logs ni capturas. |

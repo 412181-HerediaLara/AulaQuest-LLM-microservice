@@ -87,6 +87,51 @@ class LangChain4jModelAdapterTest {
                 && TIMEOUT.equals(request.effectiveTimeout())));
   }
 
+  private static Credential credential(UUID id, Map<String, String> configuration) {
+    return new Credential(new CredentialIdentity(id, "openai-compatible", "API"),
+        new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
+        new CredentialStatus(configuration, "ACTIVE", Instant.now()));
+  }
+
+  // Devuelve la credencial con la que el adaptador llamó al gateway.
+  private static Credential credentialSentWhenAStudentKeyIsUsed(Map<String, String> ownerConfiguration) {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    UUID ownerCredentialId = UUID.randomUUID();
+    UUID studentCredentialId = UUID.randomUUID();
+    when(deployments.runtimeDeployment(deploymentId))
+        .thenReturn(Optional.of(deployment(deploymentId, ownerCredentialId, "ACTIVE")));
+    when(deployments.get(ownerCredentialId)).thenReturn(Optional.of(credential(ownerCredentialId, ownerConfiguration)));
+    when(deployments.get(studentCredentialId)).thenReturn(Optional.of(
+        credential(studentCredentialId, Map.of("baseUrl", "https://opencode.ai/inference/go/openai/v1"))));
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
+        .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
+    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+
+    adapter.invoke(invocation(deploymentId).withCredential(studentCredentialId));
+
+    var sent = ArgumentCaptor.forClass(Credential.class);
+    verify(gateway).invoke(eq(deploymentId), sent.capture(), any(ProviderInvocation.class));
+    return sent.getValue();
+  }
+
+  @Test
+  void aStudentKeyIsSentWithTheSessionHeaderTheAdminDeclaredOnTheDeployment() {
+    Credential sent = credentialSentWhenAStudentKeyIsUsed(
+        Map.of("baseUrl", "https://opencode.ai/inference/go/openai/v1", "sessionHeader", "x-opencode-session"));
+
+    assertThat(sent.configuration()).containsEntry("sessionHeader", "x-opencode-session")
+        .containsEntry("baseUrl", "https://opencode.ai/inference/go/openai/v1").hasSize(2);
+  }
+
+  @Test
+  void aStudentKeyKeepsItsConfigurationWhenTheDeploymentDeclaresNoSessionHeader() {
+    Credential sent = credentialSentWhenAStudentKeyIsUsed(Map.of("baseUrl", "https://api.groq.com/openai/v1"));
+
+    assertThat(sent.configuration()).containsOnlyKeys("baseUrl");
+  }
+
   @Test
   void invokeRequiresTheDeploymentToBeAvailable() {
     var deployments = mock(ProviderCredentialRepository.class);

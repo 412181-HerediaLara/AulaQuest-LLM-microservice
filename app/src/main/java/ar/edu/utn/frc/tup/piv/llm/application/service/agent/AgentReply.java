@@ -24,6 +24,11 @@ final class AgentReply {
       "(Esto no está en el material del curso: es conocimiento general, así que confirmalo con tu"
           + " docente.)";
 
+  /** Aviso del cuaderno del alumno: ahí un tema del curso que las fuentes no
+   * cubren no se responde con conocimiento general, solo se avisa. */
+  static final String NOT_IN_SOURCES_NOTICE =
+      "(Esto no sale de las fuentes que elegiste: probá con otra fuente que lo cubra.)";
+
   /** Cualquiera de las etiquetas, en cualquier lugar del texto. */
   private static final Pattern TAG = Pattern.compile(
       "\\[\\s*(MATERIAL|TEMA_DEL_CURSO|CHARLA|FUERA_DEL_CURSO)\\s*]", Pattern.CASE_INSENSITIVE);
@@ -91,14 +96,34 @@ final class AgentReply {
    * @param maxChars largo máximo de lo que se publica
    * @return cuánto puede ocupar la respuesta para que el aviso también entre */
   static int bodyBudget(Kind kind, int maxChars) {
-    return kind == Kind.COURSE_TOPIC ? maxChars - OUTSIDE_MATERIAL_NOTICE.length() - 1 : maxChars;
+    return bodyBudget(kind, maxChars, false);
+  }
+
+  /** @param kind de dónde sale la respuesta
+   * @param maxChars largo máximo de lo que se publica
+   * @param notebook si es el cuaderno del alumno, con su propio aviso
+   * @return cuánto puede ocupar la respuesta para que el aviso también entre */
+  static int bodyBudget(Kind kind, int maxChars, boolean notebook) {
+    return kind == Kind.COURSE_TOPIC ? maxChars - notice(notebook).length() - 1 : maxChars;
   }
 
   /** @param kind de dónde sale la respuesta
    * @param body la respuesta, ya acotada a {@link #bodyBudget(Kind, int)}
    * @return lo que se publica: con el aviso si es un tema del curso */
   static String publishable(Kind kind, String body) {
-    return kind == Kind.COURSE_TOPIC ? body + " " + OUTSIDE_MATERIAL_NOTICE : body;
+    return publishable(kind, body, false);
+  }
+
+  /** @param kind de dónde sale la respuesta
+   * @param body la respuesta, ya acotada a {@link #bodyBudget(Kind, int, boolean)}
+   * @param notebook si es el cuaderno del alumno, con su propio aviso
+   * @return lo que se publica: con el aviso si es un tema del curso */
+  static String publishable(Kind kind, String body, boolean notebook) {
+    return kind == Kind.COURSE_TOPIC ? body + " " + notice(notebook) : body;
+  }
+
+  private static String notice(boolean notebook) {
+    return notebook ? NOT_IN_SOURCES_NOTICE : OUTSIDE_MATERIAL_NOTICE;
   }
 
   private static Kind kindOf(String tag) {

@@ -42,6 +42,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
+  private UUID catalogOpenAi;
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
@@ -70,6 +71,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
     systemChain();
+    catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
     studentKey("ACTIVE", null);
     policy("STUDENT_THEN_SYSTEM");
     chat(SYSTEM_SECRET, 200, "Pensá en recorrer la lista y acumular.");
@@ -78,6 +80,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
 
   @AfterEach
   void cleanUp() {
+    ByokCatalogSeed.withdraw(jdbc, catalogOpenAi);
     ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).detachAppender(logs);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
@@ -144,7 +147,9 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
         + "deployment_id,position) values (?,?,'openai','pinned-model',?,0)", TestOrganization.ID, course,
         pinnedDeployment);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,false,true,?,now())", TestOrganization.ID, pinnedDeployment, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,false,true,?,now(),true,?,now())", TestOrganization.ID, pinnedDeployment, TEACHER,
+        TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {

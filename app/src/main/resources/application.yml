@@ -68,11 +68,17 @@ management:
       show-details: never
 llm:
   # BYOK del asistente: el alumno usa su propia API key en la práctica si el curso lo habilita.
-  # Solo se admiten openai y gemini (Anthropic queda fuera aunque se configure); el consentimiento
-  # vigente se versiona y la key que falla por cuota espera el enfriamiento antes de reintentarse.
+  # El proveedor sale de los modelos que el ADMIN habilita en /admin/byok-models (cualquier adaptador;
+  # la URL es siempre la del despliegue del ADMIN). admitted-providers vacío admite todos menos gemini
+  # (apagado hasta listarlo: no se confirmó su política de retención); con valores es una lista permitida
+  # de identificadores (openai, gemini, anthropic, api-groq-com...). allowed-hosts vacío no suma
+  # restricción; con valores limita además los hosts de salida. allow-insecure-http solo para
+  # desarrollo y tests: admite http y destinos internos. El consentimiento vigente se versiona y la key
+  # que falla por cuota espera el enfriamiento antes de reintentarse.
   student-keys:
-    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}
-    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com}
+    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:}
+    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:}
+    allow-insecure-http: ${LLM_STUDENT_KEYS_ALLOW_INSECURE_HTTP:false}
     suspend-after-failures: ${LLM_STUDENT_KEYS_SUSPEND_AFTER_FAILURES:5}
     limits:
       connection-tests-per-hour: ${LLM_STUDENT_KEYS_CONNECTION_TESTS_PER_HOUR:10}
@@ -172,6 +178,10 @@ llm:
       allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:market-service}
       purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:llm.credit-purchase.manage}
       pool-authority: ${LLM_CREDITS_MARKET_POOL_AUTHORITY:llm.credit-pool.manage}
+      # Replenishment relayed by Mercado commits cohort capacity: its own authority, separate
+      # from pool-authority. Empty by default (every call 403) until the scope is agreed with
+      # Mercado and published in tpi-system-compose; the candidate name is llm.credit-pool.replenish.
+      replenish-authority: ${LLM_CREDITS_MARKET_REPLENISH_AUTHORITY:}
       # Monetary verifier: reads the coin hold from Accounting with llm-service's own token.
       # llm-service needs accounting.account.read in tpi-system-compose; without it every
       # verification is 503 payment_unverifiable (fail closed).
@@ -587,7 +597,14 @@ llm:
     chat:
       enabled: ${LLM_AGENT_CHAT_ENABLED:true}
       invocation-timeout-ms: ${LLM_AGENT_CHAT_INVOCATION_TIMEOUT_MS:20000}
-      daily-quota: ${LLM_AGENT_CHAT_DAILY_QUOTA:30}
+      daily-quota: ${LLM_AGENT_CHAT_DAILY_QUOTA:40}
+    # Cuaderno del alumno (docs/03-capacidades-de-ia/rag-e-ingesta/18-sdd-cuaderno-del-alumno.md):
+    # el mismo agente del chat, solo con las fuentes que el alumno elige y con tono pedagógico.
+    # Apagado hasta que el frontend lo ofrezca. Comparte la cuota diaria del chat.
+    notebook:
+      enabled: ${LLM_NOTEBOOK_ENABLED:false}
+      max-own-sources: ${LLM_NOTEBOOK_MAX_OWN_SOURCES:10}
+      max-file-bytes: ${LLM_NOTEBOOK_MAX_FILE_BYTES:20971520}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:

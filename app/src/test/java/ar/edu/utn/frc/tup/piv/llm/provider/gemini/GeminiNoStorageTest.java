@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.gemini;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.FakeByokModels;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.provider.ProviderRequestBodies;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -165,16 +166,17 @@ class GeminiNoStorageTest {
 
   @Test
   void geminiIsNotAnAdmittedProviderByDefault() throws Exception {
-    Value declared = StudentKeyCatalog.class.getConstructor(String.class, String.class).getParameters()[0]
-        .getAnnotation(Value.class);
+    Value declared = StudentKeyCatalog.class.getConstructors()[0].getParameters()[0].getAnnotation(Value.class);
     String defaults = declared.value().replaceAll("^.*:(?<default>[^:}]*)}$", "${default}");
+    var org = java.util.UUID.randomUUID();
+    var models = FakeByokModels.openAiAndGemini();
 
-    var catalog = new StudentKeyCatalog(defaults, "byok-v1");
+    var catalog = new StudentKeyCatalog(defaults, "byok-v1", models, false);
 
-    assertThat(defaults).isEqualTo("openai");
-    assertThat(catalog.admitted()).extracting(provider -> provider.id()).containsExactly("openai");
-    assertThat(catalog.find("gemini")).isEmpty();
-    assertThat(new StudentKeyCatalog("openai,gemini", "byok-v1").find("gemini")).isPresent();
+    assertThat(defaults).isEmpty();
+    assertThat(catalog.admitted(org)).extracting(provider -> provider.id()).containsExactly("openai");
+    assertThat(catalog.find(org, "gemini")).isEmpty();
+    assertThat(new StudentKeyCatalog("openai,gemini", "byok-v1", models, false).find(org, "gemini")).isPresent();
   }
 
   @Test
@@ -183,7 +185,7 @@ class GeminiNoStorageTest {
       assertThat(resource).isNotNull();
       String yaml = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
 
-      assertThat(yaml).contains("admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}");
+      assertThat(yaml).contains("admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:}");
     }
   }
 }

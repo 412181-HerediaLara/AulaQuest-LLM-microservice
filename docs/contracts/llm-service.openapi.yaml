@@ -1,10 +1,75 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.82.0
+  version: 4.96.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.96.0 (aditivo)
+
+    La key personal del docente admite `code_agent`: activación por curso, política y respaldo como el Tutor.
+
+    ## Cambios de la 4.95.0 (CAMBIA)
+
+    El Agente del curso (`@agente`, función `AGENT`) deja de heredar del Tutor y pasa a ser una función más, como `CODE_AGENT`: política y modelo propios.
+
+    - **Política propia.** `PUT /function-policies/agent`, `GET /function-policies/agent/impact` y las excepciones por curso de `agent` (`/function-policies/agent/courses/**`, de a una y masivas, con su impacto) aceptan modo propio (`ORGANIZATION`, `TEACHER_KEY_ONLY` u `OFF`). Antes respondían 422 `LLM_FUNCTION_POLICY_INVALID`, porque el modo, el respaldo, el tope, la espera, el cambio programado y las excepciones del agente eran siempre los del Tutor. `mode` pasa a ser obligatorio también en `agent` y `FunctionPolicy.mode` ya no viaja nulo. Cambiar o apagar el Tutor ya no cambia ni apaga al Agente, ni al revés. Se mantiene que Tutor y Agente se bloquean si el clasificador (`MODERATOR`) no puede servir. `GET`/`PUT /admin/function-modes` no cambia: sigue con `tutor`, `code_agent` y `moderator`.
+    - **Chat 1 a 1.** La pregunta respeta la política de `AGENT` y usa la key del docente activada para esa función cuando corresponde. Los cortes `LLM_FUNCTION_OFF`, `LLM_FUNCTION_REQUIRES_TEACHER_KEY` y `LLM_FUNCTION_DEPENDENCY_UNAVAILABLE` responden 409 antes de consumir cuota o créditos; el chat cotiza con el modelo de `AGENT` y conserva la idempotencia del turno.
+    - **Sin modelo, apagado.** `AGENT` sin modelo asignado (ni en el curso ni global) o con la fila deshabilitada queda apagado y nunca usa los modelos del Tutor (antes usaba el del Tutor). El chat 1 a 1 y las menciones responden por el camino que ya existía cuando el modelo no puede atender: 503 `SERVICE_UNAVAILABLE` con `error = provider_unavailable`. No hay códigos de error nuevos.
+    - **`DELETE /model-assignments/agent`** deja al agente sin modelo global (apagado en los cursos que no lo personalizan) en lugar de volver a heredar: responde `model_deployment_id: null`.
+    - **`inherited_from`** se conserva por compatibilidad en `/model-assignments/{function}` y en las asignaciones por curso, pero viaja siempre `null`. `GET /model-assignments/agent` y `GET /courses/{courseId}/model-assignments` ya no muestran el modelo del Tutor para un `AGENT` sin fila propia: responden 200 (nunca 404 ni 409) con el modelo en `null` (`model_deployment_id: null` e `inherited_from: null`; en la vista por curso, `source: GLOBAL`, `principal_model_deployment_id: null` y sin `inherited_from`), que es como se ve el agente apagado. `GET /courses/{courseId}/ai-functions` muestra para `AGENT` su estado, su modo y su respaldo propios.
+    - **Impacto y avisos.** El impacto y los avisos de la política del Tutor ya no cuentan las activaciones de key personal de `agent`: las cuenta la política de `AGENT`.
+    - **Migración V276** (solo agrega). Para que el despliegue no cambie lo que ya funciona, copia al agente la política del Tutor (la de la organización y las excepciones activas por curso) y, donde el agente heredaba, el modelo principal del Tutor (global y por curso; el agente no admite respaldos). Donde el agente ya tenía modelo propio y no había políticas, no cambia nada. Una organización que se cree después arranca con el agente apagado hasta que un ADMIN le asigne modelo. Sin cambios de eventos.
+    ## Cambios de la 4.94.0 (aditivo)
+
+    Reposición de cupos de Mercado B8 (`credit-economy.openapi.json` 0.9.0, solo con `llm.credits.market.enabled=true`). `POST /v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments` (docente con `llm.budget.write` y membresía con escritura, `Idempotency-Key`) agrega `additional_packages` paquetes al MISMO cupo de la MISMA oferta, con el paquete inmutable del cupo y `expected_version`: compromete exactamente `additional_packages × package_credits` Créditos libres y usables de la cohorte MANAGED y sube la versión del cupo en uno; no crea cupo ni oferta, no reabre `CLOSING`/`CLOSED` y no toca órdenes previas. Nuevas lecturas docentes `GET /v2/credits/courses/{course}/market/pools?limit=&offset=` y `GET …/market/pools/{capacity_pool_id}` (`llm.budget.read`, docente activo o ADMIN de la organización), con las mismas posiciones que la lectura M2M. Errores con `code` estable del catálogo B8: `capacity_pool_not_found`, `context_not_found`, `capacity_pool_closed`, `capacity_pool_version_conflict`, `offer_mismatch`, `package_not_configured`, `package_mismatch`, `idempotency_conflict`, `insufficient_cohort_capacity` y `cohort_capacity_restricted`. El canal candidato M2M suma `POST /internal/v1/credit-market/pools/{capacity_pool_id}/replenishments` para que Mercado reenvíe la decisión del docente (fuera de este contrato, ver `equipos/mercado-b8-creditos-ia-contrato-candidato.md`). Ningún campo existente cambia. Sin migración.
+
+    ## Cambios de la 4.93.0 (aditivo)
+
+    Nuevo `GET /courses/{course_cohort_id}/ai-budget/exposures?limit=` (1–200, default 50), con la misma autoridad que la resolución: ADMIN humano (`llm.budget-admin.write`) de la organización afirmada por el Gateway. Lista las operaciones `PROVIDER_COST` que quedaron `EXPOSED` en la cohorte, las más antiguas primero, con `total` y por cada una `operation_id`, `expected_generation` (el valor que pide `POST …/exposures/{operation_id}/resolutions`), `student_id`, `function`, `held_usd`/`held_credits` (lo que liberaría la resolución), `attempts`, `created_at`, `lease_expires_at`, `request_id` de origen, `resolvable` y `blocked_by` (`IN_FLIGHT`, `USAGE_KNOWN` o `NOT_EXPOSED`, los mismos motivos que los 409 de la resolución). Otra organización recibe una lista vacía; sin organización afirmada, 404. Reemplaza la consulta SQL manual para operar la resolución de la 4.72.0. Lectura sin locks: no bloquea despachos.
+
+    Seguridad económica (sin cambio de esquema): una cohorte con economía `MANAGED` que deja de estar en la lista ENFORCE (`llm.gateway.economy.individual.activation.cohorts`) ya no despacha Tutor, RAG ni asistente sin reserva: responde 503 `error=ai_pricing_unavailable` hasta restituir la configuración. Si el modo no se puede leer y el proceso todavía no vio la cohorte en MANAGED, rige V1 (métrica `llm.gateway.economy.mode.unreadable`). En MANAGED, el chat RAG, el chat del agente y las menciones de un alumno pasan por la admisión aunque su recorrido no esté en `llm.gateway.economy.multidomain.flows`: se cobran en Créditos o responden 503, nunca se despachan sin débito. Las cohortes TRACKING o sin checkpoint conservan el comportamiento V1, incluida esa lista. El checkpoint de `credit-economy.openapi.json` 0.8.0 responde 409 `credit_checkpoint_conflict` / `credit_checkpoint_organization_unverified` en lugar de 500; cualquier otra violación de integridad sigue siendo 500. Sin migración.
+
+    ## Cambios de la 4.92.0 (autorización, sin cambio de esquema)
+
+    `GET /v2/credits/courses/{course}/economy` y `GET /v2/credits/courses/{course}/students/{student}` (`credit-economy.openapi.json` 0.7.0) aceptan, además del docente activo de la cohorte, al ADMIN institucional de la organización dueña aunque no tenga membresía en Cursos. Siguen exigidos identidad humana, organización del Gateway, ownership de la cohorte y `llm.budget.read` efectivo y fresco; otro tenant responde 404 y un no docente sin rol ADMIN, 403. Antes el ADMIN sin membresía recibía 403 y no tenía ninguna lectura V2 de la economía de la cohorte. Respuestas, rutas, flags (`llm.credits.http-enabled`) y el resto de los permisos no cambian. Sin migración.
+
+    ## Cambios de la 4.91.0 (aditivo)
+
+    `POST /v2/credits/courses/{course}/funding/requests` (`credit-economy.openapi.json` 0.6.0) distingue en el `code` del 409 por qué se rechazó una solicitud de aporte docente: `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o su revisión cambió durante el procesamiento de la solicitud), `credit_funding_limits_required` (falta el límite explícito de la cohorte o del grupo de respaldo) y `credit_funding_limit_exhausted` (el monto no entra en el límite restante). Antes los tres llegaban como `credit_state_conflict`, que sigue para los demás conflictos. El status, el 404 de clave ajena o inexistente, las rutas y los permisos no cambian. Sin migración.
+
+    ## Cambios de la 4.90.0 (aditivo)
+
+    La posición de Créditos del alumno (`GET /v2/credits/courses/{course}/me` y `GET /v2/credits/courses/{course}/students/{student}`, esquema `Student` de `credit-economy.openapi.json` 0.5.0) suma `mode` (`TRACKING` | `MANAGED`), siempre presente. Se lee en el mismo snapshot que el saldo, así que el modo y los montos describen el mismo instante. Le permite al frontend del alumno elegir entre la vista V1 (TRACKING) y la de saldo gastable `usable` frente a contable `available` (MANAGED) sin consultar `/economy`, que exige permisos docentes. Las rutas, los permisos y el resto de los campos no cambian; las rutas siguen apagadas por defecto (`llm.credits.http-enabled`). Sin migración.
+
+    ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
+
+    Aditiva. El alumno escribe notas en un editor del cuaderno y las usa como fuente propia. Nuevas rutas bajo `/courses/{courseId}/agent/notebook/sources/notes`: `POST` (título, contenido y formato `txt`, `md` o `html`) responde 202 con la fuente en cola; `GET /notes/{sourceId}` devuelve el texto tal como se escribió, para reabrirla; `PUT /notes/{sourceId}` la corrige: si cambian el texto o el formato descarta lo leído y responde 202 con la nota de nuevo en cola, y si solo cambia el título la renombra y responde 200. Una nota es una fuente propia más: cuenta para `limits.max_own_sources`, aparece en `GET /sources` con `kind: note` y se etiqueta, renombra, reintenta y borra por las rutas de siempre (`DELETE /sources/{sourceId}` borra también su texto). A diferencia de un archivo, su texto se conserva hasta que se borra la nota o se archiva la cohorte. `GET /` suma `limits.max_note_chars`. Sin códigos nuevos: 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` (formato desconocido, menos de 100 caracteres, o una edición que deja el mismo texto que otra fuente del alumno), 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` (más de `limits.max_note_chars`), 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (ajena, inexistente o que no es una nota). Migración V273.
+
+    ## Cambios de la 4.88.0 (cuaderno del alumno, F5: varias conversaciones)
+
+    Aditiva. El alumno puede tener varias conversaciones en el cuaderno de un curso, para que el tema de una no contamine a otra (el modelo lee solo los últimos mensajes de la conversación). Nuevas rutas bajo `/courses/{courseId}/agent/notebook`: `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{conversationId}` y `GET /messages` (historial, con `conversation_id` opcional). `POST /messages` acepta `conversation_id` opcional. Sin `conversation_id` se usa la conversación por defecto, que es implícita: contiene todos los mensajes anteriores y los de la burbuja, y no figura en el listado. Borrar una conversación borra sus mensajes. Una conversación ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (código compartido con las fuentes). Migración V272. También se documentan en `AgentChatQuestion` los campos `own_source_ids` (desde 4.87.0) y `conversation_id`, que la burbuja ignora.
+
+    ## Cambios de la 4.87.0 (cuaderno del alumno, F3: recuperación combinada, citas y etiquetas)
+
+    Aditiva. El alumno puede preguntar sobre sus fuentes propias además de las del curso (`own_source_ids` en `POST .../agent/notebook/messages`), y las citas indican su procedencia con `origin` (`course` | `own`). Gestión de etiquetas para ordenar las fuentes propias bajo `/courses/{courseId}/agent/notebook/labels` (`GET`, `POST`, `PATCH`, `DELETE`) y asignación vía `PATCH /courses/{courseId}/agent/notebook/sources/{sourceId}` con `label_ids`. Las citas de mensajes previos sobre fuentes propias permanecen visibles en el historial.
+
+    ## Cambios de la 4.86.0 (cuaderno del alumno, F2: fuentes propias)
+
+    Aditiva. El alumno suma su propio material al cuaderno de un curso, del mismo tipo que el del curso (archivos con texto, páginas web y videos de YouTube), y es privado de él: no lo ven el docente ni otros alumnos, ni lo usan el tutor, el generador, el corrector ni las menciones. Nuevas rutas bajo `/courses/{courseId}/agent/notebook/sources`: `POST /files` (multipart, hasta `limits.max_file_bytes`) y `POST /links` responden 202 con la fuente en cola; el worker la lee aparte y su `state` (`queued`, `running`, `ready`, `failed`) se consulta en `GET /sources` o `GET /sources/{sourceId}`. Si falla, `failure.message` dice qué pasó en lenguaje natural y `failure.retryable` si `POST /sources/{sourceId}/retry` puede servir. `PATCH` renombra y `DELETE` borra la fuente con todo lo leído de ella. Sumar el mismo contenido (o la misma dirección) dos veces devuelve la fuente que ya está, así que repetir un pedido es seguro. Hasta `limits.max_own_sources` por alumno y curso. Leerlas es gratis para el alumno: usa el modelo de embeddings de la cohorte y no gasta créditos ni preguntas. Al archivarse la cohorte se borran las fuentes propias de todos sus alumnos. `GET /sources` ahora lista las fuentes propias (`origin: own`) después de las del curso, y `accepted_types` solo trae formatos con texto. Errores nuevos: 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`, 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (también para la fuente de otro alumno), 409 `LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE`, 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` y 413 `LLM_NOTEBOOK_FILE_TOO_LARGE`. Migración V271 (tablas nuevas). Preguntar sobre las fuentes propias, con sus citas, llega en la siguiente versión.
+
+    ## Cambios de la 4.85.0 (cuaderno del alumno, F1)
+
+    Aditiva. El cuaderno es el chat 1 a 1 del agente del curso, mirado como un cuaderno de estudio: el alumno elige sobre qué fuentes charla y el agente responde con tono pedagógico y estricto con ellas. Nuevas rutas bajo `/courses/{courseId}/agent/notebook`, solo para el alumno activo del curso, con los mismos permisos que el chat (`llm.conversation.read` / `llm.conversation.write`): `GET` (si responde, preguntas que le quedan, cupo diario y límites), `GET /sources` (las fuentes del curso por unidad, con `origin: course`; `labels` queda vacío hasta que existan las fuentes propias) y `POST /messages` (pregunta con `text` y `document_ids`, igual que el chat, pero con el modo cuaderno). Comparte con el chat el historial (`GET /agent/chat`), la cuota diaria y el cobro de créditos, y responde 409 `LLM_AGENT_CHAT_UNAVAILABLE` en el curso sin IA, con el agente apagado o con el cuaderno apagado (`llm.agent.notebook.enabled`, apagado por defecto). En modo cuaderno un tema del curso que las fuentes elegidas no cubren no se responde con conocimiento general: se avisa. La cuota diaria del chat sube de 30 a 40 (`llm.agent.chat.daily-quota`). Sin cambios de eventos ni migraciones. Las fuentes propias del alumno, las etiquetas y `own_source_ids` llegan en versiones siguientes.
+
+    ## Cambios de la 4.84.0 (aditivo, salvo lo marcado)
+
+    BYOK con cualquier proveedor. El proveedor de la key del alumno sale de los modelos de chat que el ADMIN habilitó (`PUT /admin/byok-models`), de cualquier adaptador (`openai-compatible` con su host, `gemini`, `anthropic`), y la URL es siempre la del despliegue del ADMIN. El identificador `{provider}` de `/me/assistant-key/{provider}` deja de ser el enum `openai|gemini` y pasa a ser un identificador estable apto para URL (`^[a-z0-9-]{1,32}$`): `openai`, `gemini`, `anthropic` o el host del servicio compatible con los puntos pasados a guion (`api-groq-com`, `openrouter-ai`); las keys ya guardadas (`openai`, `gemini`) siguen válidas. `llm.student-keys.admitted-providers` vacío admite todos menos `gemini`. `GET /admin/byok-models` y su `PUT` suman `provider_label`, `host`, `retention_class` (`FORCED_NO_STORE`, `NOT_VISIBLE_TO_OWNER`, `OWNER_VISIBLE_POSSIBLE`, `UNKNOWN`; por defecto `FORCED_NO_STORE` solo en `api.openai.com`), `accepted_for_assisted_levels` con `accepted_by` y `accepted_at`, y `probe_mode` (`MODELS` o `CHAT_1_TOKEN`); un modelo `UNKNOWN` u `OWNER_VISIBLE_POSSIBLE` solo atiende al tutor socrático salvo que el ADMIN lo acepte para ASISTIDO y AGENTE (`skipped_keys[].reason = retention_not_allowed`; con `STUDENT_ONLY` el 424 responde `reason = STUDENT_KEY_RETENTION_NOT_ALLOWED`). El campo `store:false` solo se envía a `api.openai.com`. `GET /me/assistant-key` suma `provider_label`, `retention_class` y `key_prefix` a `admitted_providers` y devuelve todas las keys del alumno con `provider_label` y `offered`. Los niveles y la política suman `byok_applicable` (falso con la función apagada, sin moderador o en `TEACHER_KEY_ONLY`); `GET /me/assistant-key/courses` suma `byok_available` y `configured_practice_mode` y `practice_mode` pasa a ser el modo que rige (CAMBIA: `SYSTEM_ONLY` si ningún nivel admite la key del alumno); `GET /assistant/student-key-mode` devuelve ese mismo modo efectivo, `configured_practice_mode` y `levels`. Solo una falla del proveedor cuenta contra la key del alumno. Los 409 de la compuerta de función traen un `detail` explicativo y `params.function` / `params.mode`. Migración V270.
+
+    ## Cambios de la 4.83.0 (aditivo)
+
+    Las políticas por función aceptan excepciones completas por curso bajo `/function-policies/{function}/courses`; el GET organizacional suma `course_exceptions`. Se agregan operaciones masivas atómicas de excepciones de curso y consulta de impacto por lote.
 
     ## Cambios de la 4.82.0 (merge de develop en modos por función)
 
@@ -917,6 +982,10 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1orders~1{order}~1withdrawal'
   /v2/credits/courses/{course}/market/pools:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
+  /v2/credits/courses/{course}/market/pools/{capacity_pool_id}:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools~1{capacity_pool_id}'
+  /v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools~1{capacity_pool_id}~1replenishments'
   /v2/credits/courses/{course}/me:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
   /v2/credits/courses/{course}/me/history:
@@ -1804,7 +1873,7 @@ paths:
       description: 'Only a human teacher, with a chat model of one of their own active keys that is recommended for the function (any chat model where none is recommended; evaluator: only the same model as the active evaluator of the course). moderator, authoring, practical_grader, open_answer_grader, agent and evaluator work like the tutor: one per course, the last activation replaces the previous one, needs write permission in the course, and if the key fails without generating, or is suspended, the call goes on with the platform key (evaluator: with the same model on the platform credential; a timeout, which may have generated, is reported as an unknown outcome and never repeated with the platform key). The student cap applies to the calls that carry the student: tutor (with the classifier), @agente and evaluator; not to authoring or the correctors, whose contracts do not carry student_id. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
       operationId: activateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding, code_agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
       responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Another teacher already has this function active in the course and replace is not true (LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED, with params.ownerUserId)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Missing or old accept_terms_version (LLM_PERSONAL_KEY_TERMS_REQUIRED, with params.requiredVersion), an invalid student cap, another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
@@ -1812,7 +1881,7 @@ paths:
       description: 'Human teacher only. Logical deactivation: the activation is kept with who, when and why. generator: removes the caller''s own activation (each teacher only theirs). Any other function (one per course): only its owner or the GESTOR of the course; another teacher gets 403 LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN. The ADMIN uses POST /admin/courses/{courseId}/personal-keys/{function}/deactivate.'
       operationId: deactivateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding, code_agent]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}/probe:
     post:
@@ -1820,7 +1889,7 @@ paths:
       description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model (with a decision model such as Jev, a fixed test decision). If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
       operationId: probeCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding, code_agent]}}]
       responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}/student-cap:
     patch:
@@ -1828,7 +1897,7 @@ paths:
       description: 'Only the owner of the activation (another teacher gets 403 FORBIDDEN). A null student_cap_usd removes the cap, and the historical rule (student_ai_allocation) applies again. The period is required with a cap. Not for generator or authoring.'
       operationId: updateCoursePersonalKeyStudentCap
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding, code_agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyStudentCapInput'}}}}
       responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /personal-keys/terms:
@@ -1844,7 +1913,7 @@ paths:
       description: 'Permission llm.catalog.write, only the ADMIN of the organization of the course (the ADMIN has no llm.personal-key.write). Logical deactivation with the reason: the activation is kept and its DEACTIVATED event is written. generator is one per teacher, so owner_user_id is required there. 422 LLM_DEPLOYMENT_NOT_FOUND when the function has no active activation in the course.'
       operationId: adminDeactivateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding, code_agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivationInput'}}}}
       responses: {'200': {description: The deactivation, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/agent:
@@ -1896,6 +1965,176 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The sources the student can pick, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook:
+    get:
+      summary: 'Notebook of the student in the course: availability, questions left and limits'
+      description: 'Only the active student of the course, for themselves. available is false when the course has no AI, the agent is off or the notebook is off (llm.agent.notebook.enabled); the other routes then answer 409 LLM_AGENT_CHAT_UNAVAILABLE. remaining_questions and daily_quota are the ones of the 1:1 chat: the notebook shares its quota.'
+      operationId: getNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources:
+    get:
+      summary: 'Sources the student can pick in the notebook'
+      description: 'Only the active student of the course, for themselves. The course sources are the named documents of the material the student has available to see, by unit in course order and then by name, with origin course and state ready. Own sources of the student (origin own, with their state) come after the course ones; labels stays empty until labels exist. 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: listNotebookSources
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The sources and labels of the notebook, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages:
+    get:
+      summary: 'History of a conversation of the notebook'
+      description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the default conversation (the same as GET .../agent/chat). A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
+      operationId: listNotebookMessages
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Ask the course agent from the notebook'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: askNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/files:
+    post:
+      summary: 'Add a file as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: addNotebookFile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}}}}
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/links:
+    post:
+      summary: 'Add a web page or a YouTube video as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. The address must be public http(s). A YouTube address reads the transcript of the video. Same answers and limits as the file route, and the same address twice returns the source already there.'
+      operationId: addNotebookLink
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 2048}}}}}}
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes:
+    post:
+      summary: 'Write a note as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. The note is written in the notebook editor as txt, md or html (html is only read as text, never rendered) and counts towards limits.max_own_sources. Answers 202 with the source queued; it is read apart and free for the student. The same text twice returns the source already there. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE for an unknown format or fewer than 100 characters, 413 LLM_NOTEBOOK_FILE_TOO_LARGE over limits.max_note_chars, 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.87.0'
+      operationId: createNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'202': {description: The note, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes/{sourceId}:
+    get:
+      summary: 'Open an own note of the notebook with its text'
+      description: 'Only the owner. Returns the text exactly as written, to reopen it in the editor; the client shows it as plain text, never as HTML. A note of another student, a source that is not a note or one that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.87.0'
+      operationId: getNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The note, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNote'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Edit an own note of the notebook'
+      description: 'Only the owner. Replaces title, text and format. When the text or the format change, everything read from the previous version is dropped at once and the note is queued again (202): it cannot be asked about until it is ready. When only the title changes it is renamed (200) and nothing is read again. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE also when the new text is the same as another own source; 404 as in GET. Since 4.87.0'
+      operationId: updateNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'200': {description: Only the title changed, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '202': {description: The note, queued to be read again, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}:
+    get:
+      summary: 'State of an own source of the notebook'
+      description: 'Only the owner. A source of another student answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND, the same as one that does not exist.'
+      operationId: getNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    patch:
+      summary: 'Rename an own source of the notebook or assign labels'
+      description: 'Only the owner.'
+      operationId: renameNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 255}, label_ids: {type: array, items: {type: string, format: uuid}}}}}}}
+      responses: {'200': {description: The renamed source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete an own source of the notebook'
+      description: 'Only the owner. Deletes the source with everything read from it.'
+      operationId: deleteNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
+    post:
+      summary: 'Read an own source again after a failure that can pass'
+      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise.'
+      operationId: retryNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels:
+    get:
+      summary: 'List labels of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: listNotebookLabels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of labels, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Create a label for own sources in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'201': {description: Created label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels/{labelId}:
+    patch:
+      summary: 'Update a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: updateNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'200': {description: Updated label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: deleteNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations:
+    get:
+      summary: 'List the conversations of the student in the notebook'
+      description: 'Only the active student of the course, for themselves. Most recent activity first. The default conversation (the one used without conversation_id) is not listed.'
+      operationId: listNotebookConversations
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of conversations, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookConversation'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Start a conversation in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'201': {description: Created conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}:
+    patch:
+      summary: 'Rename a conversation of the notebook'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: renameNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'200': {description: Renamed conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a conversation of the notebook with its messages'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: deleteNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -2021,7 +2260,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT, CODE_AGENT): source COURSE when customized, GLOBAL when inherited; AGENT also reports inherited_from=TUTOR when it has no row; CODE_AGENT never inherits (no row = the code agent is disabled)'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT, CODE_AGENT): source COURSE when customized, GLOBAL when inherited from the global assignment; AGENT and CODE_AGENT never inherit from TUTOR (no row of their own = no model, the function is off); inherited_from is always null since 4.95.0'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
@@ -2485,7 +2724,7 @@ paths:
   /function-policies/{function}:
     put:
       summary: Cambia el modo y el respaldo de una función (ADMIN)
-      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT no tiene modo propio.
+      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT tiene modo propio desde la 4.95.0 (antes heredaba el del TUTOR y un modo respondía 422).
       operationId: putFunctionPolicy
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
@@ -2521,6 +2760,84 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
       responses: {'200': {description: Cambios, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses:
+    get:
+      summary: Lista las excepciones activas por curso (ADMIN)
+      operationId: listCourseFunctionPolicies
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      responses: {'200': {description: Excepciones activas, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Aplica una excepción común a varios cursos (ADMIN)
+      description: Lote atómico de 1 a 200 cursos sin repetidos; devuelve una política por curso y añade historial por cada uno.
+      operationId: putBulkCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkCourseFunctionPolicyChange'}}}}
+      responses: {'200': {description: Excepciones resultantes, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyList'}}}}, '400': {description: 'Lista vacía, repetida o mayor a 200', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`; `params.course_ids` identifica cursos fuera de la organización', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT`; `params.course_ids` identifica versiones obsoletas', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Validación de política con `params.course_id` del primer curso que falla', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/removals:
+    post:
+      summary: Quita excepciones de varios cursos (ADMIN)
+      description: Lote atómico; las bajas son lógicas y pueden quedar programadas.
+      operationId: removeBulkCourseFunctionPolicies
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkCourseFunctionPolicyRemoval'}}}}
+      responses: {'200': {description: Excepciones removidas o con baja programada, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyList'}}}}, '400': {description: 'Lista vacía, repetida o mayor a 200', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND` por curso ajeno o sin excepción activa', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT` por versiones obsoletas', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Validación de política con `params.course_id` del primer curso que falla', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/impact:
+    post:
+      summary: Calcula el impacto para varios cursos (ADMIN)
+      operationId: getBulkCourseFunctionPolicyImpact
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkCourseFunctionPolicyImpactRequest'}}}}
+      responses: {'200': {description: Totales y desglose por curso, content: {application/json: {schema: {$ref: '#/components/schemas/BulkCourseFunctionPolicyImpact'}}}}, '400': {description: 'Lista vacía, repetida o mayor a 200', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND` con `params.course_ids`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/{courseId}:
+    get:
+      summary: Lee la excepción activa de un curso (ADMIN)
+      operationId: getCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      responses: {'200': {description: Excepción, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+    put:
+      summary: Crea o cambia una excepción completa por curso (ADMIN)
+      operationId: putCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}, {name: If-Match, in: header, required: false, schema: {type: integer, minimum: 0}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
+      responses: {'200': {description: Excepción resultante, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT` por versión obsoleta', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Validación de política, respaldo sin modelo, modo no admitido o dependientes sin confirmar', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+    delete:
+      summary: Quita la excepción por curso (ADMIN)
+      operationId: removeCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, version]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+                effective_at: {type: string, format: date-time}
+                version: {type: integer, minimum: 1}
+                acknowledge_dependents: {type: boolean}
+      responses: {'200': {description: Excepción removida o con baja programada, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT` por versión obsoleta', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` u otra validación', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/{courseId}/impact:
+    get:
+      summary: Impacto de cambiar el modo en un curso (ADMIN)
+      operationId: getCourseFunctionPolicyImpact
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}, {name: mode, in: query, required: true, schema: {$ref: '#/components/schemas/FunctionPolicyMode'}}]
+      responses: {'200': {description: Impacto en el curso, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/{courseId}/history:
+    get:
+      summary: Historial de la excepción de un curso (ADMIN)
+      operationId: listCourseFunctionPolicyHistory
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      responses: {'200': {description: Historial append-only, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -2529,8 +2846,8 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
       responses:
         '200':
-          description: 'Deployment efectivo. `model_deployment_id` es null si la función no tiene asignación; para AGENT sin fila propia es el modelo del TUTOR e `inherited_from` vale TUTOR.'
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+          description: 'Deployment asignado. Una función sin asignación responde 200 con `model_deployment_id: null` (nunca 404 ni 409); desde la 4.95.0 también AGENT, que ya no muestra el modelo del TUTOR: el 200 con `model_deployment_id: null` e `inherited_from: null` es el agente apagado. `inherited_from` se conserva por compatibilidad y viaja siempre null.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.95.0'}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -2543,14 +2860,14 @@ paths:
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/agent:
     delete:
-      summary: Remove the global AGENT model and inherit from TUTOR again
-      description: 'Only AGENT supports going back to inheritance: it is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
+      summary: Remove the global AGENT model (the agent is left without a global model)
+      description: 'Since 4.95.0 the agent no longer inherits from TUTOR: without a global model it is off in every course that does not customize it. It is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
       operationId: deleteAgentModelAssignment
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses:
         '200':
-          description: Effective assignment after removing the override (the TUTOR model while it inherits)
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+          description: 'Assignment after removing the global model: `model_deployment_id` and `inherited_from` are null'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.95.0'}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
   /model-assignments/{function}/candidates:
@@ -2707,14 +3024,14 @@ paths:
         las fallas seguidas en 0 y saca la key de `SUSPENDED`. Borrar la principal deja el respaldo como principal.
       operationId: putMyAssistantKey
       security: [{gatewayUser: []}]
-      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyInput'}}}}
-      responses: {'200': {description: The stored key, masked, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'VALIDATION_ERROR con errors[].field = api_key y errors[].code STUDENT_KEY_FORMAT (prefijo) o STUDENT_KEY_LENGTH (20 a 256, sin espacios), o STUDENT_KEY_CONSENT_REQUIRED. Sin llamar al proveedor', content: {application/problem+json: {schema: {type: object}}}}, '424': {description: 'El proveedor no aceptó la key: LLM_STUDENT_KEY con reason STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA o STUDENT_KEY_FAILED (sin next_turn_source: no es un turno)', content: {application/problem+json: {schema: {type: object}}}}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
+      responses: {'200': {description: The stored key, masked, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'VALIDATION_ERROR con errors[].field = api_key y errors[].code STUDENT_KEY_FORMAT (prefijo) o STUDENT_KEY_LENGTH (proveedores de formato conocido: 20 a 256; demás proveedores: 8 a 512, sin espacios), o STUDENT_KEY_CONSENT_REQUIRED. Sin llamar al proveedor', content: {application/problem+json: {schema: {type: object}}}}, '424': {description: 'El proveedor no aceptó la key: LLM_STUDENT_KEY con reason STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA o STUDENT_KEY_FAILED (sin next_turn_source: no es un turno)', content: {application/problem+json: {schema: {type: object}}}}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
     delete:
       summary: Delete my key for one provider (secret, credential and row)
       operationId: deleteMyAssistantKey
       security: [{gatewayUser: []}]
-      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
       responses: {'204': {description: Key deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /me/assistant-key/{provider}/connection-test:
     post:
@@ -2722,7 +3039,7 @@ paths:
       description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón. Sin cuerpo o `{}` prueba la key guardada; un `Content-Type` que no sea JSON responde 415.
       operationId: testMyAssistantKey
       security: [{gatewayUser: []}]
-      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
       requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestInput'}}}}
       responses: {'200': {description: The provider accepted the key, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestResult'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'Formato o largo de la api_key enviada, igual que en el PUT', content: {application/problem+json: {schema: {type: object}}}}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
   /me/assistant-key/order:
@@ -5383,6 +5700,60 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/exposures:
+    get:
+      tags: [AI consumption]
+      summary: Listar las retenciones PROVIDER_COST EXPOSED de la cohorte y si se pueden resolver
+      description: |
+        Solo un ADMIN humano (permiso llm.budget-admin.write) de la organización afirmada por el Gateway; ningún
+        servicio. Devuelve lo que necesita la resolución administrativa (operation_id y expected_generation) sin
+        consultar la base a mano. Filtra por la organización dueña de la cuenta: otra organización o una cohorte
+        sin retenciones devuelven total 0. blocked_by usa los mismos motivos que los 409 de la resolución:
+        IN_FLIGHT (request abierta, lease vigente o intento sin evidencia; reintentar más tarde), USAGE_KNOWN
+        (hay usage reportado: corresponde liquidar, no asumir la pérdida) o NOT_EXPOSED (no retiene saldo).
+        Las más antiguas primero; total cuenta todas aunque la página sea menor. Desde 4.88.0.
+      operationId: listAiBudgetExposures
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: Retenciones pendientes de la cohorte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [course_cohort_id, unit, total, items]
+                properties:
+                  course_cohort_id: {type: string, format: uuid}
+                  unit: {type: string, description: Unidad de held_credits (CREDITS)}
+                  total: {type: integer, format: int64, minimum: 0}
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [operation_id, expected_generation, student_id, function, held_usd, held_credits, attempts, created_at, lease_expires_at, request_id, resolvable, blocked_by]
+                      properties:
+                        operation_id: {type: string, format: uuid}
+                        expected_generation: {type: integer, format: int64, minimum: 1, description: Valor a enviar en la resolución}
+                        student_id: {type: [string, 'null'], format: uuid}
+                        function: {type: string, description: Función del despacho (p. ej. MODERATOR, TUTOR)}
+                        held_usd: {type: string, description: Retención vigente en USD}
+                        held_credits: {type: string, description: Misma retención en Créditos exactos; lo que liberaría la resolución}
+                        attempts: {type: integer, minimum: 0}
+                        created_at: {type: string, format: date-time}
+                        lease_expires_at: {type: string, format: date-time}
+                        request_id: {type: string, description: X-Request-Id del pedido que originó la operación}
+                        resolvable: {type: boolean}
+                        blocked_by: {type: [string, 'null'], enum: [IN_FLIGHT, USAGE_KNOWN, NOT_EXPOSED, null]}
+              example: {course_cohort_id: 20000000-0000-4000-8000-000000000001, unit: CREDITS, total: 1, items: [{operation_id: c2e883fb-0000-4000-8000-000000000001, expected_generation: 1, student_id: 3ff74403-0da3-4258-b68f-d0a458cbdeae, function: MODERATOR, held_usd: "0.00998400", held_credits: "998.400", attempts: 1, created_at: "2026-11-09T21:10:00Z", lease_expires_at: "2026-11-09T21:10:12Z", request_id: tutor-request-1, resolvable: true, blocked_by: null}]}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {description: 'No hay organización afirmada por el Gateway', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions:
     post:
       tags: [AI consumption]
@@ -7021,6 +7392,12 @@ components:
       required: true
       description: Función de IA; acepta mayúsculas o minúsculas. La moderación social no tiene política.
       schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, code_agent, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING, CODE_AGENT]}
+    FunctionPolicyCourseId:
+      name: courseId
+      in: path
+      required: true
+      description: Cohorte del curso; debe pertenecer a la organización del request.
+      schema: {type: string, format: uuid}
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -7275,10 +7652,10 @@ components:
       enum: [MONTH, WEEK, COURSE]
     FunctionPolicy:
       type: object
-      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default]
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default, course_exceptions]
       properties:
         function: {type: string}
-        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: Nulo solo en AGENT, que hereda del TUTOR}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: 'Siempre presente desde la 4.95.0 (antes nulo en AGENT, que heredaba del TUTOR)'}
         fallback_to_organization: {type: boolean}
         fallback_cap_usd: {type: number, nullable: true}
         fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
@@ -7291,11 +7668,85 @@ components:
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
         is_default: {type: boolean, description: La función no tiene fila y rige el default}
+        course_exceptions: {type: integer, minimum: 0, description: Cantidad de excepciones activas para esta función y organización}
     FunctionPolicyList:
       type: object
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicy'}}
+    CourseFunctionPolicy:
+      type: object
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, course_id, pending_removal, active]
+      properties:
+        function: {type: string}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1}
+        pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        pending_effective_at: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 0}
+        updated_by: {type: string, format: uuid, nullable: true}
+        updated_at: {type: string, format: date-time, nullable: true}
+        course_id: {type: string, format: uuid}
+        course_name: {type: string, nullable: true}
+        pending_removal: {type: boolean}
+        active: {type: boolean}
+    CourseFunctionPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CourseFunctionPolicy'}}
+    BulkCourseFunctionPolicyChange:
+      allOf:
+        - {$ref: '#/components/schemas/FunctionPolicyChange'}
+        - type: object
+          required: [course_ids]
+          properties:
+            course_ids: {type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+            versions: {type: object, additionalProperties: {type: integer, minimum: 0}, description: Clave UUID de curso y versión esperada; ausente equivale a versión 0}
+    BulkCourseFunctionPolicyRemoval:
+      type: object
+      required: [course_ids, reason, versions]
+      properties:
+        course_ids: {type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        effective_at: {type: string, format: date-time}
+        versions: {type: object, minProperties: 1, additionalProperties: {type: integer, minimum: 1}}
+        acknowledge_dependents: {type: boolean}
+    BulkCourseFunctionPolicyImpactRequest:
+      type: object
+      required: [course_ids, mode]
+      properties:
+        course_ids: {type: array, minItems: 1, maxItems: 200, uniqueItems: true, items: {type: string, format: uuid}}
+        mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
+    BulkCourseFunctionPolicyImpact:
+      type: object
+      required: [total, per_course]
+      properties:
+        total: {$ref: '#/components/schemas/FunctionPolicyImpact'}
+        per_course:
+          type: array
+          items:
+            type: object
+            required: [course_id, impact]
+            properties:
+              course_id: {type: string, format: uuid}
+              impact: {$ref: '#/components/schemas/FunctionPolicyImpact'}
+    CourseFunctionPolicyHistoryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/FunctionPolicyHistoryEntry'}
+              - type: object
+                required: [course_cohort_id]
+                properties:
+                  course_cohort_id: {type: string, format: uuid}
     FunctionPolicyChange:
       type: object
       required: [fallback_to_organization, reason]
@@ -7328,7 +7779,7 @@ components:
       type: object
       required: [action, fallback_to_organization, ai_hold_hours, reason, changed_at]
       properties:
-        action: {type: string, enum: [CHANGED, SCHEDULED, APPLIED, CANCELLED]}
+        action: {type: string, enum: [CHANGED, SCHEDULED, APPLIED, CANCELLED, REMOVED]}
         mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: En CANCELLED, el cambio cancelado}
         effective_at: {type: string, format: date-time, nullable: true}
         fallback_to_organization: {type: boolean}
@@ -7345,12 +7796,19 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicyHistoryEntry'}}
     StudentAssistantKeyProvider:
       type: object
-      properties: {provider: {type: string, enum: [openai, gemini]}, label: {type: string}}
+      properties:
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$', description: 'Identificador estable: openai, gemini, anthropic o el host del servicio compatible con los puntos pasados a guion.'}
+        label: {type: string}
+        provider_label: {type: string, description: Igual que label.}
+        retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: La menos favorable de los modelos habilitados del proveedor.}
+        key_prefix: {type: string, description: 'Solo si el formato del proveedor se valida (openai, anthropic, groq, openrouter, deepseek); ausente si no.'}
     StudentAssistantKey:
       type: object
       description: Una key del alumno. Nunca lleva la key, solo su máscara.
       properties:
-        provider: {type: string, enum: [openai, gemini]}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
+        provider_label: {type: string}
+        offered: {type: boolean, description: 'false si el proveedor ya no se ofrece (el ADMIN desmarcó sus modelos): la key se ve y se puede borrar, pero no se usa.'}
         masked_key: {type: string}
         status: {type: string, enum: [ACTIVE, FAILING, SUSPENDED], description: 'SUSPENDED: demasiadas fallas seguidas (llm.student-keys.suspend-after-failures); rotar la key o una prueba de conexión exitosa la saca de ahí.'}
         priority: {type: integer, enum: [1, 2], description: '1 = principal, 2 = respaldo.'}
@@ -7398,7 +7856,7 @@ components:
       description: Una key del alumno que se saltó al decidir el turno. Nunca lleva la key ni su máscara.
       properties:
         provider: {type: string}
-        reason: {type: string, enum: [provider_not_admitted, no_model_for_function, suspended, failing, quota_cooldown]}
+        reason: {type: string, enum: [provider_not_admitted, no_model_for_function, suspended, failing, quota_cooldown, retention_not_allowed]}
     NextTurnSource:
       type: string
       enum: [STUDENT_PRIMARY, STUDENT_BACKUP, SYSTEM, 'NONE']
@@ -7420,7 +7878,9 @@ components:
             required: [course_id, practice_mode, admitted_providers, levels]
             properties:
               course_id: {type: string, format: uuid}
-              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Modo que rige: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno.'}
+              configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+              byok_available: {type: boolean, description: Si algún nivel admite la key del alumno.}
               admitted_providers: {type: array, items: {type: string}}
               levels:
                 type: array
@@ -7434,6 +7894,7 @@ components:
                     provider: {type: string, nullable: true, description: Proveedor de la key que se usaría; null si source es SYSTEM o NONE.}
                     skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
                     unavailable_reason: {$ref: '#/components/schemas/EffectiveReason'}
+                    byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: la key del alumno no aplica.'}
     StudentKeyRateLimitProblem:
       type: object
       description: ProblemDetail 429 con `Retry-After`.
@@ -7470,11 +7931,18 @@ components:
       required: [deployment_id, provider, model_id, display_name, tutor_enabled, code_agent_enabled]
       properties:
         deployment_id: {type: string, format: uuid}
-        provider: {type: string, description: 'Proveedor del catálogo BYOK (openai, gemini).'}
+        provider: {type: string, description: 'Identificador estable del proveedor (openai, gemini, anthropic o el host con los puntos pasados a guion).'}
         model_id: {type: string}
         display_name: {type: string}
         tutor_enabled: {type: boolean}
         code_agent_enabled: {type: boolean}
+        provider_label: {type: string}
+        host: {type: string, nullable: true, description: Host al que sale la key del alumno; siempre el del despliegue del ADMIN.}
+        retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN]}
+        accepted_for_assisted_levels: {type: boolean, description: 'Aceptación explícita del ADMIN para usar un modelo UNKNOWN u OWNER_VISIBLE_POSSIBLE en ASISTIDO y AGENTE.'}
+        accepted_by: {type: string, format: uuid, nullable: true}
+        accepted_at: {type: string, format: date-time, nullable: true}
+        probe_mode: {type: string, enum: [MODELS, CHAT_1_TOKEN]}
     ByokModelList:
       type: object
       required: [models]
@@ -7493,6 +7961,9 @@ components:
               deployment_id: {type: string, format: uuid}
               tutor_enabled: {type: boolean}
               code_agent_enabled: {type: boolean}
+              retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Ausente conserva la actual (o la derivada del host).}
+              accepted_for_assisted_levels: {type: boolean, description: Ausente conserva la actual. Al pasar a true se registran accepted_by y accepted_at.}
+              probe_mode: {type: string, enum: [MODELS, CHAT_1_TOKEN], description: 'Ausente conserva el actual. CHAT_1_TOKEN prueba la key con una inferencia de un token con este modelo.'}
     StudentAssistantKeyTestResult:
       type: object
       properties: {ok: {type: boolean}, latency_ms: {type: integer, format: int64}}
@@ -7500,17 +7971,21 @@ components:
       type: object
       description: 'Una entrada por (modelo, función). En `available_models` trae `display_name` (uno por modelo y función que el ADMIN habilitó); en `models` trae `valid`.'
       properties:
-        provider: {type: string, enum: [openai, gemini]}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
         function: {type: string, enum: [tutor, code_agent]}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
         display_name: {type: string, description: Solo en available_models.}
+        provider_label: {type: string, description: Solo en available_models.}
+        retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Solo en available_models.}
+        accepted_for_assisted_levels: {type: boolean, description: Solo en available_models.}
+        assisted_allowed: {type: boolean, description: 'Solo en available_models. false: el modelo solo atiende al tutor socrático con la key del alumno; fijarlo para code_agent no sirve hasta que el ADMIN lo acepte.'}
         valid: {type: boolean, description: 'Solo en `models`. false si el modelo fijado ya no está habilitado por el ADMIN para esa función.'}
     StudentKeyPolicyModelInput:
       type: object
       required: [provider, deployment_id]
       properties:
-        provider: {type: string, enum: [openai, gemini]}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
         function: {type: string, enum: [tutor, code_agent], default: code_agent, description: Ausente equivale a code_agent.}
         deployment_id: {type: string, format: uuid}
     StudentKeyPolicyInput:
@@ -7543,6 +8018,7 @@ components:
               function: {type: string, enum: [tutor, code_agent]}
               available: {type: boolean}
               reason: {$ref: '#/components/schemas/EffectiveReason'}
+              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: aunque el curso fije modelos, la key del alumno no aplica.'}
     StudentKeyStatusItem:
       type: object
       properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
@@ -7557,7 +8033,19 @@ components:
         failing: {type: integer}
     StudentKeyMode:
       type: object
-      properties: {course_id: {type: string, format: uuid}, practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}}
+      properties:
+        course_id: {type: string, format: uuid}
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'El modo que rige hoy, el que Practical congela en el intento: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno.'}
+        configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        levels:
+          type: array
+          items:
+            type: object
+            properties:
+              assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT]}
+              function: {type: string, enum: [tutor, code_agent]}
+              byok_applicable: {type: boolean}
+              reason: {type: string, nullable: true, enum: [FUNCTION_DISABLED, FUNCTION_TEACHER_KEY_ONLY, MODERATOR_UNAVAILABLE]}
     CourseMutationForbiddenProblem:
       type: object
       description: 'Problem Details de la 403 de mutación sobre un curso. `params.reason` solo aparece cuando Cursos respondió la membresía y esta no habilita la mutación.'
@@ -8801,6 +9289,11 @@ components:
         - LLM_AGENT_MENTION_IN_PROGRESS
         - LLM_AGENT_CHAT_UNAVAILABLE
         - LLM_AGENT_CHAT_NO_SOURCES
+        - LLM_NOTEBOOK_SOURCE_LIMIT_REACHED
+        - LLM_NOTEBOOK_SOURCE_NOT_FOUND
+        - LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE
+        - LLM_NOTEBOOK_UNSUPPORTED_SOURCE
+        - LLM_NOTEBOOK_FILE_TOO_LARGE
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -9759,7 +10252,7 @@ components:
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
         activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
-        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Only AGENT: the model comes from TUTOR because the function has no row'}
+        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.95.0 (AGENT no longer takes the TUTOR model)'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
     CourseModelDeployment:
@@ -9962,7 +10455,7 @@ components:
         code: {type: string, enum: [LLM_STUDENT_KEY]}
         reason:
           type: string
-          enum: [STUDENT_KEY_REQUIRED, STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED, STUDENT_KEY_CHANGED, STUDENT_KEY_SUSPENDED]
+          enum: [STUDENT_KEY_REQUIRED, STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED, STUDENT_KEY_CHANGED, STUDENT_KEY_SUSPENDED, STUDENT_KEY_RETENTION_NOT_ALLOWED]
           description: 'STUDENT_KEY_CHANGED: la key se rotó o se borró entre dos pasos del mismo turno. STUDENT_KEY_SUSPENDED: el curso exige key propia y la única usable está suspendida.'
         next_turn_source: {$ref: '#/components/schemas/NextTurnSource'}
         skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
@@ -10962,6 +11455,86 @@ components:
       properties:
         text: {type: string, minLength: 1, maxLength: 2000}
         document_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}, description: 'Sources the agent searches, from GET .../agent/chat/materials. Without it, all the available material (omit it for every source, do not list them); empty or with no available source, 422 LLM_AGENT_CHAT_NO_SOURCES. Since 4.64.0'}
+        own_source_ids: {type: array, maxItems: 10, items: {type: string, format: uuid}, description: 'Own sources of the student the notebook searches (only POST .../agent/notebook/messages; the bubble ignores it). Since 4.85.0'}
+        conversation_id: {type: string, format: uuid, description: 'Conversation of the notebook; without it, the default one. The bubble ignores it. Since 4.86.0'}
+    NotebookInfo:
+      type: object
+      required: [available, remaining_questions, daily_quota, limits]
+      properties:
+        available: {type: boolean, description: 'Whether the notebook answers in the course'}
+        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        daily_quota: {type: integer, minimum: 0, description: 'Questions the student can ask per day (shared with the 1:1 chat)'}
+        limits: {$ref: '#/components/schemas/NotebookLimits'}
+    NotebookLimits:
+      type: object
+      required: [max_own_sources, max_file_bytes, accepted_types]
+      properties:
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
+        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
+        accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
+        max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}
+    NotebookSources:
+      type: object
+      required: [items, labels]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/NotebookSource'}}
+        labels: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}
+    NotebookSource:
+      type: object
+      required: [id, name, origin, kind, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The document id document_ids takes'}
+        name: {type: string}
+        origin: {type: string, enum: [course, own]}
+        kind: {type: string, enum: [file, link, video, note, other], description: 'note since 4.87.0'}
+        unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
+        state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
+        labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
+    NotebookNoteRequest:
+      type: object
+      required: [title, content, format]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 255}
+        content: {type: string, minLength: 100, description: 'Text of the note, up to limits.max_note_chars'}
+        format: {type: string, enum: [txt, md, html]}
+    NotebookNote:
+      type: object
+      required: [id, title, content, format, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The own source id own_source_ids takes'}
+        title: {type: string}
+        content: {type: string, description: 'Text exactly as written; show it as plain text'}
+        format: {type: string, enum: [txt, md, html]}
+        state: {type: string, enum: [queued, running, ready, failed]}
+        labels: {type: array, items: {type: string}}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}]}
+    NotebookSourceFailure:
+      type: object
+      required: [message, retryable]
+      properties:
+        message: {type: string, description: 'What happened, in plain language for the student'}
+        retryable: {type: boolean}
+    NotebookConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 120}
+    NotebookConversation:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: 'Last turn of the conversation'}
+    NotebookLabel:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        color: {type: string, nullable: true}
     AgentChatSources:
       type: object
       required: [items]
@@ -11043,7 +11616,7 @@ components:
       required: [course_id, function, owner_user_id, enabled, deactivated_at, deactivated_by, deactivation_reason]
       properties:
         course_id: {type: string, format: uuid}
-        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, code_agent]}
         owner_user_id: {type: string, format: uuid, description: 'Teacher who had activated it'}
         enabled: {type: boolean, const: false}
         deactivated_at: {type: string, format: date-time}
@@ -11099,7 +11672,7 @@ components:
       type: object
       required: [function, owner_user_id, mine, status, updated_at]
       properties:
-        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, code_agent]}
         owner_user_id: {type: string, format: uuid, description: Teacher who activated it}
         mine: {type: boolean}
         status: {type: string, enum: [ACTIVE, UNAVAILABLE, SUSPENDED], description: 'UNAVAILABLE when the key or the model was disabled or removed; SUSPENDED when the platform cut the key (see suspended_reason); then the platform key is used'}

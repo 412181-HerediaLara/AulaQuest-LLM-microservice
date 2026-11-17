@@ -64,6 +64,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
+  private UUID catalogOpenAi;
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private UUID attempt = UUID.randomUUID();
@@ -195,6 +196,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
     systemChain();
+    catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
     studentKey("ACTIVE", null);
     policy("STUDENT_THEN_SYSTEM");
     chat(SYSTEM_SECRET, 200, "Pensá en recorrer la lista y acumular.");
@@ -203,6 +205,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
   @AfterEach
   void cleanUp() {
+    ByokCatalogSeed.withdraw(jdbc, catalogOpenAi);
     ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).detachAppender(logs);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
@@ -273,11 +276,13 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         + "model_id,deployment_id,position) values (?,?,'openai','tutor','tutor-model',?,0)",
         TestOrganization.ID, course, tutorDeployment);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,false,true,?,now()) on conflict do nothing",
-        TestOrganization.ID, pinnedDeployment, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,false,true,?,now(),true,?,now()) on conflict do nothing",
+        TestOrganization.ID, pinnedDeployment, TEACHER, TEACHER);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,true,false,?,now()) on conflict do nothing",
-        TestOrganization.ID, tutorDeployment, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,true,false,?,now(),true,?,now()) on conflict do nothing",
+        TestOrganization.ID, tutorDeployment, TEACHER, TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {
@@ -535,8 +540,8 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(calls(SYSTEM_SECRET)).isEmpty();
     assertThat(calls(STUDENT_SECRET)).hasSize(1);
     JsonNode sent = json.readTree(calls(STUDENT_SECRET).getFirst().getBodyAsString());
-    assertThat(sent.get("store").isBoolean()).isTrue();
-    assertThat(sent.get("store").asBoolean()).isFalse();
+    // `store:false` solo se envía a api.openai.com (lo cubre el test del adaptador); aquí el destino lo sirve WireMock.
+    assertThat(sent.has("store")).isFalse();
     assertThat(sent.get("model").asText()).isEqualTo("pinned-model");
     assertThat(turnScope("turn-1")).isEqualTo("STUDENT");
     assertThat(keyRow().get("last_used_at")).isNotNull();

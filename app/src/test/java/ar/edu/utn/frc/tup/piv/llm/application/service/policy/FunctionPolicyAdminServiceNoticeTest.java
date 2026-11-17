@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.policy;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
@@ -102,8 +104,10 @@ class FunctionPolicyAdminServiceNoticeTest {
   }
 
   @Test
-  void aFunctionWithoutAModeNotifiesNobody() {
-    service.change(ORG, ModelFunction.AGENT, change(null, null, false), ADMIN, null);
+  void aChangeWithoutAModeIsRejectedAndNotifiesNobody() {
+    // El agente tiene modo propio desde V276: sin modo el pedido ya no se guarda.
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.AGENT, change(null, null, false), ADMIN, null))
+        .isInstanceOf(CodedException.class);
 
     verifyNoInteractions(notices);
   }

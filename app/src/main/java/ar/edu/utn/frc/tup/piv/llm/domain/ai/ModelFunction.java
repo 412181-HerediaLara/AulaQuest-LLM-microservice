@@ -44,10 +44,10 @@ public enum ModelFunction {
    * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
    * calibración en este servicio: las rúbricas las maneja Desafíos. */
   PRACTICAL_GRADER,
-  /** Agente del curso (`@agente` en chats y foros). Tiene modelo propio,
-   * asignable global y por curso, pero por defecto hereda la configuración de
-   * {@link #TUTOR}: sin fila propia, el agente usa la función TUTOR. El dominio
-   * de consumo sigue siendo {@code agent}. */
+  /** Agente del curso (`@agente` en chats y foros). Modelo y política propios,
+   * asignables global y por curso. Sin modelo asignado queda apagado: nunca
+   * usa los modelos de {@link #TUTOR} (desde V276). El dominio de consumo
+   * sigue siendo {@code agent}. */
   AGENT,
   /** Agente de código: niveles ASSISTED y AGENT de /assistant/steps. Mismo perfil de
    * ejecución que el Tutor pero separado (cadena, failover, plazo, breaker, cupos y

@@ -105,7 +105,7 @@ class AgentMentionServiceTest {
               .conSimilitud(0.85);
       when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
           .thenReturn(List.of(chunk));
-      when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+      when(modelInvocationService.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenReturn(
               new ModelInvocationResult(
                   "Un puntero es una variable que guarda la dirección.", "tok", "model-v1"));
@@ -124,7 +124,7 @@ class AgentMentionServiceTest {
       assertThat(resp.citations().get(0).documentName()).isEqualTo("Apunte de Sistemas");
       assertThat(resp.citations().get(0).pageNumber()).isEqualTo(47);
       assertThat(resp.replyText()).isNotBlank();
-      verify(modelInvocationService).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+      verify(modelInvocationService).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class));
     }
 
     @Test
@@ -137,7 +137,7 @@ class AgentMentionServiceTest {
           .thenReturn(List.of(chunk));
       var seen = new java.util.ArrayList<AiCallAttribution>();
       when(modelInvocationService.invokeWithActor(
-              eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+              eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenAnswer(
               invocation -> {
                 seen.add(AiCallScope.current());
@@ -165,7 +165,7 @@ class AgentMentionServiceTest {
               .conSimilitud(0.75);
       when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
           .thenReturn(List.of(chunk1, chunk2));
-      when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+      when(modelInvocationService.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
           .thenReturn(new ModelInvocationResult("Respuesta combinada", "tok", "model-v1"));
       when(moderationDecisionUseCase.decide(any()))
           .thenReturn(ModerationDecision.allow("msg-2", "CLEAN", "mock", 5, "h2"));
@@ -260,13 +260,12 @@ class AgentMentionServiceTest {
   // ─────────────────────────────────────────────────────────────
 
   @Nested
-  @DisplayName("AGENT — función propia con herencia de Tutor")
+  @DisplayName("AGENT — función propia, sin herencia del Tutor")
   class AgentModelOverride {
 
     @Test
-    @DisplayName("Con override usa la función AGENT y no la del Tutor")
-    void withAnOverrideItInvokesTheAgentFunction() {
-      service.setAgentModelSelection(course -> ModelFunction.AGENT);
+    @DisplayName("Sin resolución inyectada usa la función AGENT y nunca la del Tutor")
+    void byDefaultItInvokesTheAgentFunctionAndNeverTheTutor() {
       DocumentChunk chunk =
           DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte", 1, 1, "Un puntero.")
               .conSimilitud(0.85);
@@ -324,7 +323,7 @@ class AgentMentionServiceTest {
                 .conSimilitud(0.85));
     when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
         .thenReturn(chunks);
-    when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(),
+    when(modelInvocationService.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(),
             any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("Respuesta con fuentes.", "tok", "model-v1"));
 

@@ -75,6 +75,19 @@ class PersonalKeyRoutingTest {
   }
 
   @Test
+  void codeAgentUsesTheCourseTeacherKeyAndRespectsStudentCap() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.CODE_AGENT), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.CODE_AGENT, "ENABLED")));
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, STUDENT);
+    when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(new BigDecimal("1.00")));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("0.40"));
+    assertThat(routing.resolve(PersonalKeyUse.CODE_AGENT, attribution)).isPresent();
+    assertThat(routing.admits(attribution, ModelFunction.CODE_AGENT, CREDENTIAL, TEACHER)).isTrue();
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
+    assertThat(routing.resolve(PersonalKeyUse.CODE_AGENT, attribution)).isEmpty();
+  }
+
+  @Test
   void agentMaterialChatAndModerationNeverUseTheTutorKey() {
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
 
