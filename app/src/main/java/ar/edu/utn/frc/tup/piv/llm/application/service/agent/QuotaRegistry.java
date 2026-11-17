@@ -24,7 +24,7 @@ public class QuotaRegistry {
   /** Clave de función para el chat 1 a 1 del agente con cada alumno. */
   public static final String FUNCTION_AGENT_CHAT = "agent_chat";
   /** Límite diario por defecto de preguntas al chat del agente. */
-  static final int DEFAULT_AGENT_CHAT_DAILY_LIMIT = 30;
+  static final int DEFAULT_AGENT_CHAT_DAILY_LIMIT = 40;
   /** Límite diario por defecto de menciones al @agente. */
   private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
   /** Límite diario por defecto de consultas al tutor conversacional. */
@@ -83,7 +83,7 @@ public class QuotaRegistry {
           "${llm.tutor.daily-quota:60}") int tutorDailyQuota,
       ParameterCache parametersParam,
       @org.springframework.beans.factory.annotation.Value(
-          "${llm.agent.chat.daily-quota:30}") int agentChatDailyQuota) {
+          "${llm.agent.chat.daily-quota:40}") int agentChatDailyQuota) {
     this.clock = clockParam;
     this.parameters = parametersParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
@@ -162,6 +162,14 @@ public class QuotaRegistry {
     String key = buildKey(fn, studentId);
     int current = usageCounters.getOrDefault(key, 0);
     return Math.max(0, limit - current);
+  }
+
+  /** @param function función consultada
+   * @param studentId id del alumno
+   * @return el límite diario vigente del alumno en esa función */
+  public synchronized int getLimit(String function, String studentId) {
+    checkDayRollover();
+    return resolveLimit(function.toLowerCase(java.util.Locale.ROOT), studentId);
   }
 
   /** Fija un límite diario particular para un alumno en una función, por encima

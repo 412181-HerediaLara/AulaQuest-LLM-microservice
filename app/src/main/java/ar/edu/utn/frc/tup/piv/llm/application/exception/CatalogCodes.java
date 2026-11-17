@@ -81,6 +81,16 @@ public final class CatalogCodes {
   public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
   /** El alumno no eligió ninguna fuente que tenga disponible en el chat del agente. */
   public static final String LLM_AGENT_CHAT_NO_SOURCES = "LLM_AGENT_CHAT_NO_SOURCES";
+  /** El alumno ya tiene el máximo de fuentes propias en el cuaderno. */
+  public static final String LLM_NOTEBOOK_SOURCE_LIMIT_REACHED = "LLM_NOTEBOOK_SOURCE_LIMIT_REACHED";
+  /** La fuente del cuaderno no existe o es de otro alumno. */
+  public static final String LLM_NOTEBOOK_SOURCE_NOT_FOUND = "LLM_NOTEBOOK_SOURCE_NOT_FOUND";
+  /** La fuente del cuaderno no se puede reintentar. */
+  public static final String LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE = "LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE";
+  /** El archivo o la dirección no se pueden usar como fuente del cuaderno. */
+  public static final String LLM_NOTEBOOK_UNSUPPORTED_SOURCE = "LLM_NOTEBOOK_UNSUPPORTED_SOURCE";
+  /** El archivo pesa más que el máximo del cuaderno. */
+  public static final String LLM_NOTEBOOK_FILE_TOO_LARGE = "LLM_NOTEBOOK_FILE_TOO_LARGE";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */
