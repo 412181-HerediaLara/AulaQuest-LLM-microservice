@@ -57,6 +57,39 @@ class RepeatedLinesTest {
     assertThat(RepeatedLines.of(chunks)).isEmpty();
   }
 
+  // Revisión del PR #510: en un apunte de código chico, las líneas de código que se repiten
+  // son contenido; el encabezado del mismo apunte se sigue reconociendo.
+  @Test
+  void repeatedCodeLinesAreContent() {
+    List<String> chunks = new ArrayList<>();
+    for (int i = 1; i <= 12; i++) {
+      chunks.add(i <= 4
+          ? "Apunte de Java\n@Override\npublic static void main(String[] args) {\n"
+              + "return result;\nmap.put(key, value)\nTexto " + "q".repeat(i)
+          : "Texto " + "r".repeat(i));
+    }
+
+    Set<String> repeated = RepeatedLines.of(chunks);
+
+    assertThat(repeated).containsExactly("apunte de java");
+    assertThat(RepeatedLines.strip(chunks.get(0), repeated)).isEqualTo(
+        "@Override\npublic static void main(String[] args) {\nreturn result;\n"
+            + "map.put(key, value)\nTexto q");
+  }
+
+  // Un paréntesis separado del texto o el mail de un pie de página no son código.
+  @Test
+  void aFooterWithASpacedParenthesisOrAnEmailIsStillRecognized() {
+    List<String> chunks = new ArrayList<>();
+    for (int i = 1; i <= 4; i++) {
+      chunks.add("Unidad 4 (Observabilidad) - Pág. " + i + "\nconsultas@utn.edu.ar\nTexto "
+          + "p".repeat(i));
+    }
+
+    assertThat(RepeatedLines.of(chunks))
+        .containsExactlyInAnyOrder("unidad (observabilidad) - pág.", "consultas@utn.edu.ar");
+  }
+
   @Test
   void withoutRepeatedLinesTheTextIsTheSame() {
     String text = "Línea uno\r\nLínea dos";

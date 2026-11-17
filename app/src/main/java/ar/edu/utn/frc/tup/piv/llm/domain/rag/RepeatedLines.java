@@ -35,6 +35,14 @@ public final class RepeatedLines {
   /** Los números, que cambian de página en página. */
   private static final Pattern DIGITS = Pattern.compile("\\p{Nd}+");
 
+  // Revisión del PR #510: en un apunte de código, "@Override" o
+  // "return result;" se repiten en cuatro fragmentos y son contenido. Un
+  // encabezado o pie no lleva llaves, punto y coma, "=", corchetes, una
+  // anotación ni una llamada pegada a su nombre. La "@" de un mail, que sí
+  // puede ir en un pie de página, no cuenta: tiene letras antes.
+  /** Símbolos que solo aparecen en una línea de código. */
+  private static final Pattern CODE = Pattern.compile("[{};=\\[\\]]|(?<!\\w)@\\w|\\w\\(");
+
   /** Espacios consecutivos. */
   private static final Pattern SPACES = Pattern.compile("\\s+");
 
@@ -89,9 +97,12 @@ public final class RepeatedLines {
   }
 
   // Sin números, en minúsculas y con los espacios colapsados; vacía si la línea
-  // tiene menos de tres letras.
+  // tiene menos de tres letras o es código.
   private static String key(String line) {
     String composed = Normalizer.normalize(line, Normalizer.Form.NFC);
+    if (CODE.matcher(composed).find()) {
+      return "";
+    }
     String withoutDigits = DIGITS.matcher(composed).replaceAll("");
     String key = SPACES.matcher(withoutDigits).replaceAll(" ").strip().toLowerCase(Locale.ROOT);
     long letters = key.codePoints().filter(Character::isLetter).count();

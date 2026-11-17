@@ -46,7 +46,10 @@ como en producción, aparecen dos causas en el material, independientes de la pr
 2. **Material sin líneas repetidas** (`RepeatedLines`, dominio): una línea es encabezado o pie si aparece, sin contar
    los números (cambian de página en página), en al menos 4 fragmentos y en al menos la quinta parte de los
    fragmentos de su documento. El solapamiento entre fragmentos vecinos repite una línea en dos, nunca en cuatro, así
-   que el contenido no se pierde. Una línea con menos de tres letras (un número, una viñeta) nunca cuenta. Para
+   que el contenido no se pierde. Una línea con menos de tres letras (un número, una viñeta) nunca cuenta, y tampoco
+   una línea de código (llaves, punto y coma, `=`, corchetes, una anotación como `@Override` o una llamada como
+   `map.put(`): en un apunte de código chico se repiten en cuatro fragmentos y son contenido (revisión del PR #510).
+   El mail de un pie de página sí cuenta. Para
    reconocerlas se leen hasta 200 fragmentos del documento (`LexicalSearchPort.chunkTexts`, con el mismo aislamiento
    por cohorte y documento activo que la búsqueda), una sola vez por corrección aunque el documento lo traigan las
    dos búsquedas. El encabezado se repite en cada página, así que un libro largo no
