@@ -51,6 +51,39 @@ class KeyTermsRulesTest {
     assertThat(terms).hasSize(2).doesNotContain("pila");
   }
 
+  // Registro 2026-11-16: con respuesta modelo, la palabra del enunciado vuelve como término que
+  // solo cuenta junto a otros.
+  @Test
+  void withTheConditionalStatementTheModelAnswerKeepsTheStatementWord() {
+    var rules = new KeyTermsRules(10, 0, true, true, true);
+    var terms = KeyTerms.of(MATERIAL, MODEL, STATEMENT, rules);
+
+    assertThat(terms).containsExactly("estructura", "lifo", "apilar", "desapilar", "pila");
+    assertThat(KeyTerms.statementTermsOf(terms, STATEMENT, rules, TermAnalyzer.SPANISH))
+        .containsExactly("pila");
+  }
+
+  // Sin respuesta modelo no vuelve: con el material buscado aprobó una incorrecta.
+  @Test
+  void withoutAModelAnswerTheConditionalStatementAddsNothing() {
+    var rules = new KeyTermsRules(3, 0, true, true, true);
+    var terms = KeyTerms.of(MATERIAL, null, STATEMENT, rules);
+
+    assertThat(terms).hasSize(3).doesNotContain("pila");
+    assertThat(KeyTerms.statementTermsOf(terms, STATEMENT, rules, TermAnalyzer.SPANISH)).isEmpty();
+  }
+
+  // Apagado por defecto en el constructor de antes, y sin efecto si el enunciado ya cuenta o si
+  // todos los términos son del enunciado.
+  @Test
+  void theConditionalStatementIsOnlyForExcludedStatementsWithOtherTerms() {
+    assertThat(new KeyTermsRules(10, 0, true, true).statementTermsWhenCovered()).isFalse();
+    assertThat(KeyTerms.statementTermsOf(List.of("pila", "lifo"), STATEMENT,
+        new KeyTermsRules(10, 0, true, false, true), TermAnalyzer.SPANISH)).isEmpty();
+    assertThat(KeyTerms.statementTermsOf(List.of("pila"), STATEMENT,
+        new KeyTermsRules(10, 0, true, true, true), TermAnalyzer.SPANISH)).isEmpty();
+  }
+
   @Test
   void theLegacyRulesGiveTheSameTermsAsBefore() {
     assertThat(KeyTerms.of(MATERIAL, MODEL, STATEMENT, KeyTermsRules.legacy(10, true)))

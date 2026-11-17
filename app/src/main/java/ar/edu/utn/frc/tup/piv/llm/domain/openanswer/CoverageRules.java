@@ -4,26 +4,46 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 // Lo que suma el paso 5 (registro 2026-11-08) a la cobertura. Con NONE es
 // la de siempre: todos los términos pesan igual y no se mira la negación.
 // - negation: un término cuenta solo si la respuesta lo usa como la
 //   referencia; referencePolarity dice cómo lo usa ella (afirmado o negado).
 // - weights: peso de cada término; uno que no está pesa 1.
+// - statementTerms: términos del enunciado que cuentan solo si la respuesta
+//   cubre también otro término (registro 2026-11-16).
 /** @param negation si se mira la negación
  * @param referencePolarity cómo usa cada término la referencia
- * @param weights peso de cada término clave; vacío, todos iguales */
-public record CoverageRules(
-    boolean negation, Negation.Polarity referencePolarity, Map<String, Double> weights) {
+ * @param weights peso de cada término clave; vacío, todos iguales
+ * @param statementTerms términos que cuentan solo junto a otro */
+public record CoverageRules(boolean negation, Negation.Polarity referencePolarity,
+    Map<String, Double> weights, Set<String> statementTerms) {
 
   /** La cobertura anterior al paso 5. */
   public static final CoverageRules NONE =
       new CoverageRules(false, Negation.Polarity.NONE, Map.of());
 
-  /** Exige la polaridad y copia los pesos. */
+  /** Exige la polaridad y copia los pesos y los términos del enunciado. */
   public CoverageRules {
     Objects.requireNonNull(referencePolarity, "referencePolarity");
     weights = Map.copyOf(weights);
+    statementTerms = Set.copyOf(statementTerms);
+  }
+
+  /** Sin términos condicionales, como antes del 2026-11-16.
+   * @param withNegation si se mira la negación
+   * @param polarity cómo usa cada término la referencia
+   * @param termWeights peso de cada término clave; vacío, todos iguales */
+  public CoverageRules(boolean withNegation, Negation.Polarity polarity,
+      Map<String, Double> termWeights) {
+    this(withNegation, polarity, termWeights, Set.of());
+  }
+
+  /** @param terms términos del enunciado ({@link KeyTerms#statementTermsOf})
+   * @return las mismas reglas con esos términos condicionales */
+  public CoverageRules withStatementTerms(Set<String> terms) {
+    return new CoverageRules(negation, referencePolarity, weights, terms);
   }
 
   // La referencia de la polaridad es la respuesta modelo; sin ella, el

@@ -679,9 +679,13 @@ llm:
     # Con exclude-statement-terms en true, material.statement-terms-first no tiene efecto: el
     # enunciado ya no cuenta, así que no se prioriza. corrector_version dice qué reglas corrieron:
     # v2 con 0/true, v1 con 10/false, y v2-custom-m<N>-stmt|nostmt con otra combinación.
+    # statement-terms-when-covered (registro 2026-11-16): con el stemmer, las palabras del enunciado
+    # que están en la referencia vuelven, pero solo cuentan si la respuesta cubre otro término
+    # ("normalizar" y "normalización" son el mismo término). En false suma -nocov a la versión.
     key-terms:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
+      statement-terms-when-covered: ${LLM_OPEN_ANSWER_STATEMENT_TERMS_WHEN_COVERED:true}
     # Idioma del camino sin IA (registros 2026-11-07): en true, detecta si la pregunta y la respuesta
     # están en español, inglés o portugués (contando sus palabras vacías), usa las palabras vacías
     # de cada una y lleva cada término a su raíz con el stemmer propio (LightStemmer);
