@@ -111,15 +111,17 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
   }
 
-  // BYOK con cualquier proveedor publica la 4.84.0, la vigente (va después de la 4.83.x de excepciones por curso).
+  // BYOK con cualquier proveedor publicó la 4.84.0 (va después de la 4.83.x de excepciones por curso); la vigente
+  // es la 4.85.0, que separa al agente del tutor.
   @Test
   @SuppressWarnings("unchecked")
   void byokAnyProviderContractPublished484WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.84.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
+    assertThat(info.get("version")).isEqualTo("4.85.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.85.0 (CAMBIA)")
+        .contains("## Cambios de la 4.84.0");
     Map<String, Object> schemas = schemas();
     Map<String, Object> model = (Map<String, Object>) ((Map<String, Object>) schemas.get("ByokModel")).get("properties");
     assertThat(model).containsKeys("retention_class", "accepted_for_assisted_levels", "accepted_by", "accepted_at",
