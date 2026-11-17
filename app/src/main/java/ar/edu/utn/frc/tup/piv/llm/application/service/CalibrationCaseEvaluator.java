@@ -86,7 +86,7 @@ final class CalibrationCaseEvaluator {
    * @param credential credencial activa del deployment
    * @param settings settings resueltos con la semilla base de la corrida
    * @param usage acumulador del uso medido y del tope de tiempo
-   * @param teacherRun corrida pagada con la key de un docente, o nulo si paga la organización */
+   * @param teacherRun corrida pagada con la key de un docente, o nulo */
   record EvaluationRun(CalibrationRunExecution execution, CalibrationCredential credential,
       CalibrationInferencePolicy.EffectiveSettings settings, CalibrationUsage usage,
       TeacherKeyCalibrationScope.Run teacherRun) {

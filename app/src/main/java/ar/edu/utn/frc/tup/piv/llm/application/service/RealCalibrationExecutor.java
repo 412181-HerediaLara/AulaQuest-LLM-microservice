@@ -274,7 +274,7 @@ public class RealCalibrationExecutor {
     }
   }
 
-  // Si la paga la key de un docente, devuelve esa key para admitirla en las llamadas.
+  // Si la paga la key de un docente, devuelve esa key para sus llamadas.
   private TeacherKeyCalibrationScope.Run teacherFunding(UUID runId, CalibrationRunExecution execution,
       CalibrationCredential credential) {
     var paid = funding == null ? Optional.<CalibrationRunFundingPort.TeacherFunding>empty()
