@@ -108,6 +108,18 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
   /** {@inheritDoc}. */
   @Override
   public void settle(InferenceKey key, BigDecimal actualUsd) {
+  /** {@inheritDoc}. */
+  @Override
+  public void record(InferenceKey key, BigDecimal actualUsd) {
+    // Without the cap check and without the course lock: the spend already
+    // happened, so it only has to be counted. Replaying it keeps one row.
+    jdbc.update("insert into " + TABLE + " (caller_service, course_cohort_id, inference_id, state, reserved_usd,"
+            + " settled_usd) values (?, ?, ?, 'SETTLED', ?, ?) on conflict (caller_service, course_cohort_id,"
+            + " inference_id) do update set state = 'SETTLED', settled_usd = excluded.settled_usd,"
+            + " updated_at = now()",
+        key.callerService(), key.courseCohortId(), key.inferenceId(), actualUsd, actualUsd);
+  }
+
     jdbc.update("update " + TABLE + " set state = 'SETTLED', settled_usd = ?, updated_at = now()" + BY_KEY
         + " and state = 'RESERVED'", actualUsd, key.callerService(), key.courseCohortId(), key.inferenceId());
   }

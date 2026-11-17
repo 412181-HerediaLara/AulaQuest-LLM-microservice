@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.Detail;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -126,7 +127,7 @@ public class ExecuteInference {
       }
       return actual;
     }
-    return save(dispatched, dispatch(dispatched));
+    return save(dispatched, dispatch(dispatched, route.personal()));
   }
 
   // Sin llamar al proveedor: pausado por un 429 (la ventana de reintento sigue
@@ -192,11 +193,14 @@ public class ExecuteInference {
     return operations.find(current.key()).orElse(current);
   }
 
-  private InferenceOperation dispatch(InferenceOperation dispatched) {
+  private InferenceOperation dispatch(InferenceOperation dispatched, boolean personalRoute) {
     try {
       var callStartedAt = pause.now();
       var reply = model.invoke(dispatched.key(), dispatched.payload());
       pause.recovered(callStartedAt);
+      if (personalRoute) {
+        chargeFallbackToTheCourse(dispatched.key(), reply);
+      }
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
@@ -221,6 +225,22 @@ public class ExecuteInference {
       budget.release(dispatched.key());
       return dispatched.failed(new Detail(null, FailureReason.AI_UNAVAILABLE, null, List.of(), null,
           e.getMessage()), InferenceCost.NONE);
+    }
+  }
+
+  // Una ruta personal no reserva nada. Si la key del docente falló y corrigió la
+  // organización, ese gasto es de la organización: se anota en el curso, sin
+  // reservar y sin que un fallo al anotarlo cambie el resultado de la corrección.
+  private void chargeFallbackToTheCourse(InferenceKey key, InferenceModelPort.Reply reply) {
+    var credential = reply.run() == null ? null : reply.run().credential();
+    if (credential == null || credential.scope() != ModelRun.Scope.ORGANIZATION || reply.costUsd() == null) {
+      return;
+    }
+    try {
+      budget.record(key, reply.costUsd());
+    } catch (RuntimeException e) {
+      LOG.warn("Inferencia {} (curso-cohorte {}): no se pudo anotar el gasto de la organización en el curso",
+          key.inferenceId(), key.courseCohortId(), e);
     }
   }
 

@@ -115,4 +115,22 @@ class CoursePracticalGraderBudgetIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select count(*) from llm.course_practical_grader_budget where"
         + " course_cohort_id = ?", Integer.class, course)).isZero();
   }
+
+  @Test
+  void aRecordedFallbackCountsAgainstTheCourseCapEvenWhenItGoesOverIt() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    var fallback = new InferenceKey(SERVICE, course, UUID.randomUUID());
+    var budget = budget("5");
+
+    budget.record(fallback, new BigDecimal("4"));
+    budget.record(fallback, new BigDecimal("4"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.inference_budget_reservations where"
+        + " course_cohort_id = ? and state = 'SETTLED'", Integer.class, course)).isEqualTo(1);
+    assertThat(budget.reserve(new InferenceKey(SERVICE, course, UUID.randomUUID()), new BigDecimal("2"))).isFalse();
+
+    budget.record(new InferenceKey(SERVICE, course, UUID.randomUUID()), new BigDecimal("9"));
+    assertThat(jdbc.queryForObject("select sum(settled_usd) from llm.inference_budget_reservations where"
+        + " course_cohort_id = ?", BigDecimal.class, course)).isEqualByComparingTo("13");
+  }
 }
