@@ -1,10 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.89.0
+  version: 4.90.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.90.0 (resiliencia del corrector de prácticos: modelos aptos, presupuestos y key del recibo)
+
+    Additive. Migrations V275, V276 and V277.
+
+    - **Models admitted for grading (V275).** `GET /admin/practical-grader-models` (`llm.catalog.read`) and `PUT /admin/practical-grader-models` (`llm.catalog.write`, ADMIN) read and replace the list of `{provider_key, model_id}` pairs the organization admits for practical grading. An empty list admits any chat model, as before. With a list, `PUT /courses/{courseId}/personal-keys/practical_grader` with a model outside it answers 422 `LLM_MODEL_NOT_ALLOWED_FOR_GRADING` (`params.reason = model_not_allowed_for_grading`); an activation that was left outside is not used (the organization grades instead) and `GET /courses/{courseId}/personal-keys` returns `allowed: false` for it (the field only appears on `practical_grader`).
+    - **Budgets that never leave an operation waiting (V276).** When the practical grader budget runs out at execution (course cap or daily cap), the operation closes as `FAILED` with `failure.reason = BUDGET_EXHAUSTED`; acceptance still answers 503 `budget_exhausted`. A teacher key route reserves nothing and is never stopped by these caps. `POST /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation` also cancels an `OUTCOME_UNKNOWN` operation and releases its reservation. The daily cap is configured with `llm.gateway.budget.limits.practical-grader` and the default cap per course is 50 USD. New `GET`, `PUT` and `DELETE /admin/courses/{courseId}/practical-grader-budget` (`llm.catalog.read` / `llm.budget-admin.write`, ADMIN of the organization of the course) read, override and drop the cap (`cap_usd`) and window (`window_days`) of one course.
+    - **Failure reasons (V277).** `failure.reason` admits `AI_UNAVAILABLE` (no key can grade now) and `BUDGET_EXHAUSTED`.
+    - **Receipt credential (V277).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. Operations older than V277 carry no `credential`.
 
     ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
 
@@ -3090,6 +3099,41 @@ paths:
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
       responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/practical-grader-models:
+    get:
+      summary: Models the organization admits for practical grading
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Lista vacía: cualquier modelo de chat.'
+      operationId: listPracticalGraderModels
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The list, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace the models the organization admits for practical grading
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza la lista completa; vacía quita la restricción. Una entrada incompleta o repetida (sin distinguir mayúsculas): 422, campo `models`.'
+      operationId: putPracticalGraderModels
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}
+      responses: {'200': {description: The list as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/courses/{courseId}/practical-grader-budget:
+    parameters: [{name: courseId, in: path, required: true, schema: {type: string, format: uuid}}]
+    get:
+      summary: Practical grading budget that rules in a course
+      description: 'Solo ADMIN (permiso `llm.catalog.read`) de la organización del curso; otra organización, el 404 uniforme.'
+      operationId: getCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The budget, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Override the practical grading budget of a course
+      description: 'Solo ADMIN (permiso `llm.budget-admin.write`). `cap_usd` >= 0 y `window_days` entre 1 y 3650; si no, 422.'
+      operationId: putCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [cap_usd, window_days], properties: {cap_usd: {type: number, minimum: 0}, window_days: {type: integer, minimum: 1, maximum: 3650}}}}}}
+      responses: {'200': {description: The budget as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Drop the override of a course (the platform default rules again)
+      description: 'Solo ADMIN (permiso `llm.budget-admin.write`).'
+      operationId: deleteCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The budget that rules now, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /assistant/student-key-mode:
     get:
       summary: Student-key practice mode of a course (practical-challenge-service only)
@@ -7853,6 +7897,28 @@ components:
       required: [models]
       properties:
         models: {type: array, items: {$ref: '#/components/schemas/ByokModel'}}
+    PracticalGraderModels:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          description: 'Empty admits any chat model'
+          items:
+            type: object
+            required: [provider_key, model_id]
+            properties:
+              provider_key: {type: string, example: openai-compatible}
+              model_id: {type: string, example: deepseek-v4.1-flash}
+    CoursePracticalGraderBudget:
+      type: object
+      required: [cap_usd, window_days, overridden, default_cap_usd, default_window_days]
+      properties:
+        cap_usd: {type: number, description: 'Cap of the course in the window, in USD'}
+        window_days: {type: integer, description: 'Days the spend of the course is summed over'}
+        overridden: {type: boolean, description: 'False: the platform default rules'}
+        default_cap_usd: {type: number}
+        default_window_days: {type: integer}
     ByokModelsInput:
       type: object
       required: [models]
@@ -9281,6 +9347,7 @@ components:
         - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
+        - LLM_MODEL_NOT_ALLOWED_FOR_GRADING
         - LLM_PROVIDER_NOT_INSTALLED
         - LLM_FUNCTION_NOT_CUSTOMIZABLE
         - LLM_CHAIN_SIZE_INVALID
@@ -11598,6 +11665,7 @@ components:
         student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Only for its owner'}
         terms_version: {type: string, nullable: true, description: 'Version of the terms the owner accepted; null in the activations that predate V261. Only for its owner'}
         terms_accepted_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
+        allowed: {type: boolean, description: 'Since 4.90.0. Only on practical_grader and only for its owner: false when the model is outside the list the organization admits for grading (the activation is not used)'}
         updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object
@@ -12668,7 +12736,7 @@ components:
           properties:
             reason:
               type: string
-              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE, AI_UNAVAILABLE_MANUAL]
+              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE, AI_UNAVAILABLE_MANUAL, AI_UNAVAILABLE, BUDGET_EXHAUSTED]
               description: 'REQUEST_TOO_LARGE (4.53.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
             detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries only the token counts (limit and requested) taken from the provider size message, never free provider text. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }
@@ -12693,6 +12761,13 @@ components:
             estimated_usd: { type: number, nullable: true }
             measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
         finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
+        credential:
+          type: object
+          description: 'Since 4.90.0. Which key generated; absent in operations older than V277 or when nothing was generated.'
+          required: [scope]
+          properties:
+            scope: { type: string, enum: [PERSONAL, ORGANIZATION], description: 'PERSONAL: the teacher key. ORGANIZATION: the organization key.' }
+            fallback_reason: { type: string, enum: [TEACHER_KEY_REJECTED, TEACHER_KEY_UNAVAILABLE, TEACHER_KEY_SUSPENDED, TEACHER_KEY_NOT_ALLOWED, NO_TEACHER_KEY], description: 'Only with ORGANIZATION: why the organization graded instead of the teacher key.' }
         created_at: { type: string, format: date-time }
         dispatched_at: { type: string, format: date-time }
         completed_at: { type: string, format: date-time }
