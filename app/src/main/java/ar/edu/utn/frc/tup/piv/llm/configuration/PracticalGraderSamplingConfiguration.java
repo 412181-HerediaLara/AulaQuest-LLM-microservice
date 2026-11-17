@@ -5,7 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Sampling of the practical grader: plain defaults, a blank value sends
+/** Sampling of the practical grader: blank by default, and a blank value sends
  * nothing and an invalid one stops the startup. */
 @Configuration
 public class PracticalGraderSamplingConfiguration {
@@ -16,9 +16,9 @@ public class PracticalGraderSamplingConfiguration {
    * @return the sampling the practical grader sends */
   @Bean
   PracticalGraderSampling practicalGraderSampling(
-      @Value("${llm.inference.practical.temperature:0.1}") String temperature,
-      @Value("${llm.inference.practical.seed:7}") String seed,
-      @Value("${llm.inference.practical.reasoning-effort:medium}") String reasoningEffort) {
+      @Value("${llm.inference.practical.temperature:}") String temperature,
+      @Value("${llm.inference.practical.seed:}") String seed,
+      @Value("${llm.inference.practical.reasoning-effort:}") String reasoningEffort) {
     return PracticalGraderSampling.parse(temperature, seed, reasoningEffort);
   }
 }

@@ -41,8 +41,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   private static final int MIN_OUTPUT_TOKENS = 1;
   /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
   private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
-  /** Tope del corrector de prácticos por defecto, igual al de {@code llm.inference.practical.max-output-tokens}. */
-  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 16384;
+  /** Tope del corrector de prácticos por defecto: el del evaluador, como en producción sin configurar. */
+  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 2048;
   /** Tope del evaluador por defecto, igual al de {@code llm.evaluation.max-output-tokens}. */
   private static final int DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS = 2048;
   /** Tope del generador por defecto, igual al de {@code llm.generator.max-output-tokens}. */
@@ -127,7 +127,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     this(deploymentsParam, gatewayParam, new OutputTokenCaps(evaluatorTokensParam, generatorTokensParam,
         authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS),
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
-        PracticalGraderSampling.DEFAULTS);
+        PracticalGraderSampling.NONE);
   }
 
   /** Test constructor that also sets the practical grader cap and sampling.

@@ -43,7 +43,7 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
    * @param capParam tope en USD por curso en la ventana
    * @param windowParam ventana de suma del gasto */
   public JdbcInferenceBudget(JdbcTemplate jdbcParam, PlatformTransactionManager transactionsParam,
-      @Value("${llm.inference.practical.budget.course-cap-usd:50}") BigDecimal capParam,
+      @Value("${llm.inference.practical.budget.course-cap-usd:5}") BigDecimal capParam,
       @Value("${llm.inference.practical.budget.window:P30D}") Duration windowParam) {
     if (capParam.signum() < 0 || windowParam.isNegative() || windowParam.isZero()) {
       throw new IllegalArgumentException("practical budget cap and window must be positive");

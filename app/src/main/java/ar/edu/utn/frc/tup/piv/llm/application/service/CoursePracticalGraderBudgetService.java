@@ -39,7 +39,7 @@ public class CoursePracticalGraderBudgetService {
    * @param defaultWindowParam default window of the spend */
   public CoursePracticalGraderBudgetService(CoursePracticalGraderBudgetPort overridesParam,
       OrganizationScopeContext organizationsParam, Clock clockParam,
-      @Value("${llm.inference.practical.budget.course-cap-usd:50}") BigDecimal defaultCapParam,
+      @Value("${llm.inference.practical.budget.course-cap-usd:5}") BigDecimal defaultCapParam,
       @Value("${llm.inference.practical.budget.window:P30D}") Duration defaultWindowParam) {
     this.overrides = overridesParam;
     this.organizations = organizationsParam;

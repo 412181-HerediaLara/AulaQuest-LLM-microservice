@@ -350,7 +350,7 @@ class LangChain4jModelAdapterTest {
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, "system", "user", TIMEOUT,
         "gpt-4o-mini", false);
 
-    assertThat(sentMaxOutputTokens(request, 16_385)).isEqualTo(16_384);
+    assertThat(sentMaxOutputTokens(request, EVALUATOR_TOKENS + 1)).isEqualTo(EVALUATOR_TOKENS);
   }
 
   @Test
