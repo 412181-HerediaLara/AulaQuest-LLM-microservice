@@ -24,7 +24,7 @@ class PersonalKeyControllerTest {
         assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
         assertThat(error.errors()).singleElement().satisfies(fieldError -> {
           assertThat(fieldError).containsEntry("field", "function");
-          assertThat(fieldError.get("params")).isEqualTo(java.util.Map.of("allowed", List.of("generator", "tutor", "moderator", "authoring",
+          assertThat(fieldError.get("params")).isEqualTo(java.util.Map.of("allowed", List.of("generator", "tutor", "code_agent", "moderator", "authoring",
             "practical_grader", "open_answer_grader", "agent", "evaluator", "embedding")));
         });
       }).hasMessageContaining("no se usa para esta función");

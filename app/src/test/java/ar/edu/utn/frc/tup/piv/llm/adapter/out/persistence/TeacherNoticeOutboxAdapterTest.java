@@ -182,6 +182,16 @@ class TeacherNoticeOutboxAdapterTest {
   }
 
   @Test
+  void codeAgentCoursePolicyNotifiesTheTeacherWhoActivatedIt() {
+    activations.put(teacher, course, PersonalKeyUse.CODE_AGENT, model(teacher));
+    var change = new ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort.CourseModeChange(
+        org, course, ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, 1, null);
+    assertThat(notices.courseModeChanged(change)).isEqualTo(1);
+    assertThat(only("AI_FUNCTION_MODE_CHANGED"))
+        .containsEntry("recipient_user_id", teacher.toString());
+  }
+
+  @Test
   void returnedToOrganizationReachesOnlyOwnersOfEnabledKeys() {
     UUID gone = UUID.randomUUID();
     UUID secondCourse = UUID.randomUUID();

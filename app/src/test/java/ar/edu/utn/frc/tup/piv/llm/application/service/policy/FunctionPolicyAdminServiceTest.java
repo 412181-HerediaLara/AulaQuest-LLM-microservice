@@ -634,15 +634,12 @@ class FunctionPolicyAdminServiceTest {
   }
 
   @Test
-  void codeAgentRejectsTeacherKeyOnlyMode() {
-    assertThatThrownBy(() -> service.change(ORG, ModelFunction.CODE_AGENT,
-        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
-        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED))
-        .hasMessage("Esta función no admite key del docente: elegí La organización o Apagada.");
-
-    assertThatThrownBy(() -> service.impact(ORG, ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY))
-        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED))
-        .hasMessage("Esta función no admite key del docente: elegí La organización o Apagada.");
+  void codeAgentAcceptsTeacherKeyOnlyMode() {
+    var body = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null, null, null, false, "motivo");
+    var view = service.change(ORG, ModelFunction.CODE_AGENT, body, ADMIN, null);
+    assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(service.impact(ORG, ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY).mode())
+        .isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
   }
 
   @Test

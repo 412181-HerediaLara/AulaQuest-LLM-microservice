@@ -52,6 +52,22 @@ class PersonalKeyActivationLifecycleIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void codeAgentActivationRequiresTermsAndAllowsReplacementAndStudentCap() throws Exception {
+    var course = course();
+    var first = teacher(course);
+    var second = teacher(course);
+    String path = keys(course) + "/code_agent";
+    var missing = call(first.id(), "PROFESSOR", put(path).content(body(first.tutorModel(), null)), 422);
+    assertThat(missing.path("code").asText()).isEqualTo("LLM_PERSONAL_KEY_TERMS_REQUIRED");
+    call(first.id(), "PROFESSOR", put(path).content(body(first.tutorModel(), "v2")), 200);
+    call(first.id(), "PROFESSOR", patch(path + "/student-cap")
+        .content("{\"student_cap_usd\":4,\"student_cap_period\":\"COURSE\"}"), 200);
+    call(second.id(), "PROFESSOR", put(path).content(body(second.tutorModel(), "v2", true)), 200);
+    assertThat(enabledOwners(course)).containsExactly(second.id());
+    assertThat(rows(course)).hasSize(2);
+  }
+
+  @Test
   void replacingAnotherTeachersKeyNeedsConfirmationAndKeepsTheOldRowDeactivated() throws Exception {
     var course = course();
     var first = teacher(course);

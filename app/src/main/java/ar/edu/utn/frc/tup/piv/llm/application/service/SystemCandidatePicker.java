@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.util.Optional;
 
 /** Elige el primer candidato elegible de la cadena de una función para
@@ -35,6 +36,14 @@ final class SystemCandidatePicker {
     var courseChain = course == null ? null : routing.chains().loadRuntime(function, course);
     var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
     var query = FunctionAvailabilityResolver.chainQuery(function, null, () -> chain);
+    if (function == ModelFunction.CODE_AGENT) {
+      var decision = availability.decide(FunctionAvailabilityResolver.chainQuery(function, PersonalKeyUse.CODE_AGENT,
+          () -> chain));
+      // Con key del docente o respaldo, decide la invocación normal (política y costo).
+      if (decision.unavailable() || decision.personal().isPresent() || decision.fallback()) {
+        return Optional.empty();
+      }
+    }
     if (availability.organization(query).unavailable()) {
       return Optional.empty();
     }
