@@ -34,7 +34,8 @@ public class AiCallLogRepository implements AiCallLogPort {
       "insert into llm.ai_call_log (id, occurred_at, function_key, provider,"
           + " model, domain, course_cohort_id, user_id, course_ai_enabled,"
           + " input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
-          + " attempts, request_id, traceparent, credential_id, credential_scope, organization_id, cached_tokens, routing_reason)"
+          + " attempts, request_id, traceparent, credential_id, credential_scope, organization_id,"
+          + " cached_tokens, routing_reason)"
           + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
           + " coalesce(cast(? as llm.provider_credential_scope),"
           + " (select scope from llm.provider_credentials where id = ?)), "
@@ -104,7 +105,8 @@ public class AiCallLogRepository implements AiCallLogPort {
         call.credentialId(),
         call.organizationId(),
         measure.cachedTokens(),
-        attribution.routingReason());
+        attribution.routingReason() != null ? attribution.routingReason()
+            : call.routingReason() == null ? null : call.routingReason().name());
   }
 
   /** {@inheritDoc} */

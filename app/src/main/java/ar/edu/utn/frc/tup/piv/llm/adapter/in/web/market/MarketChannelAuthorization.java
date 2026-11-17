@@ -32,17 +32,22 @@ public class MarketChannelAuthorization {
   private final String purchaseAuthority;
   /** Authority for linking and closing pools; blank denies all. */
   private final String poolAuthority;
+  /** Authority to relay a teacher's replenishment; blank denies all. */
+  private final String replenishAuthority;
 
   /** @param servicesParam comma-separated approved service identities
    * @param purchaseParam agreed purchase authority
-   * @param poolParam agreed pool administration authority */
+   * @param poolParam agreed pool administration authority
+   * @param replenishParam authority to relay a replenishment, no default */
   public MarketChannelAuthorization(@Value("${llm.credits.market.allowed-services:}") String servicesParam,
       @Value("${llm.credits.market.purchase-authority:}") String purchaseParam,
-      @Value("${llm.credits.market.pool-authority:}") String poolParam) {
+      @Value("${llm.credits.market.pool-authority:}") String poolParam,
+      @Value("${llm.credits.market.replenish-authority:}") String replenishParam) {
     services = Arrays.stream(servicesParam.split(",")).map(String::trim).filter(value -> !value.isEmpty())
         .collect(Collectors.toUnmodifiableSet());
     purchaseAuthority = purchaseParam.trim();
     poolAuthority = poolParam.trim();
+    replenishAuthority = replenishParam.trim();
   }
 
   /** Capability groups proposed to Mercado; authority names pending. */
@@ -50,7 +55,9 @@ public class MarketChannelAuthorization {
     /** Reserve, query orders, deliver and cancel. */
     PURCHASE,
     /** Link, query and close pools. */
-    POOL
+    POOL,
+    /** Relay a teacher's replenishment; commits capacity, so not POOL. */
+    REPLENISH
   }
 
   /** @param request current request
@@ -76,7 +83,11 @@ public class MarketChannelAuthorization {
    * @throws MarketChannelException if any identity element is not approved */
   public Caller require(HttpServletRequest request, Capability capability) {
     var authentication = SecurityContextHolder.getContext().getAuthentication();
-    String authority = capability == Capability.PURCHASE ? purchaseAuthority : poolAuthority;
+    String authority = switch (capability) {
+      case PURCHASE -> purchaseAuthority;
+      case POOL -> poolAuthority;
+      case REPLENISH -> replenishAuthority;
+    };
     if (authentication == null || !authentication.isAuthenticated() || authority.isEmpty()
         || !SERVICE.equals(request.getHeader(IdentityHeaders.PRINCIPAL_TYPE))
         || request.getHeader(IdentityHeaders.DELEGATED_USER) != null

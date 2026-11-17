@@ -29,7 +29,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
-    CalibrationRunQueuePort, CalibrationRunExecutionPort {
+    CalibrationRunQueuePort, CalibrationRunExecutionPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFundingPort {
   /** Expected affected row count for a single-run update. */
   private static final int EXPECTED_SINGLE_ROW_UPDATE = 1;
   /** Escala decimal usada para el error promedio por dimensión. */
@@ -225,6 +227,23 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         "select exists(select 1 from llm.calibration_runs where stage='PLATFORM' and course_id is null"
             + " and model_deployment_id=? and state='PASSED')",
         Boolean.class, deploymentId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markTeacherFunded(UUID runId, UUID owner, String termsVersion) {
+    jdbc.update("update llm.calibration_runs set funding='TEACHER_KEY',personal_owner_user_id=?,"
+        + "personal_terms_version=? where id=? and funding='ORGANIZATION'", owner, termsVersion, runId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<TeacherFunding> teacherFunding(UUID runId) {
+    return jdbc.query("select personal_owner_user_id,personal_terms_version,model_deployment_id from llm.calibration_runs"
+        + " where id=? and funding='TEACHER_KEY'",
+        (rs, row) -> new TeacherFunding(rs.getObject("personal_owner_user_id", UUID.class),
+            rs.getString("personal_terms_version"), rs.getObject("model_deployment_id", UUID.class)), runId)
+        .stream().findFirst();
   }
 
   /** @param course owning course

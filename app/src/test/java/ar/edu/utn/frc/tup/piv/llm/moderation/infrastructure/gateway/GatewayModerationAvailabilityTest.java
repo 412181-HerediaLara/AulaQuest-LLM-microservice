@@ -76,10 +76,12 @@ class GatewayModerationAvailabilityTest {
     for (int i = 0; i < states.length; i++) {
       when(executor.breakerState("groq-moderation")).thenReturn(Optional.of(states[i]));
       SimpleMeterRegistry registry = new SimpleMeterRegistry();
-      new GatewayModerationAvailability(executor, registry);
+      // Micrometer guarda el objeto con referencia débil: hay que retenerlo mientras se lee.
+      var kept = new GatewayModerationAvailability(executor, registry);
 
       assertThat(registry.get("llm.moderation.breaker.state").tag("provider", "llama-guard").gauge().value())
           .isEqualTo(ranks[i]);
+      assertThat(kept).isNotNull();
     }
   }
 

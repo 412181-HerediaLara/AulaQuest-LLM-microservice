@@ -62,6 +62,12 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   }
 
   @Override
+  public List<Candidate> personalKeyModels(UUID owner) {
+    return deployments.personalDeployments(owner).stream()
+        .map(d -> new Candidate(d.id(), d.providerKey(), d.credentialName(), d.modelId(), null)).toList();
+  }
+
+  @Override
   public Optional<Candidate> deployment(UUID deploymentId) {
     return deployments.runtimeDeployment(deploymentId)
         .map(d -> new Candidate(d.id(), d.providerKey(), d.credentialName(), d.modelId(), d.candidateSlot()));

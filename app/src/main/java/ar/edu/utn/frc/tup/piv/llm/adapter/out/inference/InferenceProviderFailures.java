@@ -57,7 +57,8 @@ final class InferenceProviderFailures {
       return new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, summary, failure);
     }
     if (waits) {
-      return new InferenceProviderUnavailableException(WaitReason.MODEL_UNAVAILABLE, summary, failure);
+      return new InferenceProviderUnavailableException(WaitReason.MODEL_UNAVAILABLE, summary, failure,
+          provider != null && provider.category() == ProviderFailureCategory.CAPACITY_LIMITED);
     }
     return new InferenceProviderRejectedException("provider call failed", summary, failure);
   }

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibrationScope;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
@@ -84,9 +85,22 @@ final class CalibrationCaseEvaluator {
    * @param execution datos de la corrida
    * @param credential credencial activa del deployment
    * @param settings settings resueltos con la semilla base de la corrida
-   * @param usage acumulador del uso medido y del tope de tiempo */
+   * @param usage acumulador del uso medido y del tope de tiempo
+   * @param teacherRun corrida pagada con la key de un docente, o nulo si paga la organización */
   record EvaluationRun(CalibrationRunExecution execution, CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings, CalibrationUsage usage) { }
+      CalibrationInferencePolicy.EffectiveSettings settings, CalibrationUsage usage,
+      TeacherKeyCalibrationScope.Run teacherRun) {
+
+    /** Corrida pagada por la organización.
+     * @param execution datos de la corrida
+     * @param credential credencial activa del deployment
+     * @param settings settings resueltos con la semilla base
+     * @param usage acumulador del uso medido */
+    EvaluationRun(CalibrationRunExecution execution, CalibrationCredential credential,
+        CalibrationInferencePolicy.EffectiveSettings settings, CalibrationUsage usage) {
+      this(execution, credential, settings, usage, null);
+    }
+  }
 
   /** Caso que no tiene ninguna repetición válida.
    * @param caseNumber número del caso, desde 1
@@ -328,12 +342,15 @@ final class CalibrationCaseEvaluator {
       CalibrationInferencePolicy.EffectiveSettings settings) {
     CalibrationRunExecution execution = run.execution();
     CalibrationCredential credential = run.credential();
-    return AiCallScope.with(
+    Supplier<CalibrationProviderReply> call = () -> AiCallScope.with(
         new AiCallAttribution(AiCallDomain.PLATFORM, execution.courseId(), null), () -> provider.invoke(
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
             settings.settings(), callTimeout)));
+    // C13: la key del docente se admite solo para las llamadas de esta corrida,
+    // también desde los hilos de las repeticiones en paralelo.
+    return run.teacherRun() == null ? call.get() : TeacherKeyCalibrationScope.with(run.teacherRun(), call);
   }
 
   /** Describe una falla con datos seguros: código y categoría del proveedor, o

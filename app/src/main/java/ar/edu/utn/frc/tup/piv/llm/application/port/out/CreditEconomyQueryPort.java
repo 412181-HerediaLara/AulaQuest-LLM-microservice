@@ -40,7 +40,8 @@ public interface CreditEconomyQueryPort {
       String frozen, String distributable) { }
 
 
-  record Student(UUID cohort, UUID student, String policy, Balance balance, Acquired acquired,
+  // mode: TRACKING or MANAGED, from the same snapshot as the position.
+  record Student(UUID cohort, UUID student, String mode, String policy, Balance balance, Acquired acquired,
       Restrictions restrictions, Reduction reduction, List<SourceBalance> breakdown, List<Purchase> purchases) { }
 
   record SourceBalance(String funding, String acquisition, String backing, String reason, Instant restrictedAt,

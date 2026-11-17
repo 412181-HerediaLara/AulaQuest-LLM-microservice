@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -68,12 +69,22 @@ public interface CourseStudentKeyPolicyPort {
    * @param modelId modelo del proveedor */
   record FunctionPin(String provider, String function, UUID deploymentId, String modelId) { }
 
-  /** @param provider nombre público del proveedor
-   * @param function {@code tutor} o {@code code_agent}
-   * @param deploymentId despliegue del sistema
-   * @param modelId modelo del proveedor
-   * @param displayName nombre para mostrar */
-  record FunctionModel(String provider, String function, UUID deploymentId, String modelId, String displayName) { }
+  // Un modelo que el ADMIN habilitó para una función.
+  // - provider: nombre público del proveedor
+  // - function: tutor o code_agent
+  // - deploymentId: despliegue del sistema
+  // - modelId: modelo del proveedor
+  // - displayName: nombre para mostrar
+  // - providerLabel: nombre del proveedor para mostrar
+  // - retentionClass: retención declarada por el ADMIN
+  // - acceptedForAssistedLevels: el ADMIN lo aceptó para ASISTIDO y AGENTE
+  record FunctionModel(String provider, String function, UUID deploymentId, String modelId, String displayName,
+      String providerLabel, RetentionClass retentionClass, boolean acceptedForAssistedLevels) {
+    /** @return si atiende ASISTIDO y AGENTE: retención conocida o aceptado */
+    public boolean assistedAllowed() {
+      return retentionClass.allowsAssistedWithoutAcceptance() || acceptedForAssistedLevels;
+    }
+  }
 
   /** @param provider nombre público del proveedor
    * @param deploymentId despliegue del sistema
@@ -83,6 +94,8 @@ public interface CourseStudentKeyPolicyPort {
   /** @param provider nombre público del proveedor
    * @param deploymentId despliegue del sistema
    * @param modelId modelo del proveedor
-   * @param displayName nombre para mostrar */
-  record AvailableModel(String provider, UUID deploymentId, String modelId, String displayName) { }
+   * @param displayName nombre para mostrar
+   * @param providerLabel nombre del proveedor para mostrar */
+  record AvailableModel(String provider, UUID deploymentId, String modelId, String displayName,
+      String providerLabel) { }
 }

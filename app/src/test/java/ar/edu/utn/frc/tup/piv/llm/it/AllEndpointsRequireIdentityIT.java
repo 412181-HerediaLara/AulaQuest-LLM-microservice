@@ -104,6 +104,13 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 4 rutas: 3 que llegaron con develop sin actualizar el conteo y las métricas por caso
   //   de una corrida de calibración institucional (descubiertas tras el merge: 351).
   // + 1 ruta: GET /admin/consumption/credits/platform, el resumen de créditos de toda la plataforma.
+  // + 3 rutas de la fase 3 de la activación docente: GET /personal-keys/terms,
+  //   PATCH /courses/{courseId}/personal-keys/{function}/student-cap y
+  //   POST /admin/courses/{courseId}/personal-keys/{function}/deactivate (351 -> 354).
+  // + 6 rutas de excepciones por curso bajo /function-policies (lectura, cambio, baja, impacto e historial).
+  // + 1 ruta de lectura del panel de funciones de IA del curso: GET /courses/{courseId}/ai-functions.
+  // + 1 ruta: GET /function-policies/fallback-usage (informe de uso del respaldo).
+  // + GET /courses/{courseId}/personal-keys/embedding/reindex-estimate.
   // + 8 rutas de la key propia del alumno (BYOK): 4 de /me/assistant-key, 3 de la política del curso
   //   (/courses/{courseId}/student-key-policy), GET /courses/{courseId}/student-keys y
   //   GET /assistant/student-key-mode (servicio a servicio).
@@ -111,19 +118,19 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas: GET y PUT /admin/byok-models, las marcas BYOK por modelo y función.
   // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
   // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
+  // 399: con las excepciones por curso y sus operaciones masivas, el descubrimiento real da 399.
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  // 397: 403 operaciones descubiertas antes de I-6 (inferido: 397 + 6 retiradas). I-6 retiró
-  // POST /courses/{courseId}/calibration-runs/{runId}/activation-previews, POST /courses/{courseId}/calibration-activations,
-  // POST /admin/calibration-activations/{activationId}/verifications, GET /courses/{courseId}/calibration-runs/{runId},
-  // POST /courses/{courseId}/calibration-runs/{runId}/cancellation y POST /courses/{courseId}/calibrations/{runId}/cancellation.
-  // + 5 rutas de corrección de puntajes de una corrida terminada (CalibrationScoreCorrectionController):
-  //   PATCH .../cases/{caseId}/reference-scores, POST .../cases/{caseId}:accept-model-scores,
-  //   POST .../{runId}:accept-model-scores, POST .../cases/{caseId}:retry y POST .../{runId}:re-verdict.
-  private static final int INVENTARIO_ESPERADO = 409;
+  // 402: suma las 13 rutas del cuaderno del alumno (info, fuentes del curso, preguntas,
+  // las 6 de fuentes propias y las 4 de etiquetas), revisadas: llevan @RequirePermission y el 503
+  // de la guarda en el contrato.
+  // 408: suma las 5 rutas de conversaciones del cuaderno (F5: historial, y listar, crear, renombrar y
+  // borrar conversaciones), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
+  // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
+  private static final int INVENTARIO_ESPERADO = 418;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

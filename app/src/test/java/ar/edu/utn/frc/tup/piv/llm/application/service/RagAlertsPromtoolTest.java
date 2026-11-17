@@ -24,6 +24,11 @@ class RagAlertsPromtoolTest {
   void alertRulesFireForANewFailureCodeAndForAMissingResult() throws Exception {
     Assumptions.assumeTrue(
         alertRulesToolingAvailable(), "ni promtool ni Docker disponibles; se omite la prueba");
+    // En Windows, `bash` puede resolverse al lanzador de WSL sin ninguna distro instalada (queda
+    // en System32 antes que Git Bash en el PATH): ese `bash` falla con cualquier script y no dice
+    // nada de las reglas, así que se omite en vez de reportar una falla ajena al código.
+    Assumptions.assumeTrue(
+        commandAvailable("bash", "-c", "exit 0"), "no hay un bash que pueda ejecutar el script");
     // Ruta relativa a la raíz del repo: en Windows `bash` puede ser el de WSL, que no entiende
     // `D:\...`; una ruta relativa con `/` sirve igual en Git Bash, WSL y Linux.
     // El código de omisión va como argumento y no como variable de entorno: el `bash` de WSL no

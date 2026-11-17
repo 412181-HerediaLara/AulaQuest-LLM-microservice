@@ -20,12 +20,20 @@ public class PersonalKeyProbeService {
   private final PersonalKeyActivationService activations;
   /** Inferencia real con la key. */
   private final PersonalKeyProbePort probes;
+  /** Despierta lo que la política retenía en el curso, o {@code null}. */
+  private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
   /** @param activationsParam activaciones y su estado
    * @param probesParam inferencia real con la key */
   public PersonalKeyProbeService(PersonalKeyActivationService activationsParam, PersonalKeyProbePort probesParam) {
     this.activations = activationsParam;
     this.probes = probesParam;
+  }
+
+  /** @param wakeupParam despierta lo que la política retenía en el curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setHoldWakeup(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup wakeupParam) {
+    this.holdWakeup = wakeupParam;
   }
 
   /** @param course curso
@@ -35,6 +43,10 @@ public class PersonalKeyProbeService {
   public PersonalKeyActivationService.Entry probe(UUID course, PersonalKeyUse use, CallerIdentity actor) {
     var target = activations.probeTarget(course, use, actor.delegatedUserId());
     probes.probe(target.credentialId(), target.modelId(), actor);
+    // La prueba respondió: la key volvió y puede servir lo que estaba retenido.
+    if (holdWakeup != null) {
+      holdWakeup.wake(course);
+    }
     return activations.entryOf(course, use, actor.delegatedUserId())
         .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND,
             "La activación ya no existe", Map.of(FUNCTION, use.name())));

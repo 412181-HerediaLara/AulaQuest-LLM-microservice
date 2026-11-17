@@ -81,6 +81,16 @@ public final class CatalogCodes {
   public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
   /** El alumno no eligió ninguna fuente que tenga disponible en el chat del agente. */
   public static final String LLM_AGENT_CHAT_NO_SOURCES = "LLM_AGENT_CHAT_NO_SOURCES";
+  /** El alumno ya tiene el máximo de fuentes propias en el cuaderno. */
+  public static final String LLM_NOTEBOOK_SOURCE_LIMIT_REACHED = "LLM_NOTEBOOK_SOURCE_LIMIT_REACHED";
+  /** La fuente del cuaderno no existe o es de otro alumno. */
+  public static final String LLM_NOTEBOOK_SOURCE_NOT_FOUND = "LLM_NOTEBOOK_SOURCE_NOT_FOUND";
+  /** La fuente del cuaderno no se puede reintentar. */
+  public static final String LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE = "LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE";
+  /** El archivo o la dirección no se pueden usar como fuente del cuaderno. */
+  public static final String LLM_NOTEBOOK_UNSUPPORTED_SOURCE = "LLM_NOTEBOOK_UNSUPPORTED_SOURCE";
+  /** El archivo pesa más que el máximo del cuaderno. */
+  public static final String LLM_NOTEBOOK_FILE_TOO_LARGE = "LLM_NOTEBOOK_FILE_TOO_LARGE";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */
@@ -261,6 +271,32 @@ public final class CatalogCodes {
   public static final String LLM_DEPLOYMENT_DISABLED = "LLM_DEPLOYMENT_DISABLED";
   /** El modelo elegido es de otro curso, de otro docente o de la key de un curso. */
   public static final String LLM_DEPLOYMENT_FOREIGN_SCOPE = "LLM_DEPLOYMENT_FOREIGN_SCOPE";
+  /** La función está apagada en la organización, ni siquiera con key personal. */
+  public static final String LLM_FUNCTION_OFF = "LLM_FUNCTION_OFF";
+  /** La función exige la key de un docente y el curso no tiene una activa. */
+  public static final String LLM_FUNCTION_REQUIRES_TEACHER_KEY = "LLM_FUNCTION_REQUIRES_TEACHER_KEY";
+  /** La key del docente no está disponible y no hay respaldo. */
+  public static final String LLM_TEACHER_KEY_UNAVAILABLE = "LLM_TEACHER_KEY_UNAVAILABLE";
+  /** El alumno llegó al tope de la key del docente y no hay respaldo. */
+  public static final String LLM_TEACHER_KEY_STUDENT_CAP_REACHED = "LLM_TEACHER_KEY_STUDENT_CAP_REACHED";
+  /** El curso agotó el tope de respaldo a la key de la organización. */
+  public static final String LLM_FALLBACK_CAP_REACHED = "LLM_FALLBACK_CAP_REACHED";
+  /** Una función de la que depende esta no está disponible. */
+  public static final String LLM_FUNCTION_DEPENDENCY_UNAVAILABLE = "LLM_FUNCTION_DEPENDENCY_UNAVAILABLE";
+  /** Falta aceptar los términos de uso de datos para activar la key. */
+  public static final String LLM_PERSONAL_KEY_TERMS_REQUIRED = "LLM_PERSONAL_KEY_TERMS_REQUIRED";
+  /** Reemplazar la key activa de otro docente exige confirmarlo. */
+  public static final String LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED = "LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED";
+  /** Quien pide no puede desactivar esta activación de key personal. */
+  public static final String LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN = "LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN";
+  /** La política de la función es inválida. */
+  public static final String LLM_FUNCTION_POLICY_INVALID = "LLM_FUNCTION_POLICY_INVALID";
+  /** Faltó confirmar las funciones que dependen de esta. */
+  public static final String LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED = "LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED";
+  /** No se puede activar el respaldo sin modelo asignado y habilitado. */
+  public static final String LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL = "LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL";
+  /** La función no admite el modo pedido. */
+  public static final String LLM_FUNCTION_POLICY_MODE_UNSUPPORTED = "LLM_FUNCTION_POLICY_MODE_UNSUPPORTED";
   /** Una función del curso intenta usar la key personal de un docente. */
   public static final String LLM_PERSONAL_KEY_NOT_ALLOWED = "LLM_PERSONAL_KEY_NOT_ALLOWED";
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */

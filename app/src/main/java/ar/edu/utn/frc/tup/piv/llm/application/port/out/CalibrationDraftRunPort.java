@@ -27,6 +27,12 @@ public interface CalibrationDraftRunPort {
    * @return the model with its provider data, if it exists */
   Optional<Candidate> deployment(UUID deploymentId);
 
+  /** @param owner teacher who owns the personal keys
+   * @return chat models of the teacher's active keys in this organization */
+  default List<Candidate> personalKeyModels(UUID owner) {
+    return List.of();
+  }
+
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */
   int countCases(UUID goldenSetVersionId);

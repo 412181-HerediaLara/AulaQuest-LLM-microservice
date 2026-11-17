@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailab
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.Key;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -12,6 +13,8 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -21,6 +24,10 @@ import org.springframework.stereotype.Component;
  * un docente, que además se cortan un rato tras fallas seguidas (decisión D5). */
 @Component
 public final class CredentialEconomicAvailability {
+  /** Logger; nunca recibe secretos. */
+  private static final Logger LOG = LoggerFactory.getLogger(CredentialEconomicAvailability.class);
+  /** Motivo de la suspensión por saldo agotado. */
+  private static final String QUOTA = "PROVIDER_ECONOMIC_QUOTA";
   /** Alcance de la key de un alumno. */
   private static final String STUDENT_SCOPE = "STUDENT";
   /** Fallas seguidas que cortan una key personal, si no se configura otra cosa. */
@@ -37,6 +44,8 @@ public final class CredentialEconomicAvailability {
   private final ProviderCredentialPort credentials;
   /** Cuántas fallas seguidas y cuánta espera cortan una key personal. */
   private final CredentialEconomicAvailabilityPort.FailurePolicy failures;
+  /** Avisos al dueño de una key personal que se suspende, o {@code null}. */
+  private TeacherNoticePort notices;
   /** Permiso acotado al test administrativo explícito en el mismo hilo. */
   private final ThreadLocal<Key> probe = new ThreadLocal<>();
 
@@ -68,6 +77,12 @@ public final class CredentialEconomicAvailability {
         Duration.ofMinutes(Math.max(1, baseMinutes)), Duration.ofMinutes(Math.max(baseMinutes, maxMinutes)));
   }
 
+  /** @param noticesParam avisos al dueño de la key cuando se suspende */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
+  }
+
   /** @param <T> respuesta
    * @param credential revisión efectiva
    * @param call frontera física, no descubrimiento de modelos
@@ -95,11 +110,13 @@ public final class CredentialEconomicAvailability {
     } catch (ProviderException failure) {
       if (failure.metadata().economicExhausted()) {
         store.suspend(key);
+        announceSuspension(credential, key);
         throw new ProviderException(failure.code(), "El proveedor agotó su cuota económica", failure,
             new ProviderFailure(ProviderFailureCategory.CAPACITY_LIMITED, failure.metadata().httpStatus(), true));
       }
       if (personal) {
         store.recordFailure(key, failures);
+        announceSuspension(credential, key);
       }
       throw failure;
     }
@@ -164,6 +181,25 @@ public final class CredentialEconomicAvailability {
     return credentials.get(credentialId)
         .filter(value -> enabled || personal(value))
         .flatMap(value -> store.current(key(value)));
+  }
+
+  // Si la falla dejó la key suspendida, avisa al dueño (adenda §6.1 y §6.2). Un
+  // aviso que falla no cambia el resultado de la llamada.
+  private void announceSuspension(Credential credential, Key key) {
+    if (notices == null || !personal(credential)) {
+      return;
+    }
+    try {
+      store.current(key).ifPresent(suspension -> {
+        if (QUOTA.equals(suspension.reason())) {
+          notices.keyWithoutBalance(credential.id(), suspension.id());
+        } else {
+          notices.keySuspended(credential.id(), suspension.id(), suspension.until());
+        }
+      });
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo avisar la suspensión de la key [tipo={}]", failure.getClass().getSimpleName());
+    }
   }
 
   private static boolean personal(Credential credential) {

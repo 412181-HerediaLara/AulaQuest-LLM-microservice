@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibration;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
@@ -41,6 +43,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CalibrationRunController {
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+  /** Financiamiento de siempre: la organización paga la corrida. */
+  private static final String ORGANIZATION_FUNDING = "ORGANIZATION";
 
   /**
    * Orquesta la creación y consulta de corridas de calibración.
@@ -185,6 +189,19 @@ public class CalibrationRunController {
     }
     // El modelo elegido manda; sin elección, lo que muestra "Modelos LLM": el
     // evaluador del curso, el evaluador en uso y, sin ninguno, el candidato.
+    boolean teacherKey = TeacherKeyCalibration.FUNDING.equals(request.funding());
+    if (request.funding() != null && !teacherKey && !ORGANIZATION_FUNDING.equals(request.funding())) {
+      throw CatalogCodes.unprocessable("El financiamiento no es válido", "funding",
+          CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of("allowed", List.of(ORGANIZATION_FUNDING,
+              TeacherKeyCalibration.FUNDING)));
+    }
+    if (teacherKey) {
+      var accepted = service.enqueue(
+          new CalibrationRunService.EnqueueRequest(courseId, request.rubricVersionId(),
+              request.goldenSetVersionId(), request.personalDeploymentId(), idempotencyKey, actor),
+          new CalibrationRunService.TeacherFunding(actor.delegatedUserId(), request.acceptTermsVersion()));
+      return ResponseEntity.accepted().body(toRunResponse(accepted));
+    }
     UUID target =
         CalibrationCandidateChoice.of(() -> candidateIds(courseId), request.deploymentId())
             .or(() -> courseEvaluator(courseId))
@@ -291,16 +308,29 @@ public class CalibrationRunController {
 
   /** @param rubricVersionId versión de rúbrica a calibrar.
    * @param goldenSetVersionId versión del golden set a calibrar.
-   * @param deploymentId candidato elegido; null usa el que rige por defecto. */
+   * @param deploymentId candidato elegido; null usa el que rige por defecto.
+   * @param funding TEACHER_KEY: paga la key del docente; si no, la organización
+   * @param personalDeploymentId modelo de la key del docente
+   * @param acceptTermsVersion términos de uso de datos que acepta */
   public record Request(
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
-      @JsonProperty("deployment_id") UUID deploymentId) {
+      @JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("funding") String funding,
+      @JsonProperty("personal_deployment_id") UUID personalDeploymentId,
+      @JsonProperty("accept_terms_version") String acceptTermsVersion) {
 
     /** @param rubricParam versión de rúbrica a calibrar.
      * @param goldenSetParam versión del golden set a calibrar. */
     public Request(UUID rubricParam, UUID goldenSetParam) {
-      this(rubricParam, goldenSetParam, null);
+      this(rubricParam, goldenSetParam, null, null, null, null);
+    }
+
+    /** @param rubricParam versión de rúbrica a calibrar.
+     * @param goldenSetParam versión del golden set a calibrar.
+     * @param deploymentParam candidato elegido. */
+    public Request(UUID rubricParam, UUID goldenSetParam, UUID deploymentParam) {
+      this(rubricParam, goldenSetParam, deploymentParam, null, null, null);
     }
   }
 

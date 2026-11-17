@@ -77,8 +77,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ? and deployment_id = ?",
         TestOrganization.ID, deployment);
     jdbc.update("insert into llm.byok_enabled_model (organization_id, deployment_id, tutor_enabled,"
-        + " code_agent_enabled, updated_by, updated_at) values (?, ?, ?, ?, ?, now())", TestOrganization.ID,
-        deployment, tutor, codeAgent, TEACHER);
+        + " code_agent_enabled, updated_by, updated_at, accepted_for_assisted_levels, accepted_by,"
+        + " accepted_at) values (?, ?, ?, ?, ?, now(), true, ?, now())", TestOrganization.ID,
+        deployment, tutor, codeAgent, TEACHER, TEACHER);
   }
 
   private static String pinFunction(String mode, String provider, String function, UUID deployment) {
@@ -232,9 +233,10 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     JsonNode problem = asProfessor(put(policyUri()).content(
         pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
     assertThat(problem.toString()).contains("BYOK_MODEL_NOT_ENABLED");
+    // Sin ningún modelo habilitado el proveedor deja de estar admitido en la organización.
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);
     assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", null, openAiDeployment)),
-        422).toString()).contains("BYOK_MODEL_NOT_ENABLED");
+        422).toString()).contains("VALIDATION_ERROR");
   }
 
   @Test
@@ -341,7 +343,7 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     assertThat(off.get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
     assertThat(off.get(2).get("available").asBoolean()).isFalse();
 
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     mode("moderator", "OFF");
     JsonNode noModerator = asProfessor(get(policyUri()), 200).get("effective");
     assertThat(noModerator.get(0).get("reason").asText()).isEqualTo("MODERATOR_UNAVAILABLE");
@@ -349,8 +351,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   private void mode(String function, String mode) {
-    jdbc.update("insert into llm.function_mode (organization_id, function, mode, updated_by, updated_at)"
-        + " values (?, ?, ?, ?, now())", TestOrganization.ID, function, mode, TEACHER);
+    jdbc.update("insert into llm.function_availability_policy (organization_id, function, mode, updated_by, updated_at)"
+        + " values (?, ?, ?, ?, now())"
+        + " on conflict (organization_id, function) do update set mode = excluded.mode", TestOrganization.ID, function, mode, TEACHER);
   }
 
   @Test

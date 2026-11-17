@@ -79,7 +79,7 @@ class AgentMentionIdempotencyTest {
         .thenReturn(RagQueryGuardrail.ValidationResult.ok());
     when(moderation.decide(any()))
         .thenReturn(ModerationDecision.allow("m", "CLEAN", "mock", 5, "h"));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("Una pila es LIFO.", "tok", "model-v1"));
     service = serviceWaiting(Duration.ofSeconds(5));
   }
@@ -131,7 +131,7 @@ class AgentMentionIdempotencyTest {
       pool.shutdownNow();
     }
     verify(rag, times(1)).queryCohortContext(any(UUID.class), anyString(), anyInt());
-    verify(models, times(1)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
+    verify(models, times(1)).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any());
     assertThat(quotaBefore - remainingQuota()).isEqualTo(1);
     assertThat(log.rows).hasSize(1);
   }
@@ -206,7 +206,7 @@ class AgentMentionIdempotencyTest {
   void anUnexpectedFailureReleasesTheClaim() {
     when(rag.queryCohortContext(any(UUID.class), anyString(), anyInt()))
         .thenReturn(List.of(chunk()));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("proveedor caído"))
         .thenReturn(new ModelInvocationResult("Una pila es LIFO.", "tok", "model-v1"));
 
@@ -217,7 +217,7 @@ class AgentMentionIdempotencyTest {
     var retry = service.processMention(request("msg-fail", COHORT), ACTOR).orElseThrow();
 
     assertThat(retry.status()).isEqualTo(AgentMentionService.STATUS_OK);
-    verify(models, times(2)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
+    verify(models, times(2)).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any());
   }
 
   @Test

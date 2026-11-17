@@ -16,7 +16,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -40,6 +43,8 @@ public class ProviderCredentialAdminService {
 
   /** Nanosegundos por milisegundo, para medir la prueba de conexión. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
+  /** Espera máxima de la prueba de una key por inferencia. */
+  private static final long CHAT_PROBE_SECONDS = 20;
   /** Estado HTTP histórico de las entradas inválidas de este servicio (422). */
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Tipo de los modelos de embeddings. */
@@ -64,6 +69,8 @@ public class ProviderCredentialAdminService {
 
   /** Caché de pruebas de credenciales guardadas. */
   private final ConnectionTestResults results;
+  /** Despierta lo que la política retenía, o {@code null}. */
+  private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
   /** Modelos que el servidor permite descubrir y registrar. */
   private final DiscoveryAllowlist allowlist;
@@ -134,7 +141,27 @@ public class ProviderCredentialAdminService {
         current.organizationId(), current.secretHandle()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
     results.invalidate(id);
+    // Una key rotada puede volver a servir lo que la política retenía.
+    wakeHeldWork(current.courseCohortId());
     return view(active(scope, id));
+  }
+
+  // Una key propia sirve a varios cursos: sin curso se revisa todo lo retenido.
+  private void wakeHeldWork(UUID course) {
+    if (holdWakeup == null) {
+      return;
+    }
+    if (course == null) {
+      holdWakeup.review();
+    } else {
+      holdWakeup.wake(course);
+    }
+  }
+
+  /** @param wakeupParam despierta lo que la política retenía */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setHoldWakeup(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup wakeupParam) {
+    this.holdWakeup = wakeupParam;
   }
 
   /** Quita un proveedor que ninguna función usa: borra su key del Vault,
@@ -180,6 +207,26 @@ public class ProviderCredentialAdminService {
       String providerKey, Map<String, String> configuration, Map<String, String> secretsToTry) {
     return probe(new ProviderCredentialMaterial(registry.required(providerKey).descriptor().key(),
         configuration, secretsToTry));
+  }
+
+  /** Prueba una key con una inferencia de un token (hosts sin /models).
+   * @param providerKey protocolo instalado
+   * @param configuration configuración pública (URL del despliegue)
+   * @param secretsToTry secretos a probar
+   * @param modelId modelo de la inferencia
+   * @return latencia de la inferencia, sin modelos */
+  public ConnectionResult testChat(String providerKey, Map<String, String> configuration,
+      Map<String, String> secretsToTry, String modelId) {
+    var material = new ProviderCredentialMaterial(registry.required(providerKey).descriptor().key(),
+        configuration, secretsToTry);
+    var adapter = registry.required(providerKey);
+    adapter.validate(material);
+    var invocation = new ProviderInvocation(modelId, "ping",
+        new InferenceSettings("byok-probe", null, null, null, null, false, 1), Duration.ofSeconds(CHAT_PROBE_SECONDS), null, false)
+        .withoutProviderStorage();
+    long start = System.nanoTime();
+    adapter.invoke(material, invocation);
+    return new ConnectionResult((System.nanoTime() - start) / NANOS_PER_MILLI, List.of());
   }
 
   /** @param modelId id que publica el proveedor

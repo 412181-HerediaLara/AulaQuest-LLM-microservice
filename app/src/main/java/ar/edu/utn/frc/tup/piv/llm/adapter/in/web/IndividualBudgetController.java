@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditTopUpResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditBulkTopUpResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.EconomicBalanceResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.ExposureListResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OrganizationAdministration;
@@ -142,6 +143,27 @@ public class IndividualBudgetController {
     try {
       return ExposureResolutionResponse.from(exposures.resolve(new ExposureResolutionService.Input(course,
           operation, body.expectedGeneration(), body.reason(), body.evidenceReference(), command), actor));
+    } catch (EconomicFailure failure) {
+      throw ExposureResolutionErrors.of(failure);
+    }
+  }
+
+  /** Retenciones EXPOSED de la cohorte con lo necesario para resolverlas.
+   * Misma autoridad que la resolución: ADMIN humano de la organización.
+   * @param courseId cohorte
+   * @param limit tamaño de página
+   * @return total pendiente y las más antiguas primero */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = BUDGET_ADMIN_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      sensitive = true)
+  @GetMapping("/courses/{course_cohort_id}/ai-budget/exposures")
+  public ExposureListResponse listExposures(@PathVariable(COHORT_ID) String courseId,
+      @RequestParam(defaultValue = "50") int limit) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = HumanPrincipalSupport.requireUser();
+    try {
+      return ExposureListResponse.from(course, exposures.pendingExposures(course, limit, actor));
     } catch (EconomicFailure failure) {
       throw ExposureResolutionErrors.of(failure);
     }

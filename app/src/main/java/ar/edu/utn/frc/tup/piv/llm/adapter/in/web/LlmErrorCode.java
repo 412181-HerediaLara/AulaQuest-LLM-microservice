@@ -236,6 +236,16 @@ public enum LlmErrorCode {
   /** El alumno no eligió ninguna fuente que tenga disponible en el chat del
    * agente: el chat no arranca hasta que elija al menos una. */
   LLM_AGENT_CHAT_NO_SOURCES(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El alumno ya tiene el máximo de fuentes propias en el cuaderno. */
+  LLM_NOTEBOOK_SOURCE_LIMIT_REACHED(HttpStatus.CONFLICT),
+  /** La fuente no existe o es de otro alumno: se responde igual, sin distinguir. */
+  LLM_NOTEBOOK_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La fuente no está fallida, o su fallo no se resuelve reintentando. */
+  LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE(HttpStatus.CONFLICT),
+  /** El archivo o la dirección no se pueden usar como fuente. */
+  LLM_NOTEBOOK_UNSUPPORTED_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El archivo pesa más que el máximo del cuaderno. */
+  LLM_NOTEBOOK_FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
 
   // Skills ------------------------------------------------------------------
 
@@ -465,6 +475,32 @@ public enum LlmErrorCode {
   LLM_DEPLOYMENT_DISABLED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El modelo elegido es de otro curso, de otro docente o de la key de un curso. */
   LLM_DEPLOYMENT_FOREIGN_SCOPE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función está apagada en la organización, ni siquiera con key personal. */
+  LLM_FUNCTION_OFF(HttpStatus.CONFLICT),
+  /** La función exige la key de un docente y el curso no tiene una activa. */
+  LLM_FUNCTION_REQUIRES_TEACHER_KEY(HttpStatus.CONFLICT),
+  /** La key del docente no está disponible y no hay respaldo. */
+  LLM_TEACHER_KEY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** El alumno llegó al tope de la key del docente y no hay respaldo. */
+  LLM_TEACHER_KEY_STUDENT_CAP_REACHED(HttpStatus.TOO_MANY_REQUESTS),
+  /** El curso agotó el tope de respaldo a la key de la organización. */
+  LLM_FALLBACK_CAP_REACHED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Una función de la que depende esta no está disponible. */
+  LLM_FUNCTION_DEPENDENCY_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** Falta aceptar los términos de uso de datos para activar la key. */
+  LLM_PERSONAL_KEY_TERMS_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Reemplazar la key activa de otro docente exige confirmarlo. */
+  LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED(HttpStatus.CONFLICT),
+  /** Quien pide no puede desactivar esta activación de key personal. */
+  LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN(HttpStatus.FORBIDDEN),
+  /** La política de la función es inválida. */
+  LLM_FUNCTION_POLICY_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Faltó confirmar las funciones que dependen de esta. */
+  LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La organización no tiene un modelo habilitado para activar el respaldo. */
+  LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función no admite el modo pedido. */
+  LLM_FUNCTION_POLICY_MODE_UNSUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Una función del curso intenta usar la key personal de un docente. */

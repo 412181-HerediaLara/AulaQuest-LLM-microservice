@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibration;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
@@ -39,6 +40,8 @@ public class CalibrationRunService {
   private final EffectiveRubricConfigurationPort rubrics;
   /** Versioned skill and effective profile snapshot orchestration. */
   private final CalibrationSkillProfileSnapshotService skillProfileSnapshots;
+  /** Pagada por el docente (fase 4c), o {@code null}. */
+  private TeacherKeyCalibration teacherKeys;
   /** Generador de semillas para las corridas de estabilidad. */
   private final SecureRandom random = new SecureRandom();
 
@@ -85,11 +88,35 @@ public class CalibrationRunService {
     this.skillProfileSnapshots = skillProfileSnapshotsParam;
   }
 
+  /** @param teacherKeysParam calibración pagada por la key del docente */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTeacherKeys(TeacherKeyCalibration teacherKeysParam) {
+    this.teacherKeys = teacherKeysParam;
+  }
+
+  /** Quién paga una corrida con la key del docente.
+   * @param owner docente dueño de la key
+   * @param termsVersion términos que aceptó al lanzarla */
+  public record TeacherFunding(UUID owner, String termsVersion) { }
+
   /** Encola una corrida de calibración para el curso.
    * @param request solicitud de calibración
    * @return corrida encolada */
   @Transactional
   public CalibrationRunView enqueue(EnqueueRequest request) {
+    return enqueue(request, null);
+  }
+
+  /** Encola una corrida que paga la key del docente: valida la key y deja
+   * dicho quién la paga en cada corrida del grupo.
+   * @param request solicitud de calibración; su modelo es el de la key
+   * @param funding quién paga, o {@code null} si paga la organización
+   * @return corrida encolada */
+  @Transactional
+  public CalibrationRunView enqueue(EnqueueRequest request, TeacherFunding funding) {
+    if (funding != null) {
+      teacherKeys.admit(request.courseId(), request.modelDeploymentId(), funding.owner(), funding.termsVersion());
+    }
     UUID courseId = request.courseId();
     UUID rubricVersionId = request.rubricVersionId();
     UUID goldenSetVersionId = request.goldenSetVersionId();
@@ -125,6 +152,9 @@ public class CalibrationRunService {
       // Clave repetida con otro modelo: la corrida que ya existe queda intacta (sin
       // reatar su perfil ni auditar); el controlador responde el 409 si se eligió.
       return run;
+    }
+    if (funding != null) {
+      teacherKeys.mark(created.stream().map(CalibrationRunView::id).toList(), funding.owner(), funding.termsVersion());
     }
     var reproducibilitySnapshot = java.util.Map.of("policyVersion", "v1", "seed", "stored");
     artifacts.snapshot(run.id(), json.valueToTree(reproducibilitySnapshot), "");

@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibrationScope;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFundingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseFailure;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
@@ -30,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,6 +104,8 @@ public class RealCalibrationExecutor {
   private final CalibrationCaseEvaluator evaluator;
   /** Reloj que mide el tope de tiempo y la duración de la corrida. */
   private final Clock clock;
+  /** Quién paga cada corrida, o {@code null}: paga la organización. */
+  private CalibrationRunFundingPort funding;
 
   @Autowired
   RealCalibrationExecutor(
@@ -167,6 +172,12 @@ public class RealCalibrationExecutor {
     evaluator.close();
   }
 
+  /** @param fundingParam quién paga cada corrida (fase 4c) */
+  @Autowired(required = false)
+  void setFunding(CalibrationRunFundingPort fundingParam) {
+    this.funding = fundingParam;
+  }
+
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
    * @param runId id de la corrida de calibración a ejecutar */
   public void execute(UUID runId) {
@@ -202,13 +213,15 @@ public class RealCalibrationExecutor {
                   execution.run().deployment().providerKey(), execution.run().deployment().modelId()),
               CalibrationCaseEvaluator.seedOf(execution));
 
+      var teacherRun = teacherFunding(runId, execution, credential);
       // Los umbrales son una precondición para poder juzgar la corrida. Resolverlos
       // antes de reservar o invocar evita gastar en una corrida sin veredicto.
       var thresholds = thresholdsOf(execution);
       // La cuota se reserva por llamadas: cada caso se invoca `repetitions`
       // veces. Sin llamadas (corrección o re-veredicto) no hay que reservar.
+      // La paga el docente con su key: no consume la cuota de la organización.
       int calls = (execution.content().cases().size() - reusedCount(execution, reused)) * repetitions;
-      if (quota != null && calls > 0) {
+      if (quota != null && calls > 0 && teacherRun == null) {
         CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), calls);
         if (!attempt.proceed()) {
           return;
@@ -216,20 +229,13 @@ public class RealCalibrationExecutor {
         reservationId = attempt.reservationId();
       }
 
-      boolean passed = executeRubric(runId, new EvaluationRun(execution, credential, settings, measuredUsage),
-          thresholds, reused);
+      var evaluationRun = new EvaluationRun(execution, credential, settings, measuredUsage, teacherRun);
+      boolean passed = executeRubric(runId, evaluationRun, thresholds, reused);
       executionCompleted = true;
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
       // liquidación que falla tampoco impide promover al modelo aprobado.
-      RuntimeException billingFailure = null;
-      if (reservationId != null) {
-        try {
-          quota.consume(reservationId, measuredUsage.total());
-        } catch (RuntimeException failure) {
-          billingFailure = failure;
-        }
-      }
+      RuntimeException billingFailure = consumeReservation(reservationId, measuredUsage);
       settlePlatformOutcome(execution, passed);
       activateCoursePassed(runId, execution, passed);
       if (billingFailure != null) {
@@ -253,6 +259,28 @@ public class RealCalibrationExecutor {
     int cases = execution == null ? 0 : execution.content().cases().size();
     LOG.info("Corrida de calibración {} terminada en {} ms: {} llamadas al proveedor, {} casos",
         runId, Duration.between(runStart, clock.instant()).toMillis(), measuredUsage.invocationCount(), cases);
+  }
+
+  // Liquida la reserva, si hay; devuelve la falla sin lanzarla.
+  private RuntimeException consumeReservation(UUID reservationId, CalibrationUsage measuredUsage) {
+    if (reservationId == null) {
+      return null;
+    }
+    try {
+      quota.consume(reservationId, measuredUsage.total());
+      return null;
+    } catch (RuntimeException failure) {
+      return failure;
+    }
+  }
+
+  // Si la paga la key de un docente, devuelve esa key para admitirla en las llamadas.
+  private TeacherKeyCalibrationScope.Run teacherFunding(UUID runId, CalibrationRunExecution execution,
+      CalibrationCredential credential) {
+    var paid = funding == null ? Optional.<CalibrationRunFundingPort.TeacherFunding>empty()
+        : funding.teacherFunding(runId);
+    return paid.map(found -> new TeacherKeyCalibrationScope.Run(execution.courseId(),
+        credential.identity().id(), found.owner())).orElse(null);
   }
 
   /** Cierra la corrida con el código que corresponde al permiso informado por

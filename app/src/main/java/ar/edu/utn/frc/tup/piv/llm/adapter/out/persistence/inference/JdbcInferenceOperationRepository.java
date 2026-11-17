@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.inference;
 
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceStatusAnnouncer;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
@@ -15,6 +16,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -27,6 +30,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 @PracticalInferenceEnabled
 public class JdbcInferenceOperationRepository implements InferenceOperationRepository {
+  /** Logger; nunca recibe pedidos ni salidas. */
+  private static final Logger LOG = LoggerFactory.getLogger(JdbcInferenceOperationRepository.class);
   /** Tabla de operaciones. */
   private static final String TABLE = "llm.inference_operations";
   /** Condición por identidad. */
@@ -38,7 +43,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   /** Prefijo de las actualizaciones. */
   private static final String UPDATE = "update " + TABLE + " set ";
   /** Transición: escribe el estado completo si sigue en el leído. */
-  private static final String TRANSITION = UPDATE + "status = ?, waiting_reason = ?,"
+  private static final String TRANSITION_UPDATE = UPDATE + "status = ?, waiting_reason = ?, ai_hold_until = ?,"
       + " failure_reason = ?, failure_detail = ?, request_payload = ?::jsonb, output_raw_text = ?,"
       + " output_schema_valid = ?, output_schema_errors = ?::jsonb, finish_reason = ?, cost_state = ?,"
       + " cost_usd = ?, cost_measurement = ?, usage_input_tokens = ?, usage_output_tokens = ?,"
@@ -55,15 +60,19 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   private final InferenceOperationRows rows;
   /** Plazos de retención y de despacho. */
   private final InferenceRetention retention;
+  /** Aviso de estado terminal al llamador; no hace nada con los eventos apagados. */
+  private final InferenceStatusAnnouncer announcer;
 
   /** @param jdbcParam acceso JDBC a la base propia del servicio
    * @param mapper lector JSON
-   * @param retentionParam plazos de retención y de despacho */
+   * @param retentionParam plazos de retención y de despacho
+   * @param announcerParam aviso de estado terminal */
   public JdbcInferenceOperationRepository(JdbcTemplate jdbcParam, ObjectMapper mapper,
-      InferenceRetention retentionParam) {
+      InferenceRetention retentionParam, InferenceStatusAnnouncer announcerParam) {
     this.jdbc = jdbcParam;
     this.rows = new InferenceOperationRows(mapper);
     this.retention = retentionParam;
+    this.announcer = announcerParam;
   }
 
   /** {@inheritDoc}. */
@@ -82,6 +91,21 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   /** {@inheritDoc}. */
   @Override
+  public void markProviderWait(InferenceKey key) {
+    jdbc.update(UPDATE + "provider_wait_started_at = coalesce(provider_wait_started_at, now())" + BY_KEY,
+        keyArgs(key));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public Optional<Instant> providerWaitStartedAt(InferenceKey key) {
+    return jdbc.query("select provider_wait_started_at from " + TABLE + BY_KEY,
+        (rs, n) -> Optional.ofNullable(rs.getTimestamp(1)).map(Timestamp::toInstant), keyArgs(key))
+        .stream().findFirst().flatMap(started -> started);
+  }
+
+  /** {@inheritDoc}. */
+  @Override
   public Optional<InferenceCorrelation> correlation(InferenceKey key) {
     return jdbc.query("select request_id, traceparent from " + TABLE + BY_KEY,
         (rs, n) -> new InferenceCorrelation(rs.getString("request_id"), rs.getString("traceparent")),
@@ -94,17 +118,37 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     var key = operation.key();
     var payload = operation.payload();
     return jdbc.update("insert into " + TABLE + " (" + KEY_COLUMNS + ", request_sha256, purpose,"
-            + " external_reference, status, request_payload, estimated_usd, request_id, traceparent,"
-            + " idempotency_expires_at) values (?, ?, ?, ?, 'PRACTICAL_GRADER', ?, ?, ?::jsonb, ?, ?, ?,"
-            + " now() + make_interval(secs => ?)) on conflict do nothing",
+            + " external_reference, status, waiting_reason, ai_hold_until, request_payload, estimated_usd,"
+            + " request_id, traceparent, idempotency_expires_at) values (?, ?, ?, ?, 'PRACTICAL_GRADER', ?, ?, ?, ?,"
+            + " ?::jsonb, ?, ?, ?, now() + make_interval(secs => ?)) on conflict do nothing",
         key.callerService(), key.courseCohortId(), key.inferenceId(), operation.requestHash(),
-        payload.externalReference(), operation.status().name(), rows.payloadJson(payload), payload.estimatedUsd(),
+        payload.externalReference(), operation.status().name(), name(operation.detail().waitReason()),
+        timestamp(operation.detail().aiHoldUntil()), rows.payloadJson(payload), payload.estimatedUsd(),
         MDC.get("requestId"), MDC.get("traceparent"), seconds(retention.idempotency())) == 1;
   }
 
   /** {@inheritDoc}. */
   @Override
   public boolean replace(InferenceOperation current, InferenceOperation next) {
+    boolean replaced = transition(current, next);
+    if (replaced && next.status().terminal()) {
+      announce(current, next);
+    }
+    return replaced;
+  }
+
+  // El aviso va después de guardar y nunca deshace el estado: si no se pudo
+  // encolar, el resultado queda igual y el llamador lo lee con el GET.
+  private void announce(InferenceOperation current, InferenceOperation terminal) {
+    try {
+      announcer.announce(terminal, current.payload() == null ? null : current.payload().externalReference());
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo encolar el aviso de la inferencia {} ({}): {}", terminal.key().inferenceId(),
+          terminal.status(), failure.getClass().getSimpleName());
+    }
+  }
+
+  private boolean transition(InferenceOperation current, InferenceOperation next) {
     var detail = next.detail();
     var run = detail.run();
     var usage = run == null ? null : run.usage();
@@ -112,7 +156,9 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     boolean terminal = next.status().terminal();
     boolean dispatched = next.status() == InferenceStatus.DISPATCHED;
     var key = current.key();
-    return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()), name(detail.failureReason()),
+    return jdbc.update(TRANSITION_UPDATE, next.status().name(), name(detail.waitReason()),
+        timestamp(next.status() == InferenceStatus.WAITING ? detail.aiHoldUntil() : null),
+        name(detail.failureReason()),
         detail.failureMessage(), rows.payloadJson(next.payload()), detail.output(),
         detail.output() == null ? null : next.status() == InferenceStatus.COMPLETED,
         rows.violationsJson(detail.violations()), run == null ? null : name(run.finish()), next.cost().state().name(),
@@ -137,6 +183,12 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   public List<InferenceKey> claimUnresolved(int limit, Duration backoff) {
     return claim("(status = 'OUTCOME_UNKNOWN' and (lease_until is null or lease_until <= now()))"
         + " or (status = 'DISPATCHED' and lease_until <= now())", limit, backoff);
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public List<InferenceKey> claimExpiredHolds(int limit, Duration backoff) {
+    return claim("status = 'WAITING' and ai_hold_until <= now()", limit, backoff);
   }
 
   private List<InferenceKey> claim(String condition, int limit, Duration backoff) {
@@ -173,6 +225,10 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   private static Object[] keyArgs(InferenceKey key) {
     return new Object[] {key.callerService(), key.courseCohortId(), key.inferenceId()};
+  }
+
+  private static Timestamp timestamp(Instant value) {
+    return value == null ? null : Timestamp.from(value);
   }
 
   private static String name(Enum<?> value) {

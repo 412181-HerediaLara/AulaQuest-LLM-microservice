@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.OrganizationServiceToken;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.AccountingHoldVerifier;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.VerifiedMarketPurchaseEvidence;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLedgerJournal;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingApprovals;
@@ -116,8 +117,8 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales) y V259 (skills sembradas sin activar por defecto), V269 (sistema único de skills) y V270 (score_sources y clave de borrador), V271 (correcciones de nota) y V272 (ensayo del modelo por caso), que no tocan el Mercado de Créditos; V264 (retiro de overlays y adopción institucional) y V268 (retiro de grupos de estabilidad) tampoco.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(35);
+    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales), que no tocan el Mercado de Créditos. y V259 a V265 (modos por función: política de disponibilidad, retenciones y razón de ruteo ORG_FALLBACK), V266 (excepciones de política por curso) y V267 (espera al proveedor de la inferencia) y V270 (BYOK con cualquier proveedor), y V271 a V274 (cuaderno del alumno: fuentes propias, conversaciones, notas e intentos de reindexado), V276 (política y modelo propios del agente del curso), V277 (precios de los modelos de producción) y V278 (key del docente para el agente de código).
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(45);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
@@ -874,6 +875,25 @@ class CreditMarketChannelIT {
   }
 
   @Test
+  void managedActivationOnAStaleOrFutureVersionIsRejectedAndKeepsTracking() {
+    jdbc.update("update llm.credit_economy_cohorts set mode='TRACKING',transition_reference=null where course_cohort_id=?", course);
+    var adapter = new JdbcManagedCredits(jdbc, manager(jdbc), new ObjectMapper());
+    long current = adapter.readiness(context().checkpoint().scope()).version();
+    // The diagnosis the admin read is the only version that may activate: an older or newer one is a conflict.
+    for (long other : new long[] {current - 1, current + 1}) {
+      assertThatThrownBy(() -> adapter.activate(new ManagedCreditPort.Activation(context(), "approved-test-cut",
+          "frontend-smoke", "rollout", other))).as(Long.toString(other))
+          .isInstanceOf(IllegalStateException.class).hasStackTraceContaining("version conflict");
+    }
+    var state = adapter.readiness(context().checkpoint().scope());
+    assertThat(state.mode()).isEqualTo("TRACKING");
+    assertThat(state.version()).isEqualTo(current);
+    assertThat(jdbc.queryForObject("select transition_reference is null from llm.credit_economy_cohorts"
+        + " where course_cohort_id=?", Boolean.class, course)).isTrue();
+    reconciles();
+  }
+
+  @Test
   void managedActivationRequiresApprovedFinancialBacking() {
     UUID unfunded = UUID.randomUUID();
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", unfunded, organization);
@@ -1163,9 +1183,14 @@ class CreditMarketChannelIT {
     var mapper = new ObjectMapper();
     var funding = new JdbcFundingRequests(jdbc, manager(jdbc), new ProviderCredentialRepository(jdbc, mapper), mapper);
     funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
-    var credential = new ProviderCredentialRepository(jdbc, mapper).create(new ProviderCredentialPort.StoredCredential(
-        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
-        new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    // The personal key is created in the course's organization.
+    var scope = new OrganizationScopeContext();
+    ProviderCredentialPort.Credential credential;
+    try (var ignored = scope.bindOrganization(organization)) {
+      credential = new ProviderCredentialRepository(jdbc, mapper, scope).create(new ProviderCredentialPort.StoredCredential(
+          new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
+          new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    }
     UUID source = funding.request(new FundingRequestPort.Request(context(), credential.id(), CredentialRevision.of(credential),
         null, new BigDecimal(amount)));
     new JdbcFundingApprovals(jdbc, manager(jdbc), new CourseBudgetRepository(jdbc), new ProviderCredentialRepository(jdbc, mapper),

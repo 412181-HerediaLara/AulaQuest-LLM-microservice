@@ -2,7 +2,7 @@
 
 ## Orden de integración
 
-1. Si se conservan V237–V243 de Modos por Función, integrar y desplegar esa serie antes de aplicar V244 de Créditos. Validar el orden con ambos equipos antes del primer despliegue. Mantener apagados `LLM_CREDITS_MARKET_ENABLED`, `LLM_CREDITS_MARKET_FINALITY_ENABLED` y `LLM_CREDITS_MANAGED_ACTIVATION_ENABLED`.
+1. Las migraciones de Modos por Función quedaron en V259–V264 después de integrar V236 y V244 de develop; cada nueva serie debe ubicarse por encima de la última versión aplicada y de las PRs abiertas. Mantener apagados `LLM_CREDITS_MARKET_ENABLED`, `LLM_CREDITS_MARKET_FINALITY_ENABLED` y `LLM_CREDITS_MANAGED_ACTIVATION_ENABLED`.
 2. Integrar Mercado con el contrato [Mercado y G03](../contracts/equipos/creditos-b8-mercado-finalidad.md). Desplegar la saga con compra y devoluciones deshabilitadas. Configurar en Gateway el principal y las dos capacidades de B8 para Mercado. Permitir a LLM un token propio de organización con audiencia y scope de lectura de holds de Accounting.
 3. Integrar [Accounting](../contracts/equipos/creditos-b8-accounting-finalidad.md) y [AulaQuest](../contracts/equipos/creditos-b8-aulaquest-finalidad.md). Acordar productor, autorización y verificación de la prueba antes de habilitar refunds post-entrega.
 4. En un entorno descartable, con aprobación institucional y fondos simulados, habilitar las rutas solo para el piloto. Preparar una cohorte exclusiva de prueba con política de precios y Tutor ENFORCE. Usar referencias de checkpoint, compatibilidad y transición de la intervención. Verificar diagnóstico, reconciliación y ausencia de operaciones pendientes. Activar MANAGED explícitamente. Aso prueba queda excluida por defecto mediante `LLM_CREDITS_MANAGED_ACTIVATION_EXCLUDED_COHORTS`.

@@ -3,11 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.support.FunctionModeSeed;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -42,8 +42,6 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
-  @Autowired
-  private FunctionModePort modes;
   @Autowired
   private GatewayBudget budget;
   private final UUID course = UUID.randomUUID();
@@ -80,7 +78,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
 
   @AfterEach
   void cleanUp() {
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.assistant_step where turn_id in (select id from llm.assistant_turn"
         + " where learner_id = ?)", student);
@@ -174,7 +172,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
   }
 
   private void mode(ModelFunction function, FunctionMode mode) {
-    modes.save(TestOrganization.ID, function, mode, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, function, mode);
   }
 
   // Requests
@@ -309,7 +307,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
 
   @Test
   void withoutAModeRowEverythingAnswersAsToday() throws Exception {
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     ok(body(Assistance.ASSISTED, false, null));
     ok(body(Assistance.SOCRATIC_TUTOR, false, null));
   }

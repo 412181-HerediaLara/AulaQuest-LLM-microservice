@@ -8,12 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
-import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.support.FunctionModeSeed;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -31,14 +31,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 class FunctionGateInvocationIT extends AbstractIntegrationIT {
-  @Autowired private FunctionModePort modes;
   @Autowired private ModelInvocationService models;
   @Autowired private ApiExceptionHandler advice;
 
   /** El tutor corre en otro hilo: sin transacción de test, se limpia lo escrito. */
   @AfterEach
   void restoreFixture() {
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     jdbc.update("delete from llm.function_model_config where function='code_agent'");
     seedFakeFunctionAssignments();
   }
@@ -66,18 +65,18 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
 
   @Test
   void offIsAnHttp409WithItsOwnCodeAndNeverReachesTheProvider() throws Exception {
-    modes.save(TestOrganization.ID, ModelFunction.CODE_AGENT, FunctionMode.OFF, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.CODE_AGENT, FunctionMode.OFF);
     probe().perform(get("/probe/CODE_AGENT")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_DISABLED"));
-    modes.save(TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF, TEACHER);
-    modes.save(TestOrganization.ID, ModelFunction.TUTOR, FunctionMode.ORGANIZATION, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.TUTOR, FunctionMode.ORGANIZATION);
     probe().perform(get("/probe/TUTOR")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_MODERATOR_UNAVAILABLE"));
   }
 
   @Test
   void withoutAnyModeRowTheWiredFlowRespondsAsBefore() {
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     var moderator = fakeDeployment("tutor");
     jdbc.update("delete from llm.function_model_config where function in ('moderator','code_agent')");
     for (String function : List.of("moderator", "code_agent")) {
@@ -107,7 +106,7 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
 
   @Test
   void offStopsStudentCallBeforeDeploymentIsResolved() {
-    modes.save(TestOrganization.ID, ModelFunction.CODE_AGENT, FunctionMode.OFF, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.CODE_AGENT, FunctionMode.OFF);
     var conversation = new AssistantConversation(List.of(ChatMessage.user("hello")), List.of());
     var student = new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID());
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.CODE_AGENT, conversation,
@@ -121,12 +120,12 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
     var conversation = new AssistantConversation(List.of(ChatMessage.user("hello")), List.of());
     var student = new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID());
     var actor = CallerIdentity.ofUser(TEACHER, "request", null);
-    modes.save(TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF);
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.TUTOR, conversation,
         new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null), actor, student))
         .isInstanceOf(FunctionGateException.class)
         .extracting("errorCode").isEqualTo("LLM_FUNCTION_MODERATOR_UNAVAILABLE");
-    modes.save(TestOrganization.ID, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, TEACHER);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY);
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.TUTOR, conversation,
         new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null), actor, student))
         .isInstanceOf(FunctionGateException.class)

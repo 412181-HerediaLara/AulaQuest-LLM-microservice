@@ -504,9 +504,10 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
-            + " owner_user_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?, 'ACTIVE',"
-            + " 'USER'::llm.provider_credential_scope, 'VAULT', ?, 1, ?)",
-        personal, "Personal " + personal, TEACHER, "tpi/g03/llm-providers/it/" + personal, TEACHER);
+            + " owner_user_id, organization_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?, 'ACTIVE',"
+            + " 'USER'::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
+        personal, "Personal " + personal, TEACHER, "tpi/g03/llm-providers/it/" + personal, TEACHER,
+        UUID.fromString("a0000000-0000-4000-8000-000000000001"));
     keys.add(personal);
     return personal;
   }
