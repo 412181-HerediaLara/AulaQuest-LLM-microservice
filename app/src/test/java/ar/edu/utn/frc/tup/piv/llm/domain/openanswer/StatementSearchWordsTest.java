@@ -23,7 +23,25 @@ class StatementSearchWordsTest {
         .isEqualTo("Explicá análisis pila");
   }
 
-  // Las palabras vacías de los tres idiomas: el índice es uno solo.
+  // Revisión del PR #510: en un enunciado en español, "for", "if" o "this" son el término que se
+  // busca, aunque en inglés sean palabras vacías.
+  @Test
+  void englishKeywordsAreKeptInASpanishStatement() {
+    assertThat(StatementSearchWords.of("¿Qué hace un bucle for?")).isEqualTo("bucle for");
+    assertThat(StatementSearchWords.of("¿Para qué sirve this en una clase?"))
+        .isEqualTo("sirve this clase");
+    assertThat(StatementSearchWords.of("¿Cuándo conviene usar while en lugar de if?"))
+        .isEqualTo("conviene usar while lugar if");
+  }
+
+  // Un enunciado sin señal de idioma usa el español, el idioma del curso por defecto.
+  @Test
+  void aStatementWithoutLanguageSignalUsesSpanish() {
+    assertThat(StatementSearchWords.of("bucle for")).isEqualTo("bucle for");
+    assertThat(StatementSearchWords.of("la pila")).isEqualTo("pila");
+  }
+
+  // En inglés o portugués se sacan las vacías de ese idioma.
   @Test
   void englishAndPortugueseStopwordsAreLeftOutToo() {
     assertThat(StatementSearchWords.of("What is the purpose of a load balancer?"))

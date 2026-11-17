@@ -9,7 +9,9 @@ import java.util.regex.Pattern;
 // de la pregunta ("qué hace", "cuáles son") que el índice spanish no descarta
 // alcanzaba para traer una clase de otro tema ("hace" encuentra "hacer"). Se
 // sacan con las mismas palabras vacías con las que el corrector compara las
-// respuestas, en los tres idiomas que distingue: el índice es uno solo.
+// respuestas. Revisión del PR #510: solo las del idioma del enunciado; con las
+// de los tres, "for", "if" o "this" (vacías en inglés) se perdían en una
+// pregunta en español sobre programación, donde son justo el término que busca.
 /** Palabras del enunciado con las que se busca su material: las de contenido,
  * escritas como en el enunciado (con tildes), sin las palabras vacías del
  * corrector. */
@@ -28,35 +30,28 @@ public final class StatementSearchWords {
       return statement;
     }
     String composed = Normalizer.normalize(statement, Normalizer.Form.NFC);
+    // Sin señal de idioma, el del curso por defecto (español).
+    TermLanguage language =
+        LanguageDetector.detect(composed).orElse(LanguageDetector.DEFAULT);
     List<String> kept = new ArrayList<>();
     for (String word : SEPARATOR.split(composed)) {
-      if (!word.isEmpty() && !isStopword(word)) {
+      if (!word.isEmpty() && !isStopword(word, language)) {
         kept.add(word);
       }
     }
     return kept.isEmpty() ? statement : String.join(" ", kept);
   }
 
-  // Vacía en cualquiera de los idiomas: el índice no sabe en cuál está la pregunta.
-  private static boolean isStopword(String word) {
+  private static boolean isStopword(String word, TermLanguage language) {
     List<String> normalized = AnswerTerms.words(word);
     if (normalized.isEmpty()) {
       return true;
     }
     for (String part : normalized) {
-      if (!isStopwordInAnyLanguage(part)) {
+      if (!language.isStopword(part)) {
         return false;
       }
     }
     return true;
-  }
-
-  private static boolean isStopwordInAnyLanguage(String word) {
-    for (TermLanguage language : TermLanguage.values()) {
-      if (language.isStopword(word)) {
-        return true;
-      }
-    }
-    return false;
   }
 }
