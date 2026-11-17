@@ -13,12 +13,12 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Migración V282 sobre una base con filas legacy: adjuntos a la última versión publicada,
+ * Migración V286 sobre una base con filas legacy: adjuntos a la última versión publicada,
  * versión fijada que se conserva, filas inactivas sin adjunto, metadatos al artefacto y
  * eliminación de las tablas legacy.
  */
 @EnabledIfSystemProperty(named = "integration", matches = "true")
-class V282SingleSkillSystemIT {
+class V286SingleSkillSystemIT {
 
   private static final String ORG = "a0000000-0000-4000-8000-000000000001";
 
@@ -32,7 +32,7 @@ class V282SingleSkillSystemIT {
 
       UUID courseA = UUID.randomUUID();
       UUID courseB = UUID.randomUUID();
-      // Skill legacy nueva, sin artefacto: V282 la crea con su versión 1.
+      // Skill legacy nueva, sin artefacto: V286 la crea con su versión 1.
       jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type,"
           + " system_instruction, enabled_by_default, execution_order, organization_id)"
           + " values ('it-v260-a', 'Skill A', 'desc A', 'STATIC_ANALYSIS', 'instr-a', false, 2, ?::uuid)",

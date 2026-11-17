@@ -957,7 +957,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         repetitionsJson(repetitions));
   }
 
-  /** Guarda un caso sin repeticiones (corridas anteriores a V284).
+  /** Guarda un caso sin repeticiones (corridas anteriores a V288).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por dimensión.
@@ -967,7 +967,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     saveCase(run, c, model, weights, null);
   }
 
-  /** Guarda un caso modular sin repeticiones (corridas previas a V284).
+  /** Guarda un caso modular sin repeticiones (corridas previas a V288).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por clave de dimensión.

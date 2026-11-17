@@ -17,7 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * EvaluatorSkillCatalogRepository#findAttachedSkills}.
  *
  * <p>La semilla se define en {@code V42__evaluator_skills_schema.sql} y la neutraliza {@code
- * V279__neutralize_default_evaluator_skills.sql}: {@code code_quality} y {@code test_runner}
+ * V283__neutralize_default_evaluator_skills.sql}: {@code code_quality} y {@code test_runner}
  * quedan con {@code enabled_by_default=false}, igual que {@code student_autonomy} y {@code
  * architecture_linter}. Un curso sin filas explícitas no tiene ninguna skill activa.
  */

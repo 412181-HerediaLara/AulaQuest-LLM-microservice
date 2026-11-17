@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
  * Postgres real; dejar el mismo conjunto no la toca. */
 class EvaluatorSkillsCalibrationExpiryIT extends AbstractIntegrationIT {
 
-  /** Conjunto activo explícito del curso. Desde V279 las skills sembradas dejaron de ser
+  /** Conjunto activo explícito del curso. Desde V283 las skills sembradas dejaron de ser
    * activas por defecto (enabled_by_default=false), así que un curso sin filas no tiene ninguna
    * skill activa: el conjunto se fija con un PUT explícito antes de calibrar. */
   private static final String ACTIVE_SET = "[\"student_autonomy\"]";
