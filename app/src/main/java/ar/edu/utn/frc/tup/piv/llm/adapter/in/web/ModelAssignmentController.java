@@ -82,23 +82,17 @@ public class ModelAssignmentController {
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    ModelFunction parsed = parse(function);
-    var chain = assignments.load(parsed);
-    if (chain.isEmpty() && parsed == ModelFunction.AGENT) {
-      var tutor = assignments.load(ModelFunction.TUTOR);
-      return new Assignment(principal(tutor), tutor.isPresent() ? ModelFunction.TUTOR.name() : null);
-    }
-    return new Assignment(principal(chain));
+    return new Assignment(principal(assignments.load(parse(function))));
   }
 
   private static UUID principal(java.util.Optional<ModelCandidateChainPort.RuntimeChain> chain) {
     return chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null);
   }
 
-  /** Borra el modelo global propio del agente: vuelve a heredar del Tutor.
-   * Solo el agente admite volver a heredar; en las demás funciones la ruta
-   * no existe (405).
-   * @return la asignación efectiva después de borrar el override global */
+  /** Borra el modelo global del agente: queda sin modelo y, en los cursos
+   * que no lo personalizan, apagado (ya no vuelve al del Tutor). Solo existe
+   * para el agente; en las demás funciones la ruta no existe (405).
+   * @return la asignación después de borrar: sin modelo */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.catalog.write",
       legacyRoles = {ADMIN_ROLE},
@@ -131,8 +125,7 @@ public class ModelAssignmentController {
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
-    // Con fila propia ya no hereda: no se repite el inherited_from que
-    // mande el cliente.
+    // inherited_from viaja siempre nulo: no se repite el que mande el cliente.
     return new Assignment(body.modelDeploymentId());
   }
 
@@ -203,7 +196,7 @@ public class ModelAssignmentController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
                            @JsonProperty("inherited_from") String inheritedFrom) {
-    /** Compatibilidad: sin herencia declarada.
+    /** Sin herencia: {@code inherited_from} viaja siempre nulo (4.85.0).
      * @param modelDeploymentIdParam deployment asignado */
     public Assignment(UUID modelDeploymentIdParam) {
       this(modelDeploymentIdParam, null);

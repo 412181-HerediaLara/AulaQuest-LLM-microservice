@@ -39,7 +39,8 @@ class FlywayV260FunctionAvailabilityPolicyTest {
           + " enabled) select ?, 'evaluator', model_deployment_id, false from llm.function_model_config"
           + " where organization_id = ? limit 1", course, ORG_B);
 
-      flyway(postgres, null).migrate();
+      // Hasta V260: V276 le da modo propio al agente y lo cubre AgentOwnPolicyMigrationIT.
+      flyway(postgres, "260").migrate();
 
       assertThat(rows(jdbc)).as("solo las apagadas de function_model_config; las de curso no se tocan")
           .containsExactlyInAnyOrder(DEFAULT_ORG + "/tutor/OFF/true", DEFAULT_ORG + "/generator/OFF/false",

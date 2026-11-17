@@ -34,7 +34,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * HU #372 · TG-710: cuota diaria en memoria de menciones al @agente, de punta a punta (app completa,
  * PostgreSQL real, proveedor {@code fake}). El reloj es un {@link MutableClock} {@code @Primary}:
  * ningún test espera tiempo real. "El proveedor no recibe la llamada" se observa con el contador de
- * llamadas de {@link GatewayBudget} para TUTOR, que el AI Gateway incrementa en cada invocación.
+ * llamadas de {@link GatewayBudget} para AGENT (la función propia del agente desde V276), que el AI Gateway incrementa en cada invocación.
  */
 @Import(AgentDailyQuotaIT.FixedClockConfig.class)
 @org.springframework.test.context.TestPropertySource(properties = "llm.tutor.quota-enabled=false")
@@ -59,7 +59,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   @Autowired QuotaRegistry quotas;
   @Autowired GatewayBudget budget;
 
-  private GatewayBudget.Limit tutorLimit;
+  private GatewayBudget.Limit agentLimit;
   private UUID cohort;
 
   @BeforeEach
@@ -70,14 +70,14 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
     // table is shared by every IT in the fork: zero the counters so the TUTOR budget never starts
     // exhausted by earlier classes.
     budget.restore(List.of());
-    tutorLimit = budget.snapshot(ModelFunction.TUTOR).limit();
+    agentLimit = budget.snapshot(ModelFunction.AGENT).limit();
     cohort = UUID.randomUUID();
     indexarMaterial(cohort);
   }
 
   @AfterEach
   void restaurarPresupuesto() {
-    budget.setLimit(ModelFunction.TUTOR, tutorLimit);
+    budget.setLimit(ModelFunction.AGENT, agentLimit);
   }
 
   @Test
@@ -89,7 +89,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
     clock.set(Instant.parse("2026-09-27T23:59:30Z"));
     String student = "alumno-" + UUID.randomUUID();
     agotarCuotaDelAgente(student);
-    int llamadasAlProveedor = llamadasTutor();
+    int llamadasAlProveedor = llamadasAgente();
 
     MockHttpServletResponse response =
         mencionar(student).andExpect(status().isTooManyRequests()).andReturn().getResponse();
@@ -107,7 +107,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
         .isEqualTo(String.valueOf(segundosHastaMedianocheUtc(clock)))
         .isEqualTo("30");
     assertThat(QuotaRetryAfterContract.verify(response, json)).isTrue();
-    assertThat(llamadasTutor()).isEqualTo(llamadasAlProveedor);
+    assertThat(llamadasAgente()).isEqualTo(llamadasAlProveedor);
   }
 
   @Test
@@ -116,22 +116,22 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
           + " entonces la mención responde 2xx (no 429) y sí llega al proveedor")
   void mencionDentroDeLaCuotaNoResponde429() throws Exception {
     String student = "alumno-" + UUID.randomUUID();
-    int llamadasAlProveedor = llamadasTutor();
+    int llamadasAlProveedor = llamadasAgente();
 
     mencionar(student).andExpect(status().is2xxSuccessful());
 
-    assertThat(llamadasTutor()).isEqualTo(llamadasAlProveedor + 1);
+    assertThat(llamadasAgente()).isEqualTo(llamadasAlProveedor + 1);
     assertThat(quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student))
         .isEqualTo(AGENT_DAILY_LIMIT - 1);
   }
 
   @Test
   @DisplayName(
-      "Escenario 3 (CA3) — Dado que la función tutor agotó su presupuesto en memoria del gateway,"
+      "Escenario 3 (CA3) — Dado que la función del agente agotó su presupuesto en memoria del gateway,"
           + " cuando un alumno con cuota menciona al agente, entonces recibe 429 budget_exceeded"
           + " con la función y SIN cabecera Retry-After")
   void presupuestoAgotadoResponde429SinRetryAfter() throws Exception {
-    budget.setLimit(ModelFunction.TUTOR, new GatewayBudget.Limit(0, tutorLimit.maxCostUsd()));
+    budget.setLimit(ModelFunction.AGENT, new GatewayBudget.Limit(0, agentLimit.maxCostUsd()));
 
     MockHttpServletResponse response =
         mencionar("alumno-" + UUID.randomUUID())
@@ -141,7 +141,7 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
 
     var problem = json.readTree(response.getContentAsString());
     assertThat(problem.path("error").asText()).isEqualTo("budget_exceeded");
-    assertThat(problem.path("function").asText()).isEqualTo("tutor");
+    assertThat(problem.path("function").asText()).isEqualTo("agent");
     assertThat(response.getHeader(HttpHeaders.RETRY_AFTER)).isNull();
     assertThat(QuotaRetryAfterContract.verify(response, json)).isFalse();
   }
@@ -288,8 +288,8 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
         .andExpect(status().isCreated());
   }
 
-  private int llamadasTutor() {
-    return budget.snapshot(ModelFunction.TUTOR).calls();
+  private int llamadasAgente() {
+    return budget.snapshot(ModelFunction.AGENT).calls();
   }
 
   private static long segundosHastaMedianocheUtc(Clock reloj) {

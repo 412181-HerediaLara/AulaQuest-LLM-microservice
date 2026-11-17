@@ -696,7 +696,7 @@ public class ModelInvocationService {
   // Llamadas que pasan por acá y admiten key personal: clasificador, generador
   // de prácticos, evaluador (mismo modelo calibrado; la calibración y el shadow
   // corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
-  // AGENT o, si hereda la del tutor, con TUTOR (D7). El tutor tiene su cadena.
+  // AGENT (TUTOR queda por las llamadas viejas, D7). El tutor tiene su cadena.
   private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
     if (AiCallScope.current().domain() == AiCallDomain.AGENT
         && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {

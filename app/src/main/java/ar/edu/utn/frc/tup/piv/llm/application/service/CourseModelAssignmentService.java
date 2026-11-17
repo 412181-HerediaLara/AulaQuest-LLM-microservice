@@ -91,25 +91,9 @@ public class CourseModelAssignmentService {
       var own = courses.find(course, key(function));
       views.add(own.map(a -> new FunctionView(function, "COURSE", a.principal(), a.backups(), a.activationState(),
               null, new Assigned(a.assignedBy(), a.assignedAt())))
-          .orElseGet(() -> inheritedForCourse(course, function)));
+          .orElseGet(() -> global(function)));
     }
     return views;
-  }
-
-  // El agente hereda del Tutor: curso -> global -> Tutor del curso -> Tutor
-  // global.
-  private FunctionView inheritedForCourse(UUID course, ModelFunction function) {
-    if (function != ModelFunction.AGENT) {
-      return global(function);
-    }
-    var globalAgent = loadGlobal(ModelFunction.AGENT, null);
-    if (globalAgent.principal() != null) {
-      return globalAgent;
-    }
-    return courses.find(course, key(ModelFunction.TUTOR))
-        .map(tutor -> new FunctionView(function, "COURSE", tutor.principal(), List.of(),
-            tutor.activationState(), "TUTOR", null))
-        .orElseGet(this::globalTutorAsAgent);
   }
 
   /** Personaliza la función; solo el Evaluador espera la calibración.
@@ -237,36 +221,22 @@ public class CourseModelAssignmentService {
     }
   }
 
+  // Sin fila global la función queda sin modelo (principal nulo); el agente
+  // ya no muestra el del Tutor.
   private FunctionView global(ModelFunction function) {
-    var own = loadGlobal(function, null);
-    if (function != ModelFunction.AGENT || own.principal() != null) {
-      return own;
-    }
-    return globalTutorAsAgent();
-  }
-
-  // El agente sin fila propia ve el modelo global del Tutor.
-  private FunctionView globalTutorAsAgent() {
-    var tutor = loadGlobal(ModelFunction.TUTOR, null);
-    return new FunctionView(ModelFunction.AGENT, tutor.source(), tutor.principal(), List.of(),
-        tutor.activationState(), tutor.principal() == null ? null : "TUTOR", null);
-  }
-
-  private FunctionView loadGlobal(ModelFunction function, String inheritedFrom) {
     try {
       var chain = globalChains.loadRuntime(function);
       if (chain == null) {
         throw new FunctionModelNotAssignedException(function);
       }
       var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
-      return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE,
-          inheritedFrom, null);
+      return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
     } catch (FunctionModelNotAssignedException | IllegalStateException | DataAccessException unassigned) {
       // FunctionModelNotAssignedException es el estado de configuración;
       // IllegalStateException queda por adaptadores sin migrar.
       // DataAccessException se mantiene a propósito: una caída real de
       // base sigue mostrándose como "sin modelo" (deuda fuera de alcance).
-      return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE, inheritedFrom, null);
+      return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
     }
   }
 
@@ -276,8 +246,8 @@ public class CourseModelAssignmentService {
 
   // source: COURSE o GLOBAL. principal: modelo principal, o null si la
   // global no tiene. backups: respaldos en orden. activationState: ACTIVE o
-  // PENDING_CALIBRATION. inheritedFrom: función de la que hereda el modelo, o
-  // null. assigned: quién la asignó en el curso y cuándo, o null.
+  // PENDING_CALIBRATION. inheritedFrom: siempre null desde la 4.85.0 (queda
+  // por compatibilidad). assigned: quién la asignó en el curso y cuándo, o null.
   public record FunctionView(
       ModelFunction function, String source, UUID principal, List<UUID> backups, String activationState,
       String inheritedFrom, Assigned assigned) {

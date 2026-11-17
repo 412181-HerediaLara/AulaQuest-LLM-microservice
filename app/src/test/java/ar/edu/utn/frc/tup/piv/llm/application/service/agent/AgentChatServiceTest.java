@@ -91,7 +91,7 @@ class AgentChatServiceTest {
   }
 
   private void modelSays(String reply) {
-    when(models.invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithSystemKey(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(reply, "tok", "model-v1"));
   }
 
@@ -121,7 +121,7 @@ class AgentChatServiceTest {
     assertThat(stored.requestId()).isEqualTo("req-1");
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithSystemKey(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), eq(ACTOR));
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
     assertThat(user.getValue())
         .contains("Disponibles: Unidad 1: Estructuras")

@@ -75,7 +75,7 @@ public class AgentChatService {
   private final Clock clock;
   /** Detecta intentos de manipulación antes de gastar cuota. */
   private final InputGuard inputGuard = new InputGuard();
-  /** Función del agente: la propia si está configurada, si no la del tutor. */
+  /** Función del agente: siempre la propia, nunca la del tutor. */
   private final AgentModelSelection modelSelection;
 
   /** @param quota cuota diaria por alumno
@@ -104,7 +104,7 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-    this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.TUTOR;
+    this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.AGENT;
   }
 
   /** @param courseCohortId cohorte
