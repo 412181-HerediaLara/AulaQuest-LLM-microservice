@@ -36,6 +36,16 @@ public class JdbcNotebookSelections implements NotebookSelectionPort {
       + " where conversation_id is not null";
   /** Tipo de los elementos de los arreglos. */
   private static final String UUID_TYPE = "uuid";
+  /** Posición del parámetro de la cohorte. */
+  private static final int COURSE_COHORT_PARAM = 2;
+  /** Posición del parámetro del alumno. */
+  private static final int LEARNER_PARAM = 3;
+  /** Posición del parámetro de la conversación. */
+  private static final int CONVERSATION_PARAM = 4;
+  /** Posición del parámetro de los documentos del curso. */
+  private static final int DOCUMENTS_PARAM = 5;
+  /** Posición del parámetro de las fuentes propias. */
+  private static final int OWN_SOURCES_PARAM = 6;
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -64,15 +74,15 @@ public class JdbcNotebookSelections implements NotebookSelectionPort {
     UUID organization = organizations.organizationForWrite();
     jdbc.update(INSERT + (conversationId == null ? ON_DEFAULT : ON_CONVERSATION) + REPLACE, ps -> {
       ps.setObject(1, organization);
-      ps.setObject(2, courseCohortId);
-      ps.setObject(3, learnerId);
-      ps.setObject(4, conversationId);
+      ps.setObject(COURSE_COHORT_PARAM, courseCohortId);
+      ps.setObject(LEARNER_PARAM, learnerId);
+      ps.setObject(CONVERSATION_PARAM, conversationId);
       if (selection.documentIds() == null) {
-        ps.setNull(5, Types.ARRAY);
+        ps.setNull(DOCUMENTS_PARAM, Types.ARRAY);
       } else {
-        ps.setArray(5, ps.getConnection().createArrayOf(UUID_TYPE, selection.documentIds().toArray()));
+        ps.setArray(DOCUMENTS_PARAM, ps.getConnection().createArrayOf(UUID_TYPE, selection.documentIds().toArray()));
       }
-      ps.setArray(6, ps.getConnection().createArrayOf(UUID_TYPE, selection.ownSourceIds().toArray()));
+      ps.setArray(OWN_SOURCES_PARAM, ps.getConnection().createArrayOf(UUID_TYPE, selection.ownSourceIds().toArray()));
     });
   }
 
