@@ -83,4 +83,12 @@ public final class CopilotRequests {
    */
   public record Rehearse(Long revision) {
   }
+
+  /**
+   * Entrega al servicio de calibración (operación 10).
+   *
+   * @param revision revisión que vio el docente
+   */
+  public record Handoff(Long revision) {
+  }
 }

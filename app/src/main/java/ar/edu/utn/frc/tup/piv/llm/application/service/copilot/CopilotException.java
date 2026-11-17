@@ -121,7 +121,7 @@ public abstract class CopilotException extends RuntimeException {
   }
 
   /** Estado que impide la operación: revisión vieja, turno en curso, etapa
-   * incompleta o entrega no disponible. */
+   * incompleta, sesión ya entregada o entrega de desafío no disponible. */
   public static final class Conflict extends CopilotException {
 
     private static final long serialVersionUID = 1L;
@@ -141,7 +141,17 @@ public abstract class CopilotException extends RuntimeException {
      * @param message texto interno
      */
     public Conflict(String codeParam, String message) {
-      this(codeParam, message, null);
+      this(codeParam, message, (Long) null);
+    }
+
+    /**
+     * @param codeParam código del contrato
+     * @param message texto interno
+     * @param errorsParam motivos por campo, por ejemplo los ítems del
+     * checklist que faltan
+     */
+    public Conflict(String codeParam, String message, List<Violation> errorsParam) {
+      super(codeParam, message, errorsParam, null);
     }
   }
 

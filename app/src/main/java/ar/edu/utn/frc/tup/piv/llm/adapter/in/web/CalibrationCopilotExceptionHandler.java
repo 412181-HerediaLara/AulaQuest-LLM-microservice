@@ -33,7 +33,7 @@ public final class CalibrationCopilotExceptionHandler {
       Map.entry("COPILOT_REVISION_CONFLICT", "La sesión cambió; recargá para ver la versión vigente"),
       Map.entry("COPILOT_TURN_IN_PROGRESS", "Ya hay un turno en curso en la sesión"),
       Map.entry("COPILOT_STAGE_INCOMPLETE", "La etapa actual todavía no está completa"),
-      Map.entry("COPILOT_HANDOFF_UNAVAILABLE", "La entrega todavía no está disponible"),
+      Map.entry("COPILOT_HANDOFF_UNAVAILABLE", "La entrega de desafíos todavía no está disponible"),
       Map.entry("COPILOT_SESSION_EXPIRED", "La sesión venció; podés empezar una nueva"),
       Map.entry("COPILOT_TURN_LIMIT_REACHED", "La sesión alcanzó el límite de mensajes"),
       Map.entry("COPILOT_QUOTA_EXCEEDED", "No hay saldo disponible para el copiloto"));

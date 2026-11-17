@@ -132,6 +132,20 @@ class CopilotCaseServiceTest {
   }
 
   @Test
+  void unaSesionEntregadaNoAdmiteCasosNiEnsayo() {
+    CopilotSession done = session(CopilotStage.DONE, bundle(3), 4, ACTOR.delegatedUserId());
+
+    for (Runnable call : List.<Runnable>of(
+        () -> service.generate(done, 4, List.of(target(80, 30)), ACTOR, KEY),
+        () -> service.rehearse(done, 4, null, ACTOR, KEY))) {
+      assertThatThrownBy(call::run).isInstanceOfSatisfying(CopilotCaseException.class, rejected -> {
+        assertThat(rejected.code()).isEqualTo(CopilotCaseService.REVISION_CONFLICT);
+        assertThat(rejected.currentRevision()).isEqualTo(4L);
+      });
+    }
+  }
+
+  @Test
   void generateRechazaCuandoYaHayUnTurnoEnCurso() {
     when(store.hasInFlightTurn(SESSION)).thenReturn(true);
 

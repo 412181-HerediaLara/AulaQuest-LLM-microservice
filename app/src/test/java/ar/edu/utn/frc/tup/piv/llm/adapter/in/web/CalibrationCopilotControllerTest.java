@@ -13,14 +13,18 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotRequests;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotHandoffService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.Resumed;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.SessionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.TurnSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
@@ -51,10 +55,11 @@ class CalibrationCopilotControllerTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final CopilotSessionService sessions = mock(CopilotSessionService.class);
   private final CopilotCaseService cases = mock(CopilotCaseService.class);
+  private final CopilotHandoffService handoffs = mock(CopilotHandoffService.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private final CalibrationCopilotController controller =
-      new CalibrationCopilotController(sessions, cases, auth, courses);
+      new CalibrationCopilotController(sessions, cases, handoffs, auth, courses);
 
   private CopilotSession session;
 
@@ -209,11 +214,41 @@ class CalibrationCopilotControllerTest {
   }
 
   @Test
-  void laEntregaNoEstaDisponibleYAbandonarBorraLaSesion() {
-    doThrow(new CopilotException.Conflict("COPILOT_HANDOFF_UNAVAILABLE", "sin KB2"))
-        .when(sessions).handoff(COURSE, SESSION, ACTOR);
-    assertThatThrownBy(() -> controller.handoff(COURSE, SESSION))
+  void laEntregaDaDoscientosConElIdDelBorradorDeCalibracion() {
+    UUID draft = UUID.fromString("00000000-0000-4000-8000-0000000000d1");
+    when(handoffs.handoff(COURSE, SESSION, 7L, ACTOR)).thenReturn(draft);
+
+    var response = controller.handoff(COURSE, SESSION, new CopilotRequests.Handoff(7L));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody().calibrationDraftId()).isEqualTo(draft);
+    verify(courses).requireCourseMutation(COURSE, ACTOR);
+  }
+
+  @Test
+  void siElServicioDeCalibracionRechazaElBundleLaEntregaDaVeintidosMilYLasRutas() {
+    when(handoffs.handoff(COURSE, SESSION, 7L, ACTOR)).thenThrow(new InvalidRubricBundleException(
+        InvalidRubricBundleException.INVALID, List.of(new BundleViolation("/dimensions", "REQUIRED", "Falta"))));
+
+    assertThatThrownBy(() -> controller.handoff(COURSE, SESSION, new CopilotRequests.Handoff(7L)))
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo("RUBRIC_BUNDLE_INVALID");
+          assertThat(e.errors()).hasSize(1);
+          assertThat(LlmErrorCode.from(e.code()).orElseThrow().status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        });
+  }
+
+  @Test
+  void lasFallasDeLaEntregaDelCopilotoSalenTalCual() {
+    when(handoffs.handoff(COURSE, SESSION, 7L, ACTOR))
+        .thenThrow(new CopilotException.Conflict("COPILOT_HANDOFF_UNAVAILABLE", "desafío"));
+
+    assertThatThrownBy(() -> controller.handoff(COURSE, SESSION, new CopilotRequests.Handoff(7L)))
         .isInstanceOf(CopilotException.Conflict.class);
+  }
+
+  @Test
+  void abandonarBorraLaSesion() {
     assertThat(controller.abandon(COURSE, SESSION).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     verify(sessions).abandon(COURSE, SESSION, ACTOR);
   }

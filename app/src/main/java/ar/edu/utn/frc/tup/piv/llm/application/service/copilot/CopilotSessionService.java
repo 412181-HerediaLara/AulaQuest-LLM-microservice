@@ -65,8 +65,6 @@ public class CopilotSessionService {
   static final String TURN_IN_PROGRESS = "COPILOT_TURN_IN_PROGRESS";
   /** Código de la etapa incompleta. */
   static final String STAGE_INCOMPLETE = "COPILOT_STAGE_INCOMPLETE";
-  /** Código de la entrega no disponible hasta KB2. */
-  static final String HANDOFF_UNAVAILABLE = "COPILOT_HANDOFF_UNAVAILABLE";
   /** Motivo por campo: el valor falta. */
   static final String REQUIRED = "REQUIRED";
   /** Motivo por campo: el valor es demasiado largo. */
@@ -320,19 +318,6 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
   }
 
   /**
-   * Entrega al servicio de calibración (operación 10). Hasta KB2 siempre
-   * responde no disponible.
-   *
-   * @param courseId curso
-   * @param sessionId sesión
-   * @param actor docente
-   */
-  public void handoff(UUID courseId, UUID sessionId, CallerIdentity actor) {
-    owned(courseId, sessionId, actor);
-    throw new Conflict(HANDOFF_UNAVAILABLE, "La entrega todavía no está disponible");
-  }
-
-  /**
    * Abandona la sesión y la borra (operación 11).
    *
    * @param courseId curso
@@ -412,7 +397,12 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     throw new NotFound(SESSION_NOT_FOUND, "La sesión " + sessionId + " ya no existe");
   }
 
+  // Una sesión ya entregada o abandonada no admite cambios: 409 con la
+  // revisión vigente, para que el front recargue y vea la etapa DONE.
   private void requireOpen(CopilotSession session) {
+    if (session.stage() == CopilotStage.DONE || session.stage() == CopilotStage.ABANDONED) {
+      throw new Conflict(REVISION_CONFLICT, "La sesión ya terminó", session.revision());
+    }
     if (session.isExpired(clock.instant())) {
       throw new Expired("La sesión venció");
     }
