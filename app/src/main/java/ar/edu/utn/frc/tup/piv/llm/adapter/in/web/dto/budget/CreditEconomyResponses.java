@@ -53,7 +53,7 @@ public final class CreditEconomyResponses {
     /** @param value consistent application snapshot
      * @return public financial projection */
     public static Student from(CreditEconomyQueryPort.Student value) {
-      return new Student(new StudentIdentity(value.cohort(), value.student(), value.policy()), Balance.from(value.balance()),
+      return new Student(new StudentIdentity(value.cohort(), value.student(), value.mode(), value.policy()), Balance.from(value.balance()),
           Acquired.from(value.acquired()), Restrictions.from(value.restrictions()), Reduction.from(value.reduction()),
           value.breakdown().stream().map(SourceBalance::from).toList(), value.purchases().stream().map(Purchase::from).toList());
     }
@@ -83,9 +83,10 @@ public final class CreditEconomyResponses {
 
   /** @param cohort verified cohort
    * @param student authorized beneficiary
+   * @param mode TRACKING or MANAGED, from the same snapshot as the balances
    * @param policy credits conversion identifier */
   public record StudentIdentity(@JsonProperty("course_cohort_id") UUID cohort, @JsonProperty("student_id") UUID student,
-      @JsonProperty("policy_version") String policy) { }
+      String mode, @JsonProperty("policy_version") String policy) { }
 
   /** Accounting availability and usable backing are deliberately distinct.
    * @param assigned absolute assignment

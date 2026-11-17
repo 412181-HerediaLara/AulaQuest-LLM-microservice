@@ -8,8 +8,8 @@ import java.util.UUID;
 
 // Registro del historial de la política, solo de inserción. Usa `//` y no
 // Javadoc por lo mismo que FunctionAvailabilityPolicy. Componentes:
-//  - previousMode y newMode: null en AGENT; en CANCELLED, newMode es el
-//    cambio cancelado.
+//  - previousMode y newMode: null en AGENT antes de V276; en CANCELLED,
+//    newMode es el cambio cancelado.
 //  - actor: null si lo aplicó el sistema sin una persona.
 //  - at: null al agregar; entonces lo fija la base.
 public record FunctionPolicyHistoryEntry(

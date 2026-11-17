@@ -86,7 +86,7 @@ La política es por función (`ModelFunction`) y la key del docente va por uso (
 |---|---|---|---|
 | GENERATOR | GENERATOR | la del docente que pide | Una por docente, no por curso: no hay reemplazo ni aviso al dueño. En TEACHER_KEY_ONLY cada docente necesita la suya |
 | TUTOR, MODERATOR, AUTHORING, PRACTICAL_GRADER | la propia | la del curso | — |
-| AGENT (función AGENT o TUTOR heredada) | la del TUTOR | la de AGENT del curso | Es una key aparte de la del tutor, como hoy |
+| AGENT | la propia (desde V276 y el contrato 4.95.0; antes mandaba la del TUTOR) | la de AGENT del curso | Es una key aparte de la del tutor. Sin modelo asignado, o con la fila deshabilitada, el agente queda apagado: nunca usa los modelos del TUTOR |
 | OPEN_ANSWER_GRADER sin modelo propio (sale con EVALUATOR) | OPEN_ANSWER_GRADER | la de EVALUATOR del curso | Mismo modelo calibrado |
 | EVALUATOR | EVALUATOR | la de EVALUATOR del curso | Mismo modelo calibrado |
 | EMBEDDING, desde cualquier dominio | EMBEDDING | la de EMBEDDING del curso | Se resuelve por función y curso, no por dominio. La ingesta y el reindexado usan el curso del documento |

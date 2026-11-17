@@ -66,6 +66,8 @@ public final class JdbcEconomicLedgerAdapter
   private final IndividualBudgetCredits budgetCredits;
   /** Resolución administrativa de exposiciones PROVIDER_COST sin usage. */
   private final ProviderCostExposureResolutions exposures;
+  /** Lectura de las exposiciones que esa resolución puede cerrar. */
+  private final ProviderCostExposureListing exposureListing;
 
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
@@ -105,12 +107,19 @@ public final class JdbcEconomicLedgerAdapter
     this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
     this.bulkTopUps = new BulkCreditTopUps(manager, idempotencyParam, mapperParam, accounts, sql, budgetCredits);
     this.exposures = new ProviderCostExposureResolutions(jdbc, sql, operations, audit, mapperParam);
+    this.exposureListing = new ProviderCostExposureListing(jdbc);
   }
 
   /** {@inheritDoc} */
   @Override
   public ExposureResolutionPort.Resolution resolveExposure(ExposureResolutionPort.Command command) {
     return write(() -> exposures.resolve(command));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public ExposureResolutionPort.Exposures pendingExposures(ExposureResolutionPort.Query query) {
+    return exposureListing.list(query);
   }
 
   /** {@inheritDoc} */

@@ -116,7 +116,7 @@ public class FunctionPolicyAdminService {
    * @param courseExceptions cantidad de excepciones activas por curso */
   public record PolicyView(FunctionAvailabilityPolicy policy, boolean defaulted, int courseExceptions) { }
 
-  // Pedido de cambio sin sintaxis HTTP: mode (null solo en AGENT), effectiveAt
+  // Pedido de cambio sin sintaxis HTTP: mode (obligatorio), effectiveAt
   // (null: la regla por defecto), respaldo y tope, aiHoldHours (null: conserva),
   // acknowledgeDependents y reason (obligatorio).
   public record Change(FunctionMode mode, Instant effectiveAt, boolean fallbackToOrganization,
@@ -203,9 +203,6 @@ public class FunctionPolicyAdminService {
   @Transactional(readOnly = true)
   public Impact impact(UUID organizationId, ModelFunction function, FunctionMode mode) {
     requireManaged(function);
-    if (function == ModelFunction.AGENT) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FUNCTION, function.name()));
-    }
     if (mode == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {
       throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED,
           "Esta función no admite key del docente: elegí La organización o Apagada.",
@@ -325,7 +322,7 @@ public class FunctionPolicyAdminService {
   }
 
   // Rige ya: vuelta a ORGANIZATION avisa a los dueños de keys; otro modo, a
-  // los dueños de la función y al ADMIN. AGENT no tiene modo propio.
+  // los dueños de la función y al ADMIN.
   private void announceApplied(FunctionAvailabilityPolicy saved, FunctionMode mode, UUID actor) {
     if (notices == null || mode == null) {
       return;
@@ -359,10 +356,7 @@ public class FunctionPolicyAdminService {
   }
 
   static void validate(ModelFunction function, Change change) {
-    if (function == ModelFunction.AGENT && change.mode() != null) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FIELD, "mode"));
-    }
-    if (function != ModelFunction.AGENT && change.mode() == null) {
+    if (change.mode() == null) {
       throw invalid("El modo es obligatorio", Map.of(FIELD, "mode"));
     }
     if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {

@@ -34,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
@@ -215,23 +216,72 @@ class ModelInvocationCodeAgentTest {
     verify(chains, never()).loadRuntime(ModelFunction.TUTOR);
   }
 
+  @Test
+  void assistantUsesTheActivatedTeacherKeyBeforeTheOrganization() {
+    arrange(ModelFunction.CODE_AGENT, candidates(1));
+    var teacher = candidates(2).getLast();
+    when(eligibility.isEligible(teacher)).thenReturn(true);
+    var routing = usePolicy(FunctionMode.TEACHER_KEY_ONLY);
+    when(routing.inspect(org.mockito.ArgumentMatchers.eq(PersonalKeyUse.CODE_AGENT), any()))
+        .thenReturn(new PersonalKeyRouting.KeyCheck(PersonalKeyRouting.KeyState.USABLE, teacher, null));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("teacher"));
+    assertThat(invokeAssistantInCourse(ModelFunction.CODE_AGENT).text()).isEqualTo("teacher");
+    var calls = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter).invoke(calls.capture());
+    assertThat(calls.getValue().modelId()).isEqualTo(teacher.deployment().modelId());
+  }
+
+  @Test
+  void rejectedTeacherKeyFallsBackToTheOrganizationWhenAllowed() {
+    var system = candidates(1).getFirst();
+    arrange(ModelFunction.CODE_AGENT, List.of(system));
+    var teacher = candidates(2).getLast();
+    when(eligibility.isEligible(teacher)).thenReturn(true);
+    var routing = usePolicy(FunctionMode.TEACHER_KEY_ONLY, true);
+    when(routing.inspect(org.mockito.ArgumentMatchers.eq(PersonalKeyUse.CODE_AGENT), any()))
+        .thenReturn(new PersonalKeyRouting.KeyCheck(PersonalKeyRouting.KeyState.USABLE, teacher, null));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenThrow(new ProviderException("ACCESS_DENIED", "safe",
+        null, ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED))).thenReturn(answer("organization"));
+    assertThat(invokeAssistantInCourse(ModelFunction.CODE_AGENT).text()).isEqualTo("organization");
+    var calls = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter, times(2)).invoke(calls.capture());
+    assertThat(calls.getAllValues()).extracting(ResolvedModelInvocation::modelId)
+        .containsExactly(teacher.deployment().modelId(), system.deployment().modelId());
+  }
+
+  @Test
+  void assistantReportsTeacherKeyOnlyWhenNoTeacherKeyIsActive() {
+    arrange(ModelFunction.CODE_AGENT, candidates(1));
+    usePolicy(FunctionMode.TEACHER_KEY_ONLY);
+    assertThatThrownBy(() -> invokeAssistantInCourse(ModelFunction.CODE_AGENT))
+        .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException.class,
+            failure -> assertThat(failure.code()).isEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
+    verify(adapter, never()).invoke(any(ResolvedModelInvocation.class));
+  }
+
   private ModelInvocationResult invokeAssistantInCourse(ModelFunction function) {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, UUID.randomUUID());
     return AiCallScope.with(attribution, () -> invokeAssistant(function));
   }
 
-  private void usePolicy(FunctionMode mode) {
+  private PersonalKeyRouting usePolicy(FunctionMode mode) {
+    return usePolicy(mode, false);
+  }
+
+  private PersonalKeyRouting usePolicy(FunctionMode mode, boolean fallback) {
     var policies = mock(FunctionPolicyPort.class);
     var organizations = mock(PersonalKeyOrganization.class);
     when(organizations.organizationOfCourse(COURSE)).thenReturn(Optional.of(ORG));
     Instant now = Instant.parse("2026-11-12T00:00:00Z");
     when(policies.find(ORG, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(new FunctionAvailabilityPolicy(
-        ORG, ModelFunction.CODE_AGENT, mode, false, null, null, 72, null, 1, UUID.randomUUID(), now)));
+        ORG, ModelFunction.CODE_AGENT, mode, fallback, null, null, 72, null, 1, UUID.randomUUID(), now)));
     var context = new FunctionPolicyContext(policies, organizations, mock(FallbackSpendPort.class),
         mock(ModelDeploymentPort.class), Clock.fixed(now, ZoneOffset.UTC));
     var personalKeys = mock(PersonalKeyRouting.class);
     when(personalKeys.policies()).thenReturn(context);
+    when(personalKeys.inspect(any(), any())).thenReturn(PersonalKeyRouting.KeyCheck.ABSENT);
     service.setPersonalKeys(personalKeys);
+    return personalKeys;
   }
 
   private ModelInvocationResult invokeAssistant(ModelFunction function) {

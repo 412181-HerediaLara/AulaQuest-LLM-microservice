@@ -94,6 +94,40 @@ class ExposureResolutionServiceTest {
             failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.INVALID_EVIDENCE));
   }
 
+  @Test
+  void listsOnlyForAHumanAdministratorOfTheAssertedOrganizationWithABoundedPage() {
+    when(organizations.organizationId()).thenReturn(Optional.of(ORGANIZATION));
+    var page = new ExposureResolutionPort.Exposures(0, java.util.List.of());
+    when(ledger.pendingExposures(new ExposureResolutionPort.Query(ORGANIZATION, COURSE, 50))).thenReturn(page);
+    assertThat(service.pendingExposures(COURSE, 50, admin)).isSameAs(page);
+    var delegatingService = new CallerIdentity("backoffice-service", UUID.randomUUID(), "req", "trace");
+    for (int invalid : new int[] {0, -1, ExposureResolutionService.MAX_PAGE + 1}) {
+      assertThatThrownBy(() -> service.pendingExposures(COURSE, invalid, admin))
+          .isInstanceOf(InvalidConsumptionParameterException.class);
+    }
+    assertThatThrownBy(() -> service.pendingExposures(COURSE, 10, delegatingService))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+    assertThatThrownBy(() -> service.pendingExposures(COURSE, 10, null))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+    assertThatThrownBy(() -> new ExposureResolutionPort.Query(ORGANIZATION, COURSE, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    when(organizations.organizationId()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.pendingExposures(COURSE, 10, admin))
+        .isInstanceOfSatisfying(EconomicFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    verify(ledger).pendingExposures(any());
+  }
+
+  @Test
+  void anExposureIsResolvableOnlyWithoutBlocker() {
+    var origin = new ExposureResolutionPort.Origin(null, "MODERATOR", "req");
+    var retention = new ExposureResolutionPort.Retention(BigDecimal.ONE, 1);
+    var timeline = new ExposureResolutionPort.Timeline(Instant.EPOCH, Instant.EPOCH);
+    assertThat(new ExposureResolutionPort.Exposure(OPERATION, 1, origin, retention, timeline, null).resolvable()).isTrue();
+    assertThat(new ExposureResolutionPort.Exposure(OPERATION, 1, origin, retention, timeline,
+        ExposureResolutionPort.Blocker.IN_FLIGHT).resolvable()).isFalse();
+  }
+
   private static ExposureResolutionService.Input input(Long generation, String reason, String evidence, UUID key) {
     return new ExposureResolutionService.Input(COURSE, OPERATION, generation, reason, evidence, key);
   }

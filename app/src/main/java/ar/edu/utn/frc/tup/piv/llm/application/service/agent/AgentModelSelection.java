@@ -7,6 +7,6 @@ import java.util.UUID;
 @FunctionalInterface
 public interface AgentModelSelection {
   /** @param courseCohortId cohorte de la mención, o {@code null}
-   * @return {@code AGENT} si tiene modelo propio; {@code TUTOR} si hereda */
+   * @return la función con la que se invoca al modelo: siempre {@code AGENT} */
   ModelFunction functionFor(UUID courseCohortId);
 }

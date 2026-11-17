@@ -74,7 +74,8 @@ class FlywayV261PersonalKeyActivationSoftDeleteTest {
   private static void partialIndexes(JdbcTemplate jdbc, UUID course) {
     List<String> names = jdbc.queryForList("select indexdef from pg_indexes where schemaname='llm'"
         + " and tablename='personal_key_course_activation' and indexname like '%one_%'", String.class);
-    assertThat(names).hasSize(9).allSatisfy(def -> assertThat(def).contains("WHERE").contains("enabled"));
+    // Nueve de V261 más el del agente de código (V278), también parcial.
+    assertThat(names).hasSize(10).allSatisfy(def -> assertThat(def).contains("WHERE").contains("enabled"));
     UUID other = UUID.randomUUID();
     UUID otherDeployment = deployment(jdbc, other);
     assertRejected(jdbc, "dos tutores habilitados", () -> activate(jdbc, other, course, "tutor", otherDeployment, true));

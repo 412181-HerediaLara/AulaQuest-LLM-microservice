@@ -85,7 +85,7 @@ class FlywaySchemaTest {
         UUID course = UUID.randomUUID();
         UUID model = UUID.randomUUID();
         for (String function : new String[] {"tutor", "moderator", "authoring", "practical_grader",
-            "open_answer_grader", "agent", "evaluator"}) {
+            "open_answer_grader", "agent", "evaluator", "code_agent"}) {
           statement.execute(insertActivation(UUID.randomUUID(), course, function, model));
           assertThatThrownBy(() -> statement.execute(insertActivation(UUID.randomUUID(), course, function, model)))
               .as(function).isInstanceOf(SQLException.class).hasMessageContaining("duplicate key");
@@ -100,7 +100,8 @@ class FlywaySchemaTest {
 
   private static String insertActivation(UUID owner, UUID course, String function, UUID model) {
     return "insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
-        + "model_deployment_id) values ('" + owner + "','" + course + "','" + function + "','" + model + "')";
+        + "model_deployment_id,organization_id) values ('" + owner + "','" + course + "','" + function + "','"
+        + model + "','a0000000-0000-4000-8000-000000000001')";
   }
 
   @Test

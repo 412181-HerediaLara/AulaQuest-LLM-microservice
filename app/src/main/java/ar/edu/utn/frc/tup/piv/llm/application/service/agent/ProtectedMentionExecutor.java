@@ -147,7 +147,7 @@ public final class ProtectedMentionExecutor {
     boolean personalGeneration = personalKeys != null
         && personalKeys.resolve(PersonalKeyUse.AGENT, attribution).isPresent();
     return personalGeneration ? List.of(ModelFunction.EMBEDDING)
-        : List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR);
+        : List.of(ModelFunction.EMBEDDING, ModelFunction.AGENT);
   }
 
   /** @param entry resultado funcional
