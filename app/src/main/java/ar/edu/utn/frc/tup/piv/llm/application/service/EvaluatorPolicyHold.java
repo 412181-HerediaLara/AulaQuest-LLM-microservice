@@ -61,7 +61,7 @@ public class EvaluatorPolicyHold {
     if (context == null || course == null) {
       return Optional.empty();
     }
-    var policy = context.policy(context.organizationOf(course).orElse(null), ModelFunction.EVALUATOR);
+    var policy = context.policy(context.organizationOf(course).orElse(null), course, ModelFunction.EVALUATOR);
     if (policy.version() == 0) {
       return Optional.empty();
     }

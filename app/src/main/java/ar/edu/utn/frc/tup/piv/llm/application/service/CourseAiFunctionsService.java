@@ -130,7 +130,7 @@ public class CourseAiFunctionsService {
 
   private Fallback fallback(UUID course, UUID organization, ModelFunction function) {
     // El agente hereda el respaldo del tutor.
-    FunctionAvailabilityPolicy policy = policies.policy(organization,
+    FunctionAvailabilityPolicy policy = policies.policy(organization, course,
         function == ModelFunction.AGENT ? ModelFunction.TUTOR : function);
     BigDecimal remaining = organization == null || policy.fallbackCapUsd() == null ? null
         : spend.available(policies.spendKey(organization, course, policy), policy.fallbackCapUsd());

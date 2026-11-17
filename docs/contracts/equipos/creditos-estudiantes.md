@@ -32,7 +32,7 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
-### Modo de la cohorte en la posición del alumno — OpenAPI 4.83.0 (2026-11-15)
+### Modo de la cohorte en la posición del alumno — OpenAPI 4.85.0 (2026-11-15)
 
 Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos (contrato v2 0.5.0,
 rutas todavía apagadas):
@@ -45,7 +45,7 @@ rutas todavía apagadas):
 - Motivo: el alumno no tiene `llm.budget.read`, así que no puede leer `/economy` para saber el modo.
   Registro en [2026-11-15-modo-credito-alumno](../../registro/2026-11-15-modo-credito-alumno.md).
 
-### Cierre G03 — OpenAPI 4.86.0 y v2 0.8.0 (2026-11-16)
+### Cierre G03 — OpenAPI 4.88.0 y v2 0.8.0 (2026-11-16)
 
 Registro: [2026-11-16-cierre-creditos-g03](../../registro/2026-11-16-cierre-creditos-g03.md). Todo es aditivo y no requiere migración. Las rutas v2 siguen apagadas por defecto (`llm.credits.http-enabled`).
 

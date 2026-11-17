@@ -101,7 +101,7 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
   }
 
-  // Ayuda con imágenes por paso publicó la 4.81.0.
+  // Ayuda con imágenes por paso publicó la 4.81.0; el merge con modos por función publicó la 4.82.0 y las excepciones por curso, la 4.83.x.
   @Test
   @SuppressWarnings("unchecked")
   void stepImagesContractPublished481WithItsChangeEntry() throws IOException {
@@ -122,42 +122,42 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.82.0 (merge de develop en modos por función)");
   }
 
-  // El modo de la cohorte en la posición del alumno publicó la 4.83.0.
+  // El modo de la cohorte en la posición del alumno publicó la 4.85.0.
   @Test
   @SuppressWarnings("unchecked")
-  void studentCreditModeContractPublished483WithItsChangeEntry() throws IOException {
-    Map<String, Object> doc = loadContract();
-    Map<String, Object> info = (Map<String, Object>) doc.get("info");
-
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.83.0");
-  }
-
-  // Los motivos de rechazo de las solicitudes de aporte publicaron la 4.84.0.
-  @Test
-  @SuppressWarnings("unchecked")
-  void fundingRejectionCodesContractPublished484WithItsChangeEntry() throws IOException {
-    Map<String, Object> doc = loadContract();
-    Map<String, Object> info = (Map<String, Object>) doc.get("info");
-
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
-  }
-
-  // La lectura ADMIN de la economía V2 sin membresía docente publica la 4.85.0, la vigente.
-  @Test
-  @SuppressWarnings("unchecked")
-  void adminCreditEconomyReadContractPublished485WithItsChangeEntry() throws IOException {
+  void studentCreditModeContractPublished485WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.85.0");
   }
 
+  // Los motivos de rechazo de las solicitudes de aporte publicaron la 4.86.0.
   @Test
   @SuppressWarnings("unchecked")
-  void exposureListingContractPublished486WithWhatTheResolutionNeeds() throws IOException {
+  void fundingRejectionCodesContractPublished486WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.86.0");
+  }
+
+  // La lectura ADMIN de la economía V2 sin membresía docente publicó la 4.87.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void adminCreditEconomyReadContractPublished487WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.87.0");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void exposureListingContractPublished488WithWhatTheResolutionNeeds() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.88.0");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
     Map<String, Object> get = (Map<String, Object>) ((Map<String, Object>)
         paths.get("/courses/{course_cohort_id}/ai-budget/exposures")).get("get");
@@ -171,14 +171,32 @@ class OpenApiContractTest {
         .contains("operation_id", "expected_generation", "held_credits", "resolvable", "blocked_by");
   }
 
-  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.87.0, la vigente.
+  // BYOK con cualquier proveedor publicó la 4.84.0 (después de la 4.83.x de excepciones por curso).
   @Test
   @SuppressWarnings("unchecked")
-  void marketPoolReplenishmentContractPublished487WithTheTeacherRoutes() throws IOException {
+  void byokAnyProviderContractPublished484WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
-    assertThat(info.get("version")).isEqualTo("4.87.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.87.0")
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
+    Map<String, Object> schemas = schemas();
+    Map<String, Object> model = (Map<String, Object>) ((Map<String, Object>) schemas.get("ByokModel")).get("properties");
+    assertThat(model).containsKeys("retention_class", "accepted_for_assisted_levels", "accepted_by", "accepted_at",
+        "probe_mode", "provider_label");
+    Map<String, Object> provider = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) schemas
+        .get("StudentAssistantKey")).get("properties")).get("provider");
+    assertThat(provider).doesNotContainKey("enum");
+    assertThat(provider.get("pattern")).isEqualTo("^[a-z0-9-]{1,32}$");
+  }
+
+  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.89.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void marketPoolReplenishmentContractPublished489WithTheTeacherRoutes() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("version")).isEqualTo("4.89.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.89.0")
         .contains("insufficient_cohort_capacity", "capacity_pool_version_conflict");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
     assertThat(paths).containsKeys("/v2/credits/courses/{course}/market/pools/{capacity_pool_id}",

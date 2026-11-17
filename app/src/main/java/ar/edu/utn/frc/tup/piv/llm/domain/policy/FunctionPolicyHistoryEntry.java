@@ -25,7 +25,8 @@ public record FunctionPolicyHistoryEntry(
     Instant effectiveAt,
     UUID actor,
     String reason,
-    Instant at) {
+    Instant at,
+    UUID courseCohortId) {
 
   /** Largo máximo del motivo, el de la columna. */
   public static final int MAX_REASON_LENGTH = 500;

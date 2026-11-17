@@ -91,7 +91,7 @@ de `llm.credit_import_cohort` se verifican en la misma transacción y en el mism
 
 La activación exige `configured=true`, que incluye que la cohorte esté en la lista ENFORCE
 (`llm.gateway.economy.individual.activation.cohorts`). Pero esa lista es configuración y un
-redeploy puede quitarla. Desde OpenAPI 4.86.0, `IndividualBudgetInvocation` lee el modo
+redeploy puede quitarla. Desde OpenAPI 4.88.0, `IndividualBudgetInvocation` lee el modo
 persistido (`credit_economy_cohorts.mode`) siempre que la configuración no exija ENFORCE para
 la cohorte:
 
@@ -121,7 +121,7 @@ usa. No dependen de `llm.credits.http-enabled`.
 
 | Operación | Ruta | Aislamiento |
 |---|---|---|
-| Listar retenciones (4.86.0) | `GET /api/llm/courses/{c}/ai-budget/exposures?limit=1..200` | Filtra por la organización dueña de la cuenta: otra organización ve `total=0`; sin organización, 404 |
+| Listar retenciones (4.88.0) | `GET /api/llm/courses/{c}/ai-budget/exposures?limit=1..200` | Filtra por la organización dueña de la cuenta: otra organización ve `total=0`; sin organización, 404 |
 | Resolver como pérdida institucional (4.72.0) | `POST /api/llm/courses/{c}/ai-budget/exposures/{operation_id}/resolutions` + `Idempotency-Key` | Otra cohorte u organización, 404 |
 
 La lista devuelve `operation_id` y `expected_generation` (lo que pide la resolución),

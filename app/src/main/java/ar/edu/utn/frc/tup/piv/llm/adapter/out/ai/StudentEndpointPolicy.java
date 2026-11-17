@@ -1,44 +1,69 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
-import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentEndpointRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
-import java.net.URI;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Destinos a los que puede salir la key de un alumno: la URL fija del
- * catálogo y un host de la lista permitida. Se valida al invocar, no solo al
- * guardar, porque la credencial pudo cambiar en la base después. */
+/** Destinos a los que puede salir la key de un alumno. La URL la fijó el
+ * servidor al guardar (la del despliegue del ADMIN) y se vuelve a exigir en
+ * cada llamada: https (http solo en desarrollo), solo {@code baseUrl}, un host
+ * no interno que resuelva a IP públicas y, si se configura, en la lista de
+ * hosts. Las redirecciones no se siguen (política {@code NEVER} del JDK). */
 @Component
-class StudentEndpointPolicy {
+class StudentEndpointPolicy implements StudentEndpointCheckPort {
   /** Alcance de la key de un alumno. */
   private static final String STUDENT = "STUDENT";
-  /** Protocolo de OpenAI, que la key del alumno usa con la URL fija del catálogo. */
-  private static final String OPENAI_PROTOCOL = "openai-compatible";
-  /** Protocolo de Gemini, cuyo adaptador fija su propio host. */
-  private static final String GEMINI_PROTOCOL = "gemini";
-  /** Host único de Gemini. */
-  private static final String GEMINI_HOST = "generativelanguage.googleapis.com";
-  /** Hosts de salida por defecto de la key de un alumno. */
-  static final String DEFAULT_HOSTS = "api.openai.com,generativelanguage.googleapis.com";
+  /** Campo de la URL base en la configuración pública. */
+  private static final String BASE_URL = "baseUrl";
+  /** Hosts de salida por defecto: ninguna restricción adicional; cada key sale
+   * al host del despliegue que el ADMIN habilitó. */
+  static final String DEFAULT_HOSTS = "";
+  /** Hosts propios de los adaptadores que no tienen URL configurable. */
+  private static final Map<String, String> FIXED_HOSTS = Map.of(ByokProviderId.GEMINI,
+      "generativelanguage.googleapis.com", ByokProviderId.ANTHROPIC, "api.anthropic.com");
 
-  /** Hosts permitidos. */
+  /** Hosts permitidos; vacío no agrega restricción. */
   private Set<String> allowed;
+  /** Si se admiten http y destinos internos: solo desarrollo y tests. */
+  private final boolean insecure;
+  /** Resolución de nombres, reemplazable en pruebas. */
+  private final Resolver resolver;
 
-  /** @param hostsParam hosts separados por coma; vacío no admite ninguno */
-  StudentEndpointPolicy(@Value("${llm.student-keys.allowed-hosts:" + DEFAULT_HOSTS + "}") String hostsParam) {
-    this.allowed = hostsOf(hostsParam);
+  /** @param hostsParam hosts separados por coma; vacío no agrega restricción */
+  StudentEndpointPolicy(String hostsParam) {
+    this(hostsParam, false, InetAddress::getAllByName);
   }
 
-  /** @param hostsParam hosts separados por coma; vacío no admite ninguno */
+  /** @param hostsParam hosts separados por coma; vacío no agrega restricción
+   * @param insecureParam {@code true} solo en desarrollo o tests */
+  @Autowired
+  StudentEndpointPolicy(@Value("${llm.student-keys.allowed-hosts:" + DEFAULT_HOSTS + "}") String hostsParam,
+      @Value("${llm.student-keys.allow-insecure-http:false}") boolean insecureParam) {
+    this(hostsParam, insecureParam, InetAddress::getAllByName);
+  }
+
+  StudentEndpointPolicy(String hostsParam, boolean insecureParam, Resolver resolverParam) {
+    this.allowed = hostsOf(hostsParam);
+    this.insecure = insecureParam;
+    this.resolver = resolverParam;
+  }
+
+  /** @param hostsParam hosts separados por coma; vacío no agrega restricción */
   void restrictTo(String hostsParam) {
     this.allowed = hostsOf(hostsParam);
   }
@@ -49,29 +74,59 @@ class StudentEndpointPolicy {
     if (!STUDENT.equals(credential.scopeName())) {
       return;
     }
-    String host = fixedHost(credential.providerKey(), credential.configuration());
-    if (host == null || !allowed.contains(host)) {
+    requireStudentEndpoint(credential.providerKey(), credential.configuration());
+  }
+
+  @Override
+  public void requireStudentEndpoint(String providerKey, Map<String, String> configuration) {
+    String host = hostOf(providerKey, configuration);
+    boolean listed = allowed.isEmpty() || (host != null && allowed.contains(host));
+    if (host == null || !listed || !resolvesToPublic(host)) {
       throw new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED",
           "El destino de la key del alumno no está permitido", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
     }
   }
 
-  // Host del endpoint fijo del catálogo para ese protocolo, o null si la
-  // credencial no es la del catálogo.
-  private static String fixedHost(String protocol, Map<String, String> configuration) {
-    if (OPENAI_PROTOCOL.equals(protocol)) {
-      boolean fixed = configuration != null && configuration.size() == 1
-          && StudentKeyCatalog.OPENAI_BASE_URL.equals(configuration.get("baseUrl"));
-      return fixed ? URI.create(StudentKeyCatalog.OPENAI_BASE_URL).getHost().toLowerCase(Locale.ROOT) : null;
+  // Host del destino de la credencial, o null si no cumple las reglas de una
+  // key de alumno.
+  private String hostOf(String protocol, Map<String, String> configuration) {
+    Map<String, String> config = configuration == null ? Map.of() : configuration;
+    if (ByokProviderId.OPENAI_COMPATIBLE.equals(protocol)) {
+      String baseUrl = config.get(BASE_URL);
+      boolean only = config.size() == 1 && baseUrl != null && StudentEndpointRules.acceptable(baseUrl, insecure);
+      return only ? ByokProviderId.host(baseUrl) : null;
     }
-    return GEMINI_PROTOCOL.equals(protocol) && (configuration == null || configuration.isEmpty())
-        ? GEMINI_HOST : null;
+    return config.isEmpty() ? FIXED_HOSTS.get(protocol) : null;
+  }
+
+  // Cada dirección a la que resuelve el host tiene que ser pública. La
+  // resolución llena la caché de nombres del JDK, que es la que usa el cliente
+  // al conectar enseguida. Un host que no resuelve no conecta: falla después
+  // como proveedor no disponible.
+  private boolean resolvesToPublic(String host) {
+    if (insecure) {
+      return true;
+    }
+    try {
+      return Arrays.stream(resolver.resolve(host)).noneMatch(OutboundUrlGuard::isNonPublic);
+    } catch (UnknownHostException unresolved) {
+      return true;
+    }
   }
 
   private static Set<String> hostsOf(String hosts) {
     return hosts == null ? Set.of() : Arrays.stream(hosts.split(","))
         .map(host -> host.trim().toLowerCase(Locale.ROOT)).filter(host -> !host.isEmpty())
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** Resolución de un nombre de host a sus direcciones. */
+  @FunctionalInterface
+  interface Resolver {
+    /** @param host nombre a resolver
+     * @return todas sus direcciones
+     * @throws UnknownHostException si no resuelve */
+    InetAddress[] resolve(String host) throws UnknownHostException;
   }
 }

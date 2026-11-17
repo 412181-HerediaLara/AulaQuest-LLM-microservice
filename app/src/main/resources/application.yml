@@ -68,11 +68,17 @@ management:
       show-details: never
 llm:
   # BYOK del asistente: el alumno usa su propia API key en la práctica si el curso lo habilita.
-  # Solo se admiten openai y gemini (Anthropic queda fuera aunque se configure); el consentimiento
-  # vigente se versiona y la key que falla por cuota espera el enfriamiento antes de reintentarse.
+  # El proveedor sale de los modelos que el ADMIN habilita en /admin/byok-models (cualquier adaptador;
+  # la URL es siempre la del despliegue del ADMIN). admitted-providers vacío admite todos menos gemini
+  # (apagado hasta listarlo: no se confirmó su política de retención); con valores es una lista permitida
+  # de identificadores (openai, gemini, anthropic, api-groq-com...). allowed-hosts vacío no suma
+  # restricción; con valores limita además los hosts de salida. allow-insecure-http solo para
+  # desarrollo y tests: admite http y destinos internos. El consentimiento vigente se versiona y la key
+  # que falla por cuota espera el enfriamiento antes de reintentarse.
   student-keys:
-    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}
-    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com}
+    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:}
+    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:}
+    allow-insecure-http: ${LLM_STUDENT_KEYS_ALLOW_INSECURE_HTTP:false}
     suspend-after-failures: ${LLM_STUDENT_KEYS_SUSPEND_AFTER_FAILURES:5}
     limits:
       connection-tests-per-hour: ${LLM_STUDENT_KEYS_CONNECTION_TESTS_PER_HOUR:10}

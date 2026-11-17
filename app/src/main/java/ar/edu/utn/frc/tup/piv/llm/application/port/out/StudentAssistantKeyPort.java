@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -116,6 +117,12 @@ public interface StudentAssistantKeyPort {
    * @return los que siguen habilitados */
   Set<UUID> enabledDeployments(UUID organizationId, String function, Collection<UUID> deploymentIds);
 
+  /** Retención declarada por el ADMIN de los despliegues pedidos.
+   * @param organizationId organización del curso
+   * @param deploymentIds despliegues fijados por el curso para la función
+   * @return su retención y aceptación; un despliegue sin marca no aparece */
+  Map<UUID, ModelRetention> retentionOf(UUID organizationId, Collection<UUID> deploymentIds);
+
   // Cuenta una acción del alumno en la ventana si todavía no llegó al límite.
   /** @param organizationId organización del alumno
    * @param studentId alumno
@@ -131,6 +138,16 @@ public interface StudentAssistantKeyPort {
    * @param studentId alumno
    * @param providers proveedores de las keys, del principal al respaldo */
   void reorder(UUID organizationId, UUID studentId, List<String> providers);
+
+  /** Retención de un modelo habilitado para BYOK.
+   * @param retentionClass retención declarada por el ADMIN
+   * @param acceptedForAssistedLevels si el ADMIN aceptó usarlo en ASISTIDO y AGENTE */
+  record ModelRetention(RetentionClass retentionClass, boolean acceptedForAssistedLevels) {
+    /** @return si el modelo puede atender ASISTIDO y AGENTE */
+    public boolean assistedAllowed() {
+      return retentionClass.allowsAssistedWithoutAcceptance() || acceptedForAssistedLevels;
+    }
+  }
 
   // Key guardada de un alumno: lleva la máscara, nunca la key.
   record StoredKey(UUID id, UUID organizationId, UUID studentId, String provider, UUID credentialId, String status,

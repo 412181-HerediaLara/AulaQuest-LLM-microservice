@@ -1,6 +1,6 @@
 # Motivos de rechazo de las solicitudes de aporte docente
 
-Fecha: 2026-11-15. Aditivo en contrato (`llm-service.openapi.yaml` 4.84.0, `credit-economy.openapi.json` 0.6.0). Sin migración. Bloque 2 del plan G03 de Créditos. La responsable de G03 aprobó el cambio de contrato el mismo día.
+Fecha: 2026-11-15. Aditivo en contrato (`llm-service.openapi.yaml` 4.86.0, `credit-economy.openapi.json` 0.6.0). Sin migración. Bloque 2 del plan G03 de Créditos. La responsable de G03 aprobó el cambio de contrato el mismo día.
 
 - **Brecha.** `POST /api/llm/v2/credits/courses/{course}/funding/requests` respondía el mismo 409 `credit_state_conflict` cuando la clave personal estaba inactiva, suspendida o su revisión cambió durante el procesamiento de la solicitud, cuando faltaba un límite de financiación explícito y cuando el monto superaba el límite. La pantalla del docente no podía explicar qué hacer, y la regla general del 409 (releer versión o diagnóstico) no resuelve ninguno de los tres casos.
 - **Decisión.** El status sigue siendo 409, pero `code` nombra el motivo: `credit_funding_credential_unavailable`, `credit_funding_limits_required` o `credit_funding_limit_exhausted`. Cualquier otro conflicto (cohorte sin transición aprobada, carrera de versión, identidad idempotente con otros términos) sigue como `credit_state_conflict`.

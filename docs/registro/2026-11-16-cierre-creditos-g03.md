@@ -1,6 +1,6 @@
 # Cierre G03 de Créditos V1/V2: retenciones EXPOSED, MANAGED fail-closed y checkpoint
 
-Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.86.0 y `credit-economy.openapi.json` 0.8.0, ambos aditivos. Sin migración. Surge de los hallazgos P1-1, P1-3, P2-1, P2-3 y P2-4 de la auditoría backend de cierre de Créditos del 2026-11-16. Entra en la PR #506. La reposición de cupos de Mercado B8 (al final) publica 4.87.0 y 0.9.0, también sin migración.
+Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.88.0 y `credit-economy.openapi.json` 0.8.0, ambos aditivos. Sin migración. Surge de los hallazgos P1-1, P1-3, P2-1, P2-3 y P2-4 de la auditoría backend de cierre de Créditos del 2026-11-16. Entra en la PR #506. La reposición de cupos de Mercado B8 (al final) publica 4.89.0 y 0.9.0, también sin migración.
 
 ## Lectura de retenciones EXPOSED (P1-1)
 
@@ -86,7 +86,7 @@ El comentario del código decía que la clave del docente "la paga su dueño"; s
   - `JdbcCreditProvenanceAdapterTest`: la carrera se reclasifica (replay o conflicto) y cualquier otra integridad sigue saliendo.
   - `CreditEconomyExceptionAdviceTest`: toda violación de integridad, incluido 23514, da 500.
 - **`MultidomainBudgetGateTest`.** En MANAGED, todo recorrido pasa por la admisión aunque no esté seleccionado, y un rechazo no despacha. Sin configuración y fuera de MANAGED se conserva V1, consultando solo el modo.
-- **Contrato y rutas.** `ExposureResolutionServiceTest`, `OpenApiContractTest` (4.86.0) y la matriz `develop-route-roles.tsv`.
+- **Contrato y rutas.** `ExposureResolutionServiceTest`, `OpenApiContractTest` (4.88.0) y la matriz `develop-route-roles.tsv`.
 
 ## Revisión de la PR #506 (2026-11-16)
 
@@ -99,7 +99,7 @@ Cambios por los dos comentarios de revisión sobre `a4f052555`:
 - **Listado de exposiciones.** Usa el mismo `JOIN` intento-balance que la resolución. Los intentos no facturables se registran sin `economic_operation_id`, así que hoy no había divergencia observable; ahora coinciden por construcción.
 - **Key propia del alumno en MANAGED fuera de ENFORCE.** Se sigue rechazando y queda documentado: la preferencia personal se revalida al despachar y M1 puede terminar usando la clave del sistema.
 - **`economies == null`.** Se quitó la rama; el lector siempre se inyecta.
-- **Fuera del código.** Descripción y título de la PR desactualizados; versión 4.86.0 repetida con #509 y 4.83.0 con #507 (se renumera al mergear la segunda); gate completo pendiente sobre el head.
+- **Fuera del código.** Descripción y título de la PR desactualizados; versiones repetidas con #507 (4.83.0/4.84.0) y #509; al mergear develop con #507 nuestras entradas pasaron a 4.85.0–4.89.0; gate completo pendiente sobre el head.
 
 ## Reposición de cupos de Mercado B8 (2026-11-16)
 
@@ -132,4 +132,4 @@ Cambios por los dos comentarios de revisión sobre `a4f052555`:
   - `MarketPoolReplenishmentServiceTest`: validaciones, montos fuera de rango y clasificación de errores.
   - `MarketPoolReplenishmentHttpTest`: permisos, membresía, tenant, validación y cada `code` con su status.
   - `MarketReplenishmentChannelControllerTest`: autoridad propia, docente verificado e identidad idempotente.
-  - `OpenApiContractTest` (4.87.0) y `CreditEconomyContractTest` (esquemas de los DTOs).
+  - `OpenApiContractTest` (4.89.0) y `CreditEconomyContractTest` (esquemas de los DTOs).
