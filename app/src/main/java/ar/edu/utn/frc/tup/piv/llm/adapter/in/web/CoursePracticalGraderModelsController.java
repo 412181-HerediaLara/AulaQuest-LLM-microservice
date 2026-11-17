@@ -18,8 +18,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The teacher of a course reads the models its organization admits for practical grading, so the
- * key they activate can be one of them. Same access as reading the personal keys of the course. */
+/** The teacher reads the models admitted for practical grading, so the
+ * key they activate can be one of them. Same access as the personal keys
+ * of the course. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/practical-grader-models")
 public class CoursePracticalGraderModelsController {
@@ -41,8 +42,8 @@ public class CoursePracticalGraderModelsController {
   }
 
   /** @param courseId course
-   * @return the models admitted for practical grading by the organization that owns the course; empty
-   *     admits any chat model */
+   * @return the models admitted by the organization that owns the course;
+   *     empty admits any chat model */
   @RequirePermission(value = "llm.personal-key.read",
       legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
