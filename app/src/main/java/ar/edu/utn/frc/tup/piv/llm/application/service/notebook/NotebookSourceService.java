@@ -26,7 +26,9 @@ import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Las fuentes propias del alumno en el cuaderno de un curso: las suma, las
  * lista, las renombra, las reintenta y las borra. Son privadas de cada alumno
@@ -40,22 +42,29 @@ public class NotebookSourceService {
   private final NotebookSettings settings;
   /** Exige que una dirección sea pública (SSRF); falla con una excepción si no. */
   private final Function<String, URI> publicUrls;
+  /** Transacción del alta: solo el tramo con lock, nunca la lectura del archivo. */
+  private final TransactionOperations transactions;
 
   /** @param sourcesParam fuentes propias
-   * @param settingsParam límites del cuaderno */
+   * @param settingsParam límites del cuaderno
+   * @param managerParam transacciones del datasource propio */
   @Autowired
-  public NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam) {
-    this(sourcesParam, settingsParam, OutboundUrlGuard::requirePublicHttpUrl);
+  public NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
+      PlatformTransactionManager managerParam) {
+    this(sourcesParam, settingsParam, OutboundUrlGuard::requirePublicHttpUrl,
+        new TransactionTemplate(managerParam));
   }
 
   /** @param sourcesParam fuentes propias
    * @param settingsParam límites del cuaderno
-   * @param publicUrlsParam validación de direcciones públicas */
+   * @param publicUrlsParam validación de direcciones públicas
+   * @param transactionsParam transacción del alta */
   NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
-      Function<String, URI> publicUrlsParam) {
+      Function<String, URI> publicUrlsParam, TransactionOperations transactionsParam) {
     this.sources = sourcesParam;
     this.settings = settingsParam;
     this.publicUrls = publicUrlsParam;
+    this.transactions = transactionsParam;
   }
 
   /** @param courseCohortId curso
@@ -81,7 +90,6 @@ public class NotebookSourceService {
    * @param fileName nombre del archivo
    * @param bytes contenido
    * @return la fuente, en cola para leerse */
-  @Transactional
   public NotebookSource addFile(UUID courseCohortId, CallerIdentity student, String fileName,
       byte[] bytes) {
     String mediaType = NotebookUploads.mediaTypeOf(fileName).orElseThrow(() -> unsupported(
@@ -102,7 +110,6 @@ public class NotebookSourceService {
    * @param student alumno autenticado
    * @param url dirección pública
    * @return la fuente, en cola para leerse */
-  @Transactional
   public NotebookSource addLink(UUID courseCohortId, CallerIdentity student, String url) {
     URI uri = publicUri(url);
     NotebookSourceKind kind = YouTubeUrl.isSupported(uri.toString())
@@ -173,6 +180,12 @@ public class NotebookSourceService {
   }
 
   private NotebookSource add(UUID courseCohortId, CallerIdentity student, NotebookSourceKind kind,
+      String name, String url, Content content) {
+    // Hash y validación ya hechos: la transacción no espera al archivo.
+    return transactions.execute(status -> addLocked(courseCohortId, student, kind, name, url, content));
+  }
+
+  private NotebookSource addLocked(UUID courseCohortId, CallerIdentity student, NotebookSourceKind kind,
       String name, String url, Content content) {
     UUID learner = student.delegatedUserId();
     // Con el lock, dos altas a la vez no pasan juntas el tope ni el duplicado.

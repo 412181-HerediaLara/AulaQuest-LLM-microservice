@@ -39,7 +39,8 @@ class NotebookSourceServiceTest {
   @BeforeEach
   void setUp() {
     service = new NotebookSourceService(port, new NotebookSettings(true, true, 2, 1000),
-        NotebookSourceServiceTest::publicOnly);
+        NotebookSourceServiceTest::publicOnly,
+        org.springframework.transaction.support.TransactionOperations.withoutTransaction());
     when(port.findByHash(any(), any(), anyString())).thenReturn(Optional.empty());
     when(port.insert(any())).thenAnswer(call -> saved(call.getArgument(0)));
   }
