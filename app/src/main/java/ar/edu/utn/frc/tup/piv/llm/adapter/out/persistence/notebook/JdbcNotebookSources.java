@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNotebookSources implements NotebookSourcePort {
   /** Columnas de una fuente. */
   static final String COLUMNS = "id, course_cohort_id, learner_id, kind, name, source_url, state,"
-      + " failure_code, created_at";
+      + " failure_code, created_at, generated_from_message_id is not null as generated";
   /** Filtro del dueño: organización, curso y alumno. */
   private static final String OWNER = " where organization_id = ? and course_cohort_id = ?"
       + " and learner_id = ?";
@@ -130,6 +130,12 @@ public class JdbcNotebookSources implements NotebookSourcePort {
     UUID organization = organizations.optionalOrganizationFilter().orElse(null);
     jdbc.update("delete from llm.notebook_labels where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
+    jdbc.update("delete from llm.notebook_tutor_profiles where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
+    jdbc.update("delete from llm.notebook_conversation_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
+    jdbc.update("delete from llm.notebook_turns where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
     return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
   }
@@ -139,6 +145,7 @@ public class JdbcNotebookSources implements NotebookSourcePort {
         rs.getObject("course_cohort_id", UUID.class), rs.getObject("learner_id", UUID.class),
         NotebookSourceKind.valueOf(rs.getString("kind")), rs.getString("name"),
         rs.getString("source_url"), NotebookSourceState.valueOf(rs.getString("state")),
-        rs.getString("failure_code"), rs.getObject("created_at", java.time.OffsetDateTime.class));
+        rs.getString("failure_code"), rs.getObject("created_at", java.time.OffsetDateTime.class),
+        rs.getBoolean("generated"));
   }
 }
