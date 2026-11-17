@@ -311,4 +311,49 @@ class GatewayEvaluatorAuthoringModelTest {
       return null;
     });
   }
+
+  @Test
+  void withoutAFunctionTheModelStillCallsGenerator() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var reply = new ModelInvocationResult("ok", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      return reply;
+    });
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    assertThat(model.ask("s", "u")).isSameAs(reply);
+    assertThat(targets).singleElement().extracting(GatewayExecutor.Target::function)
+        .isEqualTo(ModelFunction.GENERATOR);
+  }
+
+  @Test
+  void forCalibrationCopilotTheCallUsesItsOwnAssignmentAndFunction() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.CALIBRATION_COPILOT), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var reply = new ModelInvocationResult("ok", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      return reply;
+    });
+    var base = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    assertThat(base.forFunction(ModelFunction.GENERATOR)).isSameAs(base);
+    assertThat(base.forFunction(ModelFunction.CALIBRATION_COPILOT).ask("s", "u")).isSameAs(reply);
+    assertThat(targets).singleElement().extracting(GatewayExecutor.Target::function)
+        .isEqualTo(ModelFunction.CALIBRATION_COPILOT);
+    org.mockito.Mockito.verify(configs, org.mockito.Mockito.never())
+        .find(eq(ModelFunction.GENERATOR), any());
+  }
 }

@@ -590,7 +590,33 @@ public enum LlmErrorCode {
   /** Versión de skill no invocable. */
   SKILL_VERSION_NOT_INVOCABLE(HttpStatus.CONFLICT),
   /** Ya hay un reproceso abierto. */
-  REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT);
+  REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT),
+
+  // Copiloto de calibración (contrato v1).
+  // Los códigos de fallo del turno no son HTTP y no van aquí.
+
+  /** Cuerpo, cabeceras o texto inválidos del copiloto. */
+  COPILOT_VALIDATION(HttpStatus.BAD_REQUEST),
+  /** El curso no tiene IA habilitada para el copiloto. */
+  COPILOT_AI_DISABLED(HttpStatus.FORBIDDEN),
+  /** Sesión inexistente o ajena. */
+  COPILOT_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Turno inexistente o ajeno. */
+  COPILOT_TURN_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La revisión que mandó el docente ya no es la vigente. */
+  COPILOT_REVISION_CONFLICT(HttpStatus.CONFLICT),
+  /** Ya hay un turno en curso en la sesión. */
+  COPILOT_TURN_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** Se pidió avanzar sin completar la etapa. */
+  COPILOT_STAGE_INCOMPLETE(HttpStatus.CONFLICT),
+  /** La entrega al servicio de calibración todavía no está disponible. */
+  COPILOT_HANDOFF_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** La sesión venció por inactividad. */
+  COPILOT_SESSION_EXPIRED(HttpStatus.GONE),
+  /** La sesión agotó sus mensajes con modelo. */
+  COPILOT_TURN_LIMIT_REACHED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Sin saldo o presupuesto del AI Gateway. */
+  COPILOT_QUOTA_EXCEEDED(HttpStatus.PAYMENT_REQUIRED);
 
   /** Nombre del parámetro de cable que lleva el identificador. */
   public static final String PROPERTY = "code";

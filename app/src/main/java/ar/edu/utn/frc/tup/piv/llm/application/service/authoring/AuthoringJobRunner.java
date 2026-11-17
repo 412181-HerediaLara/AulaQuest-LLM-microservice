@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
@@ -129,7 +128,7 @@ public class AuthoringJobRunner {
         settle(job, store.fail(job.id(), job.attempts(), AUTHORING_FAILED));
         return;
       }
-      var attribution = new AiCallAttribution(AiCallDomain.GENERATOR, job.owner().courseCohortId(),
+      var attribution = new AiCallAttribution(task.domain(), job.owner().courseCohortId(),
           job.owner().requestedBy());
       String result = AiCallScope.with(attribution,
           () -> AiCallScope.withCalibrationAuthoring(() -> task.run(job.payload().input())));

@@ -1587,6 +1587,104 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions:
+    post:
+      summary: Copiloto de calibración - crea la sesión activa del docente para el curso y desafío, o devuelve la que ya tiene
+      description: Solo docentes del curso con escritura (`llm.calibration.write`). Una sesión por docente, curso y desafío. Si la activa venció responde 410 COPILOT_SESSION_EXPIRED. Sin IA en el curso, 403 COPILOT_AI_DISABLED.
+      operationId: createCalibrationCopilotSession
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotCreateSessionInput'}}}}
+      responses: {'200': {description: Ya había una sesión activa para ese curso y desafío, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '201': {description: Sesión creada, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/active:
+    get:
+      summary: Copiloto de calibración - la sesión activa del docente para el curso y desafío
+      operationId: getActiveCalibrationCopilotSession
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: challenge_id, in: query, required: false, description: 'Desafío de la sesión; sin él, la sesión del curso.', schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Sesión activa, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}:
+    get:
+      summary: Copiloto de calibración - una sesión propia con su borrador, checklist, casos y últimos turnos
+      operationId: getCalibrationCopilotSession
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}]
+      responses: {'200': {description: Sesión, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+    delete:
+      summary: Copiloto de calibración - abandona la sesión y la borra
+      operationId: abandonCalibrationCopilotSession
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}]
+      responses: {'204': {description: Sesión borrada}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/turns:
+    post:
+      summary: Copiloto de calibración - encola un mensaje del docente (202 + consulta por turno)
+      description: 'Consumen el límite de 40 mensajes con modelo. Con la misma `Idempotency-Key` devuelve el mismo turno (202); si ese turno quedó FAILED, lo vuelve a encolar con el mismo id y no suma revisión ni mensajes. `focus`, si viene, es la ruta del elemento que el copiloto puede tocar (`dimensions[<key>].name|weight|description`, `golden_cases[<n>]`, `teacher_prompt`).'
+      operationId: submitCalibrationCopilotTurn
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {$ref: '#/components/parameters/CopilotIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnInput'}}}}
+      responses: {'202': {description: Turno en cola (PENDING), content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/turns/{turnId}:
+    get:
+      summary: Copiloto de calibración - estado de un turno; al terminar, también la sesión
+      description: "Un fallo del proveedor no es un error HTTP: el turno queda FAILED con `error_code` (`COPILOT_PROVIDER_UNAVAILABLE`, `COPILOT_INVALID_RESPONSE`, `COPILOT_QUOTA_EXCEEDED` o `COPILOT_AI_DISABLED`)."
+      operationId: getCalibrationCopilotTurn
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {$ref: '#/components/parameters/CopilotTurnId'}]
+      responses: {'200': {description: Turno y, si terminó, la sesión, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnStatusView'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/draft:
+    patch:
+      summary: Copiloto de calibración - edición manual del borrador por el docente (sin modelo)
+      description: 'Lista cerrada de operaciones; es la única vía de `set_case_note`, `confirm_case_notes`, `skip_rehearsal` y `approve_summary` (solo docente). No consume el límite de mensajes. Con la misma `Idempotency-Key` devuelve la sesión sin volver a aplicar la edición.'
+      operationId: patchCalibrationCopilotDraft
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {$ref: '#/components/parameters/CopilotIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotDraftInput'}}}}
+      responses: {'200': {description: Sesión con la edición aplicada, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/stage:
+    post:
+      summary: Copiloto de calibración - cambia de etapa (hacia atrás siempre; hacia delante si la actual está completa)
+      operationId: changeCalibrationCopilotStage
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotStageInput'}}}}
+      responses: {'200': {description: Sesión en la nueva etapa, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotSessionView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/cases:generate:
+    post:
+      summary: Copiloto de calibración - pide casos por puntaje objetivo (202 + consulta por turno)
+      description: Solo en la etapa CASES. De 1 a 5 casos por pedido; el total del borrador no supera 5. Cada objetivo puntúa exactamente las dimensiones del borrador (0 a 100).
+      operationId: generateCalibrationCopilotCases
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {$ref: '#/components/parameters/CopilotIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotCasesInput'}}}}
+      responses: {'202': {description: Turno de generación en cola, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/cases/{index}:rehearse:
+    post:
+      summary: Copiloto de calibración - ensaya un caso por índice (202 + consulta por turno)
+      description: El resultado queda en `case_status[i].rehearsal_scores`; nunca cambia la referencia del caso.
+      operationId: rehearseCalibrationCopilotCase
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {name: index, in: path, required: true, description: 'Caso a ensayar, desde 0.', schema: {type: integer, minimum: 0}}, {$ref: '#/components/parameters/CopilotIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotRehearseInput'}}}}
+      responses: {'202': {description: Turno de ensayo en cola, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/cases:rehearse:
+    post:
+      summary: Copiloto de calibración - ensaya todos los casos (202 + consulta por turno)
+      description: Omite los casos SKIPPED.
+      operationId: rehearseAllCalibrationCopilotCases
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}, {$ref: '#/components/parameters/CopilotIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotRehearseInput'}}}}
+      responses: {'202': {description: Turno de ensayo en cola, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotTurnView'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-copilot/sessions/{sessionId}/handoff:
+    post:
+      summary: Copiloto de calibración - entrega el borrador al servicio de calibración
+      description: Hasta KB2 siempre responde 409 COPILOT_HANDOFF_UNAVAILABLE.
+      operationId: handoffCalibrationCopilotSession
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}]
+      responses: {'200': {description: Entregado (no disponible todavía)}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/lock:
     get:
       summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
@@ -7626,6 +7724,14 @@ components:
       schema:
         type: string
         format: uuid
+    CopilotIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'Obligatoria en los turnos y en la edición manual. Repetirla devuelve el mismo turno o la misma sesión sin volver a aplicar nada. Sin cabecera válida, 400 COPILOT_VALIDATION.'
+      schema: {type: string, format: uuid}
+    CopilotSessionId: {name: sessionId, in: path, required: true, schema: {type: string, format: uuid}}
+    CopilotTurnId: {name: turnId, in: path, required: true, schema: {type: string, format: uuid}}
     OptionalIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -9398,6 +9504,20 @@ components:
       properties:
         source: {type: string, enum: [CHALLENGE, COURSE, NONE], description: 'CHALLENGE = its own calibration; COURSE = inherited from the course; NONE = the course has no active calibration yet'}
         calibration_run_id: {type: [string, 'null'], format: uuid}
+    CopilotCreateSessionInput: {type: object, description: 'Desafío de la sesión; sin él, la sesión del curso.', properties: {challenge_id: {type: [string, 'null'], format: uuid}}}
+    CopilotRevisionInput: {type: object, required: [revision], properties: {revision: {type: integer, minimum: 0, description: 'Revisión de la sesión que vio el docente.'}}}
+    CopilotTurnInput: {type: object, required: [text, revision], properties: {text: {type: string, minLength: 1, maxLength: 2000, description: 'Mensaje del docente. Más de 2000 caracteres: 400 COPILOT_VALIDATION con errors[].'}, revision: {type: integer, minimum: 0}, focus: {type: [string, 'null'], description: 'Ruta del elemento que puede cambiar el copiloto: dimensions[<key>].name|weight|description, golden_cases[<n>] o teacher_prompt. Mal formada: 400 COPILOT_VALIDATION.'}}}
+    CopilotDraftInput: {type: object, required: [revision, patch], properties: {revision: {type: integer, minimum: 0}, patch: {type: array, maxItems: 20, description: 'Operaciones de la lista cerrada del parche (`set_scope`, `upsert_dimension`, `remove_dimension`, `set_teacher_prompt`, `select_skill`, `attach_skill_markdown`, `set_case_note`, `confirm_case_notes`, `skip_rehearsal`, `approve_summary`, `set_skills_decision`). `request_cases` no va aquí: se pide con cases:generate.', items: {type: object, required: [op], properties: {op: {type: string}}, additionalProperties: true}}}}
+    CopilotStageInput: {type: object, required: [stage, revision], properties: {stage: {type: string, enum: [SCOPE, FOCUS, CRITERIA, SKILLS, CASES, REHEARSAL, SUMMARY, DONE, ABANDONED]}, revision: {type: integer, minimum: 0}}}
+    CopilotCasesInput: {type: object, required: [revision, cases], properties: {revision: {type: integer, minimum: 0}, cases: {type: array, minItems: 1, maxItems: 5, items: {type: object, required: [targets], properties: {targets: {type: object, description: 'Puntaje objetivo por clave de dimensión del borrador, de 0 a 100.', additionalProperties: {type: integer, minimum: 0, maximum: 100}}}}}}}
+    CopilotRehearseInput: {type: object, required: [revision], properties: {revision: {type: integer, minimum: 0}}}
+    CopilotChecklistItem: {type: object, required: [code, done], description: 'Código cerrado del requisito; el front lo traduce.', properties: {code: {type: string, enum: [SCOPE_SET, DIMENSIONS_COUNT, WEIGHTS_SUM_100, CRITERIA_ALL, SKILLS_DECIDED, CASES_COUNT, CASE_NOTES_CONFIRMED, REHEARSAL_DONE, SUMMARY_APPROVED]}, done: {type: boolean}, detail: {type: [object, 'null']}}}
+    CopilotChecklistStage: {type: object, required: [stage, items, complete], properties: {stage: {type: string}, items: {type: array, items: {$ref: '#/components/schemas/CopilotChecklistItem'}}, complete: {type: boolean}}}
+    CopilotCaseStatus: {type: object, required: [index, status, rehearsal], properties: {index: {type: integer, minimum: 0, description: 'Posición en golden_cases, desde 0.'}, status: {type: string, enum: [TO_REVIEW, CONFIRMED]}, rehearsal: {type: string, enum: [NONE, DONE, STALE, SKIPPED]}, rehearsal_scores: {type: [object, 'null'], additionalProperties: {type: integer}}, generation: {type: [object, 'null'], description: 'Cómo se generó el caso: intentos y si el elegido quedó fuera de la tolerancia del ensayo. Informativo: la referencia sigue siendo el objetivo. Nulo si se generó sin ensayo.', required: [attempts, outside_tolerance], properties: {attempts: {type: integer, minimum: 1}, outside_tolerance: {type: boolean}}}}}
+    CopilotEdit: {type: object, required: [path, by, turn_no], description: 'Última edición de cada elemento: para "Editado por vos" o "Cambiado por el asistente".', properties: {path: {type: string}, by: {type: string, enum: [TEACHER, COPILOT]}, turn_no: {type: integer}}}
+    CopilotTurnView: {type: object, required: [id, turn_no, author, status, created_at], properties: {id: {type: string, format: uuid}, turn_no: {type: integer}, author: {type: string, enum: [TEACHER, COPILOT]}, text: {type: [string, 'null']}, focus: {type: [string, 'null']}, status: {type: string, enum: [PENDING, RUNNING, SUCCEEDED, FAILED]}, phase: {type: [string, 'null'], enum: [READING_CONTEXT, DRAFTING, VALIDATING, GENERATING_CASE, REHEARSING_CASE, null]}, progress: {type: [object, 'null'], properties: {current: {type: integer}, total: {type: integer}}}, error_code: {type: [string, 'null'], description: 'COPILOT_PROVIDER_UNAVAILABLE, COPILOT_INVALID_RESPONSE, COPILOT_QUOTA_EXCEEDED o COPILOT_AI_DISABLED cuando status es FAILED.'}, quick_options: {type: array, items: {type: string}, description: 'Solo del copiloto.'}, stage_suggestion: {type: [string, 'null']}, patch: {type: array, items: {type: object}}, created_at: {type: string, format: date-time}}}
+    CopilotSessionView: {type: object, required: [id, course_id, stage, revision, turn_count, turn_limit, expires_at, bundle_draft, checklist, case_status, edits, skills_decision, summary_approved, turns], description: 'Sesión del copiloto. Nunca incluye prompts, contexto de materiales ni ids internos de trabajo.', properties: {id: {type: string, format: uuid}, course_id: {type: string, format: uuid}, challenge_id: {type: [string, 'null'], format: uuid}, stage: {type: string, enum: [SCOPE, FOCUS, CRITERIA, SKILLS, CASES, REHEARSAL, SUMMARY, DONE, ABANDONED]}, revision: {type: integer}, turn_count: {type: integer, description: 'Mensajes con modelo consumidos.'}, turn_limit: {type: integer, enum: [40]}, expires_at: {type: string, format: date-time}, bundle_draft: {type: object, description: 'Bundle v2 parcial: schema_version 2, kind, challenge_id, context, teacher_prompt, skills, dimensions, golden_cases.'}, checklist: {type: array, items: {$ref: '#/components/schemas/CopilotChecklistStage'}}, case_status: {type: array, items: {$ref: '#/components/schemas/CopilotCaseStatus'}}, edits: {type: array, items: {$ref: '#/components/schemas/CopilotEdit'}}, skills_decision: {type: string, enum: [PENDING, USE, SKIP]}, summary_approved: {type: boolean}, turns: {type: array, maxItems: 20, description: 'Últimos 20 turnos, el más viejo primero.', items: {$ref: '#/components/schemas/CopilotTurnView'}}, pending_turn: {type: [object, 'null'], description: 'Turno en curso, si hay.', allOf: [{$ref: '#/components/schemas/CopilotTurnView'}]}}}
+    CopilotTurnStatusView: {type: object, required: [turn], description: 'La sesión viene solo cuando el turno terminó (SUCCEEDED o FAILED).', properties: {turn: {$ref: '#/components/schemas/CopilotTurnView'}, session: {type: [object, 'null'], allOf: [{$ref: '#/components/schemas/CopilotSessionView'}]}}}
     LlmErrorCode:
       type: string
       description: 'Identificador estable del error (SCREAMING_SNAKE_CASE). El front elige el texto solo por este valor.'
@@ -9662,6 +9782,17 @@ components:
         - INCIDENT_NOT_REPROCESSABLE
         - SKILL_VERSION_NOT_INVOCABLE
         - REPROCESSING_ALREADY_OPEN
+        - COPILOT_VALIDATION
+        - COPILOT_AI_DISABLED
+        - COPILOT_SESSION_NOT_FOUND
+        - COPILOT_TURN_NOT_FOUND
+        - COPILOT_REVISION_CONFLICT
+        - COPILOT_TURN_IN_PROGRESS
+        - COPILOT_STAGE_INCOMPLETE
+        - COPILOT_HANDOFF_UNAVAILABLE
+        - COPILOT_SESSION_EXPIRED
+        - COPILOT_TURN_LIMIT_REACHED
+        - COPILOT_QUOTA_EXCEEDED
     SkillIncidentReprocessRequest:
       type: object
       required: [origin_skill_version_id, target_attempt_id, reason]

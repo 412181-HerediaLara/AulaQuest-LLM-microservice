@@ -1,0 +1,382 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyTurnResult;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCaseDrafter;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnTask;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+/** La generación y el ensayo de casos corridos sobre fakes: progreso, fallas parciales, procedencia y conflictos. */
+class CopilotCaseRunnerTest {
+
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID TEACHER = UUID.randomUUID();
+  private static final UUID SESSION = UUID.randomUUID();
+  private static final UUID TURN = UUID.randomUUID();
+  private static final Instant NOW = Instant.parse("2026-11-16T12:00:00Z");
+  private static final String CASE_JSON = "{\"transcript\":[{\"role\":\"STUDENT\",\"content\":\"¿Cómo empiezo?\"},"
+      + "{\"role\":\"TUTOR\",\"content\":\"Leé el enunciado.\"}],"
+      + "\"score_justifications\":{\"claridad\":\"Pregunta lo justo.\",\"autonomia\":\"Pide ayuda.\"}}";
+
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final EvaluatorAuthoringModelPort model = mock(EvaluatorAuthoringModelPort.class);
+  private final ProposedCaseScorer scorer = mock(ProposedCaseScorer.class);
+  private final CopilotSessionStore store = mock(CopilotSessionStore.class);
+  private final CopilotCaseRunner runner = new CopilotCaseRunner(
+      new GoldenCaseDrafter(model, scorer, mapper, 2, 10, 20), scorer, store, mapper,
+      Clock.fixed(NOW, ZoneOffset.UTC));
+
+  @BeforeEach
+  void defaults() {
+    when(store.markRunning(any(), any(), any())).thenReturn(true);
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON));
+    when(store.applyTurnResult(any())).thenAnswer(inv -> new ApplyOutcome.Applied(null, null));
+    when(scorer.score(any(), any(), any(), any())).thenReturn(Map.of("claridad", 70, "autonomia", 40));
+  }
+
+  @Test
+  void generaTresCasosConProgresoYReferenciaElObjetivoConProcedenciaTarget() {
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(
+        Map.of("claridad", 80, "autonomia", 30), Map.of("claridad", 20, "autonomia", 90),
+        Map.of("claridad", 50, "autonomia", 50)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    verify(store, times(3)).markRunning(eq(TURN), eq("GENERATING_CASE"), any());
+    ApplyTurnResult saved = applied();
+    assertThat(saved.requestTurnId()).isEqualTo(TURN);
+    assertThat(saved.appended()).isNull();
+    JsonNode golden = saved.bundleDraft().get("golden_cases");
+    assertThat(golden).hasSize(3);
+    assertThat(golden.get(0).path("reference_scores").path("claridad").asInt()).isEqualTo(80);
+    assertThat(golden.get(0).path("reference_scores").path("autonomia").asInt()).isEqualTo(30);
+    assertThat(golden.get(0).path("score_source").path("claridad").asText()).isEqualTo("TARGET");
+    assertThat(golden.get(0).path("score_source").path("autonomia").asText()).isEqualTo("TARGET");
+    assertThat(golden.get(0).path("transcript")).hasSize(2);
+    assertThat(golden.get(0).has("challenge_context")).isFalse();
+    List<CaseStatus> statuses = meta(saved).caseStatus();
+    assertThat(statuses).hasSize(3);
+    assertThat(statuses.get(2).status()).isEqualTo(ReviewStatus.TO_REVIEW);
+    assertThat(statuses.get(2).rehearsal()).isEqualTo(RehearsalState.NONE);
+  }
+
+  @Test
+  void unCasoQueFallaAMitadConservaLosAnterioresYTerminaFallido() {
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON))
+        .thenThrow(new ModelUnavailableException("proveedor caído"));
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(
+        Map.of("claridad", 80, "autonomia", 30), Map.of("claridad", 20, "autonomia", 90),
+        Map.of("claridad", 50, "autonomia", 50)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo(CopilotTurnTask.PROVIDER_UNAVAILABLE);
+    verify(model, times(2)).ask(anyString(), anyString());
+    ApplyTurnResult saved = applied();
+    assertThat(saved.requestTurnId()).isNull();
+    assertThat(saved.bundleDraft().get("golden_cases")).hasSize(1);
+    assertThat(meta(saved).caseStatus()).hasSize(1);
+    // Un progreso al empezar cada caso (1 de 3 y 2 de 3) y otro al fallar, con los que quedaron (1 de 3).
+    verify(store, times(3)).markRunning(eq(TURN), eq("GENERATING_CASE"), any());
+  }
+
+  @Test
+  void unCasoConFormaInvalidaFallaComoRespuestaInvalidaSinGuardarlo() {
+    when(model.ask(anyString(), anyString())).thenReturn(reply("{\"transcript\":\"no es una lista\"}"));
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.errorCode()).isEqualTo(CopilotTurnTask.INVALID_RESPONSE);
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void unDesafioGuardaSuEnunciadoComoChallengeContextSinSolucion() {
+    UUID challenge = UUID.randomUUID();
+    CopilotSession session = session(CopilotStage.CASES, bundleWithStatement("Sumá dos números."), challenge, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    runner.run(session, turn);
+
+    JsonNode golden = applied().bundleDraft().get("golden_cases").get(0);
+    assertThat(golden.path("challenge_context").asText()).isEqualTo("Sumá dos números.");
+    assertThat(golden.has("solution")).isFalse();
+    assertThat(golden.has("solucion")).isFalse();
+  }
+
+  @Test
+  void cadaCasoGuardaCuantosIntentosLlevoYSiQuedoFueraDeTolerancia() {
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    var generation = meta(applied()).caseStatus().get(0).generation();
+    assertThat(generation.attempts()).isEqualTo(1);
+    assertThat(generation.outsideTolerance()).isFalse();
+    verify(scorer, times(1)).score(any(), any(), any(), any());
+  }
+
+  @Test
+  void siElEnsayoCaeFueraDeToleranciaRegeneraElCasoConElMismoObjetivoYLaReferenciaSigueSiendoElObjetivo() {
+    when(scorer.score(any(), any(), any(), any()))
+        .thenReturn(Map.of("claridad", 0, "autonomia", 100))
+        .thenReturn(Map.of("claridad", 80, "autonomia", 30));
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    verify(model, times(2)).ask(anyString(), anyString());
+    ApplyTurnResult saved = applied();
+    var generation = meta(saved).caseStatus().get(0).generation();
+    assertThat(generation.attempts()).isEqualTo(2);
+    assertThat(generation.outsideTolerance()).isFalse();
+    JsonNode golden = saved.bundleDraft().get("golden_cases").get(0);
+    assertThat(golden.path("reference_scores").path("claridad").asInt()).isEqualTo(80);
+    assertThat(golden.path("score_source").path("claridad").asText()).isEqualTo("TARGET");
+    assertThat(meta(saved).caseStatus().get(0).rehearsal()).isEqualTo(RehearsalState.NONE);
+  }
+
+  @Test
+  void sinLosTresNivelesNiSeGeneraNiSeLlamaAlModelo() {
+    ObjectNode bundle = bundle(0);
+    ((ObjectNode) bundle.get("dimensions").get(0)).remove("levels");
+    CopilotSession session = session(CopilotStage.CASES, bundle, null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo("COPILOT_VALIDATION");
+    verify(model, never()).ask(anyString(), anyString());
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void ensayoDeUnCasoGuardaSoloLasNotasDelEnsayoYRespetaElStaleAlPasarADone() {
+    CopilotSession session = session(CopilotStage.CASES, bundleWithCases(2), null,
+        meta(CaseStatus.initial(0), new CaseStatus(1, ReviewStatus.TO_REVIEW, RehearsalState.STALE, null)));
+    CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]");
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    ApplyTurnResult saved = applied();
+    assertThat(saved.bundleDraft()).isNull();
+    assertThat(saved.requestTurnId()).isEqualTo(TURN);
+    CaseStatus first = meta(saved).caseStatus().get(0);
+    assertThat(first.rehearsal()).isEqualTo(RehearsalState.DONE);
+    assertThat(first.rehearsalScores()).containsEntry("claridad", 70).containsEntry("autonomia", 40);
+    assertThat(meta(saved).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.STALE);
+    verify(scorer, times(1)).score(any(), any(), any(), any());
+  }
+
+  @Test
+  void ensayoPuntuaConLasAnclasDelBorradorYLasNotasFijas() {
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    var captor = ArgumentCaptor.forClass(List.class);
+    verify(scorer).score(captor.capture(), any(), any(), any());
+    @SuppressWarnings("unchecked")
+    List<RubricDimensionSpec> dimensions = captor.getValue();
+    assertThat(dimensions).extracting(RubricDimensionSpec::key).containsExactly("claridad", "autonomia");
+    RubricDimensionSpec claridad = dimensions.get(0);
+    assertThat(claridad.anchors().low().referenceScore()).isEqualTo(25);
+    assertThat(claridad.anchors().medium().referenceScore()).isEqualTo(60);
+    assertThat(claridad.anchors().high().referenceScore()).isEqualTo(90);
+    assertThat(claridad.anchors().medium().behavior()).isEqualTo("claridad conducta media");
+    assertThat(claridad.anchors().high().example()).isEqualTo("Ejemplo alto");
+  }
+
+  @Test
+  void ensayoSinLosTresNivelesFallaConCopilotValidationAntesDePuntuar() {
+    ObjectNode bundle = bundleWithCases(1);
+    ((ObjectNode) bundle.get("dimensions").get(1).get("levels")).remove("high");
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundle, null, null);
+
+    var outcome = runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo("COPILOT_VALIDATION");
+    verify(scorer, never()).score(any(), any(), any(), any());
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void ensayoDeTodosSaltaLosCasosQueElDocenteSalteo() {
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(2), null,
+        meta(new CaseStatus(0, ReviewStatus.TO_REVIEW, RehearsalState.SKIPPED, null), CaseStatus.initial(1)));
+    CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, null);
+
+    runner.run(session, turn);
+
+    verify(scorer, times(1)).score(any(), any(), any(), any());
+    assertThat(meta(applied()).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.DONE);
+    assertThat(meta(applied()).caseStatus().get(0).rehearsal()).isEqualTo(RehearsalState.SKIPPED);
+  }
+
+  @Test
+  void sinModeloDeCalibracionElEnsayoFallaConUnCodigoClaro() {
+    when(scorer.score(any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("No hay modelo de calibración disponible"));
+    CopilotSession session = session(CopilotStage.CASES, bundleWithCases(1), null, null);
+    CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]");
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo(CopilotTurnTask.PROVIDER_UNAVAILABLE);
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void siLaRevisionCambiaYElBorradorNoSeReaplicaUnaVez() {
+    CopilotSession session = session(CopilotStage.CASES, bundleWithCases(1), null, null);
+    when(store.applyTurnResult(any())).thenReturn(new ApplyOutcome.RevisionConflict(5L),
+        new ApplyOutcome.Applied(null, null));
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session));
+    CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]");
+
+    var outcome = runner.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    verify(store, times(2)).applyTurnResult(any());
+  }
+
+  private ApplyTurnResult applied() {
+    ArgumentCaptor<ApplyTurnResult> captor = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store, org.mockito.Mockito.atLeastOnce()).applyTurnResult(captor.capture());
+    return captor.getValue();
+  }
+
+  private CopilotDraftMeta meta(ApplyTurnResult saved) {
+    return CopilotDraftJson.metaOf(saved.draftMeta());
+  }
+
+  private ModelInvocationResult reply(String text) {
+    return new ModelInvocationResult(text, "fake", "fake-calibration-copilot", 1, 1, null, null, null, null, null,
+        null, null, null);
+  }
+
+  private CopilotSession session(CopilotStage stage, ObjectNode bundleDraft, UUID challenge, CopilotDraftMeta meta) {
+    JsonNode draftMeta = CopilotDraftJson.toJson(meta == null ? CopilotDraftMeta.empty() : meta, null, List.of());
+    return new CopilotSession(SESSION, TestOrganization.ID, COURSE, challenge, TEACHER, stage, bundleDraft,
+        draftMeta, 4, 2, NOW, NOW, NOW.plusSeconds(86_400L * 30));
+  }
+
+  private CopilotDraftMeta meta(CaseStatus... statuses) {
+    return new CopilotDraftMeta(List.of(statuses), CopilotDraftMeta.SkillsDecision.PENDING, false, false, List.of());
+  }
+
+  private CopilotTurn turn(CopilotTurnKind kind, JsonNode patch) {
+    return new CopilotTurn(TURN, SESSION, TestOrganization.ID, COURSE, 3, CopilotAuthor.TEACHER, kind, null, patch,
+        null, null, CopilotTurnStatus.RUNNING, null, null, null, null, null, null, NOW, NOW);
+  }
+
+  private CopilotTurn turnWithFocus(CopilotTurnKind kind, String focus) {
+    return new CopilotTurn(TURN, SESSION, TestOrganization.ID, COURSE, 3, CopilotAuthor.TEACHER, kind, null, null,
+        null, focus, CopilotTurnStatus.RUNNING, null, null, null, null, null, null, NOW, NOW);
+  }
+
+  @SafeVarargs
+  private JsonNode requestPatch(Map<String, Integer>... targets) {
+    ObjectNode op = mapper.createObjectNode().put("op", "request_cases");
+    var cases = op.putArray("cases");
+    for (Map<String, Integer> target : targets) {
+      var values = cases.addObject().putObject("targets");
+      target.forEach(values::put);
+    }
+    return mapper.createArrayNode().add(op);
+  }
+
+  private ObjectNode bundle(int cases) {
+    return bundleWithCases(cases);
+  }
+
+  private ObjectNode bundleWithStatement(String statement) {
+    ObjectNode bundle = bundleWithCases(0);
+    bundle.putObject("context").put("statement", statement);
+    return bundle;
+  }
+
+  /** Niveles bajo, medio y alto de una dimensión, con la nota de referencia que pone el código. */
+  private static void levels(ObjectNode dimension, String key) {
+    ObjectNode levels = dimension.putObject("levels");
+    levels.putObject("low").put("behavior", key + " conducta baja").put("example", "Ejemplo bajo")
+        .put("reference_score", 25);
+    levels.putObject("medium").put("behavior", key + " conducta media").put("example", "Ejemplo medio")
+        .put("reference_score", 60);
+    levels.putObject("high").put("behavior", key + " conducta alta").put("example", "Ejemplo alto")
+        .put("reference_score", 90);
+  }
+
+  /** Borrador con dos dimensiones y {@code cases} casos ya escritos con su referencia. */
+  private ObjectNode bundleWithCases(int cases) {
+    ObjectNode bundle = mapper.createObjectNode();
+    bundle.put("schema_version", 2);
+    bundle.put("kind", "COURSE");
+    var dimensions = bundle.putArray("dimensions");
+    levels(dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
+        .put("description", "Explica con claridad."), "claridad");
+    levels(dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
+        .put("description", "Trabaja solo."), "autonomia");
+    var golden = bundle.putArray("golden_cases");
+    for (int i = 0; i < cases; i++) {
+      var item = golden.addObject();
+      item.putArray("transcript").addObject().put("role", "STUDENT").put("content", "Hola.");
+      item.putObject("reference_scores").put("claridad", 80).put("autonomia", 30);
+    }
+    return bundle;
+  }
+}

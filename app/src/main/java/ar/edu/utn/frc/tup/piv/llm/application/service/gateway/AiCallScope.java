@@ -107,7 +107,7 @@ public final class AiCallScope {
     }
     return switch (attribution.domain()) {
       case PLATFORM, MODERATION, EVALUATOR, GENERATOR, AUTHORING, OPEN_ANSWER_GRADER,
-          PRACTICAL_GRADER -> true;
+          PRACTICAL_GRADER, CALIBRATION_COPILOT -> true;
       default -> false;
     };
   }

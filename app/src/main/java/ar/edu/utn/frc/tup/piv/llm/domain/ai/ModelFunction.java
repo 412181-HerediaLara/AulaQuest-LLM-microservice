@@ -53,7 +53,11 @@ public enum ModelFunction {
    * ejecución que el Tutor pero separado (cadena, failover, plazo, breaker, cupos y
    * presupuesto propios). Sin modelo asignado queda deshabilitado: nunca usa los
    * modelos del Tutor. */
-  CODE_AGENT;
+  CODE_AGENT,
+  /** Copiloto de calibración: conversa con el docente y propone cambios al
+   * bundle de calibración del curso. Modelo propio, asignable global y por
+   * curso, sin respaldos, sin perfil de ejecución del Tutor y sin BYOK. */
+  CALIBRATION_COPILOT;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
    * usan el de {@link #SOCIAL_MODERATION}.
@@ -84,14 +88,15 @@ public enum ModelFunction {
     };
   }
 
-  /** El evaluador de prácticos, el agente, el agente de código y el
-   * clasificador de intención reaccionan solo a sus propias llamadas:
-   * una ráfaga de otra función con el mismo proveedor no les abre el
-   * breaker, y los timeouts del clasificador no dejan sin tutor al alumno.
+  /** El evaluador de prácticos, el agente, el agente de código, el
+   * clasificador de intención y el copiloto de calibración reaccionan solo a
+   * sus propias llamadas: una ráfaga de otra función con el mismo proveedor no
+   * les abre el breaker, y los timeouts del clasificador no dejan sin tutor al
+   * alumno.
    * @return true si la función tiene un breaker aparte de las demás */
   public boolean ownBreaker() {
     return this == PRACTICAL_GRADER || this == AGENT || this == MODERATOR
-        || this == CODE_AGENT;
+        || this == CODE_AGENT || this == CALIBRATION_COPILOT;
   }
 
   /** @return true si la función corre con el perfil de ejecución del Tutor */

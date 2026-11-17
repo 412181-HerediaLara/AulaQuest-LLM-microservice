@@ -119,6 +119,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
   // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
   // 399: con las excepciones por curso y sus operaciones masivas, el descubrimiento real da 399.
+  // + 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
@@ -132,7 +133,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
   // 460: develop (427) más las rutas del camino 1 de calibración (corrección de puntajes, ensayo del
   // modelo, borradores y demás), menos las que el camino 1 retiró (activaciones, grupos de estabilidad).
-  private static final int INVENTARIO_ESPERADO = 460;
+  // 472: las 460 de arriba más las 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
+  private static final int INVENTARIO_ESPERADO = 472;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
