@@ -112,6 +112,8 @@ public final class RagMetrics {
   /** Bloqueos del proveedor de captions al extraer la transcripción de un
    * VIDEO (HU 4477): cuenta los fallos transitorios que se reintentan. */
   static final String VIDEO_TRANSCRIPT_BLOCKED = "llm.rag.video.transcript.blocked";
+  /** Materiales publicados con una ventana de disponibilidad ilegible (SDD 18). */
+  static final String SECTION_WINDOW_IGNORED = "llm.rag.section.availability.ignored";
 
   /** Artefactos de recuperación escritos por la indexación (LLM-EP09-H10, T6). */
   static final String INDEX_ARTIFACTS = "llm.rag.index.artifacts";
@@ -450,6 +452,14 @@ public final class RagMetrics {
   public void recordVideoTranscriptBlocked() {
     if (meters != null) {
       meters.counter(VIDEO_TRANSCRIPT_BLOCKED).increment();
+    }
+  }
+
+  /** Registra un material publicado cuya ventana de disponibilidad no se pudo
+   * leer (SDD 18): se ingesta igual, sin restricción, y esto lo deja visible. */
+  public void recordSectionWindowIgnored() {
+    if (meters != null) {
+      meters.counter(SECTION_WINDOW_IGNORED).increment();
     }
   }
 

@@ -60,6 +60,7 @@ class CourseMaterialListenerAvailabilityTest {
     when(ingestion.enqueue(any(), any())).thenReturn(Optional.empty());
     when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
     when(sections.saveAvailability(any())).thenReturn(true);
+    when(sections.seedAvailability(any())).thenReturn(true);
   }
 
   private CourseMaterialListener listener(MaterialSectionPort port) {
@@ -99,6 +100,12 @@ class CourseMaterialListenerAvailabilityTest {
   private SectionAvailabilityWindow saved() {
     ArgumentCaptor<SectionAvailabilityWindow> window = ArgumentCaptor.forClass(SectionAvailabilityWindow.class);
     verify(sections).saveAvailability(window.capture());
+    return window.getValue();
+  }
+
+  private SectionAvailabilityWindow seeded() {
+    ArgumentCaptor<SectionAvailabilityWindow> window = ArgumentCaptor.forClass(SectionAvailabilityWindow.class);
+    verify(sections).seedAvailability(window.capture());
     return window.getValue();
   }
 
@@ -214,12 +221,25 @@ class CourseMaterialListenerAvailabilityTest {
   }
 
   @Test
-  void aPublishedMaterialBringsTheWindowOfItsSectionStampedWithPublishedAt() {
+  void aPublishedMaterialOnlySeedsTheWindowOfItsSectionAndNeverReplacesAChange() {
     listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + FROM
         + "\",\"available_until\":\"" + UNTIL + "\","), cohort.toString(), headers());
 
-    assertThat(saved()).isEqualTo(new SectionAvailabilityWindow(
-        cohort, section, Instant.parse(FROM), Instant.parse(UNTIL), Instant.parse("2026-11-15T08:00:00Z")));
+    assertThat(seeded()).extracting(SectionAvailabilityWindow::availableFrom, SectionAvailabilityWindow::availableUntil)
+        .containsExactly(Instant.parse(FROM), Instant.parse(UNTIL));
+    verify(sections, never()).saveAvailability(any());
+    verify(ingestion).enqueue(eq(cohort), any());
+    verifyNoInteractions(deadLetters);
+  }
+
+  @Test
+  void aPublishedMaterialOfASectionThatAlreadyHasAWindowIsStillIngested() {
+    when(sections.seedAvailability(any())).thenReturn(false);
+
+    listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_until\":\"" + UNTIL
+        + "\","), cohort.toString(), headers());
+
+    verify(sections).seedAvailability(any());
     verify(ingestion).enqueue(eq(cohort), any());
     verifyNoInteractions(deadLetters);
   }
@@ -232,18 +252,21 @@ class CourseMaterialListenerAvailabilityTest {
         cohort.toString(), headers());
 
     verify(sections, never()).saveAvailability(any());
+    verify(sections, never()).seedAvailability(any());
     verify(ingestion, org.mockito.Mockito.times(3)).enqueue(eq(cohort), any());
+    verify(ingestion, never()).recordIgnoredSectionWindow();
   }
 
   @Test
-  void anInvalidWindowInAPublishedMaterialIsIgnoredAndTheMaterialIsStillIngested() {
+  void anInvalidWindowInAPublishedMaterialIsCountedAndTheMaterialIsStillIngested() {
     listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + UNTIL
         + "\",\"available_until\":\"" + FROM + "\","), cohort.toString(), headers());
     listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_until\":\"pronto\","),
         cohort.toString(), headers());
 
-    verify(sections, never()).saveAvailability(any());
+    verify(sections, never()).seedAvailability(any());
     verify(ingestion, org.mockito.Mockito.times(2)).enqueue(eq(cohort), any());
+    verify(ingestion, org.mockito.Mockito.times(2)).recordIgnoredSectionWindow();
     verifyNoInteractions(deadLetters);
   }
 
@@ -253,7 +276,7 @@ class CourseMaterialListenerAvailabilityTest {
     // igual fallaría en el siguiente insert. El fallo sube al error handler.
     org.springframework.dao.DataAccessResourceFailureException storeFailure =
         new org.springframework.dao.DataAccessResourceFailureException("sin organización");
-    when(sections.saveAvailability(any())).thenThrow(storeFailure);
+    when(sections.seedAvailability(any())).thenThrow(storeFailure);
     String message = published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + FROM
         + "\",\"available_until\":\"" + UNTIL + "\",");
 

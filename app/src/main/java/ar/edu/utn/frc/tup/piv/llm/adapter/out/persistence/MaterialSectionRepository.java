@@ -150,6 +150,14 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " changed_at = excluded.changed_at"
           + " where llm.rag_section_availability.changed_at < excluded.changed_at";
 
+  /** Siembra de la ventana desde un material publicado: solo si la sección no
+   * tiene fila, con {@code changed_at = -infinity} para que cualquier cambio
+   * real la reemplace. Un publish reprocesado nunca pisa un cambio. */
+  private static final String SEED_AVAILABILITY =
+      "insert into llm.rag_section_availability (course_cohort_id, course_section_id,"
+          + " available_from, available_until, changed_at) values (?, ?, ?, ?, '-infinity')"
+          + " on conflict (course_cohort_id, course_section_id) do nothing";
+
   /** Tipo de los arreglos de secciones que recibe Postgres. */
   private static final String UUID_ARRAY = "uuid";
 
@@ -186,6 +194,13 @@ public class MaterialSectionRepository implements MaterialSectionPort {
     Timestamp changedAt = Timestamp.from(window.changedAt());
     return jdbc.update(UPSERT_AVAILABILITY, window.courseCohortId(), window.sectionId(),
         timestamp(window.availableFrom()), timestamp(window.availableUntil()), changedAt) > 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean seedAvailability(SectionAvailabilityWindow window) {
+    return jdbc.update(SEED_AVAILABILITY, window.courseCohortId(), window.sectionId(),
+        timestamp(window.availableFrom()), timestamp(window.availableUntil())) > 0;
   }
 
   private static Timestamp timestamp(Instant instant) {

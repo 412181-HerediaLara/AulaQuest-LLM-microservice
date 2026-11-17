@@ -29,6 +29,15 @@ public interface MaterialSectionPort {
    * @return si cambió lo guardado; {@code false} si el evento llegó viejo */
   boolean saveAvailability(SectionAvailabilityWindow window);
 
+  /** Siembra la ventana que trae un material publicado (SDD 18): solo se
+   * guarda si la sección no tiene ninguna, y queda más vieja que cualquier
+   * cambio, para que el próximo {@code COURSE_SECTION_AVAILABILITY_CHANGED}
+   * la reemplace. {@code window.changedAt()} se ignora: {@code published_at}
+   * no es el reloj de los cambios de ventana.
+   * @param window ventana que trajo el material
+   * @return si se guardó; {@code false} si la sección ya tenía ventana */
+  boolean seedAvailability(SectionAvailabilityWindow window);
+
   /** Documentos activos de la cohorte que se pueden citar en público: los
    * subidos directo a llm y los de un material sin sección o con su sección
    * entre las abiertas. Un material sin sección conocida queda afuera.

@@ -21,10 +21,11 @@ final class MaterialSectionRecorder {
   /** Ventana de disponibilidad de la sección de cada material (SDD 18). */
   private final SectionAvailabilityRecorder availability;
 
-  /** @param sectionsParam dónde se guarda, o {@code null} para no guardar */
-  MaterialSectionRecorder(MaterialSectionPort sectionsParam) {
+  /** @param sectionsParam dónde se guarda, o {@code null} para no guardar
+   * @param ignoredWindowParam aviso de una ventana inválida en un material publicado */
+  MaterialSectionRecorder(MaterialSectionPort sectionsParam, Runnable ignoredWindowParam) {
     this.sections = sectionsParam;
-    this.availability = new SectionAvailabilityRecorder(sectionsParam);
+    this.availability = new SectionAvailabilityRecorder(sectionsParam, ignoredWindowParam);
   }
 
   /** @param payload nodo `payload` de un {@code COURSE_SECTION_AVAILABILITY_CHANGED}

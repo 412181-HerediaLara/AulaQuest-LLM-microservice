@@ -173,7 +173,7 @@ public class CourseMaterialListener {
     this.sources = sourcesParam;
     this.ownership = gateParam.ownership();
     this.organizationScope = gateParam.organizationScope();
-    this.sections = new MaterialSectionRecorder(sectionsParam);
+    this.sections = new MaterialSectionRecorder(sectionsParam, this::recordIgnoredSectionWindow);
     this.versionGuard =
         (retirementParam != null && retirementParam.versionGuard() != null)
             ? retirementParam.versionGuard()
@@ -953,6 +953,14 @@ public class CourseMaterialListener {
   @Autowired(required = false)
   public void setNotebookSources(NotebookSourceService notebooksParam) {
     this.notebooks = notebooksParam;
+  }
+
+  /** Cuenta una ventana inválida en un material publicado, que se ingesta igual
+   * sin restricción (SDD 18): no va a dead-letter porque el material es válido. */
+  private void recordIgnoredSectionWindow() {
+    if (materialIngestion != null) {
+      materialIngestion.recordIgnoredSectionWindow();
+    }
   }
 
   /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,

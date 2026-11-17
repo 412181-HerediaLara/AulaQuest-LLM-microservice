@@ -101,8 +101,8 @@ Cursos ── courses.events ──► CourseMaterialListener
 - **Puerto de salida y adaptador JDBC:** guarda solo si `changed_at` es más nuevo que el almacenado y
   deja la fila con ambos extremos nulos cuando ambos llegan nulos (SDD 19 D3):
   cuenta como abierta pero conserva `changed_at`, así un evento más viejo no resucita la ventana.
-- **Listener:** atiende `COURSE_SECTION_AVAILABILITY_CHANGED` y toma la ventana de
-  `COURSE_MATERIAL_PUBLISHED` (con `published_at` como marca de tiempo). Conserva la idempotencia por
+- **Listener:** atiende `COURSE_SECTION_AVAILABILITY_CHANGED` y siembra la ventana de
+  `COURSE_MATERIAL_PUBLISHED` solo si la sección no tiene ninguna (ver §12). Conserva la idempotencia por
   `event_id`, la validación del envelope, la propagación de `traceparent`/`X-Request-Id` y el
   dead-letter existentes.
 - **Filtro central:** un fragmento SQL compartido que cierra un documento cuando **todas** sus
@@ -230,11 +230,19 @@ Diferencias con el diseño de §4:
 
 - **Puerto:** la ventana se guarda por `MaterialSectionPort` en vez de un puerto nuevo. El listener ya recibe ese
   puerto y su constructor está en el máximo de parámetros de Checkstyle.
-- **`COURSE_MATERIAL_PUBLISHED` nunca borra una ventana.** Solo guarda cuando trae sección y al menos un extremo;
-  la baja llega únicamente por `COURSE_SECTION_AVAILABILITY_CHANGED`. Un evento sin los campos opcionales no puede
-  abrir material por error.
-- **Una ventana inválida en `COURSE_MATERIAL_PUBLISHED` se ignora** con un warning y el material se indexa igual;
-  en `COURSE_SECTION_AVAILABILITY_CHANGED` va a dead-letter (`invalid_section_availability`).
+- **`COURSE_MATERIAL_PUBLISHED` solo siembra la ventana; nunca la cambia ni la borra** (revisión del PR #505).
+  `published_at` y `changed_at` no son el mismo reloj: con un upsert por `published_at`, un publish reprocesado con
+  `published_at` T3 posterior a una baja en T2 revivía la ventana vieja. Ahora el publish inserta solo si la sección
+  no tiene fila (`on conflict do nothing`) y con `changed_at = -infinity`, así que cualquier
+  `COURSE_SECTION_AVAILABILITY_CHANGED` la reemplaza, aunque su `changed_at` sea anterior al `published_at`. Los
+  cambios y las bajas llegan únicamente por `COURSE_SECTION_AVAILABILITY_CHANGED`. Solo guarda cuando trae sección y
+  al menos un extremo: un evento sin los campos opcionales no puede abrir material por error. Supuesto: Cursos emite
+  `COURSE_SECTION_AVAILABILITY_CHANGED` en cada alta, edición o baja de la ventana (§2.2); si una edición llegara solo
+  en un publish, llm no la vería hasta el reenvío (`SectionAvailabilityReplayController`).
+- **Una ventana inválida en `COURSE_MATERIAL_PUBLISHED` no frena la ingesta, pero queda visible:** warning y la
+  métrica `llm.rag.section.availability.ignored`; el material se indexa sin restricción. No va a dead-letter porque el
+  material es válido y reprocesarlo lo ingeriría de nuevo. En `COURSE_SECTION_AVAILABILITY_CHANGED` el mismo caso va a
+  dead-letter (`invalid_section_availability`).
 - **La unidad cierra a sus secciones:** un material queda cerrado si su sección **o** su unidad están fuera de
   ventana.
 - **La ventana se guarda siempre**, aunque el flag esté apagado: al encenderlo los datos ya están.
@@ -242,6 +250,11 @@ Diferencias con el diseño de §4:
   corre en una transacción y en Postgres un error la deja abortada, así que ingerir igual no es posible sin un
   savepoint. El error sube y `CourseMaterialKafkaConfiguration` reintenta o descarta el mensaje, como con el resto
   de los fallos de base del listener.
+  **Riesgo aceptado:** si el guardado falla de forma persistente (p. ej. el trigger `zz_require_organization_id` no
+  encuentra la organización del curso), el **material entero** no se ingesta: tras los reintentos el
+  `COURSE_MATERIAL_PUBLISHED` va a dead-letter (`unprocessable`) y el alumno no ve ese material en la IA hasta que se
+  corrija la causa y se reprocese. Se prefiere a ingerir material sin su ventana, que lo expondría fuera de fecha. Se
+  detecta por `llm.rag.ingestion.events.rejected{reason="unprocessable"}` y la fila en `event_dead_letter`.
 
 Paso 5, por qué no se hizo: `StudentMaterialScope` (chat del agente) evalúa las fechas sin flag. Con el flag de
 eventos apagado por defecto, y sin la carga inicial de Cursos, quitar esa evaluación dejaría sin corte por fechas

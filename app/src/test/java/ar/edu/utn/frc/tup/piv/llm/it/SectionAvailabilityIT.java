@@ -282,6 +282,31 @@ class SectionAvailabilityIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aPublishedMaterialOnlySeedsAndAnyChangeReplacesTheSeed() {
+    UUID section = UUID.randomUUID();
+    Instant until = now.plus(1, ChronoUnit.HOURS);
+
+    // La siembra entra solo si la sección no tiene fila; repetirla no cambia nada.
+    assertThat(sections.seedAvailability(new SectionAvailabilityWindow(cohort, section, null, until, now)))
+        .isTrue();
+    assertThat(sections.seedAvailability(new SectionAvailabilityWindow(
+        cohort, section, null, until.plusSeconds(60), now.plusSeconds(60)))).isFalse();
+    assertThat(storedInstant(section, "available_until")).isEqualTo(until);
+    assertThat(stored(section)).containsEntry("organization_id", TestOrganization.ID);
+
+    // Un cambio con un instante anterior al published_at igual reemplaza la siembra.
+    assertThat(sections.saveAvailability(
+        new SectionAvailabilityWindow(cohort, section, null, null, now.minus(1, ChronoUnit.DAYS)))).isTrue();
+    assertThat(stored(section)).containsEntry("available_from", null);
+
+    // Un publish reprocesado con la ventana vieja no resucita la ventana quitada.
+    assertThat(sections.seedAvailability(new SectionAvailabilityWindow(
+        cohort, section, null, until, now.plus(1, ChronoUnit.DAYS)))).isFalse();
+    assertThat(jdbc.queryForObject("select available_until is null from llm.rag_section_availability"
+        + " where course_cohort_id = ? and course_section_id = ?", Boolean.class, cohort, section)).isTrue();
+  }
+
+  @Test
   void aSectionWithATombstoneIsNotClosed() {
     UUID tombstoned = UUID.randomUUID();
     window(tombstoned, now.plus(1, ChronoUnit.HOURS), null);

@@ -32,10 +32,14 @@ final class SectionAvailabilityRecorder {
 
   /** Dónde se guarda; {@code null} en los constructores de prueba. */
   private final MaterialSectionPort sections;
+  /** Avisa (métrica) que un material publicado traía una ventana inválida. */
+  private final Runnable ignoredWindow;
 
-  /** @param sectionsParam dónde se guarda, o {@code null} para no guardar */
-  SectionAvailabilityRecorder(MaterialSectionPort sectionsParam) {
+  /** @param sectionsParam dónde se guarda, o {@code null} para no guardar
+   * @param ignoredWindowParam aviso de una ventana inválida en un material publicado */
+  SectionAvailabilityRecorder(MaterialSectionPort sectionsParam, Runnable ignoredWindowParam) {
     this.sections = sectionsParam;
+    this.ignoredWindow = ignoredWindowParam;
   }
 
   /** Aplica un {@code COURSE_SECTION_AVAILABILITY_CHANGED}: ambos extremos
@@ -57,9 +61,12 @@ final class SectionAvailabilityRecorder {
     return null;
   }
 
-  /** Toma la ventana de un material publicado, con {@code published_at} como
-   * marca de tiempo; sin sección o sin extremos no guarda nada. Una ventana
-   * inválida se ignora; un fallo al guardarla frena el mensaje entero.
+  /** Siembra la ventana de un material publicado: solo si la sección no tiene
+   * ninguna, porque {@code published_at} no es el reloj de los cambios de
+   * ventana y un publish reprocesado no puede pisar un
+   * {@code COURSE_SECTION_AVAILABILITY_CHANGED}. Sin sección o sin extremos no
+   * guarda nada. Una ventana inválida no frena la ingesta del material, pero
+   * queda contada en una métrica; un fallo al guardarla frena el mensaje entero.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
    * @param courseCohortId cohorte ya validada
    * @throws org.springframework.dao.DataAccessException si no se pudo guardar */
@@ -74,13 +81,19 @@ final class SectionAvailabilityRecorder {
         window(UUID.fromString(courseCohortId), section, payload, publishedAt);
     if (window == null) {
       LOG.warn("Ventana de disponibilidad inválida en el material, se ignora [sectionId={}]", section);
+      ignoredWindow.run();
       return;
     }
     // Sin try/catch a propósito: el listener corre en una transacción y en
     // Postgres un error la deja abortada, así que capturarlo acá no salvaría
     // la ingesta. El fallo sube y el error handler reintenta o descarta el
     // mensaje entero, sin material con su ventana a medio guardar.
-    save(window);
+    if (sections.seedAvailability(window)) {
+      LOG.info("Ventana de disponibilidad sembrada desde el material [courseCohortId={}, sectionId={}]",
+          window.courseCohortId(), window.sectionId());
+    } else {
+      LOG.debug("La sección ya tenía ventana; el material no la cambia [sectionId={}]", window.sectionId());
+    }
   }
 
   /** Nombres, nunca valores, de los campos obligatorios que faltan o no son válidos.
