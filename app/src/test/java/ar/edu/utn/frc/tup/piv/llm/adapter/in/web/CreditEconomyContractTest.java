@@ -54,7 +54,8 @@ class CreditEconomyContractTest {
     var schemas = new ObjectMapper().readTree(root.resolve("docs/contracts/credit-economy.openapi.json").toFile())
         .path("components").path("schemas");
     var mapper = new ObjectMapper();
-    for (Class<?> type : List.of(CreditFundingController.class, CreditEconomyResponses.class, MarketPoolController.class)) {
+    for (Class<?> type : List.of(CreditFundingController.class, CreditEconomyResponses.class, MarketPoolController.class,
+        MarketPoolDtos.class)) {
       for (Class<?> dto : type.getDeclaredClasses()) {
         if (!dto.isRecord()) {
           continue;

@@ -246,7 +246,7 @@ public class CourseModelAssignmentService {
 
   // source: COURSE o GLOBAL. principal: modelo principal, o null si la
   // global no tiene. backups: respaldos en orden. activationState: ACTIVE o
-  // PENDING_CALIBRATION. inheritedFrom: siempre null desde la 4.90.0 (queda
+  // PENDING_CALIBRATION. inheritedFrom: siempre null desde la 4.95.0 (queda
   // por compatibilidad). assigned: quién la asignó en el curso y cuándo, o null.
   public record FunctionView(
       ModelFunction function, String source, UUID principal, List<UUID> backups, String activationState,

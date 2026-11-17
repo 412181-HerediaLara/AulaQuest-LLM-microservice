@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.market;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort.OrderView;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands.PoolView;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolReplenishmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -26,6 +27,8 @@ public final class MarketChannelDtos {
   private static final String RESERVATION = "reservation_id";
   /** Delivered state. */
   private static final String DELIVERED = "DELIVERED";
+  /** Package field. */
+  private static final String PACKAGE_CREDITS = "package_credits";
 
   private MarketChannelDtos() { }
 
@@ -84,6 +87,41 @@ public final class MarketChannelDtos {
   /** @param organization declared tenant, equal to the signed one
    * @param cohort pool cohort */
   public record CloseRequest(@JsonProperty(ORGANIZATION) UUID organization, @JsonProperty(COHORT) UUID cohort) { }
+
+  // Operation 8 terms. offer and package_credits must be the pool's own;
+  // additional_packages is a positive delta, never a total; expected_version
+  // is the pool version Mercado read; replenishment_id is Mercado's stable
+  // identity of the stock increase (idempotency); requested_by is the teacher
+  // LLM re-verifies; evidence is an optional audit reason.
+  public record ReplenishRequest(@JsonProperty(ORGANIZATION) UUID organization, @JsonProperty(COHORT) UUID cohort,
+      @JsonProperty(OFFER) String offer,
+      @JsonProperty(PACKAGE_CREDITS) @JsonDeserialize(using = WholeCreditsDeserializer.class) Long packageCredits,
+      @JsonProperty("additional_packages") @JsonDeserialize(using = WholeCreditsDeserializer.class) Long additionalPackages,
+      @JsonProperty("expected_version") @JsonDeserialize(using = WholeCreditsDeserializer.class) Long expectedVersion,
+      @JsonProperty("replenishment_id") UUID replenishment, @JsonProperty("requested_by") UUID requestedBy,
+      String evidence) { }
+
+  /** @param replenishment Mercado's identity of the stock increase, echoed back
+   * @param done durable replenishment and the pool right after it
+   * @return wire projection; {@code pool} is shaped like the pool read */
+  public static ReplenishmentResponse replenishment(UUID replenishment, MarketPoolReplenishmentService.Replenishment done) {
+    var listing = done.pool();
+    var snapshot = listing.snapshot();
+    var view = new PoolView(snapshot.cap(), snapshot.state(), snapshot.version(), snapshot.amounts(), done.packageCredits(), null);
+    return new ReplenishmentResponse(MarketCreditChannelController.CONTRACT, replenishment, done.result().command(),
+        done.result().cap(), done.offer(), done.addedPackages(), done.addedPackages() * done.packageCredits(),
+        done.packageCredits(), done.result().resultingVersion(), pool(view));
+  }
+
+  // replenishment_id echoes Mercado's identity; command_id is LLM's durable audit
+  // command, the same on every replay. pool is the current pool: on a replay it may
+  // already show later changes, while resulting_version is the one this produced.
+  public record ReplenishmentResponse(@JsonProperty("contract_version") String contract,
+      @JsonProperty("replenishment_id") UUID replenishment, @JsonProperty("command_id") UUID command,
+      @JsonProperty(POOL_FIELD) UUID pool,
+      @JsonProperty(OFFER) String offer, @JsonProperty("added_packages") long addedPackages,
+      @JsonProperty("added_credits") long addedCredits, @JsonProperty(PACKAGE_CREDITS) long packageCredits,
+      @JsonProperty("resulting_version") long resultingVersion, @JsonProperty("pool") PoolResponse current) { }
 
   // state: OPEN, CLOSING (closure requested) or CLOSED (effective).
   // restricted = backing frozen or under review. package_* only answer a

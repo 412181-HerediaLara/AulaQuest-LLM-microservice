@@ -196,7 +196,7 @@ public class ModelAssignmentController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
                            @JsonProperty("inherited_from") String inheritedFrom) {
-    /** Sin herencia: {@code inherited_from} viaja siempre nulo (4.90.0).
+    /** Sin herencia: {@code inherited_from} viaja siempre nulo (4.95.0).
      * @param modelDeploymentIdParam deployment asignado */
     public Assignment(UUID modelDeploymentIdParam) {
       this(modelDeploymentIdParam, null);

@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** AGENT se muestra como CODE_AGENT desde la 4.90.0: su modelo del curso o el global propio, y nunca el del
+/** AGENT se muestra como CODE_AGENT desde la 4.95.0: su modelo del curso o el global propio, y nunca el del
  * Tutor. Sin modelo propio el principal es nulo (apagado) e {@code inherited_from} siempre viaja nulo. */
 class CourseModelAssignmentServiceAgentTest {
   private static final UUID COURSE = UUID.randomUUID();

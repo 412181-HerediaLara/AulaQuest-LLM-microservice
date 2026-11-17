@@ -27,11 +27,14 @@ public final class MultidomainBudgetGate {
     individual = individualParam;
   }
 
-  /** @param flow recorrido
+  /** Un recorrido fuera de la selección conserva el comportamiento V1, salvo
+   * en una cohorte MANAGED: ahí también pasa por la admisión canónica, que
+   * cobra o rechaza, nunca despacha sin débito.
+   * @param flow recorrido
    * @param cohort cohorte autenticada
    * @return si requiere protección monetaria */
   public boolean enforces(Flow flow, UUID cohort) {
-    return settings.flows().contains(flow) && individual.enforces(cohort);
+    return settings.flows().contains(flow) ? individual.enforces(cohort) : individual.managed(cohort);
   }
 
   /** @param timeout plazo lógico

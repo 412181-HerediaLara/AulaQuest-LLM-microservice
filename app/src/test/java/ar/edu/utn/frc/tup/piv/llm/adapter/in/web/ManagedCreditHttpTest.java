@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CreditEconomyAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ManagedCreditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings;
@@ -45,6 +46,7 @@ class ManagedCreditHttpTest {
   private final OrganizationScopeContext organizations = new OrganizationScopeContext();
   private final ManagedCreditPort managed = mock(ManagedCreditPort.class);
   private final IndividualBudgetSettings settings = mock(IndividualBudgetSettings.class);
+  private final CreditProvenancePort provenance = mock(CreditProvenancePort.class);
   private Set<String> grants = Set.of("llm.budget-admin.write");
   private MockMvc mvc;
 
@@ -58,7 +60,7 @@ class ManagedCreditHttpTest {
     when(gateway.enabled(ModelFunction.TUTOR)).thenReturn(true);
     when(gateway.protection()).thenReturn(true);
     when(settings.enforces(course)).thenReturn(true);
-    mvc = MockMvcBuilders.standaloneSetup(new ManagedCreditController(guard, mock(CreditProvenancePort.class), managed,
+    mvc = MockMvcBuilders.standaloneSetup(new ManagedCreditController(guard, provenance, managed,
         settings, gateway, Set.of())).setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
   }
 
@@ -102,6 +104,37 @@ class ManagedCreditHttpTest {
       mvc.perform(activation(foreign)).andExpect(status().isNotFound());
     }
     verifyNoInteractions(managed);
+  }
+
+  @Test
+  void checkpointPreconditionsAnswerNamedConflictsInsteadOfAnInternalError() throws Exception {
+    authenticate("ADMIN");
+    try (var ignored = organizations.bindOrganization(tenant)) {
+      org.mockito.Mockito.doThrow(new CheckpointRejectedException(CheckpointRejectedException.Reason.REFERENCE_CONFLICT))
+          .doThrow(new CheckpointRejectedException(CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED))
+          .doThrow(new org.springframework.dao.DataIntegrityViolationException("private",
+              new java.sql.SQLException("checkpoint identity conflict", "23514")))
+          .doNothing().when(provenance).checkpoint(any());
+      mvc.perform(checkpoint(tenant)).andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("credit_checkpoint_conflict"));
+      mvc.perform(checkpoint(tenant)).andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("credit_checkpoint_organization_unverified"));
+      // Un 23514 que el adapter no reclasificó es una invariante rota: 500.
+      mvc.perform(checkpoint(tenant)).andExpect(status().isInternalServerError())
+          .andExpect(jsonPath("$.code").value("credit_internal_error"));
+      mvc.perform(checkpoint(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.reference").value("cut-1"));
+    }
+    var captured = ArgumentCaptor.forClass(CreditProvenancePort.Checkpoint.class);
+    verify(provenance, org.mockito.Mockito.times(4)).checkpoint(captured.capture());
+    assertThat(captured.getValue().scope()).isEqualTo(new CreditProvenancePort.Scope(tenant, course));
+    assertThat(captured.getValue().traceparent()).isEqualTo(TRACE);
+  }
+
+  private MockHttpServletRequestBuilder checkpoint(UUID organization) {
+    return post("/api/llm/v2/credits/courses/" + course + "/economy/checkpoint")
+        .header("X-Principal-Type", "user").header("X-User-Id", user).header("X-Organization-Id", organization)
+        .header("X-Request-Id", "request-http").header("traceparent", TRACE)
+        .contentType(MediaType.APPLICATION_JSON).content("{\"reference\":\"cut-1\"}");
   }
 
   private void authenticate(String role) {
