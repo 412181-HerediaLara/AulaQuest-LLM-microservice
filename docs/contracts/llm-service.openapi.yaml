@@ -1,10 +1,30 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.84.0
+  version: 4.89.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
+
+    Aditiva. El alumno escribe notas en un editor del cuaderno y las usa como fuente propia. Nuevas rutas bajo `/courses/{courseId}/agent/notebook/sources/notes`: `POST` (título, contenido y formato `txt`, `md` o `html`) responde 202 con la fuente en cola; `GET /notes/{sourceId}` devuelve el texto tal como se escribió, para reabrirla; `PUT /notes/{sourceId}` la corrige: si cambian el texto o el formato descarta lo leído y responde 202 con la nota de nuevo en cola, y si solo cambia el título la renombra y responde 200. Una nota es una fuente propia más: cuenta para `limits.max_own_sources`, aparece en `GET /sources` con `kind: note` y se etiqueta, renombra, reintenta y borra por las rutas de siempre (`DELETE /sources/{sourceId}` borra también su texto). A diferencia de un archivo, su texto se conserva hasta que se borra la nota o se archiva la cohorte. `GET /` suma `limits.max_note_chars`. Sin códigos nuevos: 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` (formato desconocido, menos de 100 caracteres, o una edición que deja el mismo texto que otra fuente del alumno), 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` (más de `limits.max_note_chars`), 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (ajena, inexistente o que no es una nota). Migración V273.
+
+    ## Cambios de la 4.88.0 (cuaderno del alumno, F5: varias conversaciones)
+
+    Aditiva. El alumno puede tener varias conversaciones en el cuaderno de un curso, para que el tema de una no contamine a otra (el modelo lee solo los últimos mensajes de la conversación). Nuevas rutas bajo `/courses/{courseId}/agent/notebook`: `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{conversationId}` y `GET /messages` (historial, con `conversation_id` opcional). `POST /messages` acepta `conversation_id` opcional. Sin `conversation_id` se usa la conversación por defecto, que es implícita: contiene todos los mensajes anteriores y los de la burbuja, y no figura en el listado. Borrar una conversación borra sus mensajes. Una conversación ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (código compartido con las fuentes). Migración V272. También se documentan en `AgentChatQuestion` los campos `own_source_ids` (desde 4.87.0) y `conversation_id`, que la burbuja ignora.
+
+    ## Cambios de la 4.87.0 (cuaderno del alumno, F3: recuperación combinada, citas y etiquetas)
+
+    Aditiva. El alumno puede preguntar sobre sus fuentes propias además de las del curso (`own_source_ids` en `POST .../agent/notebook/messages`), y las citas indican su procedencia con `origin` (`course` | `own`). Gestión de etiquetas para ordenar las fuentes propias bajo `/courses/{courseId}/agent/notebook/labels` (`GET`, `POST`, `PATCH`, `DELETE`) y asignación vía `PATCH /courses/{courseId}/agent/notebook/sources/{sourceId}` con `label_ids`. Las citas de mensajes previos sobre fuentes propias permanecen visibles en el historial.
+
+    ## Cambios de la 4.86.0 (cuaderno del alumno, F2: fuentes propias)
+
+    Aditiva. El alumno suma su propio material al cuaderno de un curso, del mismo tipo que el del curso (archivos con texto, páginas web y videos de YouTube), y es privado de él: no lo ven el docente ni otros alumnos, ni lo usan el tutor, el generador, el corrector ni las menciones. Nuevas rutas bajo `/courses/{courseId}/agent/notebook/sources`: `POST /files` (multipart, hasta `limits.max_file_bytes`) y `POST /links` responden 202 con la fuente en cola; el worker la lee aparte y su `state` (`queued`, `running`, `ready`, `failed`) se consulta en `GET /sources` o `GET /sources/{sourceId}`. Si falla, `failure.message` dice qué pasó en lenguaje natural y `failure.retryable` si `POST /sources/{sourceId}/retry` puede servir. `PATCH` renombra y `DELETE` borra la fuente con todo lo leído de ella. Sumar el mismo contenido (o la misma dirección) dos veces devuelve la fuente que ya está, así que repetir un pedido es seguro. Hasta `limits.max_own_sources` por alumno y curso. Leerlas es gratis para el alumno: usa el modelo de embeddings de la cohorte y no gasta créditos ni preguntas. Al archivarse la cohorte se borran las fuentes propias de todos sus alumnos. `GET /sources` ahora lista las fuentes propias (`origin: own`) después de las del curso, y `accepted_types` solo trae formatos con texto. Errores nuevos: 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`, 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (también para la fuente de otro alumno), 409 `LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE`, 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` y 413 `LLM_NOTEBOOK_FILE_TOO_LARGE`. Migración V271 (tablas nuevas). Preguntar sobre las fuentes propias, con sus citas, llega en la siguiente versión.
+
+    ## Cambios de la 4.85.0 (cuaderno del alumno, F1)
+
+    Aditiva. El cuaderno es el chat 1 a 1 del agente del curso, mirado como un cuaderno de estudio: el alumno elige sobre qué fuentes charla y el agente responde con tono pedagógico y estricto con ellas. Nuevas rutas bajo `/courses/{courseId}/agent/notebook`, solo para el alumno activo del curso, con los mismos permisos que el chat (`llm.conversation.read` / `llm.conversation.write`): `GET` (si responde, preguntas que le quedan, cupo diario y límites), `GET /sources` (las fuentes del curso por unidad, con `origin: course`; `labels` queda vacío hasta que existan las fuentes propias) y `POST /messages` (pregunta con `text` y `document_ids`, igual que el chat, pero con el modo cuaderno). Comparte con el chat el historial (`GET /agent/chat`), la cuota diaria y el cobro de créditos, y responde 409 `LLM_AGENT_CHAT_UNAVAILABLE` en el curso sin IA, con el agente apagado o con el cuaderno apagado (`llm.agent.notebook.enabled`, apagado por defecto). En modo cuaderno un tema del curso que las fuentes elegidas no cubren no se responde con conocimiento general: se avisa. La cuota diaria del chat sube de 30 a 40 (`llm.agent.chat.daily-quota`). Sin cambios de eventos ni migraciones. Las fuentes propias del alumno, las etiquetas y `own_source_ids` llegan en versiones siguientes.
 
     ## Cambios de la 4.84.0 (aditivo, salvo lo marcado)
 
@@ -1904,6 +1924,176 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The sources the student can pick, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook:
+    get:
+      summary: 'Notebook of the student in the course: availability, questions left and limits'
+      description: 'Only the active student of the course, for themselves. available is false when the course has no AI, the agent is off or the notebook is off (llm.agent.notebook.enabled); the other routes then answer 409 LLM_AGENT_CHAT_UNAVAILABLE. remaining_questions and daily_quota are the ones of the 1:1 chat: the notebook shares its quota.'
+      operationId: getNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources:
+    get:
+      summary: 'Sources the student can pick in the notebook'
+      description: 'Only the active student of the course, for themselves. The course sources are the named documents of the material the student has available to see, by unit in course order and then by name, with origin course and state ready. Own sources of the student (origin own, with their state) come after the course ones; labels stays empty until labels exist. 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: listNotebookSources
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The sources and labels of the notebook, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages:
+    get:
+      summary: 'History of a conversation of the notebook'
+      description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the default conversation (the same as GET .../agent/chat). A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
+      operationId: listNotebookMessages
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Ask the course agent from the notebook'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: askNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/files:
+    post:
+      summary: 'Add a file as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: addNotebookFile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [file], properties: {file: {type: string, format: binary}}}}}}
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/links:
+    post:
+      summary: 'Add a web page or a YouTube video as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. The address must be public http(s). A YouTube address reads the transcript of the video. Same answers and limits as the file route, and the same address twice returns the source already there.'
+      operationId: addNotebookLink
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 2048}}}}}}
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes:
+    post:
+      summary: 'Write a note as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. The note is written in the notebook editor as txt, md or html (html is only read as text, never rendered) and counts towards limits.max_own_sources. Answers 202 with the source queued; it is read apart and free for the student. The same text twice returns the source already there. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE for an unknown format or fewer than 100 characters, 413 LLM_NOTEBOOK_FILE_TOO_LARGE over limits.max_note_chars, 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.87.0'
+      operationId: createNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'202': {description: The note, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes/{sourceId}:
+    get:
+      summary: 'Open an own note of the notebook with its text'
+      description: 'Only the owner. Returns the text exactly as written, to reopen it in the editor; the client shows it as plain text, never as HTML. A note of another student, a source that is not a note or one that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.87.0'
+      operationId: getNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The note, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNote'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Edit an own note of the notebook'
+      description: 'Only the owner. Replaces title, text and format. When the text or the format change, everything read from the previous version is dropped at once and the note is queued again (202): it cannot be asked about until it is ready. When only the title changes it is renamed (200) and nothing is read again. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE also when the new text is the same as another own source; 404 as in GET. Since 4.87.0'
+      operationId: updateNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'200': {description: Only the title changed, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '202': {description: The note, queued to be read again, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}:
+    get:
+      summary: 'State of an own source of the notebook'
+      description: 'Only the owner. A source of another student answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND, the same as one that does not exist.'
+      operationId: getNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    patch:
+      summary: 'Rename an own source of the notebook or assign labels'
+      description: 'Only the owner.'
+      operationId: renameNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 255}, label_ids: {type: array, items: {type: string, format: uuid}}}}}}}
+      responses: {'200': {description: The renamed source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete an own source of the notebook'
+      description: 'Only the owner. Deletes the source with everything read from it.'
+      operationId: deleteNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
+    post:
+      summary: 'Read an own source again after a failure that can pass'
+      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise.'
+      operationId: retryNotebookSource
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels:
+    get:
+      summary: 'List labels of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: listNotebookLabels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of labels, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Create a label for own sources in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'201': {description: Created label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels/{labelId}:
+    patch:
+      summary: 'Update a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: updateNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'200': {description: Updated label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: deleteNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations:
+    get:
+      summary: 'List the conversations of the student in the notebook'
+      description: 'Only the active student of the course, for themselves. Most recent activity first. The default conversation (the one used without conversation_id) is not listed.'
+      operationId: listNotebookConversations
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of conversations, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookConversation'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Start a conversation in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'201': {description: Created conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}:
+    patch:
+      summary: 'Rename a conversation of the notebook'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: renameNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'200': {description: Renamed conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a conversation of the notebook with its messages'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: deleteNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -9004,6 +9194,11 @@ components:
         - LLM_AGENT_MENTION_IN_PROGRESS
         - LLM_AGENT_CHAT_UNAVAILABLE
         - LLM_AGENT_CHAT_NO_SOURCES
+        - LLM_NOTEBOOK_SOURCE_LIMIT_REACHED
+        - LLM_NOTEBOOK_SOURCE_NOT_FOUND
+        - LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE
+        - LLM_NOTEBOOK_UNSUPPORTED_SOURCE
+        - LLM_NOTEBOOK_FILE_TOO_LARGE
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -11165,6 +11360,86 @@ components:
       properties:
         text: {type: string, minLength: 1, maxLength: 2000}
         document_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}, description: 'Sources the agent searches, from GET .../agent/chat/materials. Without it, all the available material (omit it for every source, do not list them); empty or with no available source, 422 LLM_AGENT_CHAT_NO_SOURCES. Since 4.64.0'}
+        own_source_ids: {type: array, maxItems: 10, items: {type: string, format: uuid}, description: 'Own sources of the student the notebook searches (only POST .../agent/notebook/messages; the bubble ignores it). Since 4.85.0'}
+        conversation_id: {type: string, format: uuid, description: 'Conversation of the notebook; without it, the default one. The bubble ignores it. Since 4.86.0'}
+    NotebookInfo:
+      type: object
+      required: [available, remaining_questions, daily_quota, limits]
+      properties:
+        available: {type: boolean, description: 'Whether the notebook answers in the course'}
+        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        daily_quota: {type: integer, minimum: 0, description: 'Questions the student can ask per day (shared with the 1:1 chat)'}
+        limits: {$ref: '#/components/schemas/NotebookLimits'}
+    NotebookLimits:
+      type: object
+      required: [max_own_sources, max_file_bytes, accepted_types]
+      properties:
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
+        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
+        accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
+        max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}
+    NotebookSources:
+      type: object
+      required: [items, labels]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/NotebookSource'}}
+        labels: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}
+    NotebookSource:
+      type: object
+      required: [id, name, origin, kind, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The document id document_ids takes'}
+        name: {type: string}
+        origin: {type: string, enum: [course, own]}
+        kind: {type: string, enum: [file, link, video, note, other], description: 'note since 4.87.0'}
+        unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
+        state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
+        labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
+    NotebookNoteRequest:
+      type: object
+      required: [title, content, format]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 255}
+        content: {type: string, minLength: 100, description: 'Text of the note, up to limits.max_note_chars'}
+        format: {type: string, enum: [txt, md, html]}
+    NotebookNote:
+      type: object
+      required: [id, title, content, format, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The own source id own_source_ids takes'}
+        title: {type: string}
+        content: {type: string, description: 'Text exactly as written; show it as plain text'}
+        format: {type: string, enum: [txt, md, html]}
+        state: {type: string, enum: [queued, running, ready, failed]}
+        labels: {type: array, items: {type: string}}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}]}
+    NotebookSourceFailure:
+      type: object
+      required: [message, retryable]
+      properties:
+        message: {type: string, description: 'What happened, in plain language for the student'}
+        retryable: {type: boolean}
+    NotebookConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 120}
+    NotebookConversation:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: 'Last turn of the conversation'}
+    NotebookLabel:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        color: {type: string, nullable: true}
     AgentChatSources:
       type: object
       required: [items]

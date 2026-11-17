@@ -109,8 +109,8 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
     mvc.perform(get("/api/llm/courses/" + course + "/agent/chat"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(true))
-        // 30 de llm.agent.chat.daily-quota, menos la pregunta (el reintento no gasta).
-        .andExpect(jsonPath("$.remaining_questions").value(29))
+        // 40 de llm.agent.chat.daily-quota, menos la pregunta (el reintento no gasta).
+        .andExpect(jsonPath("$.remaining_questions").value(39))
         .andExpect(jsonPath("$.messages.length()").value(2))
         .andExpect(jsonPath("$.messages[0].role").value("student"))
         .andExpect(jsonPath("$.messages[1].role").value("agent"));
@@ -123,7 +123,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_NO_SOURCES"));
     mvc.perform(get("/api/llm/courses/" + course + "/agent/chat"))
-        .andExpect(jsonPath("$.remaining_questions").value(30))
+        .andExpect(jsonPath("$.remaining_questions").value(40))
         .andExpect(jsonPath("$.messages.length()").value(0));
   }
 

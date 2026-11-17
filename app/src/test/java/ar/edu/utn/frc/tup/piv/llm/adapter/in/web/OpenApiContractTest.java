@@ -108,17 +108,48 @@ class OpenApiContractTest {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.81.0")
+        .contains("## Cambios de la 4.82.0");
   }
 
-  // BYOK con cualquier proveedor publica la 4.84.0, la vigente (va después de la 4.83.x de excepciones por curso).
+  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7), la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+
+    assertThat(info.get("version")).isEqualTo("4.89.0");
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.85.0")
+        .contains("## Cambios de la 4.86.0")
+        .contains("## Cambios de la 4.87.0")
+        .contains("## Cambios de la 4.88.0")
+        .contains("## Cambios de la 4.89.0");
+    assertThat(paths).containsKeys(
+        "/courses/{courseId}/agent/notebook/sources/notes",
+        "/courses/{courseId}/agent/notebook/sources/notes/{sourceId}",
+        "/courses/{courseId}/agent/notebook/sources/files",
+        "/courses/{courseId}/agent/notebook/sources/links",
+        "/courses/{courseId}/agent/notebook/sources/{sourceId}",
+        "/courses/{courseId}/agent/notebook/sources/{sourceId}/retry",
+        "/courses/{courseId}/agent/notebook/conversations",
+        "/courses/{courseId}/agent/notebook/conversations/{conversationId}");
+    assertThat(paths).containsKeys(
+        "/courses/{courseId}/agent/notebook",
+        "/courses/{courseId}/agent/notebook/sources",
+        "/courses/{courseId}/agent/notebook/messages");
+  }
+
+  // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).
   @Test
   @SuppressWarnings("unchecked")
   void byokAnyProviderContractPublished484WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.84.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
     Map<String, Object> schemas = schemas();
     Map<String, Object> model = (Map<String, Object>) ((Map<String, Object>) schemas.get("ByokModel")).get("properties");

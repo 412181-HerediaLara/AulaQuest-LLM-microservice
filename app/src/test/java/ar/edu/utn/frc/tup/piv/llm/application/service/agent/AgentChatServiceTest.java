@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -37,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.ObjectProvider;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -67,6 +69,7 @@ class AgentChatServiceTest {
     when(chats.turn(any(), any(), any())).thenReturn(Optional.empty());
     when(chats.recent(any(), any(), anyInt())).thenReturn(List.of());
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
+    when(chats.save(any(), any(), any(), any())).thenAnswer(call -> saved(call.getArgument(3)));
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
         new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L);
   }
@@ -257,7 +260,7 @@ class AgentChatServiceTest {
   @Test
   void theHistoryReadsTheLastMessagesOfTheStudentInTheCourse() {
     scope(Set.of());
-    service.history(COURSE, ACTOR);
+    service.history(COURSE, ACTOR, null);
     verify(chats).recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT);
   }
 
@@ -271,7 +274,7 @@ class AgentChatServiceTest {
         new AgentChatPort.MessageDetails("material", List.of(new AgentChatPort.Citation(DOC, "doc", 1, "secret"))), OffsetDateTime.now(CLOCK), key);
     when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(question, reply));
     when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(question, reply));
-    assertThat(service.history(COURSE, ACTOR)).isEmpty();
+    assertThat(service.history(COURSE, ACTOR, null)).isEmpty();
     modelSays("[SMALL_TALK] Hola");
     service.ask(COURSE, ACTOR, "hola", null, null);
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
@@ -383,5 +386,170 @@ class AgentChatServiceTest {
     var configured = new QuotaRegistry(CLOCK, 60,
         new ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache(), 2);
     assertThat(configured.getRemaining(QuotaRegistry.FUNCTION_AGENT_CHAT, "alumno")).isEqualTo(2);
+  }
+
+  @Test
+  void theNotebookAnswersWithItsOwnPromptAndTheSameQuotaAndHistory() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es una pila?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk("Una pila es LIFO.")))));
+    modelSays("[MATERIAL] Una pila saca primero lo último que entró. ¿Qué pasa si sacás dos veces?");
+
+    var turn = service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es una pila?", null, true), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+    ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
+        .isNotEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
+    assertThat(user.getValue()).contains("Una pila es LIFO.");
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+  }
+
+  @Test
+  void aTopicTheChosenSourcesDoNotCoverGetsTheNotebookNoticeNotTheGeneralKnowledgeOne() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es un grafo?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 1), false,
+        List.of(chunk("Una pila es LIFO."))));
+    modelSays("[TEMA_DEL_CURSO] Eso no aparece en las fuentes que elegiste.");
+
+    var turn = service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es un grafo?", null, true), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("course_topic");
+    assertThat(turn.reply().content()).endsWith(AgentReply.NOT_IN_SOURCES_NOTICE)
+        .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(turn.reply().citations()).isEmpty();
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue()).contains("las fuentes elegidas no lo cubren");
+  }
+
+  @Test
+  void theChatWithoutNotebookModeKeepsItsPromptAndItsNotice() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es un grafo?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 1)));
+    modelSays("[TEMA_DEL_CURSO] Es un conjunto de nodos y aristas.");
+
+    var turn = service.ask(COURSE, ACTOR, "¿Qué es un grafo?", null, UUID.randomUUID());
+
+    assertThat(turn.reply().content()).endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), eq(AgentPromptBuilder.CHAT_SYSTEM_PROMPT),
+        anyString(), any(), eq(ACTOR));
+  }
+
+  @SuppressWarnings("unchecked")
+  private AgentChatService notebookService(NotebookRuntime runtime) {
+    ObjectProvider<NotebookRuntime> provider = mock(ObjectProvider.class);
+    when(provider.getIfAvailable()).thenReturn(runtime);
+    return new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L,
+        provider);
+  }
+
+  @Test
+  void theNotebookAsksItsOwnSourcesAndCitesThemAsOwn() {
+    scope(Set.of());
+    UUID ownSource = UUID.randomUUID();
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of(ownSource));
+    var ownChunk = DocumentChunk.nuevo(COURSE, ownSource, "mi-resumen.pdf", 1, 0, "Mi resumen.")
+        .conSimilitud(0.9);
+    when(runtime.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(), Set.of(ownSource)))
+        .thenReturn(new NotebookRuntime.Retrieved(List.of(ownChunk), List.of()));
+    modelSays("[MATERIAL] Según tu resumen, una pila es LIFO.");
+
+    var turn = service.ask(COURSE, ACTOR,
+        new AgentChatService.Ask("¿qué es una pila?", null, List.of(ownSource), true, null), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+    assertThat(turn.reply().citations()).singleElement().satisfies(citation -> {
+      assertThat(citation.documentId()).isEqualTo(ownSource);
+      assertThat(citation.origin()).isEqualTo("own");
+    });
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+  }
+
+  @Test
+  void aNotebookQuestionWithoutAnyReadyChosenSourceDoesNotStartNorCharge() {
+    scope(Set.of());
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of());
+
+    assertThatThrownBy(() -> service.ask(COURSE, ACTOR,
+        new AgentChatService.Ask("hola", null, List.of(UUID.randomUUID()), true, null), UUID.randomUUID()))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES));
+
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    verify(runtime, never()).retrieve(any(), any(), any(), any(), any());
+    verify(chats, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void historyKeepsTheTurnsThatCiteTheStudentsOwnSources() {
+    scope(Set.of());
+    UUID ownSource = UUID.randomUUID();
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of(ownSource));
+    var citation = new AgentChatPort.Citation(ownSource, "mi-resumen.pdf", 1, "Mi resumen.", "own");
+    var turn = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "respuesta",
+        new AgentChatPort.MessageDetails("material", List.of(citation)), OffsetDateTime.now(CLOCK),
+        UUID.randomUUID());
+    when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(turn));
+
+    assertThat(service.history(COURSE, ACTOR, null)).containsExactly(turn);
+  }
+
+  @Test
+  void theDailyQuotaIsTheOneOfTheStudent() {
+    assertThat(service.dailyQuota(STUDENT)).isEqualTo(40).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    quota.setLimit(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString(), 55);
+    assertThat(service.dailyQuota(STUDENT)).isEqualTo(55);
+  }
+
+  @Test
+  void aQuestionInAConversationReadsAndSavesThatConversationOnly() {
+    scope(Set.of(DOC));
+    UUID conversation = UUID.randomUUID();
+    when(ragContext.contextFor(eq(COURSE), anyString(), any())).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk("Una pila es LIFO.")))));
+    modelSays("[MATERIAL] Una pila saca primero lo último que entró.");
+    when(chats.recent(COURSE, STUDENT, conversation, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of());
+
+    service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es una pila?", null, List.of(), false, conversation),
+        UUID.randomUUID());
+
+    verify(chats).save(eq(COURSE), eq(STUDENT), eq(conversation), any(AgentChatPort.NewTurn.class));
+    verify(chats, never()).save(any(), any(), any(AgentChatPort.NewTurn.class));
+    verify(chats).recent(COURSE, STUDENT, conversation, AgentChatService.CONTEXT_MESSAGES);
+    verify(chats, never()).recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES);
+  }
+
+  @Test
+  void theHistoryOfAConversationIsItsOwnLastMessages() {
+    scope(Set.of(DOC));
+    UUID conversation = UUID.randomUUID();
+
+    service.history(COURSE, ACTOR, conversation);
+
+    verify(chats).recent(COURSE, STUDENT, conversation, AgentChatService.HISTORY_LIMIT);
+    verify(chats, never()).recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT);
+  }
+
+  @Test
+  void aQuestionWithoutAConversationStaysInTheDefaultOne() {
+    scope(Set.of());
+    modelSays("[MATERIAL] Respuesta.");
+
+    service.ask(COURSE, ACTOR, "¿Qué es una pila?", null, UUID.randomUUID());
+
+    savedTurn();
+    verify(chats, never()).save(any(), any(), any(), any());
   }
 }
