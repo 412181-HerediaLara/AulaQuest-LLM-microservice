@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
@@ -19,7 +20,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -28,6 +32,9 @@ import org.springframework.stereotype.Component;
 @SuppressWarnings("PMD.CommentSize")
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
+  /** Campo de la configuración pública con el nombre del header de sesión que exige el host. */
+  private static final String SESSION_HEADER_FIELD = "sessionHeader";
+
   /** Parámetros de ejecución en tiempo de corrida; el valor por defecto es 512. */
   private final ProviderRuntimeProperties runtimeProperties;
 
@@ -121,12 +128,13 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
                 () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
-    var credential =
+    var resolved =
         deployments
             .get(invocation.credentialId() != null ? invocation.credentialId() : deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
                 () -> new ModelUnavailableException("La credencial del deployment no está activa"));
+    var credential = withDeploymentSessionHeader(resolved, deployment.credentialId());
     ProviderInvocation providerInvocation = providerInvocation(invocation, deployment.modelId());
     var streaming = request.conversation() == null ? null : request.conversation().streaming();
     ProviderReply reply;
@@ -145,6 +153,28 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         .withCompletion(new ModelInvocationResult.Completion(
             finish(reply.finishReason()), reply.reportedUsage().reasoningTokens(), reply.toolCalls(),
             reply.reportedUsage().cacheReadTokens()));
+  }
+
+  // La key de un alumno solo trae la URL base, pero hay hosts (opencode) que exigen un header de sesión en
+  // cada pedido y lo declara la credencial del despliegue del ADMIN. Se toma de ahí, nunca de la key del
+  // alumno, para que el alumno no pueda elegir un header.
+  private ProviderCredentialPort.Credential withDeploymentSessionHeader(
+      ProviderCredentialPort.Credential used, UUID deploymentCredentialId) {
+    if (deploymentCredentialId == null || deploymentCredentialId.equals(used.id())
+        || used.configuration().containsKey(SESSION_HEADER_FIELD)) {
+      return used;
+    }
+    String header = deployments.get(deploymentCredentialId)
+        .map(owner -> owner.configuration().get(SESSION_HEADER_FIELD)).orElse(null);
+    if (header == null || header.isBlank()) {
+      return used;
+    }
+    Map<String, String> merged = new HashMap<>(used.configuration());
+    merged.put(SESSION_HEADER_FIELD, header);
+    var status = used.status();
+    return new ProviderCredentialPort.Credential(used.identity(), used.secrets(),
+        new ProviderCredentialPort.CredentialStatus(Map.copyOf(merged), status.state(), status.createdAt(),
+            status.courseCohortId(), status.rotatedAt(), status.ownerUserId()));
   }
 
   private ProviderInvocation providerInvocation(ResolvedModelInvocation invocation, String modelId) {

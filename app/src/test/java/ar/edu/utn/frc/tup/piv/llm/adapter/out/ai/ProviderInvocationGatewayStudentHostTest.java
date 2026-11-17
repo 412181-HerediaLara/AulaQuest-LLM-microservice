@@ -69,6 +69,21 @@ class ProviderInvocationGatewayStudentHostTest {
   }
 
   @Test
+  void aStudentCredentialMayCarryTheSessionHeaderTheAdminDeclared() {
+    String opencode = "https://opencode.ai/inference/go/openai/v1";
+    assertThat(call(credential(OPENAI, Map.of("baseUrl", opencode, "sessionHeader", "x-opencode-session"))).text())
+        .isEqualTo("ok");
+  }
+
+  @Test
+  void aStudentCredentialWithAnythingElseBesideTheSessionHeaderIsNotInvoked() {
+    String opencode = "https://opencode.ai/inference/go/openai/v1";
+    assertRefused(credential(OPENAI,
+        Map.of("baseUrl", opencode, "sessionHeader", "x-opencode-session", "organization", "other")));
+    assertRefused(credential(OPENAI, Map.of("sessionHeader", "x-opencode-session")));
+  }
+
+  @Test
   void loopbackPrivateLinkLocalAndMetadataDestinationsAreNeverReached() {
     assertRefused(credential(OPENAI, Map.of("baseUrl", "https://localhost/v1")));
     assertRefused(credential(OPENAI, Map.of("baseUrl", "https://127.0.0.1/v1")));
