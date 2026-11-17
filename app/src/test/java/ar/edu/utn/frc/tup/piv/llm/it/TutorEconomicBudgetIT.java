@@ -140,7 +140,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)
         values (?, ?, 'openai-compatible', '1', 'gpt-4o-mini', '1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing
         """, DEPLOYMENT, CREDENTIAL);
-    for (String function : new String[] {"tutor", "moderator"}) {
+    for (String function : new String[] {"tutor", "moderator", "agent"}) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?) on conflict (course_cohort_id,function) do update set model_deployment_id = excluded.model_deployment_id",
           COURSE, function, DEPLOYMENT);

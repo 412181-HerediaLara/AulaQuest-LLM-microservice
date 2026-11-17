@@ -34,7 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-// Va siempre con la key del sistema, gasta la cuota diaria propia del chat y,
+// Gasta la cuota diaria propia del chat y,
 // si el curso cobra créditos, se cobra al alumno como el resto de la
 // asistencia.
 /** Chat 1 a 1 del agente del curso con cada alumno: cada pregunta busca solo
@@ -75,17 +75,15 @@ public class AgentChatService {
   private final Clock clock;
   /** Detecta intentos de manipulación antes de gastar cuota. */
   private final InputGuard inputGuard = new InputGuard();
-  /** Función del agente: siempre la propia, nunca la del tutor. */
-  private final AgentModelSelection modelSelection;
 
   /** @param quota cuota diaria por alumno
    * @param budget cobro de créditos del alumno, si el curso lo activa
    * @param guardrail validación de la pregunta antes del RAG, o {@code null}
    * @param metrics métricas de las citas
    * @param clock reloj de los mensajes
-   * @param selection model selection */
+   * @param policy policy admission */
   public record Limits(QuotaRegistry quota, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
-      AgentMentionMetrics metrics, Clock clock, AgentModelSelection selection) { }
+      AgentMentionMetrics metrics, Clock clock, AgentChatPolicy policy) { }
 
   /** @param sourcesParam material disponible del alumno y las fuentes que eligió
    * @param ragContextParam recuperación con la SupportPolicy
@@ -104,7 +102,6 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-    this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.AGENT;
   }
 
   /** @param courseCohortId cohorte
@@ -157,10 +154,11 @@ public class AgentChatService {
     // y la atribución de la llamada de IA.
     AgentChatSources.Selection selection = materials.select(courseCohortId, student, documentIds);
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
+    boolean personal = AiCallScope.with(attribution, () -> limits.policy().personalFirst(courseCohortId));
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
-            List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)),
+            personal ? List.of(ModelFunction.EMBEDDING) : List.of(ModelFunction.EMBEDDING, ModelFunction.AGENT)),
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, selection)));
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
     return chats.save(courseCohortId, learner,
@@ -213,7 +211,7 @@ public class AgentChatService {
     String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported,
         new AgentPromptBuilder.ChatMaterial(scope.units(), scope.unitOfDocument(), selection.chosen()),
         new AgentPromptBuilder.ChatTurn(background, text));
-    AgentConversation.Model model = (system, user) -> generate(courseCohortId, student, system, user);
+    AgentConversation.Model model = (system, user) -> generate(student, system, user);
     AgentReply.Parsed parsed = AgentReply.parse(
         model.generate(AgentPromptBuilder.CHAT_SYSTEM_PROMPT, userPrompt), supported, !material.isEmpty());
     if (parsed.text().isBlank()) {
@@ -244,9 +242,9 @@ public class AgentChatService {
     return messages.stream().filter(message -> !hidden.contains(message.requestKey())).toList();
   }
 
-  private String generate(UUID courseCohortId, CallerIdentity student, String system, String user) {
-    var result = models.invokeWithSystemKey(
-        modelSelection.functionFor(courseCohortId), system, user, modelTimeout, student);
+  private String generate(CallerIdentity student, String system, String user) {
+    var result = models.invokeWithActor(
+        ModelFunction.AGENT, system, user, modelTimeout, student);
     return result != null && result.text() != null ? result.text() : "";
   }
 
