@@ -88,7 +88,8 @@ final class PolicyResolution {
       return shaped(Decision.unavailable(Reason.FUNCTION_OFF), mode, pending, byPolicy(), null);
     }
     var key = key(query.use(), scope);
-    if (!key.present()) {
+    // A key whose model the organization does not admit for grading counts as no usable teacher key.
+    if (!key.present() || key.state() == PersonalKeyRouting.KeyState.NOT_ALLOWED) {
       return withoutKey(base, mode, pending);
     }
     return withKey(base, key, mode, pending);
