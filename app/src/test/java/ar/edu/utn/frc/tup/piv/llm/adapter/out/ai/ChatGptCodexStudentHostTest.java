@@ -52,6 +52,7 @@ class ChatGptCodexStudentHostTest {
   @Test
   void anotherHostPlainHttpOrAMissingUrlIsNotInvoked() {
     var gateway = gateway();
+    gateway.setStudentHosts("chatgpt.com");
     for (Map<String, String> configuration : new Map[] {
         Map.of("baseUrl", "https://evil.example.com/backend-api/codex"),
         Map.of("baseUrl", "http://chatgpt.com/backend-api/codex"),
