@@ -139,4 +139,19 @@ class NotebookReindexWorkerTest {
     verify(queue, never()).replaceVectors(any(), any(), anyList(), any());
     verify(queue).postponeAfterFailure(eq(SOURCE), eq(TOKEN), any());
   }
+
+  @Test
+  void aStoredChunkCountMismatchIsCountedAsAFailure() {
+    stale();
+    var vector = new float[] {1f};
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenReturn(
+        List.of(new EmbeddingResult(vector, "p", "m", 1), new EmbeddingResult(vector, "p", "m", 1)));
+    when(queue.replaceVectors(any(), any(), anyList(), anyString()))
+        .thenThrow(new IllegalStateException("fragmentos"));
+    when(queue.postponeAfterFailure(any(), any(), any())).thenReturn(OptionalInt.of(1));
+
+    assertThat(worker.processNext()).isTrue();
+
+    verify(queue).postponeAfterFailure(eq(SOURCE), eq(TOKEN), any());
+  }
 }

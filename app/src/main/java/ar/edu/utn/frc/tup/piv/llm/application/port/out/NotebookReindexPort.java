@@ -33,7 +33,7 @@ public interface NotebookReindexPort {
    * @param token marca del reclamo
    * @param vectors un vector por fragmento, en el orden del texto
    * @param model modelo que los generó
-   * @return {@code false} si la fuente cambió o el reclamo ya no es suyo */
+   * @return {@code false} si cambió o ya no es suyo; falla sin un vector por chunk */
   boolean replaceVectors(UUID sourceId, UUID token, List<float[]> vectors, String model);
 
   /** Suma un fallo a la fuente y corre su reclamo según los fallos seguidos.

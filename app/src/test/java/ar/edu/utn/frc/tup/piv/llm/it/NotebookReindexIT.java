@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookReindexPort;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -120,7 +121,8 @@ class NotebookReindexIT extends AbstractIntegrationIT {
 
     assertThat(reindex.replaceVectors(stale, UUID.randomUUID(), List.of(new float[768], new float[768]), ACTIVE))
         .isFalse();
-    assertThat(reindex.replaceVectors(stale, claimed.token(), List.of(new float[768]), ACTIVE)).isFalse();
+    assertThatThrownBy(() -> reindex.replaceVectors(stale, claimed.token(), List.of(new float[768]), ACTIVE))
+        .isInstanceOf(RuntimeException.class).hasMessageContaining("un fragmento por vector");
     assertThat(modelOf(stale)).isEqualTo("onnx-local:otro-modelo");
   }
 

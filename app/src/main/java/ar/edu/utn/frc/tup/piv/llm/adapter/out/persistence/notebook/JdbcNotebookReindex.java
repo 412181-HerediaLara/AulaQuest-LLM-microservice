@@ -62,7 +62,8 @@ public class JdbcNotebookReindex implements NotebookReindexPort {
     List<UUID> chunks = jdbc.queryForList("select id from llm.notebook_source_chunks where source_id = ?"
         + " order by chunk_index", UUID.class, sourceId);
     if (chunks.size() != vectors.size()) {
-      return false;
+      // No es que cambió: es un lote roto, y el worker lo cuenta como fallo.
+      throw new IllegalStateException("La fuente no tiene un fragmento por vector");
     }
     jdbc.batchUpdate("update llm.notebook_source_chunks set embedding = ? where id = ?",
         java.util.stream.IntStream.range(0, chunks.size())
