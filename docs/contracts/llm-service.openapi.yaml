@@ -5506,7 +5506,7 @@ paths:
         sin retenciones devuelven total 0. blocked_by usa los mismos motivos que los 409 de la resolución:
         IN_FLIGHT (request abierta, lease vigente o intento sin evidencia; reintentar más tarde), USAGE_KNOWN
         (hay usage reportado: corresponde liquidar, no asumir la pérdida) o NOT_EXPOSED (no retiene saldo).
-        Las más antiguas primero; total cuenta todas aunque la página sea menor. Desde 4.86.0.
+        Las más antiguas primero; total cuenta todas aunque la página sea menor. Desde 4.88.0.
       operationId: listAiBudgetExposures
       security: [{gatewayUser: []}]
       parameters:
