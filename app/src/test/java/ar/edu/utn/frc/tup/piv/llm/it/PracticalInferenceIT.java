@@ -380,8 +380,12 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(unknown.path("cost").path("state").asText()).isEqualTo("UNCERTAIN");
     assertThat(reservation(course, id)).isEqualTo("RESERVED");
     assertThat(modelCalls(course)).isZero();
-    mvc.perform(asPractical(post(base(course) + "/" + id + "/cancellation")))
-        .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("already_dispatched"));
+    // An uncertain operation can be cancelled now, so the caller can send it again under a new identity;
+    // the cancellation releases its reservation and still never calls the model.
+    mvc.perform(asPractical(post(base(course) + "/" + id + "/cancellation"))).andExpect(status().isOk());
+    assertThat(read(course, id).path("status").asText()).isEqualTo("CANCELLED");
+    assertThat(reservation(course, id)).isEqualTo("RELEASED");
+    assertThat(modelCalls(course)).isZero();
   }
 
   @Test
@@ -469,8 +473,13 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .andExpect(status().isBadRequest());
     mvc.perform(create(course, id, body(id, "x").replace("\"minimum\":0,", "\"format\":\"int32\",")))
         .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.error").value("unsupported_response_schema"));
-    mvc.perform(create(course, id, body(id, "x").replace("\"timeout_ms\":30000", "\"timeout_ms\":600000")))
-        .andExpect(status().isBadRequest());
+    // A timeout above the maximum is clamped to it, not rejected (in another course, since this one must
+    // end without operations).
+    UUID clampedCourse = UUID.randomUUID();
+    UUID clamped = UUID.randomUUID();
+    mvc.perform(create(clampedCourse, clamped,
+        body(clamped, "x").replace("\"timeout_ms\":30000", "\"timeout_ms\":600000")))
+        .andExpect(status().isAccepted());
     mvc.perform(create(course, id, "")).andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
     mvc.perform(create(course, id, body(id, "x".repeat(30_000))))
