@@ -135,7 +135,10 @@ public class NotebookIngestionWorker {
       return false;
     }
     Claim claim = claimed.get();
-    try (var ignored = organizations.bindOrganization(claim.organizationId())) {
+    // La traza de la subida entra al MDC: el Gateway la exige para vectorizar.
+    try (var ignored = organizations.bindOrganization(claim.organizationId());
+        var unused = WorkerCorrelation.bind(queue.uploadTrace(claim.source().id()),
+            claim.source().courseCohortId())) {
       try {
         read(claim);
       } catch (RuntimeException | IOException failure) {
