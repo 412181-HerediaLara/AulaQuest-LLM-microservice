@@ -1,7 +1,9 @@
 -- El Agente del curso (@agente) deja de heredar del Tutor: política y modelo propios, como CODE_AGENT.
--- Solo agrega: nada se borra ni se pisa. Cada copia deja al agente exactamente como venía funcionando
--- (con el modo, el respaldo y el modelo del Tutor), para que el despliegue no cambie nada a la vista.
--- Una fila `agent` que ya existe no se toca, salvo completarle el modo que antes no podía tener.
+-- Nada se borra. Cada copia deja al agente exactamente como venía funcionando (con el modo, el respaldo
+-- y el modelo del Tutor), para que el despliegue no cambie nada a la vista.
+-- Una fila `agent` que ya existe no se toca, salvo en dos casos: completarle el modo que antes no podía
+-- tener, y la asignación de modelo deshabilitada, que antes significaba "usar el Tutor" y ahora apagaría
+-- al agente (paso 4).
 -- Un curso sin registrar en llm.course_organizations es de la organización de los datos existentes (V218).
 
 -- 1. Política de la organización: el agente pasa a tener modo propio.
@@ -86,9 +88,37 @@ SELECT organization_id, 'agent', 'CHANGED', NULL, mode, fallback_to_org, fallbac
   FROM copied;
 
 -- 4. Modelo. El agente no admite respaldos: se copia solo el principal del Tutor.
--- Primero los cursos (mientras la fila global todavía dice si el agente heredaba): donde el agente
--- resolvía al Tutor (sin fila `agent` del curso y sin fila `agent` global habilitada) y el curso tiene
--- Tutor propio, el agente recibe esa fila.
+-- Antes regía la asignación `agent` del curso si existía y, si no, la global; cuando esa asignación
+-- faltaba o estaba deshabilitada, el agente usaba la del Tutor (la del curso si existía, si no la global).
+-- Cada paso deja escrito ese mismo resultado. Una asignación `agent` habilitada no se toca.
+-- Primero los cursos, mientras la fila global todavía dice si el agente usaba al Tutor.
+
+-- 4.a. Curso con asignación `agent` deshabilitada: el agente usaba al Tutor de ese curso. Si ese Tutor
+-- estaba habilitado, la fila pasa a su principal, habilitada; si no, el agente ya estaba apagado y la
+-- fila queda como está.
+UPDATE llm.course_function_model_config a
+   SET model_deployment_id = s.model_deployment_id,
+       enabled = true,
+       updated_at = now(),
+       updated_by_user_id = NULL
+  FROM (SELECT a0.course_cohort_id,
+               coalesce(tc.model_deployment_id, tg.model_deployment_id) AS model_deployment_id,
+               CASE WHEN tc.course_cohort_id IS NOT NULL THEN tc.enabled ELSE tg.enabled END AS enabled
+          FROM llm.course_function_model_config a0
+          LEFT JOIN llm.course_function_model_config tc
+            ON tc.course_cohort_id = a0.course_cohort_id AND tc.function = 'tutor'
+          LEFT JOIN llm.function_model_config tg
+            ON tg.function = 'tutor'
+           AND tg.organization_id = coalesce(a0.organization_id,
+                                             (SELECT o.organization_id FROM llm.course_organizations o
+                                               WHERE o.course_id = a0.course_cohort_id),
+                                             '${existing_data_organization_id}'::uuid)
+         WHERE a0.function = 'agent' AND NOT a0.enabled) s
+ WHERE a.course_cohort_id = s.course_cohort_id AND a.function = 'agent' AND s.enabled;
+
+-- 4.b. Curso sin asignación `agent`, en una organización cuya asignación `agent` global falta o está
+-- deshabilitada: el agente usaba al Tutor. Si el curso tiene Tutor propio, el agente recibe esa fila
+-- (también deshabilitada, para que no pase a usar la global); si no, lo cubre la global de 4.c y 4.d.
 INSERT INTO llm.course_function_model_config
   (organization_id, course_cohort_id, function, model_deployment_id, enabled, activation_state, updated_at,
    updated_by_user_id)
@@ -105,7 +135,18 @@ SELECT c.organization_id, c.course_cohort_id, 'agent', c.model_deployment_id, c.
       WHERE g.function = 'agent' AND g.enabled AND g.organization_id = c.organization_id)
 ON CONFLICT (course_cohort_id, function) DO NOTHING;
 
--- Después la global: cada organización con Tutor y sin fila `agent` recibe la del Tutor.
+-- 4.c. Asignación `agent` global deshabilitada: el agente usaba al Tutor global. Si ese Tutor estaba
+-- habilitado, la fila pasa a su principal, habilitada; si no, queda como está (ya estaba apagado).
+UPDATE llm.function_model_config a
+   SET model_deployment_id = t.model_deployment_id,
+       enabled = true,
+       updated_at = now(),
+       updated_by_user_id = NULL
+  FROM llm.function_model_config t
+ WHERE t.organization_id = a.organization_id AND t.function = 'tutor' AND t.enabled
+   AND a.function = 'agent' AND NOT a.enabled;
+
+-- 4.d. Organización con Tutor y sin fila `agent`: recibe la del Tutor.
 INSERT INTO llm.function_model_config
   (organization_id, function, model_deployment_id, enabled, updated_at, updated_by_user_id)
 SELECT t.organization_id, 'agent', t.model_deployment_id, t.enabled, now(), NULL

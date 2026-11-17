@@ -20,7 +20,8 @@ import org.testcontainers.utility.DockerImageName;
 
 /** V276 on a V270 database with data: the agent stops inheriting from the tutor and keeps working
  * exactly as before, because it receives a copy of the tutor's policy and model. Nothing that already
- * existed is overwritten, and an agent that already had its own model (production) is left alone. */
+ * existed is overwritten, except a disabled agent model row, which used to mean "use the tutor" and
+ * takes the tutor's model; an agent that already had its own model (production) is left alone. */
 class AgentOwnPolicyMigrationIT {
   private static final String BEFORE = "270";
   private static final String REASON_PREFIX = "Separación del agente del tutor (V276)";
@@ -181,17 +182,111 @@ class AgentOwnPolicyMigrationIT {
   }
 
   @Test
-  void aDisabledGlobalAgentRowIsKeptAndItsCoursesStillGetTheCourseTutorModel() {
-    assign(DISABLED_AGENT_ORG, "tutor", true);
-    UUID disabledAgentModel = assign(DISABLED_AGENT_ORG, "agent", false);
+  void aDisabledGlobalAgentRowTakesTheGlobalTutorModelBecauseTheAgentWasUsingTheTutor() {
+    UUID tutorModel = assign(DISABLED_AGENT_ORG, "tutor", true);
+    assign(DISABLED_AGENT_ORG, "agent", false);
+    course(DISABLED_AGENT_ORG);
+
+    migrate();
+
+    assertThat(global(DISABLED_AGENT_ORG, "agent")).as("disabled meant using the tutor: now written down")
+        .containsEntry("model_deployment_id", tutorModel).containsEntry("enabled", true);
+    assertThat(global(DISABLED_AGENT_ORG, "tutor")).containsEntry("model_deployment_id", tutorModel)
+        .containsEntry("enabled", true);
+    assertThat(courseAgentRows()).as("a course without rows keeps following the global one").isZero();
+  }
+
+  @Test
+  void aCourseWithItsOwnTutorAndNoAgentRowGetsTheCourseTutorModelUnderADisabledGlobalAgent() {
+    UUID tutorModel = assign(DISABLED_AGENT_ORG, "tutor", true);
+    assign(DISABLED_AGENT_ORG, "agent", false);
     UUID course = course(DISABLED_AGENT_ORG);
     UUID courseTutorModel = assignCourse(course, "tutor", DISABLED_AGENT_ORG, true);
 
     migrate();
 
-    assertThat(global(DISABLED_AGENT_ORG, "agent")).as("never overwritten")
-        .containsEntry("model_deployment_id", disabledAgentModel).containsEntry("enabled", false);
-    assertThat(courseRow(course, "agent")).containsEntry("model_deployment_id", courseTutorModel);
+    assertThat(courseRow(course, "agent")).containsEntry("model_deployment_id", courseTutorModel)
+        .containsEntry("enabled", true).containsEntry("activation_state", "ACTIVE");
+    assertThat(global(DISABLED_AGENT_ORG, "agent")).containsEntry("model_deployment_id", tutorModel)
+        .containsEntry("enabled", true);
+    assertThat(courseRow(course, "tutor")).as("the tutor row is not touched")
+        .containsEntry("model_deployment_id", courseTutorModel).containsEntry("enabled", true);
+  }
+
+  @Test
+  void aDisabledCourseAgentRowTakesTheTutorOfThatCourseEvenWithAnEnabledGlobalAgent() {
+    UUID tutorModel = assign(DISABLED_AGENT_ORG, "tutor", true);
+    UUID agentModel = assign(DISABLED_AGENT_ORG, "agent", true);
+    UUID courseWithTutor = course(DISABLED_AGENT_ORG);
+    UUID courseTutorModel = assignCourse(courseWithTutor, "tutor", DISABLED_AGENT_ORG, true);
+    assignCourse(courseWithTutor, "agent", DISABLED_AGENT_ORG, false);
+    UUID courseWithoutTutor = course(DISABLED_AGENT_ORG);
+    assignCourse(courseWithoutTutor, "agent", DISABLED_AGENT_ORG, false);
+    UUID courseWithEnabledAgent = course(DISABLED_AGENT_ORG);
+    UUID ownAgentModel = assignCourse(courseWithEnabledAgent, "agent", DISABLED_AGENT_ORG, true);
+
+    migrate();
+
+    assertThat(courseRow(courseWithTutor, "agent")).as("the course row ruled, disabled: tutor of the course")
+        .containsEntry("model_deployment_id", courseTutorModel).containsEntry("enabled", true);
+    assertThat(courseRow(courseWithoutTutor, "agent")).as("no course tutor: the global tutor, not the global agent")
+        .containsEntry("model_deployment_id", tutorModel).containsEntry("enabled", true);
+    assertThat(courseRow(courseWithEnabledAgent, "agent")).as("an enabled agent row is never touched")
+        .containsEntry("model_deployment_id", ownAgentModel).containsEntry("enabled", true);
+    assertThat(global(DISABLED_AGENT_ORG, "agent")).as("the enabled global agent row is never touched")
+        .containsEntry("model_deployment_id", agentModel).containsEntry("enabled", true);
+    assertThat(courseAgentRows()).isEqualTo(3);
+  }
+
+  @Test
+  void courseAndGlobalAgentRowsBothDisabledTakeTheTutorOfEachScope() {
+    UUID tutorModel = assign(DISABLED_AGENT_ORG, "tutor", true);
+    assign(DISABLED_AGENT_ORG, "agent", false);
+    UUID courseWithTutor = course(DISABLED_AGENT_ORG);
+    UUID courseTutorModel = assignCourse(courseWithTutor, "tutor", DISABLED_AGENT_ORG, true);
+    assignCourse(courseWithTutor, "agent", DISABLED_AGENT_ORG, false);
+    UUID courseWithoutTutor = course(DISABLED_AGENT_ORG);
+    assignCourse(courseWithoutTutor, "agent", DISABLED_AGENT_ORG, false);
+    // Fila heredada de un curso sin registrar (anterior a V223): sin organización propia.
+    UUID unregistered = UUID.randomUUID();
+    UUID prodTutorModel = assign(PROD_ORG, "tutor", true);
+    jdbc.execute("alter table llm.course_function_model_config disable trigger zz_require_organization_id");
+    assignCourse(unregistered, "agent", PROD_ORG, false);
+    jdbc.execute("alter table llm.course_function_model_config enable trigger zz_require_organization_id");
+
+    migrate();
+
+    assertThat(global(DISABLED_AGENT_ORG, "agent")).containsEntry("model_deployment_id", tutorModel)
+        .containsEntry("enabled", true);
+    assertThat(courseRow(courseWithTutor, "agent")).containsEntry("model_deployment_id", courseTutorModel)
+        .containsEntry("enabled", true);
+    assertThat(courseRow(courseWithoutTutor, "agent")).containsEntry("model_deployment_id", tutorModel)
+        .containsEntry("enabled", true);
+    assertThat(courseRow(unregistered, "agent")).as("an unregistered course is of the existing-data organization")
+        .containsEntry("model_deployment_id", prodTutorModel).containsEntry("enabled", true);
+    assertThat(jdbc.queryForObject("select organization_id from llm.course_function_model_config"
+        + " where course_cohort_id = ? and function = 'agent'", UUID.class, unregistered))
+        .as("the legacy row keeps its missing organization").isNull();
+  }
+
+  @Test
+  void aDisabledAgentRowWhoseTutorCouldNotServeStaysAsItWasBecauseTheAgentWasAlreadyOff() {
+    UUID disabledTutorModel = assign(DISABLED_AGENT_ORG, "tutor", false);
+    UUID disabledAgentModel = assign(DISABLED_AGENT_ORG, "agent", false);
+    UUID course = course(DISABLED_AGENT_ORG);
+    UUID disabledCourseAgentModel = assignCourse(course, "agent", DISABLED_AGENT_ORG, false);
+    UUID tutorlessAgentModel = assign(NO_TUTOR_ORG, "agent", false);
+
+    migrate();
+
+    assertThat(global(DISABLED_AGENT_ORG, "agent")).containsEntry("model_deployment_id", disabledAgentModel)
+        .containsEntry("enabled", false);
+    assertThat(courseRow(course, "agent")).containsEntry("model_deployment_id", disabledCourseAgentModel)
+        .containsEntry("enabled", false);
+    assertThat(global(NO_TUTOR_ORG, "agent")).as("without a tutor there is nothing to take")
+        .containsEntry("model_deployment_id", tutorlessAgentModel).containsEntry("enabled", false);
+    assertThat(global(DISABLED_AGENT_ORG, "tutor")).containsEntry("model_deployment_id", disabledTutorModel)
+        .containsEntry("enabled", false);
   }
 
   @Test
@@ -283,6 +378,11 @@ class AgentOwnPolicyMigrationIT {
   private static Map<String, Object> courseRow(UUID course, String function) {
     return jdbc.queryForMap("select model_deployment_id, enabled, activation_state, previous_model_deployment_id"
         + " from llm.course_function_model_config where course_cohort_id = ? and function = ?", course, function);
+  }
+
+  private static int courseAgentRows() {
+    return jdbc.queryForObject("select count(*) from llm.course_function_model_config where function = 'agent'",
+        Integer.class);
   }
 
   private static int count(String table) {
