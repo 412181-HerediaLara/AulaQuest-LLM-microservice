@@ -597,7 +597,14 @@ llm:
     chat:
       enabled: ${LLM_AGENT_CHAT_ENABLED:true}
       invocation-timeout-ms: ${LLM_AGENT_CHAT_INVOCATION_TIMEOUT_MS:20000}
-      daily-quota: ${LLM_AGENT_CHAT_DAILY_QUOTA:30}
+      daily-quota: ${LLM_AGENT_CHAT_DAILY_QUOTA:40}
+    # Cuaderno del alumno (docs/03-capacidades-de-ia/rag-e-ingesta/18-sdd-cuaderno-del-alumno.md):
+    # el mismo agente del chat, solo con las fuentes que el alumno elige y con tono pedagógico.
+    # Apagado hasta que el frontend lo ofrezca. Comparte la cuota diaria del chat.
+    notebook:
+      enabled: ${LLM_NOTEBOOK_ENABLED:false}
+      max-own-sources: ${LLM_NOTEBOOK_MAX_OWN_SOURCES:10}
+      max-file-bytes: ${LLM_NOTEBOOK_MAX_FILE_BYTES:20971520}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:

@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -114,6 +115,8 @@ public class CourseMaterialListener {
   /** Retira el material dado de baja: jobs pendientes, versiones, auditoría
    * y caché (#3983). */
   private final RagMaterialRetirementService retirement;
+  /** Fuentes propias del cuaderno, que se borran al archivarse el curso. */
+  private NotebookSourceService notebooks;
 
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
@@ -901,6 +904,7 @@ public class CourseMaterialListener {
             correlation.requestId(),
             correlation.traceparent());
     retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
+    purgeNotebooks(UUID.fromString(courseCohortId));
   }
 
   // Retira el material de una cohorte archivada con el evento real de Cursos
@@ -927,6 +931,24 @@ public class CourseMaterialListener {
             correlation.requestId(),
             correlation.traceparent());
     retirement.retireCourse(UUID.fromString(courseCohortId), actor, COHORT_ARCHIVED_REASON);
+    purgeNotebooks(UUID.fromString(courseCohortId));
+  }
+
+  /** Borra las fuentes propias del cuaderno de todos los alumnos del curso
+   * archivado. Es idempotente: reprocesar el evento no falla.
+   * @param courseCohortId curso archivado */
+  private void purgeNotebooks(UUID courseCohortId) {
+    if (notebooks != null) {
+      int deleted = notebooks.deleteCohort(courseCohortId);
+      LOG.info("Cohorte archivada: se borraron {} fuentes propias del cuaderno [courseCohortId={}]",
+          deleted, courseCohortId);
+    }
+  }
+
+  /** @param notebooksParam fuentes propias del cuaderno; opcional */
+  @Autowired(required = false)
+  public void setNotebookSources(NotebookSourceService notebooksParam) {
+    this.notebooks = notebooksParam;
   }
 
   /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,

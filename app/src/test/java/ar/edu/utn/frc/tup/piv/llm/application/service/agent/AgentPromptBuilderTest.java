@@ -120,4 +120,37 @@ class AgentPromptBuilderTest {
         new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(), List.of()),
         new AgentPromptBuilder.ChatTurn(MentionContext.Background.EMPTY, "hola"))).doesNotContain("fuentes_elegidas");
   }
+
+  @Test
+  void theNotebookPromptIsStrictWithTheSourcesAndTeaches() {
+    assertThat(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
+        .contains(AgentReply.MATERIAL_TAG, AgentReply.COURSE_TOPIC_TAG, AgentReply.SMALL_TALK_TAG,
+            AgentReply.OFF_TOPIC_TAG)
+        .contains("SOLO con lo que dicen las fuentes")
+        .contains("no lo respondas con lo que sabés")
+        .contains("pregunta corta")
+        .contains("pistas")
+        .contains("de no más de " + AgentPromptBuilder.CHAT_REQUESTED_MAX_CHARS);
+    assertThat(AgentPromptBuilder.CHAT_SYSTEM_PROMPT).doesNotContain("SOLO con lo que dicen las fuentes");
+  }
+
+  @Test
+  void theStrictStateTellsToAdmitWhatTheSourcesDoNotCoverInsteadOfAnsweringIt() {
+    var units = new ar.edu.utn.frc.tup.piv.llm.domain.rag.StudentSections.Units(List.of(), List.of(), java.util.Map.of());
+    var turn = new AgentPromptBuilder.ChatTurn(MentionContext.Background.EMPTY, "¿y esto?");
+    var strict = new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(), List.of("Pilas.pdf"), true);
+    var loose = new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(), List.of("Pilas.pdf"));
+
+    String empty = AgentPromptBuilder.chatUserPrompt(List.of(), false, strict, turn);
+    assertThat(empty).contains("no se encontró nada parecido a la pregunta en las fuentes elegidas");
+
+    var near = List.of(ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "apunte.pdf", 1, 0, "texto").conSimilitud(0.2));
+    assertThat(AgentPromptBuilder.chatUserPrompt(near, false, strict, turn))
+        .contains("las fuentes elegidas no lo cubren, sin responderlo con lo que sabés");
+    assertThat(AgentPromptBuilder.chatUserPrompt(near, false, loose, turn))
+        .contains("respondé con lo que sabés").doesNotContain("sin responderlo");
+    assertThat(AgentPromptBuilder.chatUserPrompt(near, true, strict, turn))
+        .contains("alcanza como fuente para responder");
+  }
 }

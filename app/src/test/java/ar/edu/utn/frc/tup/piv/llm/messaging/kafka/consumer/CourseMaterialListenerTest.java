@@ -1007,6 +1007,45 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void archivingACohortAlsoDeletesTheStudentsOwnNotebookSources() {
+    var notebooks = org.mockito.Mockito.mock(
+        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService.class);
+    listener.setNotebookSources(notebooks);
+    UUID cohort = UUID.randomUUID();
+    when(notebooks.deleteCohort(cohort)).thenReturn(3);
+
+    listener.onMessage(cohortArchivedFromCourses(cohort, ""), cohort.toString(), headers());
+
+    verify(notebooks).deleteCohort(cohort);
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void theLegacyArchivedEventAlsoDeletesTheNotebookSources() {
+    var notebooks = org.mockito.Mockito.mock(
+        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService.class);
+    listener.setNotebookSources(notebooks);
+    UUID cohort = UUID.randomUUID();
+
+    listener.onMessage(envelope("COURSE_ARCHIVED", "{\"course_cohort_id\":\"" + cohort + "\","
+        + "\"archived_at\":\"2026-10-06T20:00:00Z\",\"final_state\":\"ARCHIVED\","
+        + "\"archived_by\":\"" + UUID.randomUUID() + "\"}"), cohort.toString(), headers());
+
+    verify(notebooks).deleteCohort(cohort);
+  }
+
+  @Test
+  void anInvalidArchivedEventDeletesNoNotebookSource() {
+    var notebooks = org.mockito.Mockito.mock(
+        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService.class);
+    listener.setNotebookSources(notebooks);
+
+    listener.onMessage(envelope("COURSE_COHORT_ARCHIVED", "{\"archived_at\":\"2026-10-31T22:04:15Z\"}"), "k", headers());
+
+    verify(notebooks, never()).deleteCohort(any());
+  }
+
+  @Test
   void theCohortArchivedEventWithoutCohortGoesToDeadLetter() {
     String body = envelope("COURSE_COHORT_ARCHIVED", "{\"archived_at\":\"2026-10-31T22:04:15Z\"}");
 
