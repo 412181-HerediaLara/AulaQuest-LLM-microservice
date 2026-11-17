@@ -132,4 +132,4 @@ Cambios por los dos comentarios de revisión sobre `a4f052555`:
   - `MarketPoolReplenishmentServiceTest`: validaciones, montos fuera de rango y clasificación de errores.
   - `MarketPoolReplenishmentHttpTest`: permisos, membresía, tenant, validación y cada `code` con su status.
   - `MarketReplenishmentChannelControllerTest`: autoridad propia, docente verificado e identidad idempotente.
-  - `OpenApiContractTest` (4.89.0) y `CreditEconomyContractTest` (esquemas de los DTOs).
+  - `OpenApiContractTest` (4.89.0), `CreditEconomyContractTest` (esquemas de los DTOs) y `PersonRoutePermissionsTest`: las tres rutas docentes en la matriz `develop-route-roles.tsv` y el controller M2M entre los de solo servicio.
