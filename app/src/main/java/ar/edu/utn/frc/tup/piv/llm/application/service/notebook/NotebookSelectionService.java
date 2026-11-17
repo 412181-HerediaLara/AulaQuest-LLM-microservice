@@ -44,7 +44,7 @@ public class NotebookSelectionService {
   /** @param courseCohortId curso
    * @param student alumno
    * @param conversationId conversación, o {@code null} para la de por defecto
-   * @return lo que eligió, sin lo que ya no existe; todo el material si no eligió nada */
+   * @return lo elegido sin lo que ya no existe; todo el material si no eligió */
   public NotebookSourceSelection get(UUID courseCohortId, CallerIdentity student, UUID conversationId) {
     conversations.requireOwned(courseCohortId, student, conversationId);
     var stored = selections.find(courseCohortId, student.delegatedUserId(), conversationId);

@@ -25,13 +25,13 @@ public class JdbcNotebookTurns implements NotebookTurnPort {
   private static final String RESTART = CONFLICT + " do update set status = 'RUNNING', updated_at = now()"
       + " where llm.notebook_turns.status = 'DONE' returning status";
   /** Solo una pregunta en curso se cancela. */
-  private static final String CANCEL = CONFLICT + " do update set status = 'CANCELLED', updated_at = now()"
+  private static final String CANCEL_SQL = CONFLICT + " do update set status = 'CANCELLED', updated_at = now()"
       + " where llm.notebook_turns.status = 'RUNNING' returning status";
   /** Lo que se limpia de más de un día. */
   private static final String PURGE = "delete from llm.notebook_turns where organization_id = ?"
       + " and created_at < now() - interval '1 day'";
   /** Estado guardado de una pregunta. */
-  private static final String STATUS = "select status from llm.notebook_turns" + KEY;
+  private static final String STATUS_SQL = "select status from llm.notebook_turns" + KEY;
   /** Estado: se está respondiendo. */
   private static final String RUNNING = "RUNNING";
   /** Estado: el alumno la canceló. */
@@ -75,7 +75,7 @@ public class JdbcNotebookTurns implements NotebookTurnPort {
   /** {@inheritDoc} */
   @Override
   public Status cancel(UUID courseCohortId, UUID learnerId, UUID key) {
-    var changed = jdbc.queryForList(INSERT + CANCEL, String.class, organizations.organizationForWrite(),
+    var changed = jdbc.queryForList(INSERT + CANCEL_SQL, String.class, organizations.organizationForWrite(),
         courseCohortId, learnerId, key, CANCELLED);
     if (!changed.isEmpty()) {
       return Status.CANCELLED;
@@ -84,7 +84,7 @@ public class JdbcNotebookTurns implements NotebookTurnPort {
   }
 
   private String status(UUID courseCohortId, UUID learnerId, UUID key) {
-    return jdbc.queryForList(STATUS, String.class, organizations.organizationFilter(), courseCohortId, learnerId, key)
+    return jdbc.queryForList(STATUS_SQL, String.class, organizations.organizationFilter(), courseCohortId, learnerId, key)
         .stream().findFirst().orElse(null);
   }
 }
