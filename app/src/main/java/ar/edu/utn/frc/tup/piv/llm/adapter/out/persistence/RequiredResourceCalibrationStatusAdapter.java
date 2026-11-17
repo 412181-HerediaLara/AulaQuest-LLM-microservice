@@ -47,29 +47,42 @@ public class RequiredResourceCalibrationStatusAdapter implements RequiredResourc
     return GoverningCalibrationQuery.find(jdbc, challengeId, courseCohortId)
         .flatMap(
             governing ->
-                query(
+                governingRun(
                     "select r.id, r.state::text from llm.calibration_runs r where r.id = ?",
+                    governing.frozen(),
                     governing.runId()))
         .or(() -> courseStatus(courseCohortId));
   }
 
   private Optional<CalibrationStatus> query(String sql, Object... args) {
+    return governingRun(sql, false, args);
+  }
+
+  /** @param sql query returning run id and state
+   * @param frozen the run governs because the challenge is frozen with it: an
+   *     expired run is still the one evaluating it (D-11), so it counts as current
+   * @param args query arguments
+   * @return the contract status of the run, if any */
+  private Optional<CalibrationStatus> governingRun(String sql, boolean frozen, Object... args) {
     return jdbc
         .query(
             sql,
             (rs, row) ->
-                new CalibrationStatus(contractState(rs.getString(2)), rs.getObject(1, UUID.class)),
+                new CalibrationStatus(
+                    contractState(rs.getString(2), frozen), rs.getObject(1, UUID.class)),
             args)
         .stream()
         .findFirst();
   }
 
-  private static String contractState(String databaseState) {
+  private static String contractState(String databaseState, boolean frozen) {
     return switch (databaseState) {
       case "PASSED" -> RequiredResourceState.ACTIVE.name();
       case "QUEUED", "RUNNING" -> RequiredResourceState.RUNNING.name();
       case "FAILED", "CANCELLED" -> RequiredResourceState.FAILED.name();
-      default -> RequiredResourceState.NO_CALIBRATION.name();
+      default -> frozen && "EXPIRED".equals(databaseState)
+          ? RequiredResourceState.ACTIVE.name()
+          : RequiredResourceState.NO_CALIBRATION.name();
     };
   }
 }

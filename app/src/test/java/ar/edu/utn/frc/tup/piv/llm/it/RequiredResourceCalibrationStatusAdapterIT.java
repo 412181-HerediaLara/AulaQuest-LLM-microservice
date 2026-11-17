@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RequiredResourceCalibrationStatusAdapter;
+import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ListRequiredResourcesUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceCalibrationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceTestSupport;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -140,7 +142,7 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void expiredFrozenOwnRunKeepsItsOwnState() {
+  void expiredFrozenOwnRunCountsAsCurrentForTheChallenge() {
     UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     activate(course, calibrationRun(course, "PASSED"));
@@ -148,8 +150,29 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
     assign(challenge, course, own, true);
 
     var status = adapter.challengeStatus(challenge, course).orElseThrow();
-    assertThat(status.state()).isEqualTo("NO_CALIBRATION");
+    assertThat(status.state()).isEqualTo("ACTIVE");
     assertThat(status.calibrationId()).isEqualTo(own);
+  }
+
+  @Test
+  void expiredFrozenRunMakesTheChallengeExistInTheResourceList() {
+    UUID course = UUID.randomUUID();
+    UUID frozenChallenge = UUID.randomUUID();
+    UUID unfrozenChallenge = UUID.randomUUID();
+    assign(frozenChallenge, course, calibrationRun(course, "EXPIRED"), true);
+    assign(unfrozenChallenge, course, calibrationRun(course, "EXPIRED"), false);
+    var registry = new RequiredResourceTestSupport.InMemoryRegistry();
+    registry.upsert(challengeResource(frozenChallenge, course));
+    registry.upsert(challengeResource(unfrozenChallenge, course));
+    var useCase = new ListRequiredResourcesUseCase(registry, adapter);
+
+    var exists = useCase.execute(course, ListRequiredResourcesUseCase.Filter.EXISTS).challenges();
+    assertThat(exists).extracting(ListRequiredResourcesUseCase.ResourceView::resourceId)
+        .containsExactly(frozenChallenge);
+    assertThat(exists.get(0).calibrationState()).isEqualTo("ACTIVE");
+    assertThat(useCase.execute(course, ListRequiredResourcesUseCase.Filter.MISSING).challenges())
+        .extracting(ListRequiredResourcesUseCase.ResourceView::resourceId)
+        .containsExactly(unfrozenChallenge);
   }
 
   @Test
