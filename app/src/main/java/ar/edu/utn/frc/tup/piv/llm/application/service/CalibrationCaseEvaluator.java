@@ -21,7 +21,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,17 +51,34 @@ final class CalibrationCaseEvaluator {
   private final int repetitions;
   /** Timeout de cada llamada al proveedor. */
   private final Duration callTimeout;
+  /** Repeticiones de un caso que corren a la vez; 1 las evalúa en serie. */
+  private final int parallel;
+  /** Hilos virtuales de las repeticiones: no mantienen un pool ocioso y se
+   * cierran con {@link #close()}. */
+  private final ExecutorService workers = Executors.newThreadPerTaskExecutor(
+      Thread.ofVirtual().name("calibration-repetition-", 0).factory());
 
   CalibrationCaseEvaluator(CalibrationProviderPort providerParam, CalibrationCredentialPort usageParam,
       ObjectMapper jsonParam, CalibrationInferencePolicy policyParam, int repetitionsParam,
-      Duration callTimeoutParam) {
+      Duration callTimeoutParam, int parallelParam) {
     this.provider = providerParam;
     this.usage = usageParam;
     this.json = jsonParam;
     this.policy = policyParam;
     this.repetitions = repetitionsParam;
     this.callTimeout = callTimeoutParam;
+    this.parallel = parallelParam;
   }
+
+  /** Corta las repeticiones que sigan en vuelo y libera los hilos. */
+  void close() {
+    workers.shutdownNow();
+  }
+
+  /** Resultado de una repetición: la respuesta o la excepción que la cortó.
+   * @param reply respuesta del proveedor, o nulo si falló
+   * @param failure excepción de la llamada, o nulo si respondió */
+  private record Attempt(CalibrationProviderReply reply, RuntimeException failure) { }
 
   /** Lo que comparten todos los casos de una corrida al evaluarse.
    * @param execution datos de la corrida
@@ -136,23 +159,20 @@ final class CalibrationCaseEvaluator {
     IllegalArgumentException lastInvalid = null;
     ProviderException lastProviderFailure = null;
     boolean lastAttemptInvalid = false;
-    for (int repetition = 0; repetition < repetitions; repetition++) {
-      CalibrationProviderReply reply;
-      try {
-        reply = invokeWithinBudget(run, prompt, settingsForRepetition(run, repetition));
-      } catch (ProviderException failure) {
-        lastProviderFailure = failure;
-        lastAttemptInvalid = false;
-        LOG.warn(
-            "Repetición descartada por falla del proveedor en la corrida {}, caso {} de {}, repetición {} de {}: {}",
-            runId,
-            caseNumber,
-            total,
-            repetition + 1,
-            repetitions,
-            describeFailure(failure));
+    List<Attempt> attempts = attemptAll(run, prompt);
+    for (int repetition = 0; repetition < attempts.size(); repetition++) {
+      Attempt attempt = attempts.get(repetition);
+      if (attempt.failure() != null) {
+        if (attempt.failure() instanceof ProviderException failure) {
+          lastProviderFailure = failure;
+          lastAttemptInvalid = false;
+          LOG.warn(
+              "Repetición descartada por falla del proveedor en la corrida {}, caso {} de {}, repetición {} de {}: {}",
+              runId, caseNumber, total, repetition + 1, repetitions, describeFailure(failure));
+        }
         continue;
       }
+      CalibrationProviderReply reply = attempt.reply();
       measuredUsage.record(reply);
       usage.recordUsage(
           execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
@@ -176,6 +196,7 @@ final class CalibrationCaseEvaluator {
             reply.diagnostic());
       }
     }
+    rethrowUnexpected(attempts);
     if (!valid.isEmpty()) {
       return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null, keyNames(valid));
     }
@@ -184,6 +205,76 @@ final class CalibrationCaseEvaluator {
       return RepeatedScores.failed(malformed(runId, caseNumber, total, lastReply.text(), lastInvalid));
     }
     return RepeatedScores.failed(lastProviderFailure);
+  }
+
+  /** Invoca las repeticiones de un caso, en serie o en paralelo según
+   * `parallel-repetitions`. Los resultados quedan en orden de repetición y el
+   * uso medido se acumula después, en el hilo de la corrida.
+   * @param run ejecución, credencial y uso medido de la corrida
+   * @param prompt prompt de evaluación del caso
+   * @return un resultado por repetición hecha, en orden */
+  private List<Attempt> attemptAll(EvaluationRun run, String prompt) {
+    List<Attempt> attempts = new ArrayList<>(repetitions);
+    if (parallel <= 1 || repetitions <= 1) {
+      for (int repetition = 0; repetition < repetitions; repetition++) {
+        Attempt attempt = attemptOf(run, prompt, repetition);
+        attempts.add(attempt);
+        if (attempt.failure() != null && !(attempt.failure() instanceof ProviderException)) {
+          break;
+        }
+      }
+      return attempts;
+    }
+    Semaphore permits = new Semaphore(parallel);
+    List<Future<Attempt>> futures = new ArrayList<>(repetitions);
+    for (int repetition = 0; repetition < repetitions; repetition++) {
+      int number = repetition;
+      // El contexto del hilo de la corrida (atribución, organización, trazas,
+      // correlación física) se copia acá y se limpia al terminar la tarea.
+      Supplier<Attempt> task = AiCallScope.propagate(() -> attemptOf(run, prompt, number));
+      futures.add(workers.submit(() -> {
+        permits.acquire();
+        try {
+          return task.get();
+        } finally {
+          permits.release();
+        }
+      }));
+    }
+    for (Future<Attempt> future : futures) {
+      attempts.add(await(future, futures));
+    }
+    return attempts;
+  }
+
+  // Una falla que no es del proveedor corta la corrida, como en serie; se
+  // relanza después de contabilizar las respuestas que sí llegaron.
+  private static void rethrowUnexpected(List<Attempt> attempts) {
+    for (Attempt attempt : attempts) {
+      if (attempt.failure() != null && !(attempt.failure() instanceof ProviderException)) {
+        throw attempt.failure();
+      }
+    }
+  }
+
+  private static Attempt await(Future<Attempt> future, List<Future<Attempt>> all) {
+    try {
+      return future.get();
+    } catch (InterruptedException interrupted) {
+      all.forEach(pending -> pending.cancel(true));
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("La corrida se interrumpió mientras evaluaba las repeticiones", interrupted);
+    } catch (ExecutionException failed) {
+      return new Attempt(null, new IllegalStateException("Falló una repetición de calibración", failed.getCause()));
+    }
+  }
+
+  private Attempt attemptOf(EvaluationRun run, String prompt, int repetition) {
+    try {
+      return new Attempt(invokeWithinBudget(run, prompt, settingsForRepetition(run, repetition)), null);
+    } catch (RuntimeException failure) {
+      return new Attempt(null, failure);
+    }
   }
 
   /** Registra un caso fallido con su número y su última excepción, sin prompts

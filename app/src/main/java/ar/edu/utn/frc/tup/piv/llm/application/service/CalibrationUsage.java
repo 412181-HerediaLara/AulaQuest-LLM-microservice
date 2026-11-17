@@ -28,13 +28,13 @@ final class CalibrationUsage {
     this.budget = budgetParam;
   }
 
-  void record(CalibrationProviderReply reply) {
+  synchronized void record(CalibrationProviderReply reply) {
     calls++;
     tokens += (long) reply.inputTokens() + reply.outputTokens();
   }
 
   /** Marca el inicio de una llamada; la primera arranca el reloj del tope. */
-  void startInvocation() {
+  synchronized void startInvocation() {
     if (startedAt == null) {
       startedAt = clock.instant();
     }
@@ -43,16 +43,16 @@ final class CalibrationUsage {
 
   /** @return true si ya se superó el tope de tiempo desde la primera llamada
    */
-  boolean budgetSpent() {
+  synchronized boolean budgetSpent() {
     return startedAt != null && Duration.between(startedAt, clock.instant()).compareTo(budget) > 0;
   }
 
   /** @return cantidad de llamadas iniciadas al proveedor */
-  int invocationCount() {
+  synchronized int invocationCount() {
     return started;
   }
 
-  GatewayBudgetPort.Usage total() {
+  synchronized GatewayBudgetPort.Usage total() {
     return new GatewayBudgetPort.Usage(calls, tokens, CalibrationQuotaReservation.costOf(calls));
   }
 }

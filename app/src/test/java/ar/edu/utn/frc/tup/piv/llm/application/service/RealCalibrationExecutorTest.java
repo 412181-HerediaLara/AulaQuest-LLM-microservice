@@ -992,7 +992,7 @@ class RealCalibrationExecutorTest {
   /** Reloj de prueba que solo avanza cuando el test lo pide. */
   private static final class MutableClock extends Clock {
     /** Instante actual del reloj. */
-    private Instant now = Instant.parse("2026-11-16T12:00:00Z");
+    private volatile Instant now = Instant.parse("2026-11-16T12:00:00Z");
 
     /** @param by cuánto avanza el reloj */
     void advance(Duration by) {
@@ -1145,6 +1145,269 @@ class RealCalibrationExecutorTest {
         .allSatisfy(invocation -> assertThat(invocation.timeout()).isEqualTo(Duration.ofSeconds(45)));
   }
 
+  /** Ejecutor con 3 repeticiones por caso y {@code parallel} simultáneas.
+   * @param parallel repeticiones que corren a la vez (llm.calibration.parallel-repetitions)
+   * @param timing timeout por llamada y tope de la corrida
+   * @param clock reloj que mide el tope */
+  private RealCalibrationExecutor executorParallel(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget,
+      int parallel,
+      ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties timing,
+      Clock clock) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+            mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
+            new CalibrationRepetitionProperties(3, 15, parallel), timing, clock),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
+  }
+
+  private RealCalibrationExecutor executorParallel(
+      CalibrationRunRepository runs, ProviderCredentialRepository usage, CalibrationProviderPort gateway,
+      GatewayBudgetPort budget, int parallel) {
+    return executorParallel(runs, usage, gateway, budget, parallel,
+        ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties.defaults(),
+        Clock.systemUTC());
+  }
+
+  /** Proveedor que tarda {@code delayMs} por llamada y cuenta cuántas corren a la vez.
+   * @param maxConcurrent máximo de llamadas simultáneas observado */
+  private void slowProvider(CalibrationProviderPort gateway, long delayMs,
+      java.util.concurrent.atomic.AtomicInteger maxConcurrent) {
+    var running = new java.util.concurrent.atomic.AtomicInteger();
+    String ok = scoresJsonWith(85, 85);
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          maxConcurrent.accumulateAndGet(running.incrementAndGet(), Math::max);
+          try {
+            Thread.sleep(delayMs);
+          } finally {
+            running.decrementAndGet();
+          }
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+  }
+
+  @Test
+  void parallelRepetitionsOfACaseTakeAboutOneCallInsteadOfThree() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
+    slowProvider(gateway, 200, maxConcurrent);
+
+    long started = System.nanoTime();
+    executorParallel(runs, usage, gateway, budget, 3).execute(runId);
+    long elapsedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
+
+    // 2 casos x 3 repeticiones x 200 ms: en serie serían ~1200 ms; en paralelo ~400 ms (una llamada por caso).
+    assertThat(maxConcurrent).hasValue(3);
+    assertThat(elapsedMs).as("tiempo de la corrida en ms").isLessThan(900L);
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+  }
+
+  @Test
+  void withOneParallelRepetitionTheCallsRunOneAfterAnother() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
+    slowProvider(gateway, 20, maxConcurrent);
+
+    executorParallel(runs, usage, gateway, budget, 1).execute(runId);
+
+    assertThat(maxConcurrent).hasValue(1);
+    var sent = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class), sent.capture());
+    assertThat(sent.getAllValues().subList(0, 3)).extracting(invocation -> invocation.settings().seed())
+        .containsExactly(42L, 43L, 44L);
+  }
+
+  @Test
+  void theParallelLimitCapsTheSimultaneousCallsOfACase() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
+    slowProvider(gateway, 50, maxConcurrent);
+
+    executorParallel(runs, usage, gateway, budget, 2).execute(runId);
+
+    assertThat(maxConcurrent).hasValue(2);
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void parallelCallsKeepTheUsageAndTheQuotaSettlementExact() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    slowProvider(gateway, 30, new java.util.concurrent.atomic.AtomicInteger());
+
+    executorParallel(runs, usage, gateway, budget, 3).execute(runId);
+
+    // 6 respuestas de 10 + 5 tokens: ni una de más ni una de menos aunque lleguen a la vez.
+    verify(usage, times(6)).recordUsage(any(UUID.class), eq("EVALUATION"), eq(10), eq(5));
+    verify(budget).consume(any(), eq(new GatewayBudgetPort.Usage(6, 90L, CalibrationQuotaReservation.costOf(6))));
+  }
+
+  @Test
+  void aFailingRepetitionDoesNotStopTheOthersOfItsCase() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    String ok = scoresJsonWith(85, 85);
+    // La repetición de semilla 43 (la segunda de cada caso) falla en el proveedor.
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          var sent = invocation.getArgument(2, CalibrationProviderInvocation.class);
+          if (sent.settings().seed() == 43L) {
+            throw providerFailure(503);
+          }
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+
+    executorParallel(runs, usage, gateway, budget, 3).execute(runId);
+
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(usage, times(4)).recordUsage(any(UUID.class), eq("EVALUATION"), eq(10), eq(5));
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(runs, never()).fail(any(), any(), any());
+  }
+
+  @Test
+  void eachParallelCallSeesTheCallersAttributionTraceAndOrganization() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = prepareRun(runs, usage, budget, runId);
+    UUID organization = UUID.randomUUID();
+    var seen = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+    var onVirtualThreads = new java.util.concurrent.atomic.AtomicInteger();
+    String ok = scoresJsonWith(85, 85);
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          var attribution = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current();
+          seen.add(org.slf4j.MDC.get("traceparent") + "|" + org.slf4j.MDC.get("requestId") + "|"
+              + new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext().organizationId().orElse(null)
+              + "|" + attribution.courseCohortId() + "|" + attribution.domain());
+          if (Thread.currentThread().isVirtual()) {
+            onVirtualThreads.incrementAndGet();
+          }
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+    var executor = executorParallel(runs, usage, gateway, budget, 3);
+    org.slf4j.MDC.put("traceparent", "00-trace-01");
+    org.slf4j.MDC.put("requestId", "req-1");
+
+    try (var ignored = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+        .bindOrganization(organization)) {
+      executor.execute(runId);
+    } finally {
+      org.slf4j.MDC.clear();
+    }
+
+    String expected = "00-trace-01|req-1|" + organization + "|" + execution.courseId() + "|"
+        + ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM;
+    assertThat(seen).hasSize(6).containsOnly(expected);
+    assertThat(onVirtualThreads).hasValue(6);
+  }
+
+  @Test
+  void interruptingTheRunCutsTheRepetitionsInFlight() throws InterruptedException {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    var started = new java.util.concurrent.CountDownLatch(3);
+    var interrupted = new java.util.concurrent.CountDownLatch(3);
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          started.countDown();
+          try {
+            Thread.sleep(60_000);
+          } catch (InterruptedException cut) {
+            interrupted.countDown();
+          }
+          throw providerFailure(503);
+        });
+    var executor = executorParallel(runs, usage, gateway, budget, 3);
+    var runner = new Thread(() -> executor.execute(runId));
+    runner.start();
+
+    assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    runner.interrupt();
+    runner.join(5_000);
+
+    assertThat(runner.isAlive()).isFalse();
+    assertThat(interrupted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    verify(runs).fail(eq(runId), anyString(), anyString());
+    verify(gateway, times(3)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void aSpentTimeBudgetStopsTheParallelRepetitionsOfTheNextCase() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    var clock = new MutableClock();
+    var timing = new ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties(30_000, 60_000L);
+    var allStarted = new java.util.concurrent.CountDownLatch(3);
+    String ok = scoresJsonWith(85, 85);
+    // Las tres repeticiones del caso 1 arrancan juntas (si fueran en serie, el latch nunca se abriría)
+    // y juntas superan el tope de la corrida con el reloj falso.
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          allStarted.countDown();
+          assertThat(allStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+          clock.advance(Duration.ofSeconds(61));
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+
+    executorParallel(runs, usage, gateway, budget, 3, timing, clock).execute(runId);
+
+    verify(gateway, times(3)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs, times(1)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
+    verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+  }
+
   @Test
   void theDefaultCallTimeoutIsThirtySecondsWhenNotConfigured() {
     var runs = mock(CalibrationRunRepository.class);
@@ -1182,7 +1445,7 @@ class RealCalibrationExecutorTest {
     // Semilla base 42 del run: las tres repeticiones del primer caso llevan 42, 43 y 44.
     assertThat(sent.getAllValues().subList(0, 3))
         .extracting(invocation -> invocation.settings().seed())
-        .containsExactly(42L, 43L, 44L);
+        .containsExactlyInAnyOrder(42L, 43L, 44L);
   }
 
   @Test

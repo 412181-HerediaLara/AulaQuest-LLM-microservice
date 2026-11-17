@@ -52,6 +52,27 @@ class CalibrationProviderAdapterCallLogTest {
   }
 
   @Test
+  void concurrentCallsAreEachRecordedOnceWithTheirOwnAttempts() throws Exception {
+    var together = new java.util.concurrent.CountDownLatch(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenAnswer(call -> {
+      together.countDown();
+      together.await(5, java.util.concurrent.TimeUnit.SECONDS);
+      return new ProviderReply("{}", 3, 2, "fp");
+    });
+    var adapter = adapter(3);
+
+    try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var futures = java.util.stream.IntStream.range(0, 3)
+          .mapToObj(index -> pool.submit(() -> adapter.invoke(DEPLOYMENT, copy(), invocation()))).toList();
+      for (var future : futures) {
+        future.get();
+      }
+    }
+
+    verify(recorder, times(3)).record(eq(PROVIDER), eq(MODEL), result(3, 2, "OK", 1));
+  }
+
+  @Test
   void aSuccessfulCallIsRecordedOnceWithItsTokensAndOneAttempt() {
     when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
 

@@ -108,6 +108,10 @@ llm:
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     repetitions: ${LLM_CALIBRATION_REPETITIONS:3}
+    # Repeticiones de un mismo caso que se evalúan a la vez (los casos siguen uno tras otro). Baja el tiempo
+    # de la corrida a ~1 llamada por caso, pero consume hasta N llamadas simultáneas del proveedor: con un
+    # límite de tasa bajo conviene reducirlo. 1 = en serie. Rango permitido: 1 a 5.
+    parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:3}
     # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
     # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100.
     unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:15}

@@ -27,4 +27,16 @@ class CalibrationRepetitionPropertiesTest {
     assertThatThrownBy(() -> new CalibrationRepetitionProperties(6, 15))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("llm.calibration.repetitions");
   }
+
+  @Test
+  void parallelRepetitionsDefaultToThreeAndAcceptOneToFive() {
+    assertThat(new CalibrationRepetitionProperties(3).parallelRepetitions()).isEqualTo(3);
+    assertThat(new CalibrationRepetitionProperties(3, 15).parallelRepetitions()).isEqualTo(3);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 1).parallelRepetitions()).isEqualTo(1);
+    assertThat(new CalibrationRepetitionProperties(5, 15, 5).parallelRepetitions()).isEqualTo(5);
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 0))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-repetitions");
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 6))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-repetitions");
+  }
 }

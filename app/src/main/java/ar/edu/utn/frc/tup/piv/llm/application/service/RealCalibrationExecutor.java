@@ -133,7 +133,7 @@ public class RealCalibrationExecutor {
     this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy, repetitions,
-        timing.callTimeout());
+        timing.callTimeout(), dependencies.repetitions().parallelRepetitions());
     this.prompts = new CalibrationEvaluationPrompts(json);
     this.guard = guardParam;
     this.activation = handlers.activation();
@@ -159,6 +159,12 @@ public class RealCalibrationExecutor {
       CalibrationResultPublisher publisherParam,
       CalibratedEvaluatorPromotion promotionParam) {
     this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam, promotionParam, null);
+  }
+
+  /** Libera los hilos de las repeticiones al apagar la aplicación. */
+  @jakarta.annotation.PreDestroy
+  void shutdown() {
+    evaluator.close();
   }
 
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
