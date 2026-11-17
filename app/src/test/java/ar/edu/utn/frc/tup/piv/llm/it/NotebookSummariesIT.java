@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSummaryController
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.ActiveStudentAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseAgentSettingsRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcAgentChat;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
@@ -33,9 +34,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSummarySe
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -136,6 +142,35 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.content").value(SUMMARY + "\n\n---\nFuentes: arquitectura.pdf (p. 3)"));
     mvc.perform(get("/api/llm/courses/" + course + "/agent/notebook/sources"))
         .andExpect(jsonPath("$.items[?(@.id=='" + id + "')].generated").value(true));
+  }
+
+  @Test
+  void twoSimultaneousSavesOfTheSameSummaryCreateOneNoteAndBothGetIt() throws Exception {
+    UUID message = answer(SUMMARY, "summary");
+    var caller = CallerIdentity.ofUser(student, "req-it", null);
+    var start = new CountDownLatch(1);
+    var pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<UUID>> saves = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        saves.add(pool.submit(() -> {
+          signIn(student);
+          try {
+            start.await();
+            return summaries.saveAsNote(course, caller, message, null).id();
+          } finally {
+            SecurityContextHolder.clearContext();
+          }
+        }));
+      }
+      start.countDown();
+      assertThat(saves.get(1).get(30, TimeUnit.SECONDS)).isEqualTo(saves.get(0).get(30, TimeUnit.SECONDS));
+    } finally {
+      pool.shutdownNow();
+    }
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.notebook_sources where generated_from_message_id = ?",
+        Integer.class, message)).isEqualTo(1);
   }
 
   @Test

@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.Classification;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics.NotebookGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import java.time.Duration;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics.NotebookGuardrail;
 import java.util.Optional;
 
 /** Capa 4 del cuaderno (SDD 19, F8): la misma clasificación de intención que

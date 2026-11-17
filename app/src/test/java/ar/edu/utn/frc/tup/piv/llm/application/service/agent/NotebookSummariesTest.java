@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +21,12 @@ class NotebookSummariesTest {
   private static AgentChatPort.Message message(String role, String text, String kind) {
     return new AgentChatPort.Message(UUID.randomUUID(), role, text, new AgentChatPort.MessageDetails(kind, List.of()),
         OffsetDateTime.now(), UUID.randomUUID());
+  }
+
+  private static AgentChatPort.Message summaryCiting(UUID document) {
+    var cited = List.of(new AgentChatPort.Citation(document, "arquitectura.pdf", 3, "x", "course"));
+    return new AgentChatPort.Message(UUID.randomUUID(), "agent", SUMMARY,
+        new AgentChatPort.MessageDetails("summary", cited), OffsetDateTime.now(), UUID.randomUUID());
   }
 
   @Test
@@ -48,9 +55,22 @@ class NotebookSummariesTest {
     var answerLast = List.of(message("agent", SUMMARY, "summary"), message("student", "¿y docker?", null),
         message("agent", "Docker es…", "material"));
 
-    assertThat(NotebookSummaries.previous(summaryLast)).contains(SUMMARY);
-    assertThat(NotebookSummaries.previous(answerLast)).isEmpty();
-    assertThat(NotebookSummaries.previous(List.of())).isEmpty();
+    assertThat(NotebookSummaries.previous(summaryLast, Set.of())).contains(SUMMARY);
+    assertThat(NotebookSummaries.previous(answerLast, Set.of())).isEmpty();
+    assertThat(NotebookSummaries.previous(List.of(), Set.of())).isEmpty();
+  }
+
+  @Test
+  void aPreviousSummaryThatCitesMaterialTheStudentCannotSeeIsNotReusedNorReplacedByAnOlderOne() {
+    UUID visible = UUID.randomUUID();
+    UUID hidden = UUID.randomUUID();
+    var older = summaryCiting(visible);
+    var newer = summaryCiting(hidden);
+    var recent = List.of(older, message("student", "más corto", null), newer);
+
+    assertThat(NotebookSummaries.previous(recent, Set.of(visible, hidden))).contains(SUMMARY);
+    assertThat(NotebookSummaries.previous(recent, Set.of(visible))).isEmpty();
+    assertThat(NotebookSummaries.previous(List.of(older), Set.of(visible))).contains(SUMMARY);
   }
 
   @Test

@@ -51,6 +51,9 @@ public class NotebookSummaryService {
         .filter(message -> NotebookSummary.isSummary(message.kind()))
         .orElseThrow(() -> new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND,
             "Resumen no encontrado", Map.of("messageId", messageId.toString())));
+    // Dos guardados a la vez del mismo resumen: el segundo espera acá y
+    // encuentra la nota del primero, en vez de chocar con el índice único.
+    notes.lockSummary(messageId);
     var saved = notes.findGenerated(courseCohortId, learner, messageId);
     if (saved.isPresent()) {
       return saved.get();

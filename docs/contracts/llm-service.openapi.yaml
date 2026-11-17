@@ -1,10 +1,26 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.98.0
+  version: 4.102.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.102.0 (cuaderno del alumno: limpiar el chat)
+
+    Aditiva. Nueva ruta `DELETE /courses/{courseId}/agent/notebook/messages` (con `conversation_id` opcional; sin él, la conversación por defecto): borra los mensajes de esa conversación del alumno y responde 204. La conversación (su título), su selección de fuentes y su perfil del profesor se conservan, y las preguntas que ya se gastaron de la cuota diaria no se devuelven. Las notas guardadas desde un resumen que se borra se conservan y dejan de figurar como `generated`. La conversación por defecto es la que comparte con la burbuja del agente, así que limpiarla borra también ese historial. Una conversación ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Una `Idempotency-Key` de un turno borrado puede reutilizarse: la pregunta se procesa de nuevo.
+
+    ## Cambios de la 4.101.0 (cuaderno del alumno: cancelar una pregunta en curso)
+
+    Aditiva. Nueva ruta `POST /courses/{courseId}/agent/notebook/questions/{idempotencyKey}/cancel`, solo para el alumno activo del curso y sobre sus propias preguntas, identificadas por la `Idempotency-Key` con la que mandó `POST .../agent/notebook/messages` (sin esa cabecera el servidor inventa una clave que el cliente no conoce, y esa pregunta no se puede cancelar). El servicio revisa si el turno fue cancelado antes de clasificar la intención, antes de cada llamada al modelo y justo antes de guardarlo. Si se canceló antes de llamar al modelo, no se llama ni se cobra nada. Si el modelo ya estaba generando, esa llamada no se puede interrumpir: la respuesta se descarta y no se guardan los mensajes, pero lo que el proveedor ya gastó se liquida como siempre, por costo real, y no se reintegra. En todos los casos la pregunta vuelve a la cuota diaria. Responde 204 si el turno se canceló o ya estaba cancelado (es idempotente), y también si la clave todavía no llegó: la cancelación queda registrada y la pregunta que llegue después con esa clave no se procesa. Si el turno ya terminó, 409 `LLM_NOTEBOOK_TURN_ALREADY_COMPLETED`. Cancelar y terminar compiten por el mismo registro: gana la primera que lo actualiza. Reintentar `POST .../messages` con la clave de un turno cancelado responde 409 `LLM_NOTEBOOK_TURN_CANCELLED`: el cliente debe usar una clave nueva. Los registros de turnos se limpian después de un día. Migración V282 (tabla nueva `notebook_turns`).
+
+    ## Cambios de la 4.100.0 (cuaderno del alumno: selección de fuentes por conversación)
+
+    Aditiva. Cada conversación del cuaderno guarda su propia selección de fuentes en el servidor: `GET`/`PUT /courses/{courseId}/agent/notebook/conversations/{conversationId}/sources`, con `default` como `conversationId` para la conversación por defecto (la implícita, sin `conversation_id`). Cuerpo y respuesta: `document_ids` (lista de documentos del curso, o `null` para todo el material, igual que en la pregunta) y `own_source_ids` (fuentes propias, hasta 10). La selección no se comparte entre conversaciones y es del alumno. `PUT` valida que las ids sean de la cohorte y del alumno (404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` si alguna no lo es, sin decir cuál) y los topes (400 de validación). `GET` descarta lo que ya no existe (fuente propia borrada o documento retirado o fuera del alcance del alumno) y no falla por eso; no borra nada de lo guardado. Una conversación ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. La pregunta (`POST .../messages`) no cambia: sigue recibiendo sus propias `document_ids` y `own_source_ids`. Al borrar una conversación o archivarse la cohorte se borra su selección. Migración V281 (tabla nueva `notebook_conversation_sources`).
+
+    ## Cambios de la 4.99.0 (cuaderno del alumno: identidad del material en Cursos)
+
+    Aditiva y retrocompatible. `NotebookSource` suma `content_id` (string, nullable, no requerido): en una fuente del curso, la identidad del material en Cursos (`courseContentId`), para que el front abra el visor de Cursos; en una fuente propia (`origin: own`) y en un documento que no viene de Cursos (subida manual anterior a EP-09) es `null`. `llm-service` no descarga ni sirve el archivo: solo dice cuál es el material. No cambia ninguna otra respuesta ni se necesita migración (la columna `rag_documents.content_id` existe desde V59).
 
     ## Cambios de la 4.98.0 (cuaderno del alumno, SDD 19 F10 y F11: resúmenes y preguntas de práctica)
 
@@ -1998,6 +2014,13 @@ paths:
       requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {title: {type: string, maxLength: 255, description: 'Title of the note; without it, the title of the summary'}}}}}}
       responses: {'202': {description: The note, queued if new, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
+    delete:
+      summary: 'Clear the chat of a conversation of the notebook'
+      description: 'Only the active student of the course, for themselves. Deletes the messages of the conversation (the default one without conversation_id). The conversation, its source selection and its tutor profile stay, and the questions already spent from the daily quota are not given back. Notes saved from a deleted summary stay and stop being generated. The default conversation is shared with the agent bubble, so clearing it clears that history too. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: clearNotebookChat
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Chat cleared}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     get:
       summary: 'History of a conversation of the notebook'
       description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the default conversation (the same as GET .../agent/chat). A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
@@ -2197,6 +2220,30 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Reset}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}/sources:
+    get:
+      summary: 'Source selection of a conversation of the notebook'
+      description: 'Only the active student of the course, for themselves. conversationId is the id of a conversation or the literal default for the default one. Without a saved selection it answers document_ids null (all the course material) and own_source_ids empty. Sources that no longer exist are left out; nothing saved is deleted. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: getNotebookConversationSources
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/NotebookConversationRef'}]
+      responses: {'200': {description: Selection in force, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceSelection'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Save the source selection of a conversation of the notebook'
+      description: 'Replaces the selection of the conversation. 400 validation_error above the limits; 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when any id is not a source of the student in this course (it does not say which) or the conversation is not theirs. 409 LLM_AGENT_CHAT_UNAVAILABLE where the notebook does not answer.'
+      operationId: saveNotebookConversationSources
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/NotebookConversationRef'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceSelection'}}}}
+      responses: {'200': {description: Saved selection, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceSelection'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/questions/{idempotencyKey}/cancel:
+    post:
+      summary: 'Cancel a question of the notebook that is still being answered'
+      description: 'Only the active student of the course, for their own questions, identified by the Idempotency-Key they sent to POST .../agent/notebook/messages. Before the model is called nothing is called or charged; a call already generating cannot be interrupted: its answer is discarded and not saved, and what the provider already spent is settled as always. In every case the question goes back to the daily quota. 204 when cancelled or already cancelled, and also when the key has not arrived yet (the cancellation is recorded and the question that arrives later with it is not processed). 409 LLM_NOTEBOOK_TURN_ALREADY_COMPLETED when the turn already finished. Retrying POST .../messages with the key of a cancelled turn answers 409 LLM_NOTEBOOK_TURN_CANCELLED: use a new key.'
+      operationId: cancelNotebookQuestion
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: idempotencyKey, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: The question is cancelled}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -7448,6 +7495,7 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
+    NotebookConversationRef: {name: conversationId, in: path, required: true, description: 'Id of a conversation of the notebook, or the literal default for the default one', schema: {type: string, pattern: '^(default|[0-9a-fA-F-]{36})$'}}
     FunctionPolicyFunction:
       name: function
       in: path
@@ -9356,6 +9404,8 @@ components:
         - LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE
         - LLM_NOTEBOOK_UNSUPPORTED_SOURCE
         - LLM_NOTEBOOK_FILE_TOO_LARGE
+        - LLM_NOTEBOOK_TURN_CANCELLED
+        - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -11554,6 +11604,7 @@ components:
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
         failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
+        content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
     NotebookNoteRequest:
       type: object
       required: [title, content, format]
@@ -11615,6 +11666,12 @@ components:
           properties:
             max_name_chars: {type: integer}
             max_instructions_chars: {type: integer}
+    NotebookSourceSelection:
+      type: object
+      required: [own_source_ids]
+      properties:
+        document_ids: {type: array, nullable: true, maxItems: 1000, items: {type: string, format: uuid}, description: 'Course documents the conversation uses; null means all the course material, the same as in the question'}
+        own_source_ids: {type: array, maxItems: 10, items: {type: string, format: uuid}, description: 'Own sources the conversation uses'}
     NotebookConversationRequest:
       type: object
       required: [title]

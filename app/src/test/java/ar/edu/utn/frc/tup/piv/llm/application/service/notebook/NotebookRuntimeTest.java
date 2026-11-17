@@ -25,7 +25,8 @@ class NotebookRuntimeTest {
   private final NotebookSourceService sources = mock(NotebookSourceService.class);
   private final SupportPolicyPort policies = mock(SupportPolicyPort.class);
   private final TutorProfileService profiles = mock(TutorProfileService.class);
-  private final NotebookRuntime runtime = new NotebookRuntime(retrieval, sources, policies, profiles, 4000);
+  private final NotebookTurnService turns = mock(NotebookTurnService.class);
+  private final NotebookRuntime runtime = new NotebookRuntime(retrieval, sources, policies, profiles, turns, 4000);
 
   @Test
   void itRetrievesWithThePolicyThatIsInForce() {
@@ -86,5 +87,18 @@ class NotebookRuntimeTest {
   @Test
   void theLengthOfASummaryIsTheConfiguredOne() {
     assertThat(runtime.summaryMaxChars()).isEqualTo(4000);
+  }
+
+  @Test
+  void theTurnsOfTheNotebookAreDelegatedToTheTurnService() {
+    UUID key = UUID.randomUUID();
+    when(turns.complete(COURSE, STUDENT, key)).thenReturn(false);
+
+    runtime.beginTurn(COURSE, ACTOR, key);
+    runtime.checkpoint(COURSE, STUDENT, key);
+
+    org.mockito.Mockito.verify(turns).begin(COURSE, ACTOR, key);
+    org.mockito.Mockito.verify(turns).checkpoint(COURSE, STUDENT, key);
+    assertThat(runtime.completeTurn(COURSE, STUDENT, key)).isFalse();
   }
 }

@@ -132,6 +132,10 @@ public class JdbcNotebookSources implements NotebookSourcePort {
         courseCohortId, organization, organization);
     jdbc.update("delete from llm.notebook_tutor_profiles where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
+    jdbc.update("delete from llm.notebook_conversation_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
+    jdbc.update("delete from llm.notebook_turns where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
     return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
   }

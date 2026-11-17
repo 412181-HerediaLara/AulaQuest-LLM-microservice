@@ -5,7 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeLengthGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PromptLeakDetector;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,6 +24,9 @@ final class NotebookReplyGuard {
 
   /** Tope de código de una respuesta. */
   private final CodeLengthGuard code = new CodeLengthGuard();
+  /** Detector por instrucciones: son pocas (el catálogo del perfil las acota) y
+   * armarlo tokeniza todo el prompt, así que no se rehace en cada respuesta. */
+  private final Map<String, PromptLeakDetector> detectors = new ConcurrentHashMap<>();
   /** Métricas de los guardarraíles del cuaderno. */
   private final AgentMentionMetrics metrics;
 
@@ -34,7 +39,7 @@ final class NotebookReplyGuard {
    * @param systemPrompt instrucciones con las que se generó
    * @return lo que se puede publicar, o vacío si repetía las instrucciones */
   Optional<String> review(String body, String systemPrompt) {
-    if (new PromptLeakDetector(List.of(systemPrompt)).leaks(body)) {
+    if (detectors.computeIfAbsent(systemPrompt, prompt -> new PromptLeakDetector(List.of(prompt))).leaks(body)) {
       metrics.recordNotebookGuardrail(NotebookGuardrail.OUTPUT_PROMPT_LEAK);
       LOG.warn("Cuaderno: la respuesta repetía las instrucciones del sistema y se reemplazó.");
       return Optional.empty();

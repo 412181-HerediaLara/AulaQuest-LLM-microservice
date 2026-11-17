@@ -237,7 +237,7 @@ class OpenApiContractTest {
         .contains("source", "options", "limits");
   }
 
-  // El SDD 19 del cuaderno publica la 4.98.0 (F10 y F11: resúmenes y preguntas de práctica), la vigente.
+  // El SDD 19 del cuaderno publica la 4.98.0 (F10 y F11: resúmenes y preguntas de práctica).
   @Test
   @SuppressWarnings("unchecked")
   void notebookSummariesContractPublished498WithTheSummaryKindTheSaveRouteAndTheGeneratedFlag() throws IOException {
@@ -245,7 +245,6 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.98.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.98.0");
     assertThat((Map<String, Object>) paths.get(
         "/courses/{courseId}/agent/notebook/messages/{messageId}/save-as-note")).containsOnlyKeys("post");
@@ -257,6 +256,23 @@ class OpenApiContractTest {
     Map<String, Object> source =
         (Map<String, Object>) ((Map<String, Object>) schemas.get("NotebookSource")).get("properties");
     assertThat(source).containsKey("generated");
+  }
+
+  // La identidad del material en Cursos (content_id) publica la 4.99.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> source = (Map<String, Object>) schemas().get("NotebookSource");
+    Map<String, Object> contentId =
+        (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
+
+    assertThat(info.get("version")).isEqualTo("4.102.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
+    assertThat(contentId.get("type")).isEqualTo("string");
+    assertThat(contentId.get("nullable")).isEqualTo(true);
+    assertThat((List<String>) source.get("required")).doesNotContain("content_id");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).

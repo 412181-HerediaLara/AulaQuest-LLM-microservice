@@ -38,6 +38,11 @@ public interface NotebookNotePort {
    * @return la nota que se guardó desde ese resumen, si hay una */
   Optional<NotebookSource> findGenerated(UUID courseCohortId, UUID learnerId, UUID messageId);
 
+  /** Serializa hasta el fin de la transacción a quienes guardan el mismo
+   * resumen: el segundo espera y después encuentra la nota del primero.
+   * @param messageId resumen del agente */
+  void lockSummary(UUID messageId);
+
   /** Recuerda de qué resumen salió la nota, si no lo sabía ya.
    * @param sourceId nota
    * @param messageId resumen del agente */

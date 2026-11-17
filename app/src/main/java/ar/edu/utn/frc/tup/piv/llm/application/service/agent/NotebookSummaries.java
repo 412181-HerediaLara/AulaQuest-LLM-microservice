@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSummary;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /** Resúmenes en el chat del cuaderno (SDD 19, F10): tienen su propio largo,
  * llevan citas y el alumno los puede mejorar en el turno siguiente. Para eso
@@ -33,13 +35,19 @@ final class NotebookSummaries {
         : AgentReply.bodyBudget(kind, AgentMentionLimits.CHAT_ANSWER_MAX_CHARS, notebook);
   }
 
+  // Un resumen que cita material que el alumno ya no ve no se reutiliza, igual
+  // que el historial: no se lo vuelve a mostrar al modelo.
   /** @param recent últimos mensajes de la conversación, del más viejo al más nuevo
-   * @return el texto del resumen si la última respuesta del agente fue uno */
-  static Optional<String> previous(List<AgentChatPort.Message> recent) {
+   * @param visible documentos y fuentes propias que el alumno puede ver
+   * @return el texto del resumen si la última respuesta del agente fue uno y
+   *     solo cita material visible */
+  static Optional<String> previous(List<AgentChatPort.Message> recent, Set<UUID> visible) {
     for (int index = recent.size() - 1; index >= 0; index--) {
       AgentChatPort.Message message = recent.get(index);
       if (AgentChatPort.AGENT.equals(message.role())) {
-        return NotebookSummary.isSummary(message.kind()) ? Optional.of(message.content()) : Optional.empty();
+        boolean usable = NotebookSummary.isSummary(message.kind())
+            && message.citations().stream().allMatch(citation -> visible.contains(citation.documentId()));
+        return usable ? Optional.of(message.content()) : Optional.empty();
       }
     }
     return Optional.empty();

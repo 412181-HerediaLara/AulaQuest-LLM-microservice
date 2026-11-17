@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -90,6 +92,7 @@ class AgentChatNotebookGuardsTest {
     when(ragContext.contextFor(eq(COURSE), anyString(), eq(Set.of(DOC)))).thenReturn(
         new TutorRagContextPort.RagContext(List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk))));
     when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of());
+    when(runtime.completeTurn(any(), any(), any())).thenReturn(true);
     when(runtime.summaryMaxChars()).thenReturn(4000);
     when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
         .thenReturn(new NotebookRuntime.Retrieved(List.of(chunk), List.of()));
@@ -313,5 +316,80 @@ class AgentChatNotebookGuardsTest {
     var turn = service.ask(COURSE, ACTOR, QUESTION, null, UUID.randomUUID());
 
     assertThat(turn.reply().kind()).isEqualTo("material");
+  }
+
+  private static CodedException cancelled() {
+    return new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
+  }
+
+  private void assertCancelled(org.assertj.core.api.ThrowableAssert.ThrowingCallable ask) {
+    assertThatThrownBy(ask).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED));
+  }
+
+  @Test
+  void aQuestionCancelledBeforeTheClassifierNeitherCallsTheModelNorSpendsTheQuestion() {
+    doThrow(cancelled()).when(runtime).checkpoint(any(), any(), any());
+
+    assertCancelled(() -> askNotebook(QUESTION, null));
+
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(chats, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void aQuestionCancelledJustBeforeTheModelCallIsNotCalledAndTheQuestionComesBack() {
+    doNothing().doThrow(cancelled()).when(runtime).checkpoint(any(), any(), any());
+    modelSays("[MATERIAL] Una pila es LIFO.");
+
+    assertCancelled(() -> askNotebook(QUESTION, null));
+
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(chats, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void whenCancellingWinsTheRaceTheAnswerIsDiscardedNothingIsSavedAndTheQuestionComesBack() {
+    when(runtime.completeTurn(any(), any(), any())).thenReturn(false);
+    modelSays("[MATERIAL] Una pila es LIFO.");
+
+    assertCancelled(() -> askNotebook(QUESTION, null));
+
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    verify(chats, never()).save(any(), any(), any());
+    verify(chats, never()).save(any(), any(), any(), any());
+  }
+
+  @Test
+  void whenFinishingWinsTheRaceTheTurnIsSavedAndSpendsTheQuestion() {
+    modelSays("[MATERIAL] Una pila es LIFO.");
+
+    var turn = askNotebook(QUESTION, null);
+
+    assertThat(turn.reply().content()).isEqualTo("Una pila es LIFO.");
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+  }
+
+  @Test
+  void aQuestionCancelledBeforeItStartedIsNotProcessedWithTheSameKey() {
+    doThrow(cancelled()).when(runtime).beginTurn(any(), any(), any());
+
+    assertCancelled(() -> askNotebook(QUESTION, null));
+
+    verify(runtime, never()).retrieve(any(), any(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void onlyANotebookQuestionWithAnIdempotencyKeyCanBeCancelled() {
+    modelSays("[MATERIAL] Una pila es LIFO.");
+
+    service.ask(COURSE, ACTOR, new AgentChatService.Ask(QUESTION, null, List.of(), true, null), null);
+    service.ask(COURSE, ACTOR, "¿Qué es una cola?", null, UUID.randomUUID());
+
+    verify(runtime, never()).beginTurn(any(), any(), any());
+    verify(runtime, never()).checkpoint(any(), any(), any());
   }
 }

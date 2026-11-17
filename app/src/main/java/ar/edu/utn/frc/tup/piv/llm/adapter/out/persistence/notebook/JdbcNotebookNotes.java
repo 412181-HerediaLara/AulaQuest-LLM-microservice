@@ -60,6 +60,12 @@ public class JdbcNotebookNotes implements NotebookNotePort {
 
   /** {@inheritDoc} */
   @Override
+  public void lockSummary(UUID messageId) {
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))", messageId.toString());
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public void markGenerated(UUID sourceId, UUID messageId) {
     jdbc.update("update llm.notebook_sources set generated_from_message_id = ?"
         + " where id = ? and generated_from_message_id is null", messageId, sourceId);

@@ -145,6 +145,14 @@ public class JdbcAgentChat implements AgentChatPort {
         courseCohortId, learnerId, messageId).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public int deleteMessages(UUID courseCohortId, UUID learnerId, UUID conversationId) {
+    return jdbc.update("delete from llm.agent_chat_messages where organization_id = ? and course_cohort_id = ?"
+        + " and learner_id = ? and conversation_id is not distinct from ?", organizations.organizationFilter(),
+        courseCohortId, learnerId, conversationId);
+  }
+
   private Message message(ResultSet rs) throws SQLException {
     return new Message(rs.getObject("id", UUID.class), rs.getString("role"), rs.getString("content"),
         new MessageDetails(rs.getString("reply_kind"), citations(rs.getString("citations"))),

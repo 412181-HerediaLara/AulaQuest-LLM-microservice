@@ -56,6 +56,13 @@ public interface AgentChatPort {
    * @return la respuesta del agente con ese id, si es del alumno en ese curso */
   Optional<Message> agentMessage(UUID courseCohortId, UUID learnerId, UUID messageId);
 
+  /** Borra los mensajes de una conversación del alumno.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno dueño
+   * @param conversationId conversación, o {@code null} para la de por defecto
+   * @return cuántos mensajes se borraron */
+  int deleteMessages(UUID courseCohortId, UUID learnerId, UUID conversationId);
+
   /** @param documentId documento citado
    * @param documentName nombre del documento
    * @param pageNumber página

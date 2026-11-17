@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -98,6 +99,19 @@ class NotebookSummaryServiceTest {
   }
 
   @Test
+  void theSummaryIsLockedBeforeLookingForItsNoteSoTwoSavesAtOnceDoNotRace() {
+    agentSaid("summary");
+    when(noteService.create(eq(COURSE), eq(ACTOR), any())).thenReturn(note(true));
+
+    service.saveAsNote(COURSE, ACTOR, MESSAGE, null);
+
+    var order = inOrder(notes);
+    order.verify(notes).lockSummary(MESSAGE);
+    order.verify(notes).findGenerated(COURSE, STUDENT, MESSAGE);
+    order.verify(notes).markGenerated(any(), eq(MESSAGE));
+  }
+
+  @Test
   void anAnswerThatIsNotASummaryOrIsNotOfTheStudentDoesNotExist() {
     agentSaid("material");
 
@@ -107,5 +121,6 @@ class NotebookSummaryServiceTest {
     assertThatThrownBy(() -> service.saveAsNote(COURSE, ACTOR, UUID.randomUUID(), null))
         .isInstanceOf(CodedException.class);
     verify(noteService, never()).create(any(), any(), any());
+    verify(notes, never()).lockSummary(any());
   }
 }
