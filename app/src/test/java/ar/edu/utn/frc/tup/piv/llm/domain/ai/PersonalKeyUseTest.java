@@ -11,6 +11,8 @@ class PersonalKeyUseTest {
   void onlyTheSupportedFunctionsAdmitAPersonalKey() {
     assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.GENERATOR)).contains(PersonalKeyUse.GENERATOR);
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.TUTOR)).contains(PersonalKeyUse.TUTOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.ASSISTANT, ModelFunction.CODE_AGENT)).contains(PersonalKeyUse.CODE_AGENT);
+    assertThat(PersonalKeyUse.CODE_AGENT.visibleToStudents()).isTrue();
     assertThat(PersonalKeyUse.of(AiCallDomain.AUTHORING, ModelFunction.AUTHORING)).contains(PersonalKeyUse.AUTHORING);
     assertThat(PersonalKeyUse.of(AiCallDomain.PRACTICAL_GRADER, ModelFunction.PRACTICAL_GRADER))
         .contains(PersonalKeyUse.PRACTICAL_GRADER);

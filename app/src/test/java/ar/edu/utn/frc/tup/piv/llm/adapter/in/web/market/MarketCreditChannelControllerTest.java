@@ -60,7 +60,7 @@ class MarketCreditChannelControllerTest {
   @BeforeEach
   void setUp() {
     service = mock(MarketCreditChannelService.class);
-    mvc = mvc(new MarketChannelAuthorization("tpi-market, other", PURCHASE, POOL));
+    mvc = mvc(new MarketChannelAuthorization("tpi-market, other", PURCHASE, POOL, ""));
     authenticate("tpi-market", PURCHASE, POOL);
   }
 
@@ -94,7 +94,7 @@ class MarketCreditChannelControllerTest {
     mvc.perform(service(post(route)).content(body)).andExpect(status().isNotFound());
     verifyNoInteractions(service);
     var enabled = MockMvcBuilders.standaloneSetup(new MarketCreditChannelController(
-        new MarketChannelAuthorization("tpi-market", PURCHASE, POOL), service, true))
+        new MarketChannelAuthorization("tpi-market", PURCHASE, POOL, ""), service, true))
         .setControllerAdvice(new MarketCreditChannelAdvice()).build();
     when(service.closeUndelivered(any(), eq(null), eq(order.toString()), eq(hold.toString()), eq("blocked")))
         .thenReturn(new MarketCapacityPort.Disposition(proof, UUID.randomUUID(), "CLOSED_UNDELIVERED",
@@ -114,7 +114,7 @@ class MarketCreditChannelControllerTest {
     var channel = mock(MarketChannelPort.class);
     var capacity = mock(MarketCapacityPort.class);
     service = new MarketCreditChannelService(capacity, channel);
-    mvc = mvc(new MarketChannelAuthorization("tpi-market", PURCHASE, POOL));
+    mvc = mvc(new MarketChannelAuthorization("tpi-market", PURCHASE, POOL, ""));
     when(channel.managed(any())).thenReturn(true);
     when(channel.directPool(any(), eq("1234"))).thenReturn(Optional.of(pool));
     when(channel.packageCredits(any(), eq(pool))).thenReturn(Optional.of(5000L));
@@ -216,7 +216,7 @@ class MarketCreditChannelControllerTest {
     mvc.perform(base(put(url)).content(body).header("X-Principal-Type", "service")
         .header("X-Organization-Id", organization.toString()).header("X-Request-Id", "r"))
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
-    var unconfigured = mvc(new MarketChannelAuthorization("", "", ""));
+    var unconfigured = mvc(new MarketChannelAuthorization("", "", "", ""));
     unconfigured.perform(service(put(url)).content(body)).andExpect(status().isForbidden());
     verifyNoInteractions(service);
   }

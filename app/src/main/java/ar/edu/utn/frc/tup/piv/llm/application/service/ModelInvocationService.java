@@ -418,7 +418,7 @@ public class ModelInvocationService {
     }
     return invokeInternal(function, ConversationInvocations.systemText(conversation),
         conversation.lastUserText(), timeout,
-        new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
+        new InvocationExtras(null, outputCapOverride, null, function != ModelFunction.CODE_AGENT, conversation), actor);
   }
 
   // Un paso del asistente con la key de un alumno y el modelo que fijó el
@@ -505,6 +505,9 @@ public class ModelInvocationService {
       CallerIdentity actor, boolean student) {
     ModelFunction function = request.function();
     functionGate.require(function, student ? FunctionGate.Source.STUDENT : FunctionGate.Source.SYSTEM);
+    if (function == ModelFunction.CODE_AGENT) {
+      policyRouting.requireNotOff(personalQuery(function, PersonalKeyUse.CODE_AGENT));
+    }
     var deployment = deployments.byId(fixed.deploymentId()).orElseThrow(
         () -> configurationFailure(function, student ? "El modelo que fijó el curso ya no existe"
             : "El modelo que fijó el turno ya no existe"));
@@ -696,7 +699,7 @@ public class ModelInvocationService {
   // Llamadas que pasan por acá y admiten key personal: clasificador, generador
   // de prácticos, evaluador (mismo modelo calibrado; la calibración y el shadow
   // corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
-  // AGENT o, si hereda la del tutor, con TUTOR (D7). El tutor tiene su cadena.
+  // AGENT (TUTOR queda por las llamadas viejas, D7). El tutor tiene su cadena.
   private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
     if (AiCallScope.current().domain() == AiCallDomain.AGENT
         && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
@@ -761,25 +764,16 @@ public class ModelInvocationService {
       var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
-      // La key personal es solo del Tutor; el agente de código usa la del sistema.
-      if (function != ModelFunction.TUTOR) {
-        var query = FunctionAvailabilityResolver.chainQuery(function, null, () -> chain);
-        var decision = policyRouting.decideIfActive(query);
-        if (decision == null) {
-          decision = availability.organization(query);
-        }
-        decision.requireServable().orThrow(FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada",
-            message -> configurationFailure(function, message));
-        policyRouting.requireFallback(decision);
-        return policyRouting.organization(decision,
-            () -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout),
-            policyRouting::costOf);
-      }
-      var query = FunctionAvailabilityResolver.tutorQuery(() -> chain);
+      var query = FunctionAvailabilityResolver.chainQuery(function,
+          function == ModelFunction.TUTOR ? PersonalKeyUse.TUTOR : PersonalKeyUse.CODE_AGENT, () -> chain);
       // La cadena apagada corta antes que la key personal.
       var decision = systemKeyOnly ? availability.organization(query) : availability.decide(query);
-      decision.requireServable().orThrow("La función tutor está deshabilitada",
-          message -> configurationFailure(ModelFunction.TUTOR, message));
+      if (function == ModelFunction.CODE_AGENT
+          && decision.reason() == FunctionAvailabilityResolver.Reason.REQUIRES_TEACHER_KEY) {
+        throw FunctionGateCheck.teacherKeyOnly(function);
+      }
+      decision.requireServable().orThrow(FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada",
+          message -> configurationFailure(function, message));
       if (systemKeyOnly) {
         return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
       }

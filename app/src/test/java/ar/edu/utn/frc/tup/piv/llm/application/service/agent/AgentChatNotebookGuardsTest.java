@@ -68,6 +68,7 @@ class AgentChatNotebookGuardsTest {
   private final RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
   private final AgentChatPort chats = mock(AgentChatPort.class);
   private final NotebookRuntime runtime = mock(NotebookRuntime.class);
+  private final AgentChatPolicy policy = mock(AgentChatPolicy.class);
   private final QuotaRegistry quota = new QuotaRegistry();
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private AgentChatService service;
@@ -97,7 +98,7 @@ class AgentChatNotebookGuardsTest {
     var budget = new MultidomainBudgetGate(new MultidomainBudgetSettings(Set.of()),
         mock(IndividualBudgetInvocation.class));
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(registry), CLOCK, null), 1000L,
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(registry), CLOCK, policy), 1000L,
         provider);
   }
 
@@ -111,7 +112,7 @@ class AgentChatNotebookGuardsTest {
   }
 
   private void modelSays(String reply) {
-    when(models.invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(reply, "tok", "model-v1"));
   }
 
@@ -133,7 +134,7 @@ class AgentChatNotebookGuardsTest {
 
     assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     assertThat(count("input", "suspicious")).isEqualTo(1);
-    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(chats, never()).save(any(), any(), any());
   }
 
@@ -158,7 +159,7 @@ class AgentChatNotebookGuardsTest {
     assertThat(turn.reply().kind()).isEqualTo("material");
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), eq(ACTOR));
     assertThat(system.getValue()).startsWith(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
         .contains("preguntas guía")
         .doesNotContain("fútbol");
@@ -174,7 +175,7 @@ class AgentChatNotebookGuardsTest {
     askNotebook(QUESTION, null);
 
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), eq(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT),
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), eq(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT),
         user.capture(), any(), eq(ACTOR));
     assertThat(user.getValue()).startsWith("<unidades_del_alumno>").doesNotContain("preferencias_del_alumno");
   }
@@ -230,7 +231,7 @@ class AgentChatNotebookGuardsTest {
     assertThat(turn.reply().citations()).isEmpty();
     assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     assertThat(count("intent", "manipulation")).isEqualTo(1);
-    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -290,7 +291,7 @@ class AgentChatNotebookGuardsTest {
 
     verify(runtime).retrieve(eq(COURSE), eq(ACTOR), eq("Microservicios\nHacelo más corto"), any(), any());
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), anyString(), user.capture(), any(), eq(ACTOR));
     assertThat(user.getValue()).startsWith("<resumen_anterior>\n" + previous.strip() + "\n</resumen_anterior>");
   }
 

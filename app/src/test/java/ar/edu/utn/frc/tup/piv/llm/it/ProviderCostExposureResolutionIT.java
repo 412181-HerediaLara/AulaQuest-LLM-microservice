@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -503,6 +504,125 @@ class ProviderCostExposureResolutionIT {
       SecurityContextHolder.clearContext();
     }
     assertEquals("EXPOSED", state(moderator.operation().id()));
+  }
+
+  // ---------------------------------------------------------------- lectura administrativa
+
+  @Test
+  void listingGivesWhatTheResolutionNeedsAndExplainsWhyItIsNotResolvableYet() {
+    var admission = first.begin(costRequest(MODERATOR_MAX));
+    var moderator = costAttempt(ModelFunction.MODERATOR, 1);
+    first.authorize(admission.claim(), moderator, MODERATOR_MAX);
+    first.record(moderator.attempt().id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    UUID operation = moderator.operation().id();
+    // Lease vigente y luego request abierta: los mismos IN_FLIGHT que rechazaría la resolución.
+    assertEquals(ExposureResolutionPort.Blocker.IN_FLIGHT, onlyExposure().blocker());
+    expire(operation);
+    assertEquals(ExposureResolutionPort.Blocker.IN_FLIGHT, onlyExposure().blocker());
+    first.finish(admission.claim());
+    var ready = onlyExposure();
+    assertTrue(ready.resolvable());
+    assertEquals(operation, ready.operationId());
+    assertEquals(1, ready.generation());
+    assertEquals(student, ready.origin().studentId());
+    assertEquals(jdbc.queryForObject("select function_key from llm.gateway_economic_operations where id = ?",
+        String.class, operation), ready.origin().functionKey());
+    assertEquals("request", ready.origin().requestId());
+    assertEquals(0, ready.retention().heldUsd().compareTo(MODERATOR_MAX));
+    assertEquals(1, ready.retention().attempts());
+    // La generación listada es la que acepta la resolución; resuelta, deja de figurar.
+    var resolution = first.resolveExposure(new ExposureResolutionPort.Command(organization, course, ready.operationId(),
+        ready.generation(), new ExposureResolutionPort.Decision("Timeout", "TICKET-G03-2", UUID.randomUUID()), actor()));
+    assertEquals(0, resolution.releasedUsd().compareTo(ready.retention().heldUsd()));
+    assertEquals(0, exposures(organization, course, 10).total());
+  }
+
+  @Test
+  void listingMarksAuthorizedAttemptsInFlightAndReportedUsageAsUsageKnown() {
+    var admission = first.begin(costRequest(MODERATOR_MAX));
+    var authorized = costAttempt(ModelFunction.MODERATOR, 1);
+    first.authorize(admission.claim(), authorized, MODERATOR_MAX);
+    first.finish(admission.claim());
+    expire(authorized.operation().id());
+    assertEquals("AUTHORIZED", attemptState(authorized.attempt().id()));
+    assertEquals(ExposureResolutionPort.Blocker.IN_FLIGHT, exposure(authorized.operation().id()).blocker());
+    // Un conteo reportado con retención vigente: corresponde liquidar, no asumir la pérdida.
+    var counted = moderatorTimeout();
+    jdbc.update("update llm.ai_call_log set input_tokens = 10, usage_quality = 'REPORTED' where id = ?", counted.attempt());
+    assertEquals(ExposureResolutionPort.Blocker.USAGE_KNOWN, exposure(counted.operation()).blocker());
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE,
+        () -> first.resolveExposure(command(counted.operation(), UUID.randomUUID(), "x")));
+  }
+
+  @Test
+  void listingIsIsolatedByOrganizationAndCohortAndPagesOldestFirst() {
+    var older = moderatorTimeout();
+    var newer = moderatorTimeout();
+    var page = exposures(organization, course, 1);
+    assertEquals(2, page.total());
+    assertEquals(1, page.items().size());
+    assertEquals(older.operation(), page.items().getFirst().operationId());
+    assertEquals(newer.operation(), exposures(organization, course, 10).items().getLast().operationId());
+    // Otra organización u otra cohorte no ven nada ni aprenden que existe.
+    assertEquals(0, exposures(UUID.randomUUID(), course, 10).total());
+    assertTrue(exposures(UUID.randomUUID(), course, 10).items().isEmpty());
+    assertEquals(0, exposures(organization, UUID.randomUUID(), 10).total());
+    // Una operación ya resuelta deja de figurar; las demás siguen.
+    first.resolveExposure(command(older.operation(), UUID.randomUUID(), "Timeout"));
+    assertEquals(1, exposures(organization, course, 10).total());
+  }
+
+  @Test
+  void httpListingRequiresAHumanAdministratorOfTheOwningOrganization() throws Exception {
+    var timedOut = moderatorTimeout();
+    var mvc = mvc();
+    releaseThreadOrganization();
+    String path = "/api/llm/courses/" + course + "/ai-budget/exposures";
+    asAdmin();
+    try {
+      mvc.perform(admin(get(path), organization))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.course_cohort_id").value(course.toString()))
+          .andExpect(jsonPath("$.unit").value("CREDITS"))
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].operation_id").value(timedOut.operation().toString()))
+          .andExpect(jsonPath("$.items[0].expected_generation").value(1))
+          .andExpect(jsonPath("$.items[0].student_id").value(student.toString()))
+          .andExpect(jsonPath("$.items[0].held_usd").value("0.40000000"))
+          .andExpect(jsonPath("$.items[0].held_credits").value("40000.000"))
+          .andExpect(jsonPath("$.items[0].attempts").value(1))
+          .andExpect(jsonPath("$.items[0].request_id").value("request"))
+          .andExpect(jsonPath("$.items[0].resolvable").value(true))
+          .andExpect(jsonPath("$.items[0].blocked_by").doesNotExist());
+      // ADMIN de otra organización: lista vacía, sin revelar la operación.
+      mvc.perform(admin(get(path), UUID.randomUUID())).andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+      // Sin organización afirmada por el Gateway: 404, igual que la resolución.
+      mvc.perform(get(path)).andExpect(status().isNotFound());
+      mvc.perform(admin(get(path), organization).param("limit", "0")).andExpect(status().isUnprocessableEntity());
+      mvc.perform(admin(get(path), organization).param("limit", "201")).andExpect(status().isUnprocessableEntity());
+      mvc.perform(admin(get("/api/llm/courses/not-a-uuid/ai-budget/exposures"), organization))
+          .andExpect(status().isUnprocessableEntity());
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+    // Sin principal humano no se lista.
+    mvc.perform(admin(get(path), organization)).andExpect(status().isUnauthorized());
+  }
+
+  private ExposureResolutionPort.Exposure onlyExposure() {
+    var page = exposures(organization, course, 10);
+    assertEquals(1, page.total());
+    return page.items().getFirst();
+  }
+
+  private ExposureResolutionPort.Exposure exposure(UUID operation) {
+    return exposures(organization, course, 10).items().stream().filter(item -> item.operationId().equals(operation))
+        .findFirst().orElseThrow();
+  }
+
+  private ExposureResolutionPort.Exposures exposures(UUID organizationId, UUID cohort, int limit) {
+    return first.pendingExposures(new ExposureResolutionPort.Query(organizationId, cohort, limit));
   }
 
   private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder admin(

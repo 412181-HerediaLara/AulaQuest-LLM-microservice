@@ -67,7 +67,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void approvedMarketServiceUsesEachScopeOnlyOnItsOwnRoutes() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL));
+    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL, ""));
     for (var route : routes()) {
       mvc.perform(service(route.request(), route.scope())).andExpect(status().isOk());
     }
@@ -75,7 +75,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void purchaseAndPoolScopesNeverAuthorizeEachOther() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL));
+    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL, ""));
     for (var route : routes()) {
       denied(mvc, service(route.request(), other(route.scope())));
     }
@@ -84,7 +84,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void emptyConfigurationDeniesEveryRouteEvenWithBothScopes() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization("", "", ""));
+    var mvc = mvc(new MarketChannelAuthorization("", "", "", ""));
     for (var route : routes()) {
       denied(mvc, service(route.request(), PURCHASE + "," + POOL));
     }
@@ -93,7 +93,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void everyIdentityOtherThanTheConfiguredServiceIsDeniedOnEveryRoute() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL));
+    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL, ""));
     for (var route : routes()) {
       denied(mvc, user(route.request()));
       denied(mvc, serviceAs(OTHER_SERVICE, route.request(), PURCHASE + "," + POOL));
@@ -105,7 +105,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void bodyOrganizationMustMatchTheSignedOrganization() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL));
+    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL, ""));
     UUID foreign = UUID.randomUUID();
     List<MockHttpServletRequestBuilder> commands = List.of(
         post(BASE + "/pools/link").content(linkBody(foreign)),
@@ -121,7 +121,7 @@ class MarketChannelConfigurationTest {
 
   @Test
   void missingSignedOrganizationIsDeniedWithoutReachingTheService() throws Exception {
-    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL));
+    var mvc = mvc(new MarketChannelAuthorization(SERVICE, PURCHASE, POOL, ""));
     for (var route : routes()) {
       denied(mvc, base(route.request()).header(IdentityHeaders.PRINCIPAL_TYPE, "service")
           .header(IdentityHeaders.SERVICE_ID, SERVICE).header(IdentityHeaders.SERVICE_SCOPES, route.scope())

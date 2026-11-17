@@ -11,10 +11,10 @@
 - **Rama:** `feature/cuaderno-profesor-y-estudio` → PR contra `develop`.
 - **Estado:** **F8 (seguridad, con la capa 4 del tutor), F9 (perfil del profesor), F10 (resúmenes con el alfiler) y
   F11 (preguntas de práctica en el chat) implementadas en backend** en esta rama; ver las notas de implementación
-  de §10. Las migraciones V275 y V276 y los contratos 4.90.0 y 4.91.0 fueron **aprobados por la dueña del servicio
+  de §10. Las migraciones V279 y V280 y los contratos 4.97.0 y 4.98.0 fueron **aprobados por la dueña del servicio
   el 2026-11-17**. F12 vive en el frontend.
-- **Base:** OpenAPI 4.89.0 (F8 y F9 lo llevan a 4.90.0; F10 y F11, a 4.91.0), última migración en `develop`: V274
-  (F9 suma V275 y F10, V276).
+- **Base:** OpenAPI 4.96.0 (F8 y F9 lo llevan a 4.97.0; F10 y F11, a 4.98.0), última migración en `develop`: V278
+  (F9 suma V279 y F10, V280; se numeraron después de las de `develop` el 2026-11-17).
 
 ## 2. Qué pide cada idea, en una línea
 
@@ -233,11 +233,11 @@ cuaderno:  Casi, estás cerca: según tu apunte, Angular es un framework, no una
 
 ## 7. Contrato
 
-**Publicado (OpenAPI 4.90.0, F8 y F9):** `GET`/`PUT`/`DELETE /agent/notebook/profile` y
+**Publicado (OpenAPI 4.97.0, F8 y F9):** `GET`/`PUT`/`DELETE /agent/notebook/profile` y
 `/agent/notebook/conversations/{conversationId}/profile`, con los esquemas `NotebookTutorProfileInput` y
 `NotebookTutorProfile`.
 
-**Publicado (OpenAPI 4.91.0, F10):**
+**Publicado (OpenAPI 4.98.0, F10):**
 
 | Cambio | Detalle |
 |---|---|
@@ -251,9 +251,9 @@ F11 no cambia el contrato.
 
 | Cambio | Para | Estado |
 |---|---|---|
-| Tabla `llm.notebook_tutor_profiles` (V275) | F9 | **Hecha** |
-| Sumar `'summary'` al `CHECK` de `agent_chat_messages.reply_kind` (cambia la restricción, no toca filas) — V276 | F10 | **Hecha** |
-| Columna `notebook_sources.generated_from_message_id UUID NULL`, FK a `agent_chat_messages` con `ON DELETE SET NULL` y único si no es nulo — V276 | F10: guardar dos veces devuelve la misma nota y la marca «Resumen generado» | **Hecha** |
+| Tabla `llm.notebook_tutor_profiles` (V279) | F9 | **Hecha** |
+| Sumar `'summary'` al `CHECK` de `agent_chat_messages.reply_kind` (cambia la restricción, no toca filas) — V280 | F10 | **Hecha** |
+| Columna `notebook_sources.generated_from_message_id UUID NULL`, FK a `agent_chat_messages` con `ON DELETE SET NULL` y único si no es nulo — V280 | F10: guardar dos veces devuelve la misma nota y la marca «Resumen generado» | **Hecha** |
 
 Ya no hacen falta `'quiz'` ni la columna `payload`: las preguntas de práctica son mensajes comunes (§5.4).
 
@@ -278,8 +278,8 @@ Ya no hacen falta `'quiz'` ni la columna `payload`: las preguntas de práctica s
 | Fase | Contenido | Migración | Depende de |
 |---|---|---|---|
 | **F8 — Seguridad** · BE implementado | I2 capas 1, 4 (clasificador del tutor), 6, 6b, F y métricas. Sin cambios de esquema del contrato | No | — |
-| **F9 — Perfil del profesor** · BE implementado | I1 completo + capa P | V275 (tabla de perfiles) | F8 (capa 6 y 6b protegen la personalización) |
-| **F10 — Resúmenes** · BE implementado | Etiqueta `[RESUMEN]`, `reply_kind = 'summary'`, mejorar con feedback, guardar con 📌 | V276 (`CHECK` + `generated_from_message_id`) | F8 |
+| **F9 — Perfil del profesor** · BE implementado | I1 completo + capa P | V279 (tabla de perfiles) | F8 (capa 6 y 6b protegen la personalización) |
+| **F10 — Resúmenes** · BE implementado | Etiqueta `[RESUMEN]`, `reply_kind = 'summary'`, mejorar con feedback, guardar con 📌 | V280 (`CHECK` + `generated_from_message_id`) | F8 |
 | **F11 — Preguntas de práctica** · BE implementado | Preguntas y corrección en el chat, resuelto en el prompt | No | — |
 | **F12 — FE y cierre** | Modal de perfil, alfiler 📌 en los resúmenes, marca «Resumen generado», registro, gate | — | Contrato de F9 y F10 |
 
@@ -323,12 +323,12 @@ antes de abrir la personalización. Se puede partir en dos PRs (F8 sola, y F9–
 - Limitación heredada del detector de delimitadores: una pregunta con una línea que empieza con `system:`,
   `alumno:` o `tutor:` se rechaza (ver `07-proteccion-contra-inyeccion.md`).
 
-**F9 — Perfil del profesor (V275, OpenAPI 4.90.0)**
+**F9 — Perfil del profesor (V279, OpenAPI 4.97.0)**
 
 - `domain/notebook/TutorProfile` (record con sus cuatro catálogos anidados); `TutorProfilePort` y
   `JdbcNotebookTutorProfiles`; `TutorProfileService`; `NotebookProfileController`; `TutorPersonality` (frases del
   catálogo y bloque de preferencias).
-- V275: `llm.notebook_tutor_profiles` con `organization_id`, un índice único parcial para el predeterminado
+- V279: `llm.notebook_tutor_profiles` con `organization_id`, un índice único parcial para el predeterminado
   (`conversation_id IS NULL`) y otro por conversación; guardar es un `INSERT ... ON CONFLICT DO UPDATE`.
 - El chat resuelve el perfil por `NotebookRuntime.tutorProfile` en cada turno; un reintento con la misma
   `Idempotency-Key` devuelve el turno guardado, sin releer el perfil.
@@ -341,7 +341,7 @@ antes de abrir la personalización. Se puede partir en dos PRs (F8 sola, y F9–
 - Pendiente de F9: la pantalla (F12) y probar con un modelo real que cada opción cambia el estilo como se espera;
   las pruebas comprueban la estructura del prompt, no la obediencia del modelo.
 
-**F10 — Resúmenes con el alfiler (V276, OpenAPI 4.91.0)**
+**F10 — Resúmenes con el alfiler (V280, OpenAPI 4.98.0)**
 
 - El agente marca un resumen con la etiqueta `[RESUMEN]` (`AgentReply.Kind.SUMMARY`): se guarda con
   `reply_kind = 'summary'`, lleva citas y tiene su propio largo (`llm.agent.notebook.summary-max-chars`, 4.000; al
@@ -380,7 +380,7 @@ antes de abrir la personalización. Se puede partir en dos PRs (F8 sola, y F9–
 | # | Pregunta | Recomendación |
 |---|---|---|
 | Q1 | ~~¿Perfil por alumno y curso, o también por conversación?~~ | **Cerrada:** por conversación, con predeterminado (D2) |
-| Q2 | ~~¿Se aprueban la migración y el contrato de F10 (§7 y §8)?~~ | **Cerrada:** aprobados el 2026-11-17 (V276, OpenAPI 4.91.0) |
+| Q2 | ~~¿Se aprueban la migración y el contrato de F10 (§7 y §8)?~~ | **Cerrada:** aprobados el 2026-11-17 (V280, OpenAPI 4.98.0) |
 | Q3 | ~~¿Texto libre en la personalización o solo catálogo?~~ | **Cerrada:** ambos, con 300 caracteres y capa P (D3) |
 | Q4 | ~~¿Se suma el clasificador de intención (capa 4) al cuaderno?~~ | **Cerrada:** sí, el del tutor socrático; la capa 6 queda como está (decidido 2026-11-17) |
 | Q5 | ¿Se persiste la marca `instruction_suspect` de fragmentos propios? | No: solo métrica; el alumno es el único afectado |

@@ -48,7 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /** Tabla de verdad de la fase 2 del plan de modos por función (ADR-032), algoritmo 1-9 de "Resolución única":
- * modo × respaldo (con y sin tope) × estado de la key × tope por alumno × dependencia del moderador × herencia del
+ * modo × respaldo (con y sin tope) × estado de la key × tope por alumno × dependencia del moderador × política propia del
  * agente × uso de key contra función × vigencia del cambio pendiente × override del curso. El oráculo es independiente
  * del resolver. Los casos sin fila de política tienen que dar lo mismo que las tablas de la fase 1b. */
 class FunctionPolicyTruthTableTest {
@@ -65,7 +65,7 @@ class FunctionPolicyTruthTableTest {
     TUTOR(ModelFunction.TUTOR, ModelFunction.TUTOR, PersonalKeyUse.TUTOR, AiCallDomain.TUTOR, true, true, false, true),
     AGENT_INHERITING_TUTOR(ModelFunction.TUTOR, ModelFunction.TUTOR, PersonalKeyUse.AGENT, AiCallDomain.AGENT, false,
         true, false, true),
-    AGENT(ModelFunction.AGENT, ModelFunction.TUTOR, PersonalKeyUse.AGENT, AiCallDomain.AGENT, false, true, false,
+    AGENT(ModelFunction.AGENT, ModelFunction.AGENT, PersonalKeyUse.AGENT, AiCallDomain.AGENT, false, true, false,
         true),
     MODERATOR(ModelFunction.MODERATOR, ModelFunction.MODERATOR, PersonalKeyUse.MODERATOR, AiCallDomain.TUTOR, false,
         false, false, true),

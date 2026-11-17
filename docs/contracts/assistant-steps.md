@@ -319,3 +319,5 @@ solo cuando el proveedor lo informa.
 - Registro (`assistant_turn`, `assistant_step`, `assistant_tool_call`): hashes y tamaños, sin contenido. Ver ADR-033.
 - Economía: dominio `assistant` en `ai_call_log`; presupuesto individual por el mismo camino del tutor
   (operación lógica `assistant.step`).
+
+El agente de código (`code_agent`) admite la key personal del docente activada para el curso, con la misma política de disponibilidad y respaldo que el Tutor. La política de keys de alumnos determina si la key del alumno precede a la fuente configurada de la función.

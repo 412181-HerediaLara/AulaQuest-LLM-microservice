@@ -38,7 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-// Va siempre con la key del sistema, gasta la cuota diaria propia del chat y,
+// Gasta la cuota diaria propia del chat y,
 // si el curso cobra créditos, se cobra al alumno como el resto de la
 // asistencia.
 /** Chat 1 a 1 del agente del curso con cada alumno: cada pregunta busca solo
@@ -57,11 +57,6 @@ public class AgentChatService {
   private static final int NEARBY_MAX = 3;
   /** Llamadas al modelo que puede hacer un turno: responder y condensar. */
   private static final int MODEL_CALLS_PER_TURN = 3;
-  /** Etapas del chat: buscar y responder. */
-  private static final List<ModelFunction> CHAT_STAGES = List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR);
-  /** Etapas del cuaderno: además, clasificar la intención (capa 4). */
-  private static final List<ModelFunction> NOTEBOOK_STAGES =
-      List.of(ModelFunction.EMBEDDING, ModelFunction.MODERATOR, ModelFunction.TUTOR);
   /** Respuesta cuando el modelo no devolvió texto. */
   static final String EMPTY_REPLY =
       "No pude armar una respuesta ahora. ¿Me lo preguntás de otra forma?";
@@ -84,8 +79,6 @@ public class AgentChatService {
   private final Clock clock;
   /** Detecta intentos de manipulación antes de gastar cuota. */
   private final AgentChatInputGuard inputGuard;
-  /** Función del agente: la propia si está configurada, si no la del tutor. */
-  private final AgentModelSelection modelSelection;
   /** Búsqueda combinada y fuentes propias del cuaderno, si está desplegado. */
   private final ObjectProvider<NotebookRuntime> notebookProvider;
   /** Guardarraíl de salida del cuaderno. */
@@ -98,9 +91,9 @@ public class AgentChatService {
    * @param guardrail validación de la pregunta antes del RAG, o {@code null}
    * @param metrics métricas de las citas
    * @param clock reloj de los mensajes
-   * @param selection model selection */
+   * @param policy policy admission */
   public record Limits(QuotaRegistry quota, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
-      AgentMentionMetrics metrics, Clock clock, AgentModelSelection selection) { }
+      AgentMentionMetrics metrics, Clock clock, AgentChatPolicy policy) { }
 
   @Autowired
   AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
@@ -114,7 +107,6 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-    this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.TUTOR;
     this.notebookProvider = notebookParam;
     this.replyGuard = new NotebookReplyGuard(limitsParam.metrics());
     this.intentGate = new NotebookIntentGate(limitsParam.metrics());
@@ -227,10 +219,11 @@ public class AgentChatService {
 
     final Set<UUID> finalOwnSources = chosenOwnSources;
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
+    boolean personal = AiCallScope.with(attribution, () -> limits.policy().personalFirst(courseCohortId));
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
-            notebook ? NOTEBOOK_STAGES : CHAT_STAGES),
+            stages(personal, notebook)),
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text,
             new Chosen(selection, finalOwnSources, notebook, ask.conversationId()))));
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
@@ -317,7 +310,7 @@ public class AgentChatService {
             TutorPersonality.preferences(profile) + retrieved.previousSummary()));
     String systemPrompt = notebook ? AgentPromptBuilder.notebookSystemPrompt(profile)
         : AgentPromptBuilder.CHAT_SYSTEM_PROMPT;
-    AgentConversation.Model model = (system, user) -> generate(courseCohortId, student, system, user);
+    AgentConversation.Model model = (system, user) -> generate(student, system, user);
     AgentReply.Parsed parsed = AgentReply.parse(model.generate(systemPrompt, userPrompt), supported,
         !material.isEmpty());
     if (parsed.text().isBlank()) {
@@ -361,14 +354,27 @@ public class AgentChatService {
     return notebookProvider == null ? null : notebookProvider.getIfAvailable();
   }
 
+  // Con key propia el modelo del agente no se presupuesta; el cuaderno suma
+  // la etapa del clasificador de intención (capa 4).
+  private static List<ModelFunction> stages(boolean personal, boolean notebook) {
+    List<ModelFunction> stages = new java.util.ArrayList<>(List.of(ModelFunction.EMBEDDING));
+    if (notebook) {
+      stages.add(ModelFunction.MODERATOR);
+    }
+    if (!personal) {
+      stages.add(ModelFunction.AGENT);
+    }
+    return List.copyOf(stages);
+  }
+
   private Set<UUID> readyOwnSources(UUID courseCohortId, CallerIdentity student) {
     NotebookRuntime runtime = notebookRuntime();
     return runtime == null ? Set.of() : runtime.readySourceIds(courseCohortId, student);
   }
 
-  private String generate(UUID courseCohortId, CallerIdentity student, String system, String user) {
-    var result = models.invokeWithSystemKey(
-        modelSelection.functionFor(courseCohortId), system, user, modelTimeout, student);
+  private String generate(CallerIdentity student, String system, String user) {
+    var result = models.invokeWithActor(
+        ModelFunction.AGENT, system, user, modelTimeout, student);
     return result != null && result.text() != null ? result.text() : "";
   }
 

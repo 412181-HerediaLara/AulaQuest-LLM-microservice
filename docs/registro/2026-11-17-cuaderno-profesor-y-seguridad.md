@@ -1,6 +1,6 @@
 # Cuaderno del alumno: capas de seguridad y perfil del profesor
 
-Fecha: 2026-11-17. Aditivo. Migraciones V275 (perfiles del profesor) y V276 (resúmenes). OpenAPI 4.90.0 y 4.91.0.
+Fecha: 2026-11-17. Aditivo. Migraciones V279 (perfiles del profesor) y V280 (resúmenes). OpenAPI 4.97.0 y 4.98.0.
 Diseño por fases en [`19-sdd-cuaderno-profesor-y-estudio.md`](../03-capacidades-de-ia/rag-e-ingesta/19-sdd-cuaderno-profesor-y-estudio.md)
 (F8 a F11).
 

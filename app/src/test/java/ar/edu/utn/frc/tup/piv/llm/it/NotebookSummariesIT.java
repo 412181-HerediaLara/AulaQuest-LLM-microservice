@@ -47,7 +47,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** Resúmenes del cuaderno (V276) con Postgres real: un resumen del agente se
+/** Resúmenes del cuaderno (V280) con Postgres real: un resumen del agente se
  * guarda como nota con el alfiler, una sola vez, solo por su dueño y solo si
  * es un resumen; la nota queda marcada como generada y sobrevive al mensaje. */
 @DisplayName("Resúmenes del cuaderno del alumno")

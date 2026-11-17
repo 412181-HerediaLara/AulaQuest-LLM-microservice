@@ -114,7 +114,68 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.82.0");
   }
 
-  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7).
+  // El merge de develop con modos por función publicó la 4.82.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void functionModesMergeContractPublished482WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.82.0 (merge de develop en modos por función)");
+  }
+
+  // El modo de la cohorte en la posición del alumno publicó la 4.90.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void studentCreditModeContractPublished490WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.90.0");
+  }
+
+  // Los motivos de rechazo de las solicitudes de aporte publicaron la 4.91.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void fundingRejectionCodesContractPublished491WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.91.0");
+  }
+
+  // La lectura ADMIN de la economía V2 sin membresía docente publicó la 4.92.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void adminCreditEconomyReadContractPublished492WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.92.0");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void exposureListingContractPublished493WithWhatTheResolutionNeeds() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.93.0");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> get = (Map<String, Object>) ((Map<String, Object>)
+        paths.get("/courses/{course_cohort_id}/ai-budget/exposures")).get("get");
+    assertThat(get.get("operationId")).isEqualTo("listAiBudgetExposures");
+    Map<String, Object> schema = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+        ((Map<String, Object>) ((Map<String, Object>) get.get("responses")).get("200")).get("content"))
+        .get("application/json")).get("schema");
+    Map<String, Object> item = (Map<String, Object>) ((Map<String, Object>)
+        ((Map<String, Object>) schema.get("properties")).get("items")).get("items");
+    assertThat((java.util.List<String>) item.get("required"))
+        .contains("operation_id", "expected_generation", "held_credits", "resolvable", "blocked_by");
+  }
+
+  // Tras la 4.84.0 de develop, el cuaderno publicó la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7);
+  // créditos, la 4.90.0 a la 4.94.0; la 4.95.0 separa al agente del tutor y la 4.96.0 suma la key del docente al agente de código.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -127,7 +188,9 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.86.0")
         .contains("## Cambios de la 4.87.0")
         .contains("## Cambios de la 4.88.0")
-        .contains("## Cambios de la 4.89.0");
+        .contains("## Cambios de la 4.89.0")
+        .contains("## Cambios de la 4.95.0 (CAMBIA)")
+        .contains("## Cambios de la 4.96.0 (aditivo)");
     assertThat(paths).containsKeys(
         "/courses/{courseId}/agent/notebook/sources/notes",
         "/courses/{courseId}/agent/notebook/sources/notes/{sourceId}",
@@ -143,15 +206,15 @@ class OpenApiContractTest {
         "/courses/{courseId}/agent/notebook/messages");
   }
 
-  // El SDD 19 del cuaderno publica la 4.90.0 (F8 y F9: seguridad y perfil del profesor).
+  // El SDD 19 del cuaderno publica la 4.97.0 (F8 y F9: seguridad y perfil del profesor).
   @Test
   @SuppressWarnings("unchecked")
-  void notebookTutorProfileContractPublished490WithItsChangeEntryRoutesAndCatalog() throws IOException {
+  void notebookTutorProfileContractPublished497WithItsChangeEntryRoutesAndCatalog() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.90.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.97.0");
     for (String path : List.of("/courses/{courseId}/agent/notebook/profile",
         "/courses/{courseId}/agent/notebook/conversations/{conversationId}/profile")) {
       assertThat((Map<String, Object>) paths.get(path)).containsOnlyKeys("get", "put", "delete");
@@ -174,16 +237,16 @@ class OpenApiContractTest {
         .contains("source", "options", "limits");
   }
 
-  // El SDD 19 del cuaderno publica la 4.91.0 (F10 y F11: resúmenes y preguntas de práctica), la vigente.
+  // El SDD 19 del cuaderno publica la 4.98.0 (F10 y F11: resúmenes y preguntas de práctica), la vigente.
   @Test
   @SuppressWarnings("unchecked")
-  void notebookSummariesContractPublished491WithTheSummaryKindTheSaveRouteAndTheGeneratedFlag() throws IOException {
+  void notebookSummariesContractPublished498WithTheSummaryKindTheSaveRouteAndTheGeneratedFlag() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.91.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.91.0");
+    assertThat(info.get("version")).isEqualTo("4.98.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.98.0");
     assertThat((Map<String, Object>) paths.get(
         "/courses/{courseId}/agent/notebook/messages/{messageId}/save-as-note")).containsOnlyKeys("post");
     Map<String, Object> schemas = schemas();
@@ -212,6 +275,19 @@ class OpenApiContractTest {
         .get("StudentAssistantKey")).get("properties")).get("provider");
     assertThat(provider).doesNotContainKey("enum");
     assertThat(provider.get("pattern")).isEqualTo("^[a-z0-9-]{1,32}$");
+  }
+
+  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.94.0 (la vigente es la 4.96.0).
+  @Test
+  @SuppressWarnings("unchecked")
+  void marketPoolReplenishmentContractPublished494WithTheTeacherRoutes() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.94.0")
+        .contains("insufficient_cohort_capacity", "capacity_pool_version_conflict");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    assertThat(paths).containsKeys("/v2/credits/courses/{course}/market/pools/{capacity_pool_id}",
+        "/v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments");
   }
 
   @Test

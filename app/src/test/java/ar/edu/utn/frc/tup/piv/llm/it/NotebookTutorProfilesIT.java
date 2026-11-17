@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Perfiles del profesor del cuaderno (V275) con Postgres real: el predeterminado y el de cada
+/** Perfiles del profesor del cuaderno (V279) con Postgres real: el predeterminado y el de cada
  * conversación se guardan por separado, ninguno se ve entre alumnos ni entre cursos, y se van con
  * su conversación y con la cohorte al archivarse. */
 @DisplayName("Perfil del profesor del cuaderno")

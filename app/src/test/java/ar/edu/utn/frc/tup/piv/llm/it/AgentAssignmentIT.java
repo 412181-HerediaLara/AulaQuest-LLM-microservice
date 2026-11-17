@@ -36,15 +36,15 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutAnAgentRowTheAgentInheritsTheTutorModel() throws Exception {
+  void withoutAnAgentRowTheAgentHasNoModelAndNeverShowsTheTutorOne() throws Exception {
     seedFakeFunctionAssignment("tutor", "fake-tutor-v1");
     configs.delete(ModelFunction.AGENT);
 
     var assignment = call(get("/api/llm/model-assignments/agent"), 200);
 
-    assertThat(assignment.get("model_deployment_id").asText())
-        .isEqualTo(configs.find(ModelFunction.TUTOR).orElseThrow().modelDeploymentId().toString());
-    assertThat(assignment.get("inherited_from").asText()).isEqualTo("TUTOR");
+    assertThat(configs.find(ModelFunction.TUTOR)).as("el tutor sí tiene modelo").isPresent();
+    assertThat(assignment.get("model_deployment_id").isNull()).as("sin modelo: el agente queda apagado").isTrue();
+    assertThat(assignment.get("inherited_from").isNull()).isTrue();
     assertThat(configs.find(ModelFunction.AGENT)).isEmpty();
   }
 
@@ -65,14 +65,14 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
     seedFakeFunctionAssignment("tutor", "fake-tutor-v1");
     var back = call(delete("/api/llm/model-assignments/agent"), 200);
 
-    assertThat(back.get("model_deployment_id").asText())
-        .isEqualTo(configs.find(ModelFunction.TUTOR).orElseThrow().modelDeploymentId().toString());
-    assertThat(back.get("inherited_from").asText()).isEqualTo("TUTOR");
+    assertThat(back.get("model_deployment_id").isNull()).as("borrar no vuelve al modelo del tutor").isTrue();
+    assertThat(back.get("inherited_from").isNull()).isTrue();
     assertThat(configs.find(ModelFunction.AGENT)).isEmpty();
+    assertThat(configs.find(ModelFunction.TUTOR)).as("el tutor no se toca").isPresent();
   }
 
   @Test
-  void aCourseChoosesItsAgentModelAndCanReturnToInheritance() throws Exception {
+  void aCourseChoosesItsAgentModelAndCanReturnToTheGlobalOne() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course;
     String key = call(post(base + "/provider-credentials").content(
@@ -99,7 +99,7 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aCourseInheritsItsOwnTutorWhenThereIsNoAgentConfiguration() throws Exception {
+  void aCourseWithItsOwnTutorAndNoAgentConfigurationShowsTheAgentWithoutModel() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course;
     String key = call(post(base + "/provider-credentials").content(
@@ -121,8 +121,9 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
     }
 
     assertThat(agent).isNotNull();
-    assertThat(agent.get("source").asText()).isEqualTo("COURSE");
-    assertThat(agent.get("principal_model_deployment_id").asText()).isEqualTo(tutorModel);
-    assertThat(agent.get("inherited_from").asText()).isEqualTo("TUTOR");
+    assertThat(agent.get("source").asText()).isEqualTo("GLOBAL");
+    assertThat(agent.hasNonNull("principal_model_deployment_id"))
+        .as("el modelo del tutor del curso (" + tutorModel + ") ya no es el del agente").isFalse();
+    assertThat(agent.hasNonNull("inherited_from")).isFalse();
   }
 }

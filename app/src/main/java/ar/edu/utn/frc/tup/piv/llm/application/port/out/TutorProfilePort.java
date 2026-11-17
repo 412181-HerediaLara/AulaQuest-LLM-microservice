@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Perfiles del profesor del cuaderno (V275). Cada alumno tiene, por curso,
+/** Perfiles del profesor del cuaderno (V279). Cada alumno tiene, por curso,
  * un perfil predeterminado ({@code conversationId} nulo) y, si quiere, uno
  * por conversación. */
 public interface TutorProfilePort {

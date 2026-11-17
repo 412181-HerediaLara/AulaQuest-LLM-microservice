@@ -14,7 +14,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Perfiles del profesor del cuaderno en PostgreSQL (V275). Toda consulta
+/** Perfiles del profesor del cuaderno en PostgreSQL (V279). Toda consulta
  * filtra por organización, curso y alumno; la fila con {@code conversation_id}
  * nulo es el predeterminado del alumno en el curso. */
 @Repository
