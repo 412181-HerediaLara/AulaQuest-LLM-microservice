@@ -231,7 +231,11 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** Falla interna sin salida utilizable. */
     INTERNAL_ERROR,
     /** Venció la retención de política sin que la función volviera a servir. */
-    AI_UNAVAILABLE_MANUAL;
+    AI_UNAVAILABLE_MANUAL,
+    /** Ninguna key puede corregir ahora (la del docente falló y no hay respaldo, o la política corta). */
+    AI_UNAVAILABLE,
+    /** Se agotó el presupuesto del corrector al ejecutar; no se espera. */
+    BUDGET_EXHAUSTED;
 
     /** @return detalle sin secretos, prompts ni contenido de alumnos */
     public String detail() {
@@ -243,6 +247,8 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
         case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
         case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
         case AI_UNAVAILABLE_MANUAL -> "La IA no estuvo disponible en el plazo de espera; requiere revisión manual.";
+        case AI_UNAVAILABLE -> "Ninguna key pudo corregir ahora.";
+        case BUDGET_EXHAUSTED -> "Se agotó el presupuesto del corrector de prácticos.";
       };
     }
   }

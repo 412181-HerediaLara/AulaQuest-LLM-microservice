@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCost;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
@@ -206,6 +207,12 @@ public class ExecuteInference {
       return failed(dispatched, e.summary() == null ? null : "El proveedor rechazó el pedido: " + e.summary());
     } catch (InferenceOutcomeUnknownException e) {
       return dispatched.outcomeUnknown();
+    } catch (FunctionUnavailableException e) {
+      // Nothing was sent: no key can grade now. It must not stay DISPATCHED,
+      // which would end as OUTCOME_UNKNOWN.
+      budget.release(dispatched.key());
+      return dispatched.failed(new Detail(null, FailureReason.AI_UNAVAILABLE, null, List.of(), null,
+          e.getMessage()), InferenceCost.NONE);
     }
   }
 

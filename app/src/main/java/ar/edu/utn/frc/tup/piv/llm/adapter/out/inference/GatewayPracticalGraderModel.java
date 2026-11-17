@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -131,9 +132,15 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
         limits.outputTokens(maxOutputTokens));
   }
 
-  /** {@inheritDoc} */
+  /** Every call of one inference (teacher key and organization fallback) carries
+   * the same provider session id, which hosts like OpenCode Go require.
+   * {@inheritDoc} */
   @Override
   public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
+    return ProviderSessionScope.withInference(key.inferenceId(), () -> invokeInSession(key, payload));
+  }
+
+  private Reply invokeInSession(InferenceKey key, InferenceOperation.Payload payload) {
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
     // prácticos del curso, se prueba primero; ante una falla que no generó
