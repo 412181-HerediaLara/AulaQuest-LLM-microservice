@@ -78,17 +78,26 @@ final class HarnessCheckpoint {
   record ReferenceRecord(
       String key, int index, long calls, long tokens, List<Map<String, Integer>> cases, String at) { }
 
-  /** Contenido del archivo: corridas medidas y corridas de referencia. */
-  private record Stored(List<RunRecord> runs, List<ReferenceRecord> references) { }
+  /**
+   * Contenido del archivo: corridas medidas, corridas de referencia y, con {@code golden=generated},
+   * los sets generados y su medición.
+   */
+  private record Stored(List<RunRecord> runs, List<ReferenceRecord> references,
+      List<HarnessGenerated.Generated> generated, List<HarnessGenerated.Measured> measured) { }
 
   private final Path file;
   private final List<RunRecord> runs;
   private final List<ReferenceRecord> references;
+  private final List<HarnessGenerated.Generated> generated;
+  private final List<HarnessGenerated.Measured> measured;
 
-  private HarnessCheckpoint(Path file, List<RunRecord> runs, List<ReferenceRecord> references) {
+  private HarnessCheckpoint(Path file, List<RunRecord> runs, List<ReferenceRecord> references,
+      List<HarnessGenerated.Generated> generated, List<HarnessGenerated.Measured> measured) {
     this.file = file;
     this.runs = runs;
     this.references = references;
+    this.generated = generated;
+    this.measured = measured;
   }
 
   /**
@@ -100,18 +109,22 @@ final class HarnessCheckpoint {
    */
   static HarnessCheckpoint load(Path file) throws IOException {
     if (!Files.exists(file)) {
-      return new HarnessCheckpoint(file, new ArrayList<>(), new ArrayList<>());
+      return new HarnessCheckpoint(file, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+          new ArrayList<>());
     }
     JsonNode root = JSON.readTree(file.toFile());
     if (root.isArray()) {
       // Formato anterior: solo la lista de corridas.
       RunRecord[] legacy = JSON.treeToValue(root, RunRecord[].class);
-      return new HarnessCheckpoint(file, new ArrayList<>(List.of(legacy)), new ArrayList<>());
+      return new HarnessCheckpoint(file, new ArrayList<>(List.of(legacy)), new ArrayList<>(),
+          new ArrayList<>(), new ArrayList<>());
     }
     Stored stored = JSON.treeToValue(root, Stored.class);
     return new HarnessCheckpoint(file,
         new ArrayList<>(stored.runs() == null ? List.of() : stored.runs()),
-        new ArrayList<>(stored.references() == null ? List.of() : stored.references()));
+        new ArrayList<>(stored.references() == null ? List.of() : stored.references()),
+        new ArrayList<>(stored.generated() == null ? List.of() : stored.generated()),
+        new ArrayList<>(stored.measured() == null ? List.of() : stored.measured()));
   }
 
   /**
@@ -136,10 +149,61 @@ final class HarnessCheckpoint {
     save();
   }
 
+  /**
+   * Agrega un set generado y guarda el archivo: al reanudar no se vuelve a generar.
+   *
+   * @param record set generado, con sus casos y las llamadas de generación
+   * @throws IOException si no se puede escribir
+   */
+  void addGenerated(HarnessGenerated.Generated record) throws IOException {
+    generated.add(record);
+    save();
+  }
+
+  /**
+   * Agrega la medición de un set generado (medianas del evaluador y veredicto).
+   *
+   * @param record medición terminada
+   * @throws IOException si no se puede escribir
+   */
+  void addMeasured(HarnessGenerated.Measured record) throws IOException {
+    measured.add(record);
+    save();
+  }
+
+  /**
+   * @param key clave de generación
+   * @param index número de set generado, desde 1
+   * @return el set ya generado, si está en el checkpoint
+   */
+  java.util.Optional<HarnessGenerated.Generated> generatedFor(String key, int index) {
+    return generated.stream().filter(g -> g.key().equals(key) && g.index() == index
+        && !g.cases().isEmpty()).findFirst();
+  }
+
+  /**
+   * @param key clave de medición (con variante)
+   * @param index número de set generado
+   * @return true si ese set ya se midió bajo esa clave
+   */
+  boolean isMeasured(String key, int index) {
+    return measured.stream().anyMatch(m -> m.key().equals(key) && m.index() == index);
+  }
+
+  /** @return todos los sets generados */
+  List<HarnessGenerated.Generated> generated() {
+    return List.copyOf(generated);
+  }
+
+  /** @return todas las mediciones de sets generados */
+  List<HarnessGenerated.Measured> measured() {
+    return List.copyOf(measured);
+  }
+
   private void save() throws IOException {
     Files.createDirectories(file.getParent());
     Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-    JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), new Stored(runs, references));
+    JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), new Stored(runs, references, generated, measured));
     Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
   }
 
@@ -169,10 +233,16 @@ final class HarnessCheckpoint {
     return List.copyOf(runs);
   }
 
-  /** @return llamadas acumuladas en todo el checkpoint, medidas y de referencia */
+  /** @return llamadas acumuladas en todo el checkpoint: medidas, de referencia y de generación */
   long totalCalls() {
     return runs.stream().mapToLong(RunRecord::calls).sum()
-        + references.stream().mapToLong(ReferenceRecord::calls).sum();
+        + references.stream().mapToLong(ReferenceRecord::calls).sum()
+        + generationCalls();
+  }
+
+  /** @return llamadas de generación (propuesta asistida y ensayo), aparte de las de calibración */
+  long generationCalls() {
+    return generated.stream().mapToLong(HarnessGenerated.Generated::calls).sum();
   }
 
   /**

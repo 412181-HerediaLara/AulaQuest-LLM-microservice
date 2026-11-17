@@ -10,9 +10,10 @@ import java.util.List;
  * <p>Propiedades: {@code harness.model}, {@code harness.variant} ({@code all} o lista separada por
  * {@code ;} de {@code skills=si|no}; las anclas son obligatorias y no son una variante), {@code harness.runs} (corridas por variante hasta
  * completar en esta tanda), {@code harness.maxCalls}, {@code harness.provider} ({@code fake|real}),
- * {@code harness.golden} ({@code noise|teacher}), {@code harness.checkpoint}, {@code harness.sets} (lista de sets
+ * {@code harness.golden} ({@code noise|teacher|generated}), {@code harness.checkpoint}, {@code harness.sets} (lista de sets
  * separada por {@code ,}; por defecto los cuatro), {@code harness.referenceRuns} (K corridas de
- * referencia del set de ruido, 3 por defecto), {@code harness.reportDir} y {@code harness.seed}.
+ * referencia del set de ruido, 3 por defecto), {@code harness.generatedSets} (sets a generar con
+ * {@code golden=generated}, 6 por defecto), {@code harness.reportDir} y {@code harness.seed}.
  */
 record HarnessSettings(
     String model,
@@ -26,7 +27,8 @@ record HarnessSettings(
     int referenceRuns,
     Path reportDir,
     long seed,
-    FakeBehavior fake) {
+    FakeBehavior fake,
+    int generatedSets) {
 
   /** Proveedor usado por la tanda. */
   enum Provider { FAKE, REAL }
@@ -42,8 +44,11 @@ record HarnessSettings(
    */
   record FakeBehavior(int noise, int rateLimitPercent, int emptyPercent, int lengthPercent) { }
 
-  /** Tipo de golden set: ruido puro (falso negativo) o docente (acuerdo con el docente). */
-  enum GoldenKind { NOISE, TEACHER }
+  /**
+   * Tipo de golden set: ruido puro (falso negativo), docente (acuerdo con el docente) o generado
+   * (casos que arma la propuesta asistida por puntaje objetivo; la referencia es el objetivo).
+   */
+  enum GoldenKind { NOISE, TEACHER, GENERATED }
 
   /**
    * Variante de configuración: con skills la calibración corre con una skill adjunta al borrador;
@@ -62,6 +67,8 @@ record HarnessSettings(
     }
   }
 
+  /** Sets a generar por defecto con {@code golden=generated}. */
+  static final int DEFAULT_GENERATED_SETS = 6;
   private static final String DEFAULT_CHECKPOINT = "/home/rcoleman/wt/ws-j/.harness/checkpoint.json";
   /** Sets de golden disponibles (recursos {@code harness/set-<nombre>.json}). */
   static final List<String> ALL_SETS = List.of("course-recursion", "course-normalizacion",
@@ -101,7 +108,8 @@ record HarnessSettings(
             nonNegativeInt("harness.fake.noise", 3),
             nonNegativeInt("harness.fake.rateLimit", 5),
             nonNegativeInt("harness.fake.empty", 3),
-            nonNegativeInt("harness.fake.length", 3)));
+            nonNegativeInt("harness.fake.length", 3)),
+        positiveInt("harness.generatedSets", DEFAULT_GENERATED_SETS));
   }
 
   /**
@@ -175,7 +183,8 @@ record HarnessSettings(
     return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
       case "noise" -> GoldenKind.NOISE;
       case "teacher" -> GoldenKind.TEACHER;
-      default -> throw new IllegalStateException("harness.golden debe ser noise o teacher");
+      case "generated" -> GoldenKind.GENERATED;
+      default -> throw new IllegalStateException("harness.golden debe ser noise, teacher o generated");
     };
   }
 

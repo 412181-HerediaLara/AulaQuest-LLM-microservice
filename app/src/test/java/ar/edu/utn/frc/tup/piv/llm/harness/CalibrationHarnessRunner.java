@@ -9,16 +9,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessCheckpoint.ReferenceRecord;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessCheckpoint.RunRecord;
+import ar.edu.utn.frc.tup.piv.llm.harness.HarnessGenerated.Generated;
+import ar.edu.utn.frc.tup.piv.llm.harness.HarnessGenerated.Measured;
+import ar.edu.utn.frc.tup.piv.llm.harness.HarnessGenerated.SetOutcome;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.GoldenKind;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Provider;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Variant;
 import ar.edu.utn.frc.tup.piv.llm.it.AbstractIntegrationIT;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
@@ -78,6 +83,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   @Autowired ProviderCredentialRepository credentials;
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository calibrationRuns;
+  @Autowired AuthoringJobRunner authoringRunner;
 
   /** Permiso de calibración de Cursos: no está levantado en tests, así que se resuelve como ALLOWED. */
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
@@ -133,23 +139,27 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     Context ctx = new Context(settings, secrets, baseUrl, fake);
     String stop = null;
     try {
-      for (Variant variant : settings.variants()) {
-        if (settings.golden() == GoldenKind.NOISE) {
-          ensureReferences(ctx, checkpoint, variant);
-        }
-        String key = keyOf(settings, variant);
-        while (checkpoint.countFor(key) < settings.runs()) {
-          requireBudget(settings, checkpoint);
-          int index = checkpoint.countFor(key) + 1;
-          String setName = settings.sets().get((index - 1) % settings.sets().size());
-          RunRecord record = runOnce(ctx, checkpoint, variant, key, index, setName);
-          checkpoint.add(record);
-          LOG.info("Corrida {} de {} [{} · {}]: {} ({} llamadas, {} ms) {}", record.index(), settings.runs(),
-              variant.label(), setName, record.category(), record.calls(), record.durationMs(),
-              record.promptCheck());
-          if (checkpoint.trailingRateLimits() >= 2) {
-            throw new StopTanda("Corte por 429 sostenido: los reintentos se agotaron en 2 corridas seguidas. "
-                + "Checkpoint guardado; reanudá más tarde con el mismo comando.");
+      if (settings.golden() == GoldenKind.GENERATED) {
+        runGenerated(ctx, checkpoint);
+      } else {
+        for (Variant variant : settings.variants()) {
+          if (settings.golden() == GoldenKind.NOISE) {
+            ensureReferences(ctx, checkpoint, variant);
+          }
+          String key = keyOf(settings, variant);
+          while (checkpoint.countFor(key) < settings.runs()) {
+            requireBudget(settings, checkpoint);
+            int index = checkpoint.countFor(key) + 1;
+            String setName = settings.sets().get((index - 1) % settings.sets().size());
+            RunRecord record = runOnce(ctx, checkpoint, variant, key, index, setName);
+            checkpoint.add(record);
+            LOG.info("Corrida {} de {} [{} · {}]: {} ({} llamadas, {} ms) {}", record.index(), settings.runs(),
+                variant.label(), setName, record.category(), record.calls(), record.durationMs(),
+                record.promptCheck());
+            if (checkpoint.trailingRateLimits() >= 2) {
+              throw new StopTanda("Corte por 429 sostenido: los reintentos se agotaron en 2 corridas seguidas. "
+                  + "Checkpoint guardado; reanudá más tarde con el mismo comando.");
+            }
           }
         }
       }
@@ -163,6 +173,8 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     }
     if (stop != null) {
       LOG.warn(stop);
+    } else if (settings.golden() == GoldenKind.GENERATED && settings.provider() == Provider.FAKE) {
+      verifyFakeGenerated(settings, checkpoint);
     }
   }
 
@@ -281,25 +293,10 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       if (fake != null) {
         promptCheck = verifySkillsInPrompt(fake, mark, variant);
       }
-      String state = run.path("state").asText();
-      String code = run.hasNonNull("failure_code") ? run.get("failure_code").asText() : null;
-      String verdict = "mae=" + run.path("mae_final").asText("?")
-          + " max=" + run.path("max_individual_error").asText("?");
-      if ("PASSED".equals(state)) {
-        category = "PASSED";
-        extract = verdict;
-      } else if ("FAILED".equals(state) && VERDICT_CODE.equals(code)) {
-        category = "FAILED_VERDICT";
-        extract = truncate(run.path("failure_detail").asText(verdict));
-      } else if ("FAILED".equals(state)) {
-        category = "FAILED_TECHNICAL";
-        failureCode = code == null ? "SIN_CODIGO" : code;
-        extract = truncate(run.path("failure_detail").asText(failureCode));
-      } else {
-        category = "FAILED_TECHNICAL";
-        failureCode = "HARNESS_WAIT_TIMEOUT";
-        extract = "la corrida quedó en estado " + state + " tras el tiempo de espera";
-      }
+      Outcome outcome = outcomeOf(run);
+      category = outcome.category();
+      failureCode = outcome.failureCode();
+      extract = outcome.extract();
     } catch (Exception failure) {
       // Un error del propio arnés no es falla del sistema: se registra aparte y no entra en las tasas.
       category = "HARNESS_ERROR";
@@ -312,6 +309,199 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     String finishReason = fake != null ? fake.finishReasonsSince(mark) : stats.outcomes();
     return new RunRecord(key, index, category, failureCode, durationMs, stats.calls(), stats.tokens(),
         finishReason, extract, noise, Instant.now().toString(), setName, promptCheck);
+  }
+
+  /** Categoría de una corrida terminada, con su código de falla técnica y un extracto. */
+  private record Outcome(String category, String failureCode, String extract) { }
+
+  private static Outcome outcomeOf(JsonNode run) {
+    String state = run.path("state").asText();
+    String code = run.hasNonNull("failure_code") ? run.get("failure_code").asText() : null;
+    String verdict = "mae=" + run.path("mae_final").asText("?")
+        + " max=" + run.path("max_individual_error").asText("?");
+    if ("PASSED".equals(state)) {
+      return new Outcome("PASSED", null, verdict);
+    }
+    if ("FAILED".equals(state) && VERDICT_CODE.equals(code)) {
+      return new Outcome("FAILED_VERDICT", null, truncate(run.path("failure_detail").asText(verdict)));
+    }
+    if ("FAILED".equals(state)) {
+      String failure = code == null ? "SIN_CODIGO" : code;
+      return new Outcome("FAILED_TECHNICAL", failure, truncate(run.path("failure_detail").asText(failure)));
+    }
+    return new Outcome("FAILED_TECHNICAL", "HARNESS_WAIT_TIMEOUT",
+        "la corrida quedó en estado " + state + " tras el tiempo de espera");
+  }
+
+  // ---------- Casos generados (golden=generated) ----------
+
+  /** Propuestas pedidas como máximo por set hasta obtener una completa. */
+  private static final int MAX_PROPOSAL_ATTEMPTS = 3;
+
+  /**
+   * Para cada variante y cada set: genera los casos con la propuesta asistida (una sola vez, el
+   * checkpoint lo recuerda), los confirma tal cual con referencia = objetivo, calibra y guarda las
+   * medianas del evaluador. El set {@code i} usa la rúbrica del set {@code (i-1) mod N} de la lista.
+   */
+  private void runGenerated(Context ctx, HarnessCheckpoint checkpoint) throws Exception {
+    HarnessSettings settings = ctx.settings();
+    for (Variant variant : settings.variants()) {
+      String key = keyOf(settings, variant);
+      for (int index = 1; index <= settings.generatedSets(); index++) {
+        if (checkpoint.isMeasured(key, index)) {
+          continue;
+        }
+        requireBudget(settings, checkpoint);
+        String setName = settings.sets().get((index - 1) % settings.sets().size());
+        ObjectNode set = HarnessGoldenSets.load(setName);
+        Generated generated = ensureGenerated(ctx, checkpoint, index, setName, set);
+        requireBudget(settings, checkpoint);
+        RunRecord record = measureGenerated(ctx, checkpoint, variant, key, generated, set);
+        LOG.info("Set generado {} de {} [{} · {}]: {} ({} llamadas de calibración, {} ms) {}", index,
+            settings.generatedSets(), variant.label(), setName, record.category(), record.calls(),
+            record.durationMs(), record.promptCheck());
+        if (checkpoint.trailingRateLimits() >= 2) {
+          throw new StopTanda("Corte por 429 sostenido: los reintentos se agotaron en 2 corridas seguidas. "
+              + "Checkpoint guardado; reanudá más tarde con el mismo comando.");
+        }
+      }
+    }
+  }
+
+  private static String generationKey(HarnessSettings settings) {
+    return settings.provider() + "#" + settings.model();
+  }
+
+  /** Devuelve el set ya generado o lo pide a la propuesta asistida y lo guarda. */
+  private Generated ensureGenerated(Context ctx, HarnessCheckpoint checkpoint, int index, String setName,
+      ObjectNode set) throws Exception {
+    HarnessSettings settings = ctx.settings();
+    String key = generationKey(settings);
+    var stored = checkpoint.generatedFor(key, index);
+    if (stored.isPresent()) {
+      return stored.get();
+    }
+    Instant start = Instant.now();
+    List<HarnessGenerated.Case> cases = List.of();
+    String proposalId = "";
+    int attempts = 0;
+    while (cases.isEmpty() && attempts < MAX_PROPOSAL_ATTEMPTS) {
+      attempts++;
+      try {
+        prepareGenerator(ctx);
+        JsonNode proposal = propose(HarnessGenerated.proposalBody(set));
+        proposalId = proposal.path("id").asText();
+        if ("COMPLETED".equals(proposal.path("state").asText())
+            && proposal.path("items").size() == HarnessGenerated.CASES_PER_SET) {
+          cases = HarnessGenerated.casesOf(proposal, storedResult(proposalId));
+        } else {
+          LOG.warn("Propuesta {} [{}] terminó en {} con {} casos (intento {})", proposalId, setName,
+              proposal.path("state").asText(), proposal.path("items").size(), attempts);
+        }
+      } catch (Exception failure) {
+        LOG.error("La propuesta del set generado {} falló por excepción (intento {})", index, attempts, failure);
+      }
+    }
+    CallStats stats = callsSince(settings.model(), start);
+    Generated generated = new Generated(key, index, setName, proposalId, attempts, stats.calls(),
+        stats.tokens(), cases, Instant.now().toString());
+    checkpoint.addGenerated(generated);
+    LOG.info("Set generado {} [{}]: {} casos, {} llamadas de generación", index, setName, cases.size(),
+        stats.calls());
+    if (cases.isEmpty()) {
+      throw new StopTanda("No se pudo generar el set " + index + " (" + setName + ") en " + attempts
+          + " propuestas. Checkpoint guardado con las llamadas gastadas; revisá el generador y reanudá.");
+    }
+    return generated;
+  }
+
+  /** Evaluador y generador activos sobre el mismo despliegue, como los deja el docente al configurar. */
+  private void prepareGenerator(Context ctx) {
+    releaseEvaluatorLeftovers();
+    seedEvaluatorBudgetPolicy();
+    drainCalibrationQueue();
+    UUID deployment = activateEvaluator(ctx.settings().model(), ctx.baseUrl(), ctx.secrets(), ctx.fake() != null);
+    jdbc.update("update llm.model_deployments set state = 'ENABLED' where id = ?", deployment);
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+            + " updated_at) values (?, 'generator', ?, true, now()) on conflict (organization_id, function)"
+            + " do update set model_deployment_id = excluded.model_deployment_id, enabled = true, updated_at = now()",
+        TestOrganization.ID, deployment);
+  }
+
+  /** Pide la propuesta por la API del servicio y espera su resultado, procesando la cola de autoría. */
+  private JsonNode propose(ObjectNode requestBody) throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
+    JsonNode proposal = body(mvc.perform(asHumanTeacher(post(base), course)
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("X-Request-Id", "harness-gen-" + UUID.randomUUID())
+            .content(json.writeValueAsString(requestBody)))
+        .andExpect(status().isAccepted()));
+    String proposalId = proposal.path("id").asText();
+    long deadline = System.nanoTime() + RUN_TIMEOUT.toNanos();
+    while (!isAuthoringTerminal(proposal.path("state").asText()) && System.nanoTime() < deadline) {
+      boolean ran = authoringRunner.runNext();
+      proposal = body(mvc.perform(asHumanTeacher(get(base + "/" + proposalId), course))
+          .andExpect(status().isOk()));
+      if (!ran && !isAuthoringTerminal(proposal.path("state").asText())) {
+        Thread.sleep(1_000);
+      }
+    }
+    return proposal;
+  }
+
+  private static boolean isAuthoringTerminal(String state) {
+    return "COMPLETED".equals(state) || "FAILED".equals(state);
+  }
+
+  /** Resultado guardado del trabajo, que trae el ensayo del evaluador; la API no lo expone. */
+  private JsonNode storedResult(String proposalId) throws IOException {
+    List<String> rows = jdbc.query("select result::text from llm.evaluator_authoring_jobs where id = ?::uuid",
+        (rs, rowNum) -> rs.getString(1), proposalId);
+    return rows.isEmpty() || rows.get(0) == null ? null : json.readTree(rows.get(0));
+  }
+
+  /** Confirma los casos tal cual, calibra y guarda el set medido junto con las medianas del evaluador. */
+  private RunRecord measureGenerated(Context ctx, HarnessCheckpoint checkpoint, Variant variant, String key,
+      Generated generated, ObjectNode set) throws IOException {
+    HarnessSettings settings = ctx.settings();
+    HarnessFakeProvider fake = ctx.fake();
+    Instant start = Instant.now();
+    long startNanos = System.nanoTime();
+    int mark = fake == null ? 0 : fake.finishReasonMark();
+    String category;
+    String failureCode = null;
+    String extract;
+    String promptCheck = "";
+    List<Map<String, Integer>> medians = List.of();
+    try {
+      Launched launched = launch(ctx, HarnessGenerated.bundle(set, generated, variant.skills()));
+      JsonNode run = awaitTerminal(launched);
+      if (fake != null) {
+        promptCheck = verifySkillsInPrompt(fake, mark, variant);
+      }
+      Outcome outcome = outcomeOf(run);
+      category = outcome.category();
+      failureCode = outcome.failureCode();
+      extract = outcome.extract();
+      List<Map<String, Integer>> scores = caseScores(launched.runId());
+      medians = scores.size() == generated.cases().size() ? scores : List.of();
+    } catch (Exception failure) {
+      category = "HARNESS_ERROR";
+      failureCode = failure.getClass().getSimpleName();
+      extract = "excepción del arnés (" + failureCode + "): " + truncate(String.valueOf(failure.getMessage()));
+      LOG.error("Calibración del set generado {} falló por excepción", generated.index(), failure);
+    }
+    long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
+    CallStats stats = callsSince(settings.model(), start);
+    String finishReason = fake != null ? fake.finishReasonsSince(mark) : stats.outcomes();
+    RunRecord record = new RunRecord(key, generated.index(), category, failureCode, durationMs, stats.calls(),
+        stats.tokens(), finishReason, extract, false, Instant.now().toString(), generated.setName(), promptCheck);
+    checkpoint.add(record);
+    checkpoint.addMeasured(new Measured(key, generated.index(), generated.setName(), category, extract, medians,
+        Instant.now().toString()));
+    return record;
   }
 
   /**
@@ -409,12 +599,15 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   }
 
   private void seedEvaluatorBudgetPolicy() {
-    jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
-    jdbc.update(
-        "insert into llm.gateway_budget_policies "
-            + "(organization_id, policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
-            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'WS-J harness')",
-        UUID.randomUUID());
+    jdbc.update("delete from llm.gateway_budget_policies where function_key in ('EVALUATOR', 'GENERATOR')");
+    for (String function : List.of("EVALUATOR", "GENERATOR")) {
+      jdbc.update(
+          "insert into llm.gateway_budget_policies "
+              + "(organization_id, policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
+              + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, 'UTC_DAY', 100000, 100000000, 100000.0, "
+              + "'WS-J harness')",
+          UUID.randomUUID(), function);
+    }
   }
 
   /** El evaluador y el objetivo de calibración son únicos: libera los que dejaron corridas previas. */
@@ -427,7 +620,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
    * Registra y activa el despliegue del evaluador. Con el proveedor real la credencial lleva la key
    * cifrada y el header de sesión de OpenCode Go; el valor de la key nunca se imprime.
    */
-  private void activateEvaluator(String modelId, String baseUrl, String secrets, boolean fake) {
+  private UUID activateEvaluator(String modelId, String baseUrl, String secrets, boolean fake) {
     Map<String, String> configuration = new LinkedHashMap<>();
     configuration.put("baseUrl", baseUrl);
     if (!fake) {
@@ -454,6 +647,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
             + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:" + "0".repeat(64)
             + "\",\"observed_at\":\"2026-10-22T05:30:00Z\"}",
         deployment.id());
+    return deployment.id();
   }
 
   // ---------- Tanda, checkpoint y reporte ----------
@@ -502,7 +696,78 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       header.append("Tanda interrumpida. ").append(stop).append("\n\n");
     }
     String markdown = header + HarnessReportWriter.render(title, variants);
+    if (settings.golden() == GoldenKind.GENERATED) {
+      markdown += "\n" + generatedSection(settings, checkpoint, prefix);
+    }
     Files.writeString(settings.reportDir().resolve("harness-medicion-" + today + ".md"), markdown);
+  }
+
+  /** Una sección por variante con los sets generados y medidos bajo ella. */
+  private static String generatedSection(HarnessSettings settings, HarnessCheckpoint checkpoint, String prefix) {
+    String generationKey = generationKey(settings);
+    long generationCalls = checkpoint.generated().stream().filter(g -> g.key().equals(generationKey))
+        .mapToLong(Generated::calls).sum();
+    StringBuilder out = new StringBuilder();
+    for (Variant variant : settings.variants()) {
+      String key = keyOf(settings, variant);
+      List<SetOutcome> outcomes = outcomesOf(checkpoint, key, generationKey);
+      long calibrationCalls = checkpoint.runs().stream().filter(r -> r.key().equals(key))
+          .mapToLong(RunRecord::calls).sum();
+      out.append("### Variante ").append(variant.label()).append("\n\n")
+          .append(HarnessGeneratedReport.render(outcomes, generationCalls, calibrationCalls, settings.maxCalls()))
+          .append('\n');
+    }
+    return out.toString();
+  }
+
+  private static List<SetOutcome> outcomesOf(HarnessCheckpoint checkpoint, String key, String generationKey) {
+    List<SetOutcome> outcomes = new ArrayList<>();
+    for (Measured measured : checkpoint.measured()) {
+      if (!measured.key().equals(key)) {
+        continue;
+      }
+      List<HarnessGenerated.Case> cases = checkpoint.generatedFor(generationKey, measured.index())
+          .map(Generated::cases).orElse(List.of());
+      outcomes.add(new SetOutcome(measured.setName(), HarnessGenerated.weightsOf(HarnessGoldenSets.load(measured.setName())),
+          cases, measured.medians(), measured.category(), measured.verdict()));
+    }
+    return outcomes;
+  }
+
+  /**
+   * Con el proveedor falso las cifras tienen valor conocido: el evaluador falso puntúa el objetivo más
+   * {@link HarnessFakeProvider#GENERATED_BIAS} (con tope en 100) y ruido de ±{@code noise}. Si el modo
+   * contara mal, esta comprobación corta la corrida.
+   */
+  private static void verifyFakeGenerated(HarnessSettings settings, HarnessCheckpoint checkpoint) {
+    String generationKey = generationKey(settings);
+    for (Variant variant : settings.variants()) {
+      List<SetOutcome> complete = outcomesOf(checkpoint, keyOf(settings, variant), generationKey).stream()
+          .filter(SetOutcome::complete).toList();
+      if (complete.size() != settings.generatedSets()) {
+        throw new AssertionError("Con el proveedor falso todos los sets debían quedar medidos: "
+            + complete.size() + " de " + settings.generatedSets() + " [" + variant.label() + "]");
+      }
+      double expected = 0;
+      int points = 0;
+      for (SetOutcome outcome : complete) {
+        if (outcome.cases().size() != HarnessGenerated.CASES_PER_SET) {
+          throw new AssertionError("Cada set debía traer " + HarnessGenerated.CASES_PER_SET + " casos");
+        }
+        for (HarnessGenerated.Case generated : outcome.cases()) {
+          for (int target : generated.target().values()) {
+            expected += HarnessFakeProvider.biasedScore(target) - target;
+            points++;
+          }
+        }
+      }
+      HarnessGenerated.Summary summary = HarnessGenerated.summarize(complete);
+      double tolerance = settings.fake().noise() + 1.0;
+      if (summary.points() != points || Math.abs(summary.meanBias() - expected / points) > tolerance) {
+        throw new AssertionError("Sesgo medio " + summary.meanBias() + " lejos del esperado " + expected / points
+            + " (±" + tolerance + ") [" + variant.label() + "]");
+      }
+    }
   }
 
   private static HarnessReportWriter.VariantResult variantResult(String name, List<RunRecord> records) {

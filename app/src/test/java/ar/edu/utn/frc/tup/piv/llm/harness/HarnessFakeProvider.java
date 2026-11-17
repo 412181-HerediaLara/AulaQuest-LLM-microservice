@@ -32,6 +32,16 @@ final class HarnessFakeProvider implements AutoCloseable {
   /** Marca única dentro del Markdown de la skill del arnés: si está en el prompt, la skill llegó. */
   static final String SKILL_TOKEN = "HARNESS-SKILL-MARK-7F3A";
 
+  /** Primera línea de la plantilla de sistema de la propuesta asistida de casos (golden-case-v4). */
+  static final String GENERATOR_TASK = "TAREA: CASO_GOLDEN_SET_V4";
+
+  /**
+   * Sesgo fijo con el que el evaluador falso puntúa los casos que generó (nota pedida + sesgo, entre 0 y
+   * 100): permite comprobar las cifras del modo generated con un valor conocido.
+   */
+  static final int GENERATED_BIAS = 15;
+
+  private static final Pattern TARGET_PATTERN = Pattern.compile("OBJETIVO: (\\{.*?\\})");
   private static final Pattern PROFILE_HASH_PATTERN = Pattern.compile("profileHash.*?([a-f0-9]{64})");
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -42,6 +52,7 @@ final class HarnessFakeProvider implements AutoCloseable {
   private final List<Boolean> skillFlags = new ArrayList<>();
   private final Map<String, Map<String, Integer>> truths = new LinkedHashMap<>();
   private int requests;
+  private int generatedCases;
 
   HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior) throws IOException {
     this.random = new Random(seed);
@@ -120,7 +131,7 @@ final class HarnessFakeProvider implements AutoCloseable {
     if (roll < empty) {
       content = "";
     } else {
-      content = evaluatorEnvelope(request);
+      content = request.contains(GENERATOR_TASK) ? generatedCase(request) : evaluatorEnvelope(request);
       if (roll < empty + behavior.lengthPercent()) {
         finishReason = "length";
       }
@@ -130,6 +141,38 @@ final class HarnessFakeProvider implements AutoCloseable {
         {"choices":[{"message":{"content":%s},"finish_reason":"%s"}],"usage":{"prompt_tokens":120,"completion_tokens":60}}
         """.formatted(JSON.writeValueAsString(content), finishReason);
     respond(exchange, 200, body);
+  }
+
+  /** @return nota con la que el evaluador falso puntúa un caso generado para el objetivo dado */
+  static int biasedScore(int target) {
+    return Math.max(0, Math.min(100, target + GENERATED_BIAS));
+  }
+
+  /**
+   * Responde como el generador de la propuesta asistida: una conversación con una marca única y la
+   * evidencia de cada clave. Registra como verdad del caso el objetivo más {@link #GENERATED_BIAS}.
+   */
+  private String generatedCase(String request) throws IOException {
+    Matcher matcher = TARGET_PATTERN.matcher(request);
+    if (!matcher.find()) {
+      return "{}";
+    }
+    Map<String, Integer> truth = new LinkedHashMap<>();
+    ObjectNode reasons = JSON.createObjectNode();
+    JSON.readTree(matcher.group(1)).fields().forEachRemaining(entry -> {
+      truth.put(entry.getKey(), biasedScore(entry.getValue().asInt()));
+      reasons.put(entry.getKey(), "El alumno muestra el desempeño pedido en " + entry.getKey());
+    });
+    String mark = "GENCASE-" + (++generatedCases);
+    truths.put("(" + mark + ")", Map.copyOf(truth));
+    ObjectNode reply = JSON.createObjectNode();
+    var transcript = reply.putArray("transcript");
+    transcript.addObject().put("role", "STUDENT").put("content", "Hola, estoy con el desafío (" + mark + ").");
+    transcript.addObject().put("role", "TUTOR").put("content", "Contame qué probaste hasta ahora.");
+    transcript.addObject().put("role", "STUDENT").put("content", "Probé con un caso simple y no sé cómo seguir.");
+    transcript.addObject().put("role", "TUTOR").put("content", "Pensá en qué pasa con el caso más chico.");
+    reply.set("score_justifications", reasons);
+    return reply.toString();
   }
 
   private String evaluatorEnvelope(String request) throws IOException {

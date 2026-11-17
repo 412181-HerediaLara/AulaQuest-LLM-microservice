@@ -15,6 +15,8 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 | `harness/HarnessStatistics` | Cota superior, mínimo de corridas |
 | `harness/NoiseGoldenSetBuilder` | Set de ruido puro: referencia = mediana de corridas previas, `score_source = MODEL_ACCEPTED` |
 | `harness/HarnessReportWriter` | Reporte Markdown por variante (no escribe archivos) |
+| `harness/HarnessGenerated` | Modo generated: pedido de la propuesta, bundle con referencia TARGET y cuentas (sesgo, MAE, casos sobre 10) |
+| `harness/HarnessGeneratedReport` | Sección del reporte del modo generated |
 
 ## Golden sets
 
@@ -41,7 +43,7 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 ## Cómo correrlo
 
 - IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta.
-- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher`), `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
+- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher|generated`), `harness.generatedSets`, `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
 - Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/checkpoint.json` (ignorado por git). Nunca en `/tmp`. Reanudar es volver a lanzar con el mismo checkpoint: cada variante sigue desde su última corrida.
 - Un 429 sostenido (los reintentos agotados en 2 corridas seguidas) detiene la tanda, deja el checkpoint y escribe el motivo en el reporte.
 - Estado de una corrida: `PASSED`, `FAILED_VERDICT` (la run termina `FAILED` con `PAR14_NOT_MET`) o `FAILED_TECHNICAL` (`FAILED` con cualquier otro código). Un `FAILED_VERDICT` sobre set de ruido cuenta como falso negativo.
@@ -86,6 +88,40 @@ Configuración: `deepseek-v4.1-flash` por OpenCode Go, sets de ruido (`course-re
 
 - **Salvedad de tiempo:** el objetivo de 3 min por calibración se cumple cerca de la mediana (≈ 3,3 min), no en el p95 (≈ 5,4 min). Depende de la latencia del proveedor; el tope duro es `llm.calibration.time-budget-ms` (10 min).
 - **Alcance:** esto mide la estabilidad de la calibración (que no falle por azar), no la concordancia con el docente. Esa la valida cada calibración real con su golden set.
+
+## Modo «casos generados» (`harness.golden=generated`)
+
+Mide otra cosa que el ruido: si los casos que arma la propuesta asistida por puntaje objetivo (`GoldenSetProposalTask`) muestran la nota pedida cuando el evaluador los califica. Una medición offline, sin bases y con el prompt reproducido, dio que `deepseek-v4.1-flash` los puntúa de 19 a 22 puntos por encima del objetivo, con 7 u 8 de 10 casos sobre el error final de 10. Este modo lo confirma o lo refuta con el flujo real.
+
+**Qué hace, por set** (`harness.generatedSets`, 6 por defecto; el set `i` usa la rúbrica —dimensiones, pesos y anclas— del set `(i-1) mod N` de `harness.sets`, rotando los 4 existentes):
+
+1. Arma el pedido con la rúbrica del set y llama a `POST /api/llm/courses/{curso}/synthetic-golden-set-cases` (5 casos), el mismo camino que usa el front. El modelo generador es el despliegue real del arnés (`function_model_config` `generator` apuntado al mismo despliegue que evalúa). Procesa la cola de autoría y consulta `GET /{proposalId}` hasta `COMPLETED`; si falla reintenta la propuesta hasta 3 veces.
+2. Confirma los 5 casos **tal cual llegan**: `reference_scores` = vector objetivo y `score_source = TARGET` en todas las dimensiones, igual que si el docente los aceptara sin tocarlos (`POST /calibration-bundles`).
+3. Lanza la calibración real (5 repeticiones en paralelo, defaults del código) y espera el veredicto. Las notas del evaluador por caso son la mediana de las repeticiones (`model_scores`).
+4. Guarda el set generado (conversaciones, objetivo, justificaciones y el ensayo, que la API no expone y se lee del resultado guardado del trabajo) y la medición en el checkpoint (`generated` y `measured`). Reanudar con el mismo comando no vuelve a generar lo ya generado ni a medir lo ya medido. Si hay varias variantes, cada set se genera una vez y se calibra bajo cada una: conviene fijar `-Dharness.variant='skills=no'`, que es lo que usa el docente.
+
+**Conteo y tope.** Las llamadas de generación (propuesta y ensayo) se cuentan aparte de las de calibración y ambas cuentan en `harness.maxCalls` (`HarnessCheckpoint.totalCalls`). Una propuesta son unas 10 llamadas (5 del generador y 5 del ensayo) y una calibración 25.
+
+**Reporte** (sección «Casos generados» del mismo `harness-medicion-<fecha>.md`, `HarnessGeneratedReport`): por set, el veredicto; por caso y dimensión, el objetivo, la mediana del evaluador y el error con signo (evaluador − objetivo), más el ensayo y su desvío; el error final con signo por caso (nota final ponderada por los pesos de la rúbrica). Totales: sesgo medio con signo, MAE, casos sobre el error final de 10, error máximo por dimensión (`set/dimensión`) y el sesgo ensayo − objetivo si el ensayo vino.
+
+**Con el proveedor falso** (`harness.provider=fake`) el generador falso (`HarnessFakeProvider`) responde la propuesta con una marca única por caso y registra que el evaluador falso puntúa el objetivo + 15 (tope 100) ± `harness.fake.noise`. Al terminar, el arnés comprueba que todos los sets quedaron medidos, que cada uno trae 5 casos y que el sesgo medio del reporte coincide con el esperado; si no, falla. Es la prueba de que el modo genera, confirma, calibra y reporta con las cifras correctas, sin gastar cuota.
+
+Comando con el proveedor falso (2 sets):
+
+```
+cd /home/rcoleman/wt/ws-gen
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.golden=generated -Dharness.generatedSets=2 -Dharness.checkpoint=$PWD/.harness/checkpoint.json -Dharness.reportDir=$PWD/.harness -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Tanda real (6 sets, `OPENCODE_API_KEY` exportada en la shell; sin `harness.checkpoint` ni `harness.reportDir` los defaults apuntan a `ws-j`, así que se fijan):
+
+```
+cd /home/rcoleman/wt/ws-gen
+rm -rf app/target/classes/db/migration
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=generated -Dharness.generatedSets=6 -Dharness.maxCalls=2000 -Dharness.model=deepseek-v4.1-flash -Dharness.variant='skills=no' -Dharness.checkpoint=$PWD/.harness/checkpoint-generados.json -Dharness.reportDir=/home/rcoleman/Compartido-Mac/analisis-calibracion -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Costo estimado de la tanda real: 6 × (10 + 25) = unas 210 llamadas, más los reintentos.
 
 ## Presupuesto de llamadas
 
