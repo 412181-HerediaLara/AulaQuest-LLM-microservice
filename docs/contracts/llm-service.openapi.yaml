@@ -11,9 +11,10 @@ info:
     Additive. Migrations V283, V284 and V285.
 
     - **Models admitted for grading (V283).** `GET /admin/practical-grader-models` (`llm.catalog.read`) and `PUT /admin/practical-grader-models` (`llm.catalog.write`, ADMIN) read and replace the list of `{provider_key, model_id}` pairs the organization admits for practical grading. An empty list admits any chat model, as before. With a list, `PUT /courses/{courseId}/personal-keys/practical_grader` with a model outside it answers 422 `LLM_MODEL_NOT_ALLOWED_FOR_GRADING` (`params.reason = model_not_allowed_for_grading`); an activation that was left outside is not used (the organization grades instead) and `GET /courses/{courseId}/personal-keys` returns `allowed: false` for it (the field only appears on `practical_grader`).
+    - **Admitted models readable by the teacher.** `GET /courses/{courseId}/practical-grader-models` returns the same `{models: [{provider_key, model_id}]}` for the organization that owns the course, so the teacher drawer offers only admitted models. Same access as `GET /courses/{courseId}/personal-keys` (permission `llm.personal-key.read`, active teacher of the course, or ADMIN of the organization); a course of another organization answers as that route does. An empty list admits any chat model.
     - **Budgets that never leave an operation waiting (V284).** When the practical grader budget runs out at execution (course cap or daily cap), the operation closes as `FAILED` with `failure.reason = BUDGET_EXHAUSTED`; acceptance still answers 503 `budget_exhausted`. A teacher key route reserves nothing and is never stopped by these caps. `POST /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation` also cancels an `OUTCOME_UNKNOWN` operation and releases its reservation. The daily cap is configured with `llm.gateway.budget.limits.practical-grader` and the default cap per course is 50 USD. New `GET`, `PUT` and `DELETE /admin/courses/{courseId}/practical-grader-budget` (`llm.catalog.read` / `llm.budget-admin.write`, ADMIN of the organization of the course) read, override and drop the cap (`cap_usd`) and window (`window_days`) of one course.
     - **Failure reasons (V285).** `failure.reason` admits `AI_UNAVAILABLE` (no key can grade now) and `BUDGET_EXHAUSTED`.
-    - **Receipt credential (V285).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. Operations older than V277 carry no `credential`.
+    - **Receipt credential (V285).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. Operations older than V285 carry no `credential`.
 
     ## Cambios de la 4.96.0 (aditivo)
 
@@ -3140,6 +3141,14 @@ paths:
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
       responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/practical-grader-models:
+    get:
+      summary: Models the organization of the course admits for practical grading
+      description: 'Misma lectura que `GET /courses/{courseId}/personal-keys`: docente activo del curso (permiso `llm.personal-key.read`), o ADMIN de la organización; un curso de otra organización responde igual que esa ruta. Devuelve la misma lista que `GET /admin/practical-grader-models` para la organización dueña del curso: lista vacía admite cualquier modelo de chat. Permite ofrecer solo los modelos aptos al activar la key del corrector de prácticos.'
+      operationId: listCoursePracticalGraderModels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The list, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/practical-grader-models:
     get:
       summary: Models the organization admits for practical grading

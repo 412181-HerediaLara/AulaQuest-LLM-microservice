@@ -141,6 +141,7 @@ CoursePendingEvaluationCountController.count	llm.evaluation.read	ADMIN,DOCENTE,G
 CoursePracticalGraderBudgetController.get	llm.catalog.read	ADMIN
 CoursePracticalGraderBudgetController.put	llm.budget-admin.write	ADMIN
 CoursePracticalGraderBudgetController.reset	llm.budget-admin.write	ADMIN
+CoursePracticalGraderModelsController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseProviderCredentialController.correctFunds	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.create	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.list	llm.provider-credential.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

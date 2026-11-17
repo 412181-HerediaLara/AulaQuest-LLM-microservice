@@ -194,6 +194,7 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.97.0");
     assertThat(paths).containsKeys(
         "/admin/practical-grader-models", "/admin/courses/{courseId}/practical-grader-budget",
+        "/courses/{courseId}/practical-grader-models",
         "/courses/{courseId}/agent/notebook/sources/notes",
         "/courses/{courseId}/agent/notebook/sources/notes/{sourceId}",
         "/courses/{courseId}/agent/notebook/sources/files",

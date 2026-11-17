@@ -131,8 +131,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // borrar conversaciones), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
   // 423: 418 plus GET and PUT /admin/practical-grader-models and GET, PUT and DELETE of
   // /admin/courses/{courseId}/practical-grader-budget (practical grading admin).
+  // 424: 423 plus GET /courses/{courseId}/practical-grader-models (the teacher reads the admitted models).
   // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
-  private static final int INVENTARIO_ESPERADO = 423;
+  private static final int INVENTARIO_ESPERADO = 424;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
