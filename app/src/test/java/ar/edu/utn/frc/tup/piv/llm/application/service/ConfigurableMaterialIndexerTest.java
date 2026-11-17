@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalLanguage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIndexMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.config.RagIndexProperties;
@@ -34,6 +35,42 @@ class ConfigurableMaterialIndexerTest {
         lexicalIndex,
         new RagIndexProperties(mode.name().toLowerCase(Locale.ROOT), null),
         metrics);
+  }
+
+  private ConfigurableMaterialIndexer byLanguage(RagIndexMode mode, boolean enabled) {
+    return new ConfigurableMaterialIndexer(
+        vectorStore,
+        lexicalIndex,
+        new RagIndexProperties(mode.name().toLowerCase(Locale.ROOT),
+            new RagIndexProperties.Lexical("postgres-fts", enabled)),
+        metrics);
+  }
+
+  // Registro 2026-11-17: con el interruptor, el material en inglés o portugués se indexa en su
+  // idioma.
+  @Test
+  void withTheSwitchTheDeclaredLanguageReachesTheLexicalIndex() {
+    UUID documentId = UUID.randomUUID();
+
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "en");
+    byLanguage(RagIndexMode.LEXICAL, true).setLexicalLanguage(documentId, "PT");
+
+    verify(lexicalIndex).setLanguage(documentId, LexicalLanguage.EN);
+    verify(lexicalIndex).setLanguage(documentId, LexicalLanguage.PT);
+  }
+
+  // Apagado, sin índice léxico, en español, sin idioma o en otro idioma: no se toca nada.
+  @Test
+  void otherwiseTheMaterialStaysInSpanish() {
+    UUID documentId = UUID.randomUUID();
+
+    byLanguage(RagIndexMode.BOTH, false).setLexicalLanguage(documentId, "en");
+    byLanguage(RagIndexMode.VECTORS, true).setLexicalLanguage(documentId, "en");
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "es");
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, null);
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "fr");
+
+    verify(lexicalIndex, never()).setLanguage(any(), any());
   }
 
   private DocumentChunk chunk(UUID documentId) {

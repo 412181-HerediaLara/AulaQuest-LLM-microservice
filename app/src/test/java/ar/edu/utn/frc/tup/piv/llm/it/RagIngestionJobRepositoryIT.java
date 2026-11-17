@@ -189,6 +189,19 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     return id;
   }
 
+  // Registro 2026-11-17 (V281): el idioma que declara Cursos se guarda con el trabajo y vuelve al
+  // releerlo; antes se perdía al encolar.
+  @Test
+  void theDeclaredLanguageIsKeptWithTheJob() {
+    RagIngestionJob job = repository.enqueue(cohort, new RagIngestionJob.Source(
+        "material-en-" + UUID.randomUUID(), SourceType.LINK, "https://x", null, 1,
+        new RagIngestionJob.Correlation("tp", "req"), null, null, null, null, null, null, null,
+        "en", null, null, null, null, null)).orElseThrow();
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().language()).isEqualTo("en");
+    assertThat(repository.findById(enqueued().id()).orElseThrow().source().language()).isNull();
+  }
+
   @Test
   void claimNextQueuedMarksTheJobAsRunningAndDoesNotRepeatIt() {
     RagIngestionJob job = enqueued();

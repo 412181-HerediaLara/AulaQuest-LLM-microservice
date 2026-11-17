@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -345,6 +346,29 @@ class RagMaterialIndexerTest {
         .as("la versión de reemplazo queda pasiva hasta la activación docente")
         .isFalse();
     verify(documents, never()).replaceActiveMaterial(any(), any(), any());
+  }
+
+  // Registro 2026-11-17: después de escribir los fragmentos, el índice léxico recibe el idioma que
+  // declaró Cursos para el material.
+  @Test
+  void theDeclaredLanguageOfTheMaterialReachesTheIndex() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    when(materialIndex.vectorsEnabled()).thenReturn(true);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source("cnt-1", SourceType.LINK, "http://example.com/material", null, 1,
+            null, null, null, null, null, null, null, null, "en", null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    stubFullIngestion(job, false);
+
+    RagDocument result = withIndex.ingestText(job,
+        List.of(new ExtractedPage(1, "content of the material, long enough to be indexed"))).document();
+
+    verify(materialIndex).setLexicalLanguage(result.id(), "en");
   }
 
   @Test
