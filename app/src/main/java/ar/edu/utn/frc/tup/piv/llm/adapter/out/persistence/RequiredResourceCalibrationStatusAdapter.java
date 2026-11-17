@@ -39,15 +39,18 @@ public class RequiredResourceCalibrationStatusAdapter implements RequiredResourc
         courseCohortId);
   }
 
-  /** {@inheritDoc} */
+  /** {@inheritDoc}
+   * The state comes from the run that governs the evaluation of the challenge
+   * ({@link GoverningCalibrationQuery}); with none, from the course status. */
   @Override
   public Optional<CalibrationStatus> challengeStatus(UUID challengeId, UUID courseCohortId) {
-    return query(
-        "select r.id, r.state::text from llm.challenge_calibration_assignments a"
-            + " join llm.calibration_runs r on r.id = a.calibration_run_id"
-            + " where a.challenge_id = ? and a.course_id = ?",
-        challengeId,
-        courseCohortId);
+    return GoverningCalibrationQuery.find(jdbc, challengeId, courseCohortId)
+        .flatMap(
+            governing ->
+                query(
+                    "select r.id, r.state::text from llm.calibration_runs r where r.id = ?",
+                    governing.runId()))
+        .or(() -> courseStatus(courseCohortId));
   }
 
   private Optional<CalibrationStatus> query(String sql, Object... args) {

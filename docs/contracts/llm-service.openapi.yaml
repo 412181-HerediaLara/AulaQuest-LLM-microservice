@@ -6158,6 +6158,7 @@ paths:
   /courses/{courseId}/challenges/{challengeId}/calibration-status:
     get:
       summary: Get the challenge calibration registration status
+      description: Status of the calibration run that governs how the challenge is evaluated - its own run when it is PASSED or the challenge is frozen on it, otherwise the active run of the course. Without any, the same result as a course without calibration.
       operationId: getChallengeCalibrationStatus
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}]
