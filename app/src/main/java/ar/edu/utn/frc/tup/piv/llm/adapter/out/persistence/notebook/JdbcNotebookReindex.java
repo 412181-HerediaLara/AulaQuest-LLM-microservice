@@ -6,7 +6,9 @@ import com.pgvector.PGvector;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.function.IntFunction;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,14 +68,22 @@ public class JdbcNotebookReindex implements NotebookReindexPort {
         java.util.stream.IntStream.range(0, chunks.size())
             .mapToObj(i -> new Object[] {new PGvector(vectors.get(i)), chunks.get(i)}).toList());
     jdbc.update("update llm.notebook_sources set embedding_model = ?, claim_token = null,"
-        + " claimed_until = null, updated_at = now() where id = ?", model, sourceId);
+        + " claimed_until = null, reindex_attempts = 0, updated_at = now() where id = ?", model, sourceId);
     return true;
   }
 
   /** {@inheritDoc} */
   @Override
-  public boolean postpone(UUID sourceId, UUID token, Duration wait) {
-    return jdbc.update("update llm.notebook_sources set claimed_until = now() + make_interval(secs => ?)"
-        + " where id = ? and claim_token = ?", wait.toSeconds(), sourceId, token) > 0;
+  @Transactional
+  public OptionalInt postponeAfterFailure(UUID sourceId, UUID token, IntFunction<Duration> waitAfter) {
+    var counted = jdbc.queryForList("update llm.notebook_sources set reindex_attempts = reindex_attempts + 1"
+        + " where id = ? and claim_token = ? returning reindex_attempts", Integer.class, sourceId, token);
+    if (counted.isEmpty()) {
+      return OptionalInt.empty();
+    }
+    int attempt = counted.get(0);
+    jdbc.update("update llm.notebook_sources set claimed_until = now() + make_interval(secs => ?)"
+        + " where id = ?", waitAfter.apply(attempt).toSeconds(), sourceId);
+    return OptionalInt.of(attempt);
   }
 }

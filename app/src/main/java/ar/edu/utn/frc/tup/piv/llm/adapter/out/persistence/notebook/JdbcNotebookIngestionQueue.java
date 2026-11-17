@@ -77,7 +77,7 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
             .toList());
     jdbc.update("update llm.notebook_sources set state = 'READY', failure_code = null,"
         + " chunk_count = ?, embedding_model = ?, claim_token = null, claimed_until = null,"
-        + " updated_at = now() where id = ?", chunks.size(), model, id);
+        + " reindex_attempts = 0, updated_at = now() where id = ?", chunks.size(), model, id);
     jdbc.update("delete from llm.notebook_source_uploads where source_id = ?", id);
     return true;
   }

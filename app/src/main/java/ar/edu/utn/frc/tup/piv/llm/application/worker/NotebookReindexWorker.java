@@ -9,9 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -35,11 +32,6 @@ public class NotebookReindexWorker {
   static final int MAX_ATTEMPTS = 5;
   /** Espera de una fuente que agotó sus intentos. */
   static final Duration EXHAUSTED_WAIT = Duration.ofHours(24);
-  /** Fuentes con fallos que se recuerdan a la vez; al pasarlo se olvidan todas. */
-  static final int MAX_TRACKED = 10_000;
-
-  /** Fallos seguidos por fuente en esta instancia; se olvida al reindexarla. */
-  private final Map<UUID, Integer> failures = new ConcurrentHashMap<>();
 
   /** Cola de fuentes por reindexar. */
   private final NotebookReindexPort queue;
@@ -83,23 +75,14 @@ public class NotebookReindexWorker {
         throw new IllegalStateException("El lote de embeddings no trae un vector por fragmento");
       }
       String model = vectors.isEmpty() ? null : vectors.get(0).model();
-      if (queue.replaceVectors(stale.sourceId(), stale.token(),
+      if (!queue.replaceVectors(stale.sourceId(), stale.token(),
           vectors.stream().map(EmbeddingResult::vector).toList(), model)) {
-        failures.remove(stale.sourceId());
-      } else {
-        // Cambió o se borró: su historial de fallos ya no aplica.
-        failures.remove(stale.sourceId());
         LOG.info("Cuaderno: la fuente {} cambió mientras se reindexaba", stale.sourceId());
       }
     } catch (RuntimeException failure) {
-      if (failures.size() >= MAX_TRACKED && !failures.containsKey(stale.sourceId())) {
-        failures.clear();
-      }
-      int attempt = failures.merge(stale.sourceId(), 1, Integer::sum);
-      Duration wait = waitAfter(attempt);
-      queue.postpone(stale.sourceId(), stale.token(), wait);
-      LOG.warn("Cuaderno: no se pudo reindexar una fuente [sourceId={}, intento={}, espera={}, motivo={}]",
-          stale.sourceId(), attempt, wait, failure.getClass().getSimpleName());
+      var attempt = queue.postponeAfterFailure(stale.sourceId(), stale.token(), NotebookReindexWorker::waitAfter);
+      LOG.warn("Cuaderno: no se pudo reindexar una fuente [sourceId={}, intento={}, motivo={}]",
+          stale.sourceId(), attempt.isPresent() ? attempt.getAsInt() : "-", failure.getClass().getSimpleName());
     }
     return true;
   }

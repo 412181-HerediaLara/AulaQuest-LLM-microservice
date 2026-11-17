@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.function.IntFunction;
 
 /** Cola de reindexado de las fuentes propias del cuaderno cuyo vector es de un
  * modelo de embeddings distinto del activo en la cohorte. Los bytes del archivo
@@ -34,10 +36,10 @@ public interface NotebookReindexPort {
    * @return {@code false} si la fuente cambió o el reclamo ya no es suyo */
   boolean replaceVectors(UUID sourceId, UUID token, List<float[]> vectors, String model);
 
-  /** Corre el reclamo vigente para no reintentar antes de la espera.
+  /** Suma un fallo a la fuente y corre su reclamo según los fallos seguidos.
    * @param sourceId fuente
    * @param token marca del reclamo
-   * @param wait cuánto esperar antes de volver a tomarla
-   * @return {@code false} si el reclamo ya no es suyo */
-  boolean postpone(UUID sourceId, UUID token, Duration wait);
+   * @param waitAfter espera según los fallos seguidos, desde 1
+   * @return los fallos seguidos, o vacío si el reclamo ya no es suyo */
+  OptionalInt postponeAfterFailure(UUID sourceId, UUID token, IntFunction<Duration> waitAfter);
 }

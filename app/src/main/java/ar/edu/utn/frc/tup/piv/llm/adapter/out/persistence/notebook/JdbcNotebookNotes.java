@@ -77,7 +77,7 @@ public class JdbcNotebookNotes implements NotebookNotePort {
     jdbc.update("update llm.notebook_sources set name = ?, content_hash = ?, media_type = ?,"
         + " size_bytes = ?, state = 'QUEUED', failure_code = null, attempts = 0,"
         + " next_attempt_at = now(), claim_token = null, claimed_until = null, chunk_count = 0,"
-        + " embedding_model = null, updated_at = now() where id = ?",
+        + " embedding_model = null, reindex_attempts = 0, updated_at = now() where id = ?",
         edit.name(), edit.hash(), edit.format().mediaType(),
         (long) edit.body().getBytes(StandardCharsets.UTF_8).length, id);
     jdbc.update("delete from llm.notebook_source_chunks where source_id = ?", id);

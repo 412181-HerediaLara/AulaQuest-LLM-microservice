@@ -129,12 +129,24 @@ class NotebookReindexIT extends AbstractIntegrationIT {
     UUID stale = source("READY", "onnx-local:otro-modelo", "texto");
     var claimed = claimMine(stale);
 
-    assertThat(reindex.postpone(stale, UUID.randomUUID(), Duration.ofHours(1))).isFalse();
-    assertThat(reindex.postpone(stale, claimed.token(), Duration.ofHours(1))).isTrue();
+    assertThat(reindex.postponeAfterFailure(stale, UUID.randomUUID(), n -> Duration.ofHours(1))).isEmpty();
+    assertThat(reindex.postponeAfterFailure(stale, claimed.token(), n -> Duration.ofHours(1))).hasValue(1);
     jdbc.update("update llm.notebook_sources set claimed_until = claimed_until - interval '10 minutes'"
         + " where id = ?", stale);
     assertThat(claimMine(stale)).isNull();
     jdbc.update("update llm.notebook_sources set claimed_until = now() - interval '1 minute' where id = ?", stale);
     assertThat(claimMine(stale)).isNotNull();
+  }
+
+  @Test
+  void consecutiveFailuresAreCountedInTheRowAndResetBySuccess() {
+    UUID stale = source("READY", "onnx-local:otro-modelo", "texto");
+
+    assertThat(reindex.postponeAfterFailure(stale, claimMine(stale).token(), n -> Duration.ZERO)).hasValue(1);
+    assertThat(reindex.postponeAfterFailure(stale, claimMine(stale).token(), n -> Duration.ZERO)).hasValue(2);
+    var claimed = claimMine(stale);
+    assertThat(reindex.replaceVectors(stale, claimed.token(), List.of(new float[768]), ACTIVE)).isTrue();
+    assertThat(jdbc.queryForObject("select reindex_attempts from llm.notebook_sources where id = ?",
+        Integer.class, stale)).isZero();
   }
 }
