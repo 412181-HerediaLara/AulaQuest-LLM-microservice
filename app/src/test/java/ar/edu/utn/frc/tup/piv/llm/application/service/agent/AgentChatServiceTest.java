@@ -298,6 +298,50 @@ class AgentChatServiceTest {
         new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Lifecycle(true));
   }
 
+  private static ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument document(UUID id, String name,
+      String contentId) {
+    return new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument(
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Identity(id, COURSE, OffsetDateTime.now(CLOCK)),
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Metadata(name, 1, 1, 1, "vista", "FILE", 1,
+            contentId),
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Lifecycle(true));
+  }
+
+  @Test
+  void aCourseSourceCarriesTheIdentityOfItsMaterialInCoursesAndOneWithoutItCarriesNull() {
+    UUID fromCourses = UUID.randomUUID();
+    UUID oldUpload = UUID.randomUUID();
+    UUID blank = UUID.randomUUID();
+    when(materials.of(COURSE, STUDENT, ACTOR)).thenReturn(new StudentMaterialScope.Scope(
+        Set.of(fromCourses, oldUpload, blank),
+        new StudentSections.Units(List.of(new StudentSections.Unit(UUID.randomUUID(), "Unidad 1")), List.of(),
+            Map.of()),
+        Map.of(fromCourses, "Unidad 1", oldUpload, "Unidad 1", blank, "Unidad 1")));
+    when(documents.findActiveByCourse(COURSE)).thenReturn(List.of(
+        document(fromCourses, "a.pdf", " content-42 "), document(oldUpload, "b.pdf", null),
+        document(blank, "c.pdf", "  ")));
+
+    assertThat(service.sources(COURSE, ACTOR)).extracting(AgentChatSources.Source::name,
+        AgentChatSources.Source::contentId).containsExactly(
+            org.assertj.core.groups.Tuple.tuple("a.pdf", "content-42"),
+            org.assertj.core.groups.Tuple.tuple("b.pdf", null),
+            org.assertj.core.groups.Tuple.tuple("c.pdf", null));
+  }
+
+  @Test
+  void theSourcesAreSearchedOnlyInTheCohortOfTheStudentAndNeverShowADocumentOutsideTheirScope() {
+    UUID visible = UUID.randomUUID();
+    UUID ofAnotherSection = UUID.randomUUID();
+    scope(Set.of(visible));
+    when(documents.findActiveByCourse(COURSE)).thenReturn(List.of(
+        document(visible, "mio.pdf", "content-1"), document(ofAnotherSection, "otro.pdf", "content-2")));
+
+    assertThat(service.sources(COURSE, ACTOR)).extracting(AgentChatSources.Source::contentId)
+        .containsExactly("content-1");
+    verify(documents).findActiveByCourse(COURSE);
+    verify(documents, never()).findActiveByCourse(org.mockito.ArgumentMatchers.argThat(id -> !COURSE.equals(id)));
+  }
+
   private void twoSources() {
     scope(Set.of(DOC, OTHER_DOC));
     when(documents.findActiveByCourse(COURSE)).thenReturn(
@@ -445,6 +489,7 @@ class AgentChatServiceTest {
   private AgentChatService notebookService(NotebookRuntime runtime) {
     ObjectProvider<NotebookRuntime> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(runtime);
+    when(runtime.completeTurn(any(), any(), any())).thenReturn(true);
     return new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
         new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L,
         provider);

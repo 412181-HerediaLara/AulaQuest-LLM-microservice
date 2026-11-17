@@ -654,6 +654,8 @@ llm:
       enabled: ${LLM_NOTEBOOK_ENABLED:false}
       max-own-sources: ${LLM_NOTEBOOK_MAX_OWN_SOURCES:10}
       max-file-bytes: ${LLM_NOTEBOOK_MAX_FILE_BYTES:20971520}
+      # Largo máximo de un resumen del cuaderno (SDD 19, F10).
+      summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
