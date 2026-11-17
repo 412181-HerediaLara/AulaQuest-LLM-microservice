@@ -110,7 +110,7 @@ final class OpenAiCompatibleRequestFactory {
       jsonSchema.set("schema", json.readTree(format.jsonSchema()));
       jsonSchema.put("strict", false);
     }
-    addDelivery(payload, invocation, stream);
+    addDelivery(payload, invocation, stream, OPENAI_HOST.equals(host));
     return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
         .timeout(invocation.effectiveTimeout())
         .header("Authorization", "Bearer " + apiKey)
@@ -119,9 +119,12 @@ final class OpenAiCompatibleRequestFactory {
         .build();
   }
 
-  // Key de alumno: sin guardar. Stream: pide el uso.
-  private static void addDelivery(ObjectNode payload, ProviderInvocation invocation, boolean stream) {
-    if (invocation.forbidProviderStorage()) {
+  // Key de alumno: sin guardar, pero solo donde `store` está documentado
+  // (OpenAI oficial): otro host puede rechazar el campo o ignorarlo.
+  // Stream: pide el uso.
+  private static void addDelivery(ObjectNode payload, ProviderInvocation invocation, boolean stream,
+      boolean storeDocumented) {
+    if (invocation.forbidProviderStorage() && storeDocumented) {
       payload.put("store", false);
     }
     if (stream) {

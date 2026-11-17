@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -17,10 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class MultidomainBudgetGateTest {
@@ -37,7 +42,30 @@ class MultidomainBudgetGateTest {
     var gate = new MultidomainBudgetGate(settings, individual);
     assertFalse(gate.enforces(Flow.AGENT_MENTION, course));
     assertEquals("legacy", gate.invoke(Flow.AGENT_MENTION, request(), new MultidomainBudgetGate.Plan(Duration.ofSeconds(1), stages), () -> "legacy"));
-    verifyNoInteractions(individual);
+    // Fuera de la selección solo se consulta si la cohorte es MANAGED; V1 no cambia.
+    verify(individual, times(2)).managed(course);
+    verifyNoMoreInteractions(individual);
+  }
+
+  @Test
+  void aManagedCohortAlwaysGoesThroughAdmissionEvenWhenItsFlowIsNotSelected() {
+    var gate = new MultidomainBudgetGate(new MultidomainBudgetSettings(null), individual);
+    var request = request();
+    when(individual.managed(course)).thenReturn(true);
+    when(individual.invokeMultidomain(eq(request), eq(Duration.ofSeconds(1)), eq(stages), any()))
+        .thenThrow(new StudentBudgetRejected(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, null));
+    for (Flow flow : Flow.values()) {
+      assertTrue(gate.enforces(flow, course));
+    }
+    var dispatched = new java.util.concurrent.atomic.AtomicBoolean();
+    var rejected = assertThrows(StudentBudgetRejected.class, () -> gate.invoke(Flow.RAG_CHAT, request,
+        new MultidomainBudgetGate.Plan(Duration.ofSeconds(1), stages), () -> {
+          dispatched.set(true);
+          return "free";
+        }));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, rejected.code());
+    assertFalse(dispatched.get());
+    verify(individual, never()).enforces(course);
   }
 
   @Test

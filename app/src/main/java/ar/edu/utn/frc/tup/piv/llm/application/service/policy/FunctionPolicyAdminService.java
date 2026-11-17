@@ -112,10 +112,11 @@ public class FunctionPolicyAdminService {
 
   /** Política de una función, con si es el default sin guardar.
    * @param policy política (guardada o default)
-   * @param defaulted {@code true} si la función no tiene fila */
-  public record PolicyView(FunctionAvailabilityPolicy policy, boolean defaulted) { }
+   * @param defaulted {@code true} si la función no tiene fila
+   * @param courseExceptions cantidad de excepciones activas por curso */
+  public record PolicyView(FunctionAvailabilityPolicy policy, boolean defaulted, int courseExceptions) { }
 
-  // Pedido de cambio sin sintaxis HTTP: mode (null solo en AGENT), effectiveAt
+  // Pedido de cambio sin sintaxis HTTP: mode (obligatorio), effectiveAt
   // (null: la regla por defecto), respaldo y tope, aiHoldHours (null: conserva),
   // acknowledgeDependents y reason (obligatorio).
   public record Change(FunctionMode mode, Instant effectiveAt, boolean fallbackToOrganization,
@@ -154,8 +155,9 @@ public class FunctionPolicyAdminService {
     for (ModelFunction function : managedFunctions()) {
       FunctionAvailabilityPolicy policy = saved.get(function);
       views.add(policy == null
-          ? new PolicyView(FunctionAvailabilityPolicy.defaultFor(organizationId, function), true)
-          : new PolicyView(policy, false));
+          ? new PolicyView(FunctionAvailabilityPolicy.defaultFor(organizationId, function), true,
+              policies.countCourseExceptions(organizationId, function))
+          : new PolicyView(policy, false, policies.countCourseExceptions(organizationId, function)));
     }
     return views;
   }
@@ -201,9 +203,6 @@ public class FunctionPolicyAdminService {
   @Transactional(readOnly = true)
   public Impact impact(UUID organizationId, ModelFunction function, FunctionMode mode) {
     requireManaged(function);
-    if (function == ModelFunction.AGENT) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FUNCTION, function.name()));
-    }
     if (mode == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {
       throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED,
           "Esta función no admite key del docente: elegí La organización o Apagada.",
@@ -215,8 +214,9 @@ public class FunctionPolicyAdminService {
     if (today == mode) {
       return new Impact(function, mode, 0, zeroIfModerator(function), dependents(function, 0), 0);
     }
-    int withoutKey = impacts.courses(organizationId) - impacts.coursesWithActiveKey(organizationId, function);
-    int affected = mode == FunctionMode.OFF ? impacts.courses(organizationId) : withoutKey;
+    int applicableCourses = impacts.courses(organizationId, function);
+    int withoutKey = applicableCourses - impacts.coursesWithActiveKey(organizationId, function);
+    int affected = mode == FunctionMode.OFF ? applicableCourses : withoutKey;
     int keys = mode == FunctionMode.OFF ? impacts.activeKeys(organizationId, function) : 0;
     int withoutTutor = mode == FunctionMode.ORGANIZATION ? 0 : affected;
     return new Impact(function, mode, affected,
@@ -254,7 +254,7 @@ public class FunctionPolicyAdminService {
     }
     historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), pending.mode(),
         pending.effectiveAt(), actor, why));
-    return new PolicyView(cleared, false);
+    return view(organizationId, cleared, false);
   }
 
   /**
@@ -298,7 +298,7 @@ public class FunctionPolicyAdminService {
       if (mode == FunctionMode.ORGANIZATION || change.fallbackToOrganization() && !current.fallbackToOrganization()) {
         wakeHeld();
       }
-      return new PolicyView(saved, false);
+      return view(organizationId, saved, false);
     }
     if (replaced != null) {
       historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
@@ -314,11 +314,15 @@ public class FunctionPolicyAdminService {
     if (change.fallbackToOrganization() && !current.fallbackToOrganization()) {
       wakeHeld();
     }
-    return new PolicyView(scheduled, false);
+    return view(organizationId, scheduled, false);
+  }
+
+  private PolicyView view(UUID organizationId, FunctionAvailabilityPolicy policy, boolean defaulted) {
+    return new PolicyView(policy, defaulted, policies.countCourseExceptions(organizationId, policy.function()));
   }
 
   // Rige ya: vuelta a ORGANIZATION avisa a los dueños de keys; otro modo, a
-  // los dueños de la función y al ADMIN. AGENT no tiene modo propio.
+  // los dueños de la función y al ADMIN.
   private void announceApplied(FunctionAvailabilityPolicy saved, FunctionMode mode, UUID actor) {
     if (notices == null || mode == null) {
       return;
@@ -351,11 +355,8 @@ public class FunctionPolicyAdminService {
     }
   }
 
-  private static void validate(ModelFunction function, Change change) {
-    if (function == ModelFunction.AGENT && change.mode() != null) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FIELD, "mode"));
-    }
-    if (function != ModelFunction.AGENT && change.mode() == null) {
+  static void validate(ModelFunction function, Change change) {
+    if (change.mode() == null) {
       throw invalid("El modo es obligatorio", Map.of(FIELD, "mode"));
     }
     if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {
@@ -389,7 +390,7 @@ public class FunctionPolicyAdminService {
    * @param function función a cambiar
    * @param change cambio pedido
    */
-  private static void requireAcknowledged(ModelFunction function, Change change) {
+  static void requireAcknowledged(ModelFunction function, Change change) {
     boolean leavesDependentsBlocked = function == ModelFunction.MODERATOR
         && change.mode() != null && !change.mode().takesEffectImmediately();
     if (leavesDependentsBlocked && !change.acknowledgeDependents()) {
@@ -415,7 +416,7 @@ public class FunctionPolicyAdminService {
       FunctionMode previous, FunctionMode next, Instant effectiveAt, UUID actor, String reason) {
     return new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(), action, previous, next,
         policy.fallbackToOrganization(), policy.fallbackCapUsd(), policy.fallbackCapPeriod(), policy.aiHoldHours(),
-        effectiveAt, actor, reason.strip(), null);
+        effectiveAt, actor, reason.strip(), null, null);
   }
 
   private void requireServableFallback(UUID organizationId, ModelFunction function, Change change) {

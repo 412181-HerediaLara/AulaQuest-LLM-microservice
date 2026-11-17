@@ -51,6 +51,10 @@ public final class StudentKeyException extends CodedException {
         ? new StudentKeyException(failure.name(),
             "Este curso pide tu key propia y no hay una que sirva. Cargala o reemplazala e intentá de nuevo.",
             FAILED_DEPENDENCY)
+        : failure == StudentKeyFailure.STUDENT_KEY_RETENTION_NOT_ALLOWED
+        ? new StudentKeyException(failure.name(),
+            "El modelo de este curso no puede usarse con tu key en este nivel: solo está habilitado para el tutor."
+            + " El docente o el administrador deben habilitarlo para este nivel.", FAILED_DEPENDENCY)
         : rejected(failure);
     exception.nextSource = source;
     exception.skippedList = skipped == null ? List.of() : List.copyOf(skipped);

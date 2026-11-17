@@ -73,7 +73,7 @@ class AgentMentionConversationalTest {
   }
 
   private void modelSays(String reply) {
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(reply, "tok", "model-v1"));
   }
 
@@ -96,7 +96,7 @@ class AgentMentionConversationalTest {
     assertThat(remaining()).isEqualTo(before - 1);
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), any());
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), any());
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT);
     assertThat(user.getValue()).contains("<material_no_confiable>").contains("Pilas y colas")
         .contains("más parecidos a la pregunta");
@@ -266,7 +266,7 @@ class AgentMentionConversationalTest {
     withoutSupport("@agente explicame recursión", List.of());
     String longReply = "La recursión resuelve un problema llamándose a sí misma. ".repeat(20);
     modelSays("[TEMA_DEL_CURSO] " + longReply);
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), startsWith("Condensá"), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("Una función recursiva se llama a sí misma hasta un caso"
             + " base.", "tok", "model-v1"));
 
@@ -286,7 +286,7 @@ class AgentMentionConversationalTest {
     withoutSupport("@agente hola", List.of());
     String longGreeting = "¡Hola! Qué bueno verte por acá. ".repeat(40);
     modelSays("[CHARLA] " + longGreeting);
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), startsWith("Condensá"), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("  ", "tok", "model-v1"));
 
     var response = service.processMention(mention("@agente hola"), ACTOR).orElseThrow();
@@ -301,7 +301,7 @@ class AgentMentionConversationalTest {
     String sentence = "Hola, me alegra verte. ";
     String longGreeting = sentence.repeat(100);
     modelSays("[CHARLA] " + longGreeting);
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), startsWith("Condensá"), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("sensitive query"));
 
     var response = service.processMention(mention("@agente hola"), ACTOR).orElseThrow();

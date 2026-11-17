@@ -47,7 +47,7 @@ class AgentMentionPublicMaterialTest {
   void setUp() {
     when(guardrail.validate(anyString(), anyString())).thenReturn(RagQueryGuardrail.ValidationResult.ok());
     when(moderation.decide(any())).thenReturn(ModerationDecision.allow("m", "CLEAN", "mock", 5, "h"));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("Un TAD define operaciones.", "tok", "model-v1"));
     when(publicMaterial.documentsFor(COURSE)).thenReturn(Set.of(DOCUMENT));
     service = new AgentMentionService(
@@ -83,7 +83,7 @@ class AgentMentionPublicMaterialTest {
     });
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), any());
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), any());
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.SYSTEM_PROMPT);
     assertThat(user.getValue()).contains("<contexto_no_confiable>").contains("Título del hilo: TP2")
         .contains("<material_no_confiable>");
@@ -98,7 +98,7 @@ class AgentMentionPublicMaterialTest {
         .thenReturn(new TutorRagContextPort.RagContext(List.of(chunk), List.of(),
             new SupportAssessment.Supported(List.of(chunk))));
     String longAnswer = "Un TAD define los datos y las operaciones de una estructura. ".repeat(20);
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(longAnswer, "tok", "model-v1"));
 
     var response = service.processMention(forumMention(), ACTOR).orElseThrow();

@@ -295,7 +295,24 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
-  void resettingTheAgentAnswersTheInheritedTutorModel() {
+  void theAgentWithoutAModelAnswersNullsInsteadOfTheTutorModelOrAnError() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    when(assignments.load(ModelFunction.AGENT)).thenReturn(java.util.Optional.empty());
+    when(assignments.load(ModelFunction.TUTOR)).thenReturn(java.util.Optional.of(chain(UUID.randomUUID())));
+    authenticateUser(Set.of("ADMIN"));
+
+    var answer = controller(assignments).get("agent");
+
+    assertThat(answer.modelDeploymentId()).as("200 con el agente apagado, no un 404 ni un 409").isNull();
+    assertThat(answer.inheritedFrom()).isNull();
+    verify(assignments, org.mockito.Mockito.never()).load(ModelFunction.TUTOR);
+    assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(answer))
+        .as("los dos campos viajan, en null")
+        .isEqualTo("{\"model_deployment_id\":null,\"inherited_from\":null}");
+  }
+
+  @Test
+  void resettingTheAgentLeavesItWithoutAModelAndNeverAnswersTheTutorOne() {
     var assignments = mock(ModelAssignmentService.class);
     UUID tutor = UUID.randomUUID();
     when(assignments.load(ModelFunction.AGENT)).thenReturn(java.util.Optional.empty());
@@ -305,8 +322,9 @@ class ModelAssignmentControllerCoverageTest {
     var answer = controller(assignments).deleteAgent();
 
     verify(assignments).resetGlobal(ModelFunction.AGENT);
-    assertThat(answer.modelDeploymentId()).isEqualTo(tutor);
-    assertThat(answer.inheritedFrom()).isEqualTo("TUTOR");
+    assertThat(answer.modelDeploymentId()).as("sin modelo: el agente queda apagado").isNull();
+    assertThat(answer.inheritedFrom()).isNull();
+    verify(assignments, org.mockito.Mockito.never()).load(ModelFunction.TUTOR);
   }
 
   @Test

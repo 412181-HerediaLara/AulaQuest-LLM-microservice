@@ -41,6 +41,7 @@ class StudentAssistantKeyLimitsIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void providerAccepts() {
+    ByokCatalogSeed.openAiAndGemini(jdbc, TEACHER);
     doReturn(new ConnectionResult(12, List.of())).when(connection).testConnection(anyString(), anyMap(), anyMap());
   }
 
@@ -81,9 +82,9 @@ class StudentAssistantKeyLimitsIT extends AbstractIntegrationIT {
         assertThat(body.get("errors").get(0).get("code").asText()).isEqualTo("STUDENT_KEY_FORMAT");
       }
     }
-    JsonNode gemini = problem(call(ana, put(ROUTE + "/gemini").content(save(OPENAI_KEY))), 422);
-    assertThat(gemini.get("errors").get(0).get("code").asText()).isEqualTo("STUDENT_KEY_FORMAT");
     providerWasNotCalled();
+    // Los formatos de key de Gemini cambian: no se valida por prefijo, solo largo y caracteres.
+    assertThat(call(ana, put(ROUTE + "/gemini").content(save(OPENAI_KEY))).getStatus()).isEqualTo(200);
   }
 
   @Test

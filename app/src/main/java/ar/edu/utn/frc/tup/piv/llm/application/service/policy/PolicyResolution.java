@@ -38,7 +38,7 @@ final class PolicyResolution {
   private final AiCallAttribution scope;
   /** Organización del curso, o {@code null} si la llamada no tiene curso. */
   private final UUID organization;
-  /** Política que manda: la del tutor para el agente. */
+  /** Política de la función consultada. */
   private final FunctionAvailabilityPolicy policy;
 
   private PolicyResolution(FunctionAvailabilityResolver resolverParam, FunctionPolicyContext policiesParam,
@@ -48,7 +48,7 @@ final class PolicyResolution {
     this.query = queryParam;
     this.scope = AiCallScope.current();
     this.organization = organizationOf(policiesParam, scope.courseCohortId());
-    this.policy = policiesParam.policy(organization, governing(queryParam.function()));
+    this.policy = policiesParam.policy(organization, scope.courseCohortId(), queryParam.function());
   }
 
   static PolicyResolution of(FunctionAvailabilityResolver resolver, FunctionPolicyContext policies, Query query) {
@@ -57,11 +57,6 @@ final class PolicyResolution {
 
   private static UUID organizationOf(FunctionPolicyContext policies, UUID course) {
     return course == null ? null : policies.organizationOf(course).orElse(null);
-  }
-
-  // El agente hereda el modo y el respaldo del tutor.
-  private static ModelFunction governing(ModelFunction function) {
-    return function == ModelFunction.AGENT ? ModelFunction.TUTOR : function;
   }
 
   Decision resolve() {
@@ -164,7 +159,7 @@ final class PolicyResolution {
   // Se mira su política y su key; que la organización le haya asignado modelo
   // sigue fallando en la llamada del clasificador, como hoy.
   private boolean moderatorUnavailable(Instant now) {
-    var moderator = policies.policy(organization, ModelFunction.MODERATOR);
+    var moderator = policies.policy(organization, scope.courseCohortId(), ModelFunction.MODERATOR);
     var mode = moderator.effectiveAt(now).orElse(FunctionMode.ORGANIZATION);
     if (mode == FunctionMode.OFF) {
       return true;

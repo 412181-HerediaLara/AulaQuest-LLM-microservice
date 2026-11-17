@@ -13,7 +13,7 @@ import java.util.UUID;
 // PMD CommentSize topa el Javadoc en 6 líneas (ver RagBenchmarkRunResponse).
 // Componentes:
 //  - organizationId: dueña; null solo en el default sin guardar.
-//  - mode: null solo en AGENT, que hereda el del TUTOR.
+//  - mode: obligatorio en todas las funciones (AGENT tiene el suyo desde V276).
 //  - fallbackCapUsd y fallbackCapPeriod: tope opcional, ambos o ninguno.
 //  - aiHoldHours: horas que espera un trabajo sin key ni respaldo.
 //  - pending: cambio programado, o null.
@@ -37,19 +37,15 @@ public record FunctionAvailabilityPolicy(
   /** Días de aviso por defecto de un cambio programado (decisión 7). */
   public static final int DEFAULT_NOTICE_DAYS = 7;
 
-  /** Valida las invariantes de la decisión 3 y la herencia del agente. */
+  /** Valida las invariantes de la decisión 3. */
   public FunctionAvailabilityPolicy {
     Objects.requireNonNull(function, "function");
     if (function.name().startsWith("SOCIAL_MODERATION")) {
       throw new IllegalArgumentException(
           "La moderación social es de toda la plataforma y no tiene política: " + function);
     }
-    if (function == ModelFunction.AGENT) {
-      if (mode != null || pending != null) {
-        throw new IllegalArgumentException("AGENT no tiene modo propio: hereda el del TUTOR");
-      }
-    } else if (mode == null) {
-      throw new IllegalArgumentException("El modo es obligatorio salvo en AGENT: " + function);
+    if (mode == null) {
+      throw new IllegalArgumentException("El modo es obligatorio: " + function);
     }
     if (fallbackCapUsd == null && fallbackCapPeriod != null) {
       throw new IllegalArgumentException("El período del tope necesita un tope");
@@ -95,7 +91,7 @@ public record FunctionAvailabilityPolicy(
     return new FunctionAvailabilityPolicy(
         organizationId,
         function,
-        function == ModelFunction.AGENT ? null : FunctionMode.ORGANIZATION,
+        FunctionMode.ORGANIZATION,
         function != ModelFunction.GENERATOR,
         null,
         null,
@@ -130,7 +126,7 @@ public record FunctionAvailabilityPolicy(
    * al worker que lo aplica.
    *
    * @param now instante de la consulta
-   * @return el modo efectivo; vacío en AGENT, que hereda el del TUTOR
+   * @return el modo efectivo
    */
   public Optional<FunctionMode> effectiveAt(Instant now) {
     if (pending != null && pending.isDue(now)) {

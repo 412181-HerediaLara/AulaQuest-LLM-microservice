@@ -69,6 +69,32 @@ class MarketPoolProvisioningServiceTest {
     verifyNoInteractions(market);
   }
 
+  @Test
+  void packageMustFitAccountingsSignedIntAndBeAMultipleOfTen() {
+    // Not a multiple of 10, beyond Accounting's INT, or not positive: rejected before any command.
+    for (long invalid : new long[] {-10, Integer.MAX_VALUE, (long) Integer.MAX_VALUE + 3, Long.MAX_VALUE}) {
+      assertThatThrownBy(() -> service.provision(context, OFFER, invalid, 1)).as(Long.toString(invalid))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThatThrownBy(() -> service.provision(context, OFFER, PACKAGE, -1)).isInstanceOf(IllegalArgumentException.class);
+    verifyNoInteractions(market);
+  }
+
+  @Test
+  void largestAccountingPackageAndTheWholePackageStockAreProvisionedExactly() {
+    // The largest multiple of 10 that still fits Accounting's signed INT quantity.
+    long largest = Integer.MAX_VALUE - 7;
+    when(market.provisionCap(any(), org.mockito.ArgumentMatchers.eq(largest))).thenReturn(pool);
+    when(market.provisionCap(any(), org.mockito.ArgumentMatchers.eq(PACKAGE))).thenReturn(pool);
+    service.provision(context, OFFER, largest, 1);
+    service.provision(context, OFFER, PACKAGE, MarketPoolProvisioningService.MAX_PACKAGES);
+    var cap = ArgumentCaptor.forClass(MarketCapacityPort.Cap.class);
+    verify(market).provisionCap(cap.capture(), org.mockito.ArgumentMatchers.eq(largest));
+    assertThat(cap.getValue().amountUsd()).isEqualByComparingTo("21474.8364");
+    verify(market).provisionCap(cap.capture(), org.mockito.ArgumentMatchers.eq(PACKAGE));
+    assertThat(cap.getValue().amountUsd()).isEqualByComparingTo("5000");
+  }
+
   private static MarketCapacityPort.CapSnapshot snapshot(long version, String available) {
     return new MarketCapacityPort.CapSnapshot(UUID.randomUUID(), "OPEN", version, new MarketCapacityPort.CapAmounts(
         new BigDecimal(available), new BigDecimal(available), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));

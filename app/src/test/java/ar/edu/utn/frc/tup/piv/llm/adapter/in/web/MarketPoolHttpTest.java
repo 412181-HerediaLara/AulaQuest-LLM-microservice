@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands.PoolView;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolProvisioningService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolReplenishmentService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.math.BigDecimal;
@@ -67,7 +68,7 @@ class MarketPoolHttpTest {
     SecurityContextHolder.getContext().setAuthentication(authentication);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
-    mvc = MockMvcBuilders.standaloneSetup(new MarketPoolController(guard, service))
+    mvc = MockMvcBuilders.standaloneSetup(new MarketPoolController(guard, service, mock(MarketPoolReplenishmentService.class)))
         .setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
   }
 
@@ -118,7 +119,7 @@ class MarketPoolHttpTest {
     var guard = new CreditEconomyAuthorization(id -> new PermissionSnapshot(id, organization, 1, grants.get()),
         properties, organizations, id -> id.equals(course) ? Optional.of(organization) : Optional.empty(), memberships);
     var resolver = new UnexpectedErrorResolver(Jackson2ObjectMapperBuilder.json().build());
-    mvc = MockMvcBuilders.standaloneSetup(new MarketPoolController(guard, service))
+    mvc = MockMvcBuilders.standaloneSetup(new MarketPoolController(guard, service, mock(MarketPoolReplenishmentService.class)))
         .setHandlerExceptionResolvers(resolver).build();
     doThrow(new RuntimeException("internal provision secret"))
         .when(service).provision(any(), any(), anyLong(), anyLong());

@@ -41,6 +41,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/chat")
 public class AgentChatController {
+  /** Fuentes propias que acepta el cuaderno en una pregunta. */
+  private static final int MAX_OWN_SOURCES = 10;
   /** Chat del agente. */
   private final AgentChatService chat;
   /** Alumno activo del curso. */
@@ -79,7 +81,7 @@ public class AgentChatController {
     CallerIdentity student = student(courseId);
     boolean available = available(courseId);
     return new ChatView(available, chat.remainingQuestions(student.delegatedUserId()),
-        chat.history(courseId, student).stream().map(MessageView::of).toList());
+        chat.history(courseId, student, null).stream().map(MessageView::of).toList());
   }
 
   /** @param courseId curso
@@ -132,7 +134,9 @@ public class AgentChatController {
 
   /** @param text pregunta del alumno
    * @param documentIds fuentes en las que se basa el agente; sin el campo,
-   *     todo el material disponible */
+   *     todo el material disponible
+   * @param ownSourceIds fuentes propias del alumno en el cuaderno
+   * @param conversationId conversación del cuaderno; la burbuja la ignora */
   public record Question(
       @NotBlank(message = "text es obligatorio")
       @Size(max = AgentMentionLimits.CHAT_QUESTION_MAX_CHARS,
@@ -141,7 +145,27 @@ public class AgentChatController {
       @JsonProperty("document_ids")
       @Size(max = AgentMentionLimits.CHAT_MAX_SOURCES,
           message = "document_ids admite hasta " + AgentMentionLimits.CHAT_MAX_SOURCES + " fuentes")
-      List<@NotNull UUID> documentIds) { }
+      List<@NotNull UUID> documentIds,
+      @JsonProperty("own_source_ids")
+      @Size(max = MAX_OWN_SOURCES, message = "own_source_ids admite hasta " + MAX_OWN_SOURCES + " fuentes")
+      List<@NotNull UUID> ownSourceIds,
+      @JsonProperty("conversation_id") UUID conversationId) {
+
+    /** Constructor sin fuentes propias, para compatibilidad.
+     * @param textParam texto
+     * @param documentIdsParam documentos */
+    public Question(String textParam, List<UUID> documentIdsParam) {
+      this(textParam, documentIdsParam, null, null);
+    }
+
+    /** Constructor sin conversación: la de por defecto.
+     * @param textParam texto
+     * @param documentIdsParam documentos
+     * @param ownSourceIdsParam fuentes propias */
+    public Question(String textParam, List<UUID> documentIdsParam, List<UUID> ownSourceIdsParam) {
+      this(textParam, documentIdsParam, ownSourceIdsParam, null);
+    }
+  }
 
   /** @param items fuentes del material disponible, por unidad y por nombre */
   public record SourcesView(List<SourceView> items) { }
@@ -182,13 +206,14 @@ public class AgentChatController {
   /** @param documentId documento citado
    * @param documentName nombre del documento
    * @param pageNumber página
-   * @param excerpt extracto */
+   * @param excerpt extracto
+   * @param origin origen de la fuente: course u own */
   public record CitationView(@JsonProperty("document_id") UUID documentId,
       @JsonProperty("document_name") String documentName, @JsonProperty("page_number") int pageNumber,
-      String excerpt) {
+      String excerpt, String origin) {
     static CitationView of(AgentChatPort.Citation citation) {
       return new CitationView(citation.documentId(), citation.documentName(), citation.pageNumber(),
-          citation.excerpt());
+          citation.excerpt(), citation.origin() != null ? citation.origin() : "course");
     }
   }
 }

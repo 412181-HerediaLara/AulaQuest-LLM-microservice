@@ -70,7 +70,10 @@ class PersonRoutePermissionsTest {
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController",
       // B8 candidate: technical callers only; MarketChannelAuthorization denies every person,
       // proven per route by MarketCreditChannelControllerTest.everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService.
-      "MarketCreditChannelController");
+      "MarketCreditChannelController",
+      // B8 operation 8: same MarketChannelAuthorization, proven by
+      // MarketReplenishmentChannelControllerTest.thePoolAuthorityAnEmptyAuthorityOrAHumanCallerNeverReplenish.
+      "MarketReplenishmentChannelController");
 
   /** Single handlers that only a trusted service reaches: the starter skips
    * {@code @RequirePermission} for service principals, so they carry none. */

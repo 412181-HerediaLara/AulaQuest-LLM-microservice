@@ -100,6 +100,19 @@ class FunctionGateServiceTest {
   }
 
   @Test
+  void legacyTeacherOnlyGateTreatsBothAssistantFunctionsEqually() {
+    when(modes.find(any(), any())).thenReturn(Optional.empty());
+    for (ModelFunction function : List.of(ModelFunction.TUTOR, ModelFunction.CODE_AGENT)) {
+      when(modes.find(org, function)).thenReturn(Optional.of(
+          new FunctionModePort.Entry(function, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+      for (FunctionGate.Source source : FunctionGate.Source.values()) {
+        var request = new FunctionGate.Request(function, org, null, AiCallDomain.ASSISTANT, source);
+        assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(request).reason());
+      }
+    }
+  }
+
+  @Test
   void aSystemCallWithoutItsOwnModelIsReportedAndRequireDoesNotThrow() {
     when(modes.find(any(), any())).thenReturn(Optional.empty());
     when(assignments.findConfiguration(ModelFunction.MODERATOR, null)).thenReturn(

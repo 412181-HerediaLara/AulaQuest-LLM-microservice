@@ -150,4 +150,58 @@ class FunctionPolicyContextTest {
     assertThat(withPolicies.policy(org, ModelFunction.GENERATOR).fallbackToOrganization()).isFalse();
     assertThat(withPolicies.policy(org, ModelFunction.TUTOR).mode()).isEqualTo(FunctionMode.ORGANIZATION);
   }
+
+  @Test
+  void anActiveCourseExceptionOverridesOrganizationPolicyAndNullCourseUsesOrganization() {
+    var policies = mock(FunctionPolicyPort.class);
+    var org = UUID.randomUUID();
+    var course = UUID.randomUUID();
+    var organizationPolicy = FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.TUTOR);
+    var coursePolicy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
+        false, null, null, 48, null, 1, null, NOW);
+    when(policies.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(organizationPolicy));
+    when(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW)).thenReturn(Optional.of(coursePolicy));
+    var withPolicies = new FunctionPolicyContext(policies, mock(PersonalKeyOrganization.class), spend,
+        mock(ModelDeploymentPort.class), Clock.fixed(NOW, ZoneOffset.UTC));
+
+    assertThat(withPolicies.policy(org, course, ModelFunction.TUTOR)).isEqualTo(coursePolicy);
+    assertThat(withPolicies.policy(org, (UUID) null, ModelFunction.TUTOR)).isEqualTo(organizationPolicy);
+    assertThat(withPolicies.policy(org, UUID.randomUUID(), ModelFunction.TUTOR)).isEqualTo(organizationPolicy);
+  }
+
+  @Test
+  void policyResolverFollowsTheCourseAndOrganizationTruthTable() {
+    record Case(String label, boolean organizationRow, boolean courseRow, boolean courseContext,
+        FunctionMode expectedMode) { }
+    var cases = java.util.List.of(
+        new Case("no rows uses the organization default", false, false, true, FunctionMode.ORGANIZATION),
+        new Case("organization row applies without a course override", true, false, true, FunctionMode.OFF),
+        new Case("active course row overrides organization", true, true, true, FunctionMode.TEACHER_KEY_ONLY),
+        new Case("null course uses the organization row", true, true, false, FunctionMode.OFF),
+        new Case("another course without a row uses organization", true, true, true, FunctionMode.OFF));
+
+    for (Case scenario : cases) {
+      var policies = mock(FunctionPolicyPort.class);
+      var org = UUID.randomUUID();
+      var course = UUID.randomUUID();
+      var otherCourse = UUID.randomUUID();
+      var organizationPolicy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
+          true, null, null, 72, null, 1, null, NOW);
+      var coursePolicy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY,
+          false, null, null, 48, null, 1, null, NOW);
+      when(policies.find(org, ModelFunction.TUTOR)).thenReturn(scenario.organizationRow()
+          ? Optional.of(organizationPolicy) : Optional.empty());
+      when(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW)).thenReturn(scenario.courseRow()
+          ? Optional.of(coursePolicy) : Optional.empty());
+      var context = new FunctionPolicyContext(policies, mock(PersonalKeyOrganization.class), spend,
+          mock(ModelDeploymentPort.class), Clock.fixed(NOW, ZoneOffset.UTC));
+      UUID requestedCourse = scenario.courseContext() ? course : null;
+      if (scenario.label().startsWith("another course")) {
+        requestedCourse = otherCourse;
+      }
+
+      assertThat(context.policy(org, requestedCourse, ModelFunction.TUTOR)).as(scenario.label())
+          .extracting(FunctionAvailabilityPolicy::mode).isEqualTo(scenario.expectedMode());
+    }
+  }
 }

@@ -32,7 +32,7 @@ class CreditEconomyReadHttpTest {
     var queries = mock(CreditEconomyQueryPort.class);
     when(guard.require(course, "llm.my-budget.read", Membership.SELF)).thenReturn(
         new CreditEconomyAuthorization.Access(scope, CallerIdentity.ofUser(student, "request", null)));
-    when(queries.student(scope, student)).thenReturn(new CreditEconomyQueryPort.Student(course, student, "CREDITS_V1",
+    when(queries.student(scope, student)).thenReturn(new CreditEconomyQueryPort.Student(course, student, "MANAGED", "CREDITS_V1",
         new CreditEconomyQueryPort.Balance("1000.000", "300.000", "200.000", "500.000", "100.000"),
         new CreditEconomyQueryPort.Acquired("500.000", "100.000", "100.000", "300.000", "400.000"),
         new CreditEconomyQueryPort.Restrictions("400.000", "300.000", "BACKING_INVALID", "400.000"),
@@ -41,6 +41,7 @@ class CreditEconomyReadHttpTest {
     var mvc = MockMvcBuilders.standaloneSetup(new CreditEconomyController(guard, queries)).build();
     mvc.perform(get("/api/llm/v2/credits/courses/" + course + "/me").param("student", UUID.randomUUID().toString()))
         .andExpect(status().isOk()).andExpect(jsonPath("$.student_id").value(student.toString()))
+        .andExpect(jsonPath("$.mode").value("MANAGED"))
         .andExpect(jsonPath("$.balance.available").value("500.000"))
         .andExpect(jsonPath("$.balance.usable").value("100.000"))
         .andExpect(jsonPath("$.acquired.protected_total").value("400.000"))
@@ -50,6 +51,28 @@ class CreditEconomyReadHttpTest {
     mvc.perform(get("/api/llm/v2/credits/courses/" + course + "/me/history")).andExpect(status().isOk());
     verify(queries).student(scope, student);
     verify(queries).history(scope, student);
+  }
+
+  @Test
+  void teacherViewOfAStudentCarriesTheTrackingModeOfTheSameSnapshot() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID student = UUID.randomUUID();
+    var scope = new CreditProvenancePort.Scope(UUID.randomUUID(), course);
+    var guard = mock(CreditEconomyAuthorization.class);
+    var queries = mock(CreditEconomyQueryPort.class);
+    when(guard.require(course, "llm.budget.read", Membership.TEACHER_OR_ADMIN)).thenReturn(
+        new CreditEconomyAuthorization.Access(scope, CallerIdentity.ofUser(UUID.randomUUID(), "request", null)));
+    when(queries.student(scope, student)).thenReturn(new CreditEconomyQueryPort.Student(course, student, "TRACKING",
+        "CREDITS_V1", new CreditEconomyQueryPort.Balance("0.000", "0.000", "0.000", "0.000", "0.000"),
+        new CreditEconomyQueryPort.Acquired("0.000", "0.000", "0.000", "0.000", "0.000"),
+        new CreditEconomyQueryPort.Restrictions("0.000", "0.000", null, "0.000"),
+        new CreditEconomyQueryPort.Reduction("0.000", "0.000"), List.of(), List.of()));
+    var mvc = MockMvcBuilders.standaloneSetup(new CreditEconomyController(guard, queries)).build();
+    mvc.perform(get("/api/llm/v2/credits/courses/" + course + "/students/" + student))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.mode").value("TRACKING"))
+        .andExpect(jsonPath("$.student_id").value(student.toString()))
+        .andExpect(jsonPath("$.policy_version").value("CREDITS_V1"));
+    verify(queries).student(scope, student);
   }
 
   @Test

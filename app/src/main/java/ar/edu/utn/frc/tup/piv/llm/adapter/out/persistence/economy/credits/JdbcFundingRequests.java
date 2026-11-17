@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException.Reason;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialRevision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
@@ -97,7 +99,7 @@ public final class JdbcFundingRequests implements FundingRequestPort {
       UUID group = "null".equals(previous.getValue()) ? null : UUID.fromString(previous.getValue());
       return request(new Request(context, credential, previous.getKey(), group, amountUsd));
     }
-    var metadata = credentials.get(credential).orElseThrow(() -> new IllegalStateException("Unknown personal credential"));
+    var metadata = credentials.get(credential).orElseThrow(() -> new FundingRequestRejectedException(Reason.CREDENTIAL_UNAVAILABLE));
     UUID group = jdbc.queryForObject("select p.subject_id from llm.provider_credentials c"
         + " left join llm.credit_funding_policies p on p.id=c.credit_backing_policy_id where c.id=?",
         UUID.class, credential);
@@ -123,7 +125,7 @@ public final class JdbcFundingRequests implements FundingRequestPort {
               request.backingGroup(), request.backingGroup(), scope.organizationId());
           if (owned.isEmpty() || !credentials.get(request.credentialId())
               .map(CredentialRevision::of).filter(request.credentialRevision()::equals).isPresent()) {
-            throw new IllegalStateException("Credential is unavailable or changed");
+            throw new FundingRequestRejectedException(Reason.CREDENTIAL_UNAVAILABLE);
           }
           var policies = jdbc.query("select id,kind,subject_id,limit_usd from llm.credit_funding_policies"
               + " where organization_id=? and ((kind='COHORT' and subject_id=?) or (kind='BACKING_GROUP' and subject_id=?))"
@@ -132,11 +134,11 @@ public final class JdbcFundingRequests implements FundingRequestPort {
               scope.organizationId(), scope.courseCohortId(), request.backingGroup());
           lockCohort(context, true);
           if (policies.size() != (request.backingGroup() == null ? 1 : 2)) {
-            throw new IllegalStateException("Explicit funding limits are required");
+            throw new FundingRequestRejectedException(Reason.LIMITS_REQUIRED);
           }
           for (var policy : policies) {
             if (fundingPolicies.used(policy.id(), policy.kind(), policy.subject()).add(request.amountUsd()).compareTo(policy.limit()) > 0) {
-              throw new IllegalStateException("Funding limit exhausted");
+              throw new FundingRequestRejectedException(Reason.LIMIT_EXHAUSTED);
             }
           }
           UUID groupPolicy = policies.stream().filter(p -> "BACKING_GROUP".equals(p.kind())).map(Policy::id).findFirst().orElse(null);
