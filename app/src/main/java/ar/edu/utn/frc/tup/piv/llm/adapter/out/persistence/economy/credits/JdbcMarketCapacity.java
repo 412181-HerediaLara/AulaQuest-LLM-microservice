@@ -239,6 +239,11 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
   }
 
   @Override
+  public Replenished replenishCap(Replenishment replenishment) {
+    return new CreditMarketReplenishment(jdbc, journal).replenish(replenishment);
+  }
+
+  @Override
   public UUID reserve(Order order) {
     return act(order, "RESERVE", id -> {
       var lots = capLots(order.cap(), true);

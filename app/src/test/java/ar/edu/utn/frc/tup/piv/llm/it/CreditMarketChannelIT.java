@@ -875,6 +875,25 @@ class CreditMarketChannelIT {
   }
 
   @Test
+  void managedActivationOnAStaleOrFutureVersionIsRejectedAndKeepsTracking() {
+    jdbc.update("update llm.credit_economy_cohorts set mode='TRACKING',transition_reference=null where course_cohort_id=?", course);
+    var adapter = new JdbcManagedCredits(jdbc, manager(jdbc), new ObjectMapper());
+    long current = adapter.readiness(context().checkpoint().scope()).version();
+    // The diagnosis the admin read is the only version that may activate: an older or newer one is a conflict.
+    for (long other : new long[] {current - 1, current + 1}) {
+      assertThatThrownBy(() -> adapter.activate(new ManagedCreditPort.Activation(context(), "approved-test-cut",
+          "frontend-smoke", "rollout", other))).as(Long.toString(other))
+          .isInstanceOf(IllegalStateException.class).hasStackTraceContaining("version conflict");
+    }
+    var state = adapter.readiness(context().checkpoint().scope());
+    assertThat(state.mode()).isEqualTo("TRACKING");
+    assertThat(state.version()).isEqualTo(current);
+    assertThat(jdbc.queryForObject("select transition_reference is null from llm.credit_economy_cohorts"
+        + " where course_cohort_id=?", Boolean.class, course)).isTrue();
+    reconciles();
+  }
+
+  @Test
   void managedActivationRequiresApprovedFinancialBacking() {
     UUID unfunded = UUID.randomUUID();
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", unfunded, organization);

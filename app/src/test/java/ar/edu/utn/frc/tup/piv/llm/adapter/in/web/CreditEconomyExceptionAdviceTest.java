@@ -35,6 +35,36 @@ class CreditEconomyExceptionAdviceTest {
   }
 
   @Test
+  void aCheckViolationIsNeverPresentedAsAClientConflict() {
+    // Una invariante rota (held/reserved, límites, checkpoint inmutable) sigue
+    // alertando como 500; la carrera del checkpoint se clasifica en su adapter.
+    for (var other : new DataIntegrityViolationException[] {
+        new DataIntegrityViolationException("private", new java.sql.SQLException("held exceeds reserved", "23514")),
+        new DataIntegrityViolationException("private", new java.sql.SQLException("fk", "23503"))}) {
+      var problem = advice.internal(other, correlated());
+      assertThat(problem.getStatus()).isEqualTo(500);
+      assertThat(problem.getProperties()).containsEntry("code", "credit_internal_error");
+      assertThat(problem.getDetail()).doesNotContain("private", "held");
+    }
+  }
+
+  @Test
+  void checkpointPreconditionsHaveTheirOwnPublicCodes() {
+    var conflict = advice.checkpointRejected(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException.Reason.REFERENCE_CONFLICT), correlated());
+    var unverified = advice.checkpointRejected(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED),
+        correlated());
+    assertThat(conflict.getStatus()).isEqualTo(409);
+    assertThat(unverified.getStatus()).isEqualTo(409);
+    assertThat(conflict.getProperties()).containsEntry("code", "credit_checkpoint_conflict")
+        .containsEntry("request_id", "request-123");
+    assertThat(unverified.getProperties()).containsEntry("code", "credit_checkpoint_organization_unverified");
+    // Cubre otra referencia u otra organización: el texto no elige una.
+    assertThat(conflict.getDetail()).isEqualTo("La cohorte ya tiene un checkpoint distinto");
+  }
+
+  @Test
   void onlyTransientFailuresAreUnavailable() {
     for (Exception failure : new Exception[] {new QueryTimeoutException("private"),
         new DataAccessResourceFailureException("private"), new CannotCreateTransactionException("private")}) {

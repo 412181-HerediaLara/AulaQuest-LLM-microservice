@@ -30,7 +30,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * failures are unknown outcomes, never client conflicts. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @ConditionalOnProperty(name = "llm.credits.market.enabled", havingValue = "true")
-@RestControllerAdvice(assignableTypes = MarketCreditChannelController.class)
+@RestControllerAdvice(assignableTypes = {MarketCreditChannelController.class, MarketReplenishmentChannelController.class})
 public class MarketCreditChannelAdvice {
   /** Retry hint extension. */
   private static final String RETRYABLE = "retryable";
@@ -113,10 +113,10 @@ public class MarketCreditChannelAdvice {
 
   static HttpStatus status(Code code) {
     return switch (code) {
-      case CALLER_NOT_AUTHORIZED, CONTEXT_MISMATCH -> HttpStatus.FORBIDDEN;
+      case CALLER_NOT_AUTHORIZED, CONTEXT_MISMATCH, REQUESTER_NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
       case CONTEXT_NOT_FOUND, CAPACITY_POOL_NOT_FOUND, ORDER_NOT_FOUND -> HttpStatus.NOT_FOUND;
       case PAYMENT_HELD, PAYMENT_RELEASED, PAYMENT_EVIDENCE_MISMATCH -> HttpStatus.UNPROCESSABLE_ENTITY;
-      case PAYMENT_UNVERIFIABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+      case PAYMENT_UNVERIFIABLE, REQUESTER_UNVERIFIABLE -> HttpStatus.SERVICE_UNAVAILABLE;
       case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
       default -> HttpStatus.CONFLICT;
     };

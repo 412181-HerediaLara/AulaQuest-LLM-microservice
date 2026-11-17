@@ -1,10 +1,32 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.89.0
+  version: 4.94.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.94.0 (aditivo)
+
+    Reposición de cupos de Mercado B8 (`credit-economy.openapi.json` 0.9.0, solo con `llm.credits.market.enabled=true`). `POST /v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments` (docente con `llm.budget.write` y membresía con escritura, `Idempotency-Key`) agrega `additional_packages` paquetes al MISMO cupo de la MISMA oferta, con el paquete inmutable del cupo y `expected_version`: compromete exactamente `additional_packages × package_credits` Créditos libres y usables de la cohorte MANAGED y sube la versión del cupo en uno; no crea cupo ni oferta, no reabre `CLOSING`/`CLOSED` y no toca órdenes previas. Nuevas lecturas docentes `GET /v2/credits/courses/{course}/market/pools?limit=&offset=` y `GET …/market/pools/{capacity_pool_id}` (`llm.budget.read`, docente activo o ADMIN de la organización), con las mismas posiciones que la lectura M2M. Errores con `code` estable del catálogo B8: `capacity_pool_not_found`, `context_not_found`, `capacity_pool_closed`, `capacity_pool_version_conflict`, `offer_mismatch`, `package_not_configured`, `package_mismatch`, `idempotency_conflict`, `insufficient_cohort_capacity` y `cohort_capacity_restricted`. El canal candidato M2M suma `POST /internal/v1/credit-market/pools/{capacity_pool_id}/replenishments` para que Mercado reenvíe la decisión del docente (fuera de este contrato, ver `equipos/mercado-b8-creditos-ia-contrato-candidato.md`). Ningún campo existente cambia. Sin migración.
+
+    ## Cambios de la 4.93.0 (aditivo)
+
+    Nuevo `GET /courses/{course_cohort_id}/ai-budget/exposures?limit=` (1–200, default 50), con la misma autoridad que la resolución: ADMIN humano (`llm.budget-admin.write`) de la organización afirmada por el Gateway. Lista las operaciones `PROVIDER_COST` que quedaron `EXPOSED` en la cohorte, las más antiguas primero, con `total` y por cada una `operation_id`, `expected_generation` (el valor que pide `POST …/exposures/{operation_id}/resolutions`), `student_id`, `function`, `held_usd`/`held_credits` (lo que liberaría la resolución), `attempts`, `created_at`, `lease_expires_at`, `request_id` de origen, `resolvable` y `blocked_by` (`IN_FLIGHT`, `USAGE_KNOWN` o `NOT_EXPOSED`, los mismos motivos que los 409 de la resolución). Otra organización recibe una lista vacía; sin organización afirmada, 404. Reemplaza la consulta SQL manual para operar la resolución de la 4.72.0. Lectura sin locks: no bloquea despachos.
+
+    Seguridad económica (sin cambio de esquema): una cohorte con economía `MANAGED` que deja de estar en la lista ENFORCE (`llm.gateway.economy.individual.activation.cohorts`) ya no despacha Tutor, RAG ni asistente sin reserva: responde 503 `error=ai_pricing_unavailable` hasta restituir la configuración. Si el modo no se puede leer y el proceso todavía no vio la cohorte en MANAGED, rige V1 (métrica `llm.gateway.economy.mode.unreadable`). En MANAGED, el chat RAG, el chat del agente y las menciones de un alumno pasan por la admisión aunque su recorrido no esté en `llm.gateway.economy.multidomain.flows`: se cobran en Créditos o responden 503, nunca se despachan sin débito. Las cohortes TRACKING o sin checkpoint conservan el comportamiento V1, incluida esa lista. El checkpoint de `credit-economy.openapi.json` 0.8.0 responde 409 `credit_checkpoint_conflict` / `credit_checkpoint_organization_unverified` en lugar de 500; cualquier otra violación de integridad sigue siendo 500. Sin migración.
+
+    ## Cambios de la 4.92.0 (autorización, sin cambio de esquema)
+
+    `GET /v2/credits/courses/{course}/economy` y `GET /v2/credits/courses/{course}/students/{student}` (`credit-economy.openapi.json` 0.7.0) aceptan, además del docente activo de la cohorte, al ADMIN institucional de la organización dueña aunque no tenga membresía en Cursos. Siguen exigidos identidad humana, organización del Gateway, ownership de la cohorte y `llm.budget.read` efectivo y fresco; otro tenant responde 404 y un no docente sin rol ADMIN, 403. Antes el ADMIN sin membresía recibía 403 y no tenía ninguna lectura V2 de la economía de la cohorte. Respuestas, rutas, flags (`llm.credits.http-enabled`) y el resto de los permisos no cambian. Sin migración.
+
+    ## Cambios de la 4.91.0 (aditivo)
+
+    `POST /v2/credits/courses/{course}/funding/requests` (`credit-economy.openapi.json` 0.6.0) distingue en el `code` del 409 por qué se rechazó una solicitud de aporte docente: `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o su revisión cambió durante el procesamiento de la solicitud), `credit_funding_limits_required` (falta el límite explícito de la cohorte o del grupo de respaldo) y `credit_funding_limit_exhausted` (el monto no entra en el límite restante). Antes los tres llegaban como `credit_state_conflict`, que sigue para los demás conflictos. El status, el 404 de clave ajena o inexistente, las rutas y los permisos no cambian. Sin migración.
+
+    ## Cambios de la 4.90.0 (aditivo)
+
+    La posición de Créditos del alumno (`GET /v2/credits/courses/{course}/me` y `GET /v2/credits/courses/{course}/students/{student}`, esquema `Student` de `credit-economy.openapi.json` 0.5.0) suma `mode` (`TRACKING` | `MANAGED`), siempre presente. Se lee en el mismo snapshot que el saldo, así que el modo y los montos describen el mismo instante. Le permite al frontend del alumno elegir entre la vista V1 (TRACKING) y la de saldo gastable `usable` frente a contable `available` (MANAGED) sin consultar `/economy`, que exige permisos docentes. Las rutas, los permisos y el resto de los campos no cambian; las rutas siguen apagadas por defecto (`llm.credits.http-enabled`). Sin migración.
 
     ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
 
@@ -945,6 +967,10 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1orders~1{order}~1withdrawal'
   /v2/credits/courses/{course}/market/pools:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
+  /v2/credits/courses/{course}/market/pools/{capacity_pool_id}:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools~1{capacity_pool_id}'
+  /v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools~1{capacity_pool_id}~1replenishments'
   /v2/credits/courses/{course}/me:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
   /v2/credits/courses/{course}/me/history:
@@ -5657,6 +5683,60 @@ paths:
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/exposures:
+    get:
+      tags: [AI consumption]
+      summary: Listar las retenciones PROVIDER_COST EXPOSED de la cohorte y si se pueden resolver
+      description: |
+        Solo un ADMIN humano (permiso llm.budget-admin.write) de la organización afirmada por el Gateway; ningún
+        servicio. Devuelve lo que necesita la resolución administrativa (operation_id y expected_generation) sin
+        consultar la base a mano. Filtra por la organización dueña de la cuenta: otra organización o una cohorte
+        sin retenciones devuelven total 0. blocked_by usa los mismos motivos que los 409 de la resolución:
+        IN_FLIGHT (request abierta, lease vigente o intento sin evidencia; reintentar más tarde), USAGE_KNOWN
+        (hay usage reportado: corresponde liquidar, no asumir la pérdida) o NOT_EXPOSED (no retiene saldo).
+        Las más antiguas primero; total cuenta todas aunque la página sea menor. Desde 4.88.0.
+      operationId: listAiBudgetExposures
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: Retenciones pendientes de la cohorte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [course_cohort_id, unit, total, items]
+                properties:
+                  course_cohort_id: {type: string, format: uuid}
+                  unit: {type: string, description: Unidad de held_credits (CREDITS)}
+                  total: {type: integer, format: int64, minimum: 0}
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: object
+                      required: [operation_id, expected_generation, student_id, function, held_usd, held_credits, attempts, created_at, lease_expires_at, request_id, resolvable, blocked_by]
+                      properties:
+                        operation_id: {type: string, format: uuid}
+                        expected_generation: {type: integer, format: int64, minimum: 1, description: Valor a enviar en la resolución}
+                        student_id: {type: [string, 'null'], format: uuid}
+                        function: {type: string, description: Función del despacho (p. ej. MODERATOR, TUTOR)}
+                        held_usd: {type: string, description: Retención vigente en USD}
+                        held_credits: {type: string, description: Misma retención en Créditos exactos; lo que liberaría la resolución}
+                        attempts: {type: integer, minimum: 0}
+                        created_at: {type: string, format: date-time}
+                        lease_expires_at: {type: string, format: date-time}
+                        request_id: {type: string, description: X-Request-Id del pedido que originó la operación}
+                        resolvable: {type: boolean}
+                        blocked_by: {type: [string, 'null'], enum: [IN_FLIGHT, USAGE_KNOWN, NOT_EXPOSED, null]}
+              example: {course_cohort_id: 20000000-0000-4000-8000-000000000001, unit: CREDITS, total: 1, items: [{operation_id: c2e883fb-0000-4000-8000-000000000001, expected_generation: 1, student_id: 3ff74403-0da3-4258-b68f-d0a458cbdeae, function: MODERATOR, held_usd: "0.00998400", held_credits: "998.400", attempts: 1, created_at: "2026-11-09T21:10:00Z", lease_expires_at: "2026-11-09T21:10:12Z", request_id: tutor-request-1, resolvable: true, blocked_by: null}]}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {description: 'No hay organización afirmada por el Gateway', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions:

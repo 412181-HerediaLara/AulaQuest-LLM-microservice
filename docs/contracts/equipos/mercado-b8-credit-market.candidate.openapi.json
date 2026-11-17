@@ -258,6 +258,19 @@
         }
       }
     },
+    "/api/llm/internal/v1/credit-market/pools/{capacity_pool_id}/replenishments": {
+      "post": {
+        "operationId": "credit_market_replenish_pool",
+        "description": "Operación 8. Mercado reenvía la decisión de un docente de agregar paquetes al MISMO cupo de la MISMA oferta. Capacidad propia (llm.credits.market.replenish-authority; vacía por defecto = 403; nombre candidato llm.credit-pool.replenish), distinta de cupos porque compromete capacidad de la cohorte. LLM verifica de nuevo a requested_by: llm.budget.write efectivo en la organización firmada (Identity) y membresía docente con escritura (Cursos); si no, 403 requester_not_authorized; si Identity o Cursos no responden, 503 requester_unverifiable (retryable, sin efectos). Compromete additional_packages × package_credits Créditos libres y usables de la cohorte MANAGED, sube la versión del cupo en uno y no toca órdenes. Idempotente por replenishment_id + servicio: el mismo cuerpo devuelve la misma reposición; otro cuerpo u otro requested_by es 409 idempotency_conflict. Un rechazo no deja efectos. Timeout o 5xx: repetir exactamente el mismo cuerpo.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/PoolId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReplenishRequest"}}}},
+        "responses": {
+          "200": {"description": "Reposición aplicada o replay.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReplenishmentResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/llm/internal/v1/credit-market/orders/{order_id}/reservation": {
       "put": {
         "operationId": "credit_market_reserve",
@@ -372,6 +385,40 @@
         "properties": {
           "organization_id": {"type": "string", "format": "uuid"},
           "cohort_id": {"type": "string", "format": "uuid"}
+        }
+      },
+      "ReplenishRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organization_id", "cohort_id", "offer_id", "package_credits", "additional_packages", "expected_version",
+          "replenishment_id", "requested_by"],
+        "properties": {
+          "organization_id": {"type": "string", "format": "uuid"},
+          "cohort_id": {"type": "string", "format": "uuid"},
+          "offer_id": {"type": "string", "description": "Oferta del cupo; otra responde 409 offer_mismatch."},
+          "package_credits": {"type": "integer", "format": "int64", "description": "Paquete que vende la oferta; distinto del cupo: 409 package_mismatch."},
+          "additional_packages": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 100000, "description": "Delta positivo, nunca un total."},
+          "expected_version": {"type": "integer", "format": "int64", "minimum": 1, "description": "version leída del cupo (GET /pools/{id})."},
+          "replenishment_id": {"type": "string", "format": "uuid", "description": "Identidad estable de este aumento de stock en Mercado."},
+          "requested_by": {"type": "string", "format": "uuid", "description": "Docente que pidió el aumento en Mercado."},
+          "evidence": {"type": "string", "maxLength": 200}
+        }
+      },
+      "ReplenishmentResponse": {
+        "type": "object",
+        "required": ["contract_version", "replenishment_id", "command_id", "capacity_pool_id", "offer_id", "added_packages", "added_credits",
+          "package_credits", "resulting_version", "pool"],
+        "properties": {
+          "contract_version": {"type": "string", "enum": ["b8-candidate-2"]},
+          "replenishment_id": {"type": "string", "format": "uuid", "description": "El replenishment_id que mandó Mercado."},
+          "command_id": {"type": "string", "format": "uuid", "description": "Comando durable de LLM (auditoría); igual en cada replay."},
+          "capacity_pool_id": {"type": "string", "format": "uuid"},
+          "offer_id": {"type": "string"},
+          "added_packages": {"type": "integer", "format": "int64"},
+          "added_credits": {"type": "integer", "format": "int64"},
+          "package_credits": {"type": "integer", "format": "int64"},
+          "resulting_version": {"type": "integer", "format": "int64"},
+          "pool": {"$ref": "#/components/schemas/PoolResponse"}
         }
       },
       "PoolResponse": {

@@ -252,8 +252,10 @@ public final class GatewayPhysicalAccounting {
           throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
         }
         if (personalKey(attempt.target())) {
-          // La key de un alumno o de un docente la paga su dueño: no hay cotización ni
-          // reserva de créditos de la plataforma, solo el hecho físico del intento.
+          // Solo la key propia del alumno (scope STUDENT) la paga su dueño: no hay
+          // cotización ni reserva de créditos, solo el hecho físico del intento. La
+          // key personal de un docente (scope USER) se cotiza y debita como el
+          // sistema (5cdf75c25); en V2 puede respaldar un aporte a la bolsa.
           return durable(() -> providerCost.observeNonBillable(physical, request));
         }
         if (costQuotes.nonBillableLocal(attempt.target())) {
