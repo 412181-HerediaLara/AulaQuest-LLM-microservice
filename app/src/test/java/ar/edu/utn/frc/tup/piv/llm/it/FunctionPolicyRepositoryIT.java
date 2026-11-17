@@ -94,7 +94,7 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void findAllListsOnlyTheOrganizationsOwnPoliciesAndAgentKeepsANullMode() {
+  void findAllListsOnlyTheOrganizationsOwnPoliciesAndAgentKeepsItsOwnMode() {
     policies.save(FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.AGENT));
     policies.save(FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.EMBEDDING));
     try (var other = organizationScope.bindOrganization(UUID.randomUUID())) {
@@ -106,7 +106,7 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
 
     assertThat(all).as("solo las de la organización").extracting(FunctionAvailabilityPolicy::function)
         .containsExactly(ModelFunction.AGENT, ModelFunction.EMBEDDING);
-    assertThat(all.get(0).mode()).as("AGENT hereda").isNull();
+    assertThat(all.get(0).mode()).as("AGENT con modo propio").isEqualTo(FunctionMode.ORGANIZATION);
   }
 
   @Test
