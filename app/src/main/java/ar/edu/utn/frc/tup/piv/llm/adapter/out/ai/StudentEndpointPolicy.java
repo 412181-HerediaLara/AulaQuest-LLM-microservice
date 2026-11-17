@@ -30,6 +30,9 @@ class StudentEndpointPolicy implements StudentEndpointCheckPort {
   private static final String STUDENT = "STUDENT";
   /** Campo de la URL base en la configuración pública. */
   private static final String BASE_URL = "baseUrl";
+  /** Header de sesión que declara el ADMIN: único dato extra
+   * junto a la URL base (el adaptador valida su nombre). */
+  private static final String SESSION_HEADER = "sessionHeader";
   /** Hosts de salida por defecto: ninguna restricción adicional; cada key sale
    * al host del despliegue que el ADMIN habilitó. */
   static final String DEFAULT_HOSTS = "";
@@ -94,7 +97,8 @@ class StudentEndpointPolicy implements StudentEndpointCheckPort {
     Map<String, String> config = configuration == null ? Map.of() : configuration;
     if (ByokProviderId.OPENAI_COMPATIBLE.equals(protocol)) {
       String baseUrl = config.get(BASE_URL);
-      boolean only = config.size() == 1 && baseUrl != null && StudentEndpointRules.acceptable(baseUrl, insecure);
+      boolean expected = config.keySet().stream().allMatch(key -> BASE_URL.equals(key) || SESSION_HEADER.equals(key));
+      boolean only = expected && baseUrl != null && StudentEndpointRules.acceptable(baseUrl, insecure);
       return only ? ByokProviderId.host(baseUrl) : null;
     }
     return config.isEmpty() ? FIXED_HOSTS.get(protocol) : null;
