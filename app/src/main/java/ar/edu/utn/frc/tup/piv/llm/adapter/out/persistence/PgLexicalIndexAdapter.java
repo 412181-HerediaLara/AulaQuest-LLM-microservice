@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.AnyTermQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalLanguage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalScoreNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import java.util.ArrayList;
@@ -20,6 +21,13 @@ import org.springframework.stereotype.Repository;
  * igual que el retrieval vectorial: nunca cruza cohortes. */
 @Repository
 public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPort {
+
+  /** Configuración de texto de cada fragmento, la misma que arma su
+   * {@code content_tsv} (V281): la consulta se analiza en el idioma del
+   * fragmento contra el que se compara. */
+  private static final String ROW_CONFIG = "(case c.lexical_language"
+      + " when 'en' then 'english'::regconfig when 'pt' then 'portuguese'::regconfig"
+      + " else 'spanish'::regconfig end)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -48,6 +56,19 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   @Override
   public void deleteChunks(UUID documentId) {
     // Ídem indexChunks: borrar la fila elimina el artefacto léxico.
+  }
+
+  /** Reescribe el idioma de los fragmentos del documento; Postgres vuelve a
+   * generar su {@code content_tsv} con la configuración de ese idioma.
+   * @param documentId documento cuyos fragmentos se reindexan
+   * @param language idioma del índice léxico */
+  @Override
+  public void setLanguage(UUID documentId, LexicalLanguage language) {
+    if (documentId == null || language == null) {
+      return;
+    }
+    jdbc.update("update llm.rag_chunks set lexical_language = ? where document_id = ?"
+        + " and lexical_language <> ?", language.code(), documentId, language.code());
   }
 
   /** @param documentId documento cuyos fragmentos se listan
@@ -112,7 +133,9 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   // ya aplica x/(x+1) y duplicaría la normalización (capando el score en 0,5).
   private List<DocumentChunk> rankedSearch(String tsQueryFunction, String orderBy,
       String query, UUID courseCohortId, List<UUID> documentIds, int topK) {
-    String tsQuery = tsQueryFunction + "('spanish', ?)";
+    // Registro 2026-11-17: en el idioma de cada fragmento. Con todos en
+    // español (lo que hay antes del paso 7) es la misma consulta de siempre.
+    String tsQuery = tsQueryFunction + "(" + ROW_CONFIG + ", ?)";
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     String sql =
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalLanguage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIndexMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -100,6 +101,17 @@ public final class ConfigurableMaterialIndexer implements MaterialIndexPort {
       lexicalIndex.indexChunks(chunk.documentId(), List.of(chunk));
     }
     metrics.recordIndexArtifacts(MOTOR_VECTOR, 1, STATUS_SUCCESS);
+  }
+
+  // Registro 2026-11-17: solo con el interruptor y con índice léxico; un
+  // material en español (o sin idioma) no se toca.
+  @Override
+  public void setLexicalLanguage(UUID documentId, String isoLanguage) {
+    LexicalLanguage language = LexicalLanguage.fromIso(isoLanguage);
+    if (properties.lexicalByLanguage() && properties.resolvedMode().indexesLexical()
+        && language != LexicalLanguage.ES) {
+      lexicalIndex.setLanguage(documentId, language);
+    }
   }
 
   @Override

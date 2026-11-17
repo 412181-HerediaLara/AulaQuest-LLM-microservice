@@ -284,6 +284,8 @@ public class RagMaterialIndexer {
             quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
           materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
+          // Registro 2026-11-17: el índice léxico en el idioma que declara Cursos.
+          materialIndex.setLexicalLanguage(documentId, job.source().language());
           auditIndexed(toWrite, contentId, version);
           return toWrite;
         });
