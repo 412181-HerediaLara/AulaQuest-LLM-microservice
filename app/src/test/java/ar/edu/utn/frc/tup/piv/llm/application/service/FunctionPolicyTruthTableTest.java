@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -21,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Reason;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Status;
@@ -395,5 +397,79 @@ class FunctionPolicyTruthTableTest {
     }
     return FunctionAvailabilityResolver.query(c.route().function, c.route().use,
         () -> Optional.of(new FunctionModelConfiguration(ORG_DEPLOYMENT, enabled)));
+  }
+
+  // ---- desvío W1b: el agente de código sin key del docente sí cae a la organización ----
+
+  @Test
+  void codeAgentUnderTeacherKeyOnlyWithoutAKeyFallsBackToTheOrganization() {
+    var decision = decideWithoutKeys(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, true,
+        new BigDecimal("5.00"), new BigDecimal("2.50"));
+
+    assertThat(decision.status()).isEqualTo(Status.AVAILABLE);
+    assertThat(decision.primary()).isEqualTo(Source.ORGANIZATION);
+    assertThat(decision.secondary()).isEqualTo(Source.NONE);
+    assertThat(decision.reason()).isNull();
+    assertThat(decision.routingReason()).isEqualTo(RoutingReason.ORG_FALLBACK);
+    assertThat(decision.effectiveMode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(decision.cap()).isNotNull();
+    assertThat(decision.cap().usd()).isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void codeAgentUnderTeacherKeyOnlyWithoutFallbackStillRequiresTheTeacherKey() {
+    var decision = decideWithoutKeys(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, false, null,
+        BigDecimal.ZERO);
+
+    assertThat(decision.status()).isEqualTo(Status.UNAVAILABLE);
+    assertThat(decision.reason()).isEqualTo(Reason.REQUIRES_TEACHER_KEY);
+    assertThat(decision.byPolicy()).isTrue();
+    assertThatThrownBy(decision::requireServable).isInstanceOf(FunctionUnavailableException.class);
+  }
+
+  @Test
+  void codeAgentUnderTeacherKeyOnlyStopsWhenTheFallbackCapHasNoRoom() {
+    var decision = decideWithoutKeys(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, true,
+        new BigDecimal("5.00"), BigDecimal.ZERO);
+
+    assertThat(decision.status()).isEqualTo(Status.UNAVAILABLE);
+    assertThat(decision.reason()).isEqualTo(Reason.FALLBACK_CAP);
+    assertThat(decision.cap().usd()).isEqualByComparingTo("5.00");
+    assertThat(decision.retryAfter()).isEqualTo(END_OF_MONTH);
+  }
+
+  @Test
+  void tutorUnderTeacherKeyOnlyWithoutAKeyNeverFallsBackToTheOrganization() {
+    var decision = decideWithoutKeys(ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, true,
+        new BigDecimal("5.00"), new BigDecimal("2.50"));
+
+    assertThat(decision.status()).isEqualTo(Status.UNAVAILABLE);
+    assertThat(decision.reason()).isEqualTo(Reason.REQUIRES_TEACHER_KEY);
+    assertThat(decision.byPolicy()).isTrue();
+  }
+
+  // Sin activaciones ni override de curso: la función solo puede salir por la
+  // organización y en el modo pedido.
+  private static FunctionAvailabilityResolver.Decision decideWithoutKeys(ModelFunction function, FunctionMode mode,
+      boolean fallback, BigDecimal capUsd, BigDecimal capRoom) {
+    var policies = mock(FunctionPolicyPort.class);
+    when(policies.find(any(), any())).thenReturn(Optional.empty());
+    when(policies.find(ORG, function)).thenReturn(Optional.of(new FunctionAvailabilityPolicy(ORG, function, mode,
+        fallback, capUsd, capUsd == null ? null : FallbackCapPeriod.MONTH, 72, null, 1, ACTOR, NOW)));
+    var spend = mock(FallbackSpendPort.class);
+    when(spend.available(any(), any())).thenReturn(capRoom);
+    var organizations = mock(PersonalKeyOrganization.class);
+    when(organizations.organizationOfCourse(COURSE)).thenReturn(Optional.of(ORG));
+    var resolver = new FunctionAvailabilityResolver(
+        new PersonalKeyRouting(mock(PersonalKeyActivationPort.class), organizations),
+        context(policies, organizations, spend, mock(ModelDeploymentPort.class)));
+    var deployment = new ModelDeploymentSummary(ORG_DEPLOYMENT, "fake", PolicyTruthTable.ORG_MODEL, "1", "ENABLED");
+    var chain = new RuntimeChain(function, true, List.of(new ModelCandidate(0, deployment, UUID.randomUUID())));
+    boolean codeAgent = function == ModelFunction.CODE_AGENT;
+    var query = FunctionAvailabilityResolver.chainQuery(function,
+        codeAgent ? PersonalKeyUse.CODE_AGENT : PersonalKeyUse.TUTOR, () -> chain);
+    var attribution = new AiCallAttribution(codeAgent ? AiCallDomain.ASSISTANT : AiCallDomain.TUTOR, COURSE,
+        STUDENT);
+    return AiCallScope.with(attribution, () -> resolver.decide(query));
   }
 }
