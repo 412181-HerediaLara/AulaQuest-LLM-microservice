@@ -92,13 +92,13 @@ final class CalibrationCaseEvaluator {
       TeacherKeyCalibrationScope.Run teacherRun) {
 
     /** Corrida pagada por la organización.
-     * @param execution datos de la corrida
-     * @param credential credencial activa del deployment
-     * @param settings settings resueltos con la semilla base
-     * @param usage acumulador del uso medido */
-    EvaluationRun(CalibrationRunExecution execution, CalibrationCredential credential,
-        CalibrationInferencePolicy.EffectiveSettings settings, CalibrationUsage usage) {
-      this(execution, credential, settings, usage, null);
+     * @param runData datos de la corrida
+     * @param activeCredential credencial activa del deployment
+     * @param baseSettings settings resueltos con la semilla base
+     * @param measured acumulador del uso medido */
+    EvaluationRun(CalibrationRunExecution runData, CalibrationCredential activeCredential,
+        CalibrationInferencePolicy.EffectiveSettings baseSettings, CalibrationUsage measured) {
+      this(runData, activeCredential, baseSettings, measured, null);
     }
   }
 

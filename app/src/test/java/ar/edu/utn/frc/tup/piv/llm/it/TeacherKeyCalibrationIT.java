@@ -101,20 +101,15 @@ class TeacherKeyCalibrationIT extends AbstractIntegrationIT {
         .containsEntry("funding", "TEACHER_KEY").containsEntry("personal_owner_user_id", TEACHER)
         .containsEntry("personal_terms_version", TERMS);
     assertThat(jdbc.queryForObject("select count(*) from llm.calibration_runs where course_id = ?"
-        + " and funding = 'TEACHER_KEY'", Integer.class, course)).isEqualTo(3);
-    for (int i = 0; i < 3; i++) {
-      worker.dispatch();
-    }
+        + " and funding = 'TEACHER_KEY'", Integer.class, course)).isEqualTo(1);
+    worker.dispatch();
 
     assertThat(admittedDuringTheRun).isNotEmpty().containsOnly(true);
     assertThat(routing.admits(attribution(course), ModelFunction.EVALUATOR, credential, TEACHER))
         .as("terminada la corrida la key vuelve a no admitirse, y no hay activación todavía").isFalse();
     assertThat(jdbc.queryForObject("select state::text from llm.calibration_runs where id = ?::uuid",
         String.class, runId)).isEqualTo("PASSED");
-    assertThat(evaluatorActivations(course)).isZero();
-
-    activate(course, runId);
-
+    // Sin pasos de activación aparte: al aprobar, la calibración activa sola el evaluador y la key.
     assertThat(jdbc.queryForMap("select model_deployment_id, activation_state from"
         + " llm.course_function_model_config where course_cohort_id = ? and function = 'evaluator'", course))
         .containsEntry("model_deployment_id", model).containsEntry("activation_state", "ACTIVE");
@@ -314,7 +309,7 @@ class TeacherKeyCalibrationIT extends AbstractIntegrationIT {
     String rubric = mvcJson(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics"), course).content(
         "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"R\"}"), 201)
         .path("id").asText();
-    mvcJson(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics/" + rubric + "/publish"), course), 204);
+    mvcJson(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics/" + rubric + "/publish"), course), 200);
     return new Setup(golden, rubric);
   }
 
@@ -332,13 +327,6 @@ class TeacherKeyCalibrationIT extends AbstractIntegrationIT {
 
   private JsonNode enqueueFails(UUID course, Setup setup, UUID model, String terms, int status) throws Exception {
     return mvcJson(enqueueRequest(course, setup, model, terms), status);
-  }
-
-  private void activate(UUID course, String runId) throws Exception {
-    String base = "/api/llm/courses/" + course + "/calibrations/" + runId;
-    var preview = mvcJson(asHumanTeacher(post(base + "/activate-preview"), course), 200);
-    mvcJson(asHumanTeacher(post(base + "/activate"), course).content("{\"preview_token\":\""
-        + preview.path("preview_token").asText() + "\",\"challenge_ids\":[]}"), 200);
   }
 
   private JsonNode mvcJson(MockHttpServletRequestBuilder request, int status) throws Exception {
