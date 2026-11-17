@@ -32,9 +32,10 @@ class ChatGptCodexCatalogTest {
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC);
 
   private static StudentKeyCatalog catalog(String admitted) {
-    return new StudentKeyCatalog(admitted, "byok-v1", FakeByokModels.openAiAndGemini()
-        .with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE), false, CODEX_BASE_URL,
-        ORIGINATOR);
+    var catalog = new StudentKeyCatalog(admitted, "byok-v1", FakeByokModels.openAiAndGemini()
+        .with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE), false);
+    catalog.configureCodex(CODEX_BASE_URL, ORIGINATOR);
+    return catalog;
   }
 
   private StudentAssistantKeyService service(StudentKeyCatalog catalog) {

@@ -44,7 +44,7 @@ class ChatGptCodexLoginServiceTest {
   private final StudentAssistantKeyService keys = mock(StudentAssistantKeyService.class);
   private final StudentKeyCatalog catalog = new StudentKeyCatalog("openai,chatgpt-codex", CONSENT,
       FakeByokModels.openAiAndGemini().with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE),
-      false, "https://chatgpt.example/backend-api/codex", "tpi-test");
+      false);
   private final CodexLoginStateSealer sealer = new CodexLoginStateSealer(new ObjectMapper(), STATE_KEY);
 
   private ChatGptCodexLoginService service;

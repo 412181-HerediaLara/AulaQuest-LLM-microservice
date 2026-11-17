@@ -65,44 +65,35 @@ public class StudentKeyCatalog {
   private final boolean insecure;
 
   /** URL de inferencia de Codex. */
-  private final String codexBaseUrl;
+  private String codexBaseUrl = CHATGPT_CODEX_BASE_URL;
   /** Origen declarado para Codex. */
-  private final String codexOriginator;
-
-  /** Catálogo para pruebas y para código que no necesita la configuración de
-   * la cuenta de ChatGPT.
-   * @param admittedParam identificadores permitidos, separados por coma
-   * @param consentVersionParam versión vigente del consentimiento
-   * @param modelsParam modelos habilitados por el ADMIN
-   * @param insecureParam {@code true} solo en desarrollo o tests (http) */
-  public StudentKeyCatalog(String admittedParam, String consentVersionParam, ByokModelPort modelsParam,
-      boolean insecureParam) {
-    this(admittedParam, consentVersionParam, modelsParam, insecureParam, CHATGPT_CODEX_BASE_URL,
-        CHATGPT_CODEX_ORIGINATOR);
-  }
+  private String codexOriginator = CHATGPT_CODEX_ORIGINATOR;
 
   /** @param admittedParam identificadores permitidos, separados por coma
    * @param consentVersionParam versión vigente del consentimiento
    * @param modelsParam modelos habilitados por el ADMIN
-   * @param insecureParam {@code true} solo en desarrollo o tests (http)
-   * @param codexBaseUrlParam URL de inferencia de Codex
-   * @param codexOriginatorParam origen declarado para Codex */
-  @Autowired
+   * @param insecureParam {@code true} solo en desarrollo o tests (http) */
   public StudentKeyCatalog(
       @Value("${llm.student-keys.admitted-providers:}") String admittedParam,
       @Value("${llm.student-keys.consent-version:byok-v1}") String consentVersionParam,
       ByokModelPort modelsParam,
-      @Value("${llm.student-keys.allow-insecure-http:false}") boolean insecureParam,
-      @Value("${llm.chatgpt-codex.base-url:" + CHATGPT_CODEX_BASE_URL + "}") String codexBaseUrlParam,
-      @Value("${llm.chatgpt-codex.originator:" + CHATGPT_CODEX_ORIGINATOR + "}") String codexOriginatorParam) {
+      @Value("${llm.student-keys.allow-insecure-http:false}") boolean insecureParam) {
     this.allowlist = Arrays.stream(admittedParam == null ? new String[0] : admittedParam.split(","))
         .map(value -> value.trim().toLowerCase(Locale.ROOT)).filter(value -> !value.isEmpty())
         .collect(Collectors.toUnmodifiableSet());
-    this.codexBaseUrl = codexBaseUrlParam;
-    this.codexOriginator = codexOriginatorParam;
     this.currentConsent = consentVersionParam;
     this.models = modelsParam;
     this.insecure = insecureParam;
+  }
+
+  /** Configuración de la cuenta de ChatGPT, que fija el servidor.
+   * @param baseUrl URL de inferencia de Codex
+   * @param originator origen declarado para Codex */
+  @Autowired
+  public void configureCodex(@Value("${llm.chatgpt-codex.base-url:" + CHATGPT_CODEX_BASE_URL + "}") String baseUrl,
+      @Value("${llm.chatgpt-codex.originator:" + CHATGPT_CODEX_ORIGINATOR + "}") String originator) {
+    this.codexBaseUrl = baseUrl;
+    this.codexOriginator = originator;
   }
 
   /** @param providerId identificador público de un proveedor
