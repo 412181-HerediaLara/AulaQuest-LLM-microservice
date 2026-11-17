@@ -96,8 +96,13 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
       if (active.isEmpty()) {
         return List.of();
       }
-      List<String> found = vectorAllowed ? vector(courseCohortId, active, statement) : List.of();
-      return found.isEmpty() ? lexical(courseCohortId, active, statement) : found;
+      // Revisión del PR #510: las líneas repetidas de cada documento se leen una
+      // sola vez por corrección, aunque lo traigan las dos búsquedas.
+      Map<UUID, Set<String>> repeatedByDocument = new HashMap<>();
+      List<String> found = vectorAllowed
+          ? vector(courseCohortId, active, statement, repeatedByDocument) : List.of();
+      return found.isEmpty()
+          ? lexical(courseCohortId, active, statement, repeatedByDocument) : found;
     } catch (RuntimeException failure) {
       // Sin material, la corrección sale igual (NO_SUPPORT): nunca un 500.
       LOG.warn("Búsqueda del material por enunciado no disponible: {}",
@@ -106,7 +111,8 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
     }
   }
 
-  private List<String> vector(UUID courseCohortId, List<UUID> active, String statement) {
+  private List<String> vector(UUID courseCohortId, List<UUID> active, String statement,
+      Map<UUID, Set<String>> repeatedByDocument) {
     var attribution =
         new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, courseCohortId, null);
     try {
@@ -114,7 +120,8 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
           properties.embeddingTimeout(), attribution, null, ModelFunction.OPEN_ANSWER_GRADER))
           .vector();
       return texts(courseCohortId, vectorStore.searchTopKExcludingSuspects(
-          courseCohortId, active, query, properties.topK()), properties.vectorMinScore());
+          courseCohortId, active, query, properties.topK()), properties.vectorMinScore(),
+          repeatedByDocument);
     } catch (RuntimeException failure) {
       // Falla, cuota agotada o modelo sin configurar: queda la léxica, que no
       // cuesta.
@@ -127,7 +134,8 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
   // Con lexicalAnyTerm, cualquier término del enunciado alcanza y se ordena por
   // coincidencia; si no, la búsqueda del tutor, que exige todos. Con
   // lexicalWithoutStopwords, sin las palabras vacías del enunciado.
-  private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement) {
+  private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement,
+      Map<UUID, Set<String>> repeatedByDocument) {
     String query = properties.lexicalSearchWithoutStopwords()
         ? StatementSearchWords.of(statement) : statement;
     List<DocumentChunk> found = properties.anyTermLexicalSearch()
@@ -144,16 +152,16 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
           properties.anyTermLexicalSearch() ? "cualquier término" : "todos los términos",
           ClassUtils.getUserClass(lexicalSearch).getSimpleName(), chunks.size());
     }
-    return texts(courseCohortId, chunks, properties.lexicalMinScore());
+    return texts(courseCohortId, chunks, properties.lexicalMinScore(), repeatedByDocument);
   }
 
   // Solo lo que supera el piso, sin las líneas repetidas de su documento, sin
   // instrucciones embebidas y sin repetidos.
-  private List<String> texts(UUID courseCohortId, List<DocumentChunk> chunks, double minScore) {
+  private List<String> texts(UUID courseCohortId, List<DocumentChunk> chunks, double minScore,
+      Map<UUID, Set<String>> repeatedByDocument) {
     if (chunks == null) {
       return List.of();
     }
-    Map<UUID, Set<String>> repeatedByDocument = new HashMap<>();
     return chunks.stream()
         .filter(chunk -> chunk.similarityScore() > 0 && chunk.similarityScore() >= minScore)
         .map(chunk -> RepeatedLines.strip(chunk.contentText(),

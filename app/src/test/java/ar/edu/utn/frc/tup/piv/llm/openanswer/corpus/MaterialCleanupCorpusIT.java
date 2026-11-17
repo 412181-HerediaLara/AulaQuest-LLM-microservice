@@ -229,10 +229,11 @@ class MaterialCleanupCorpusIT {
             .hasSizeLessThanOrEqualTo(
                 corpus.get("antes").get(set).overall().falseIncorrect().size());
       }
-      // En el apunte mejora.
+      // En el apunte no empeora. Revisión del PR #510: no se exige una mejora estricta, así un
+      // ajuste futuro del corrector que empate no rompe el IT sin haber regresión.
       assertThat(notes.get("con las dos limpiezas").agreed())
           .as("acuerdo en el apunte\n%s", md)
-          .isGreaterThan(notes.get("antes").agreed());
+          .isGreaterThanOrEqualTo(notes.get("antes").agreed());
     }
   }
 

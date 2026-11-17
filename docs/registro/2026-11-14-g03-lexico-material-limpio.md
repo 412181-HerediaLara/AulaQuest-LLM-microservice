@@ -37,9 +37,10 @@ como en producción, aparecen dos causas en el material, independientes de la pr
 ## Qué se decidió
 
 1. **Búsqueda sin las palabras vacías del enunciado** (`StatementSearchWords`, dominio): antes de buscar se sacan las
-   palabras del enunciado que son vacías para el corrector en español, inglés o portugués. Son las mismas listas con
-   las que el corrector ya compara las respuestas (`AnswerTerms`, `TermLanguage`), así que no hay lista nueva que
-   mantener. Las de contenido quedan escritas como en el enunciado, con tildes, porque el índice las compara así. Si
+   palabras del enunciado que son vacías para el corrector **en el idioma del enunciado** (`LanguageDetector`; sin
+   señal, español). Son las mismas listas con las que el corrector ya compara las respuestas (`AnswerTerms`,
+   `TermLanguage`), así que no hay lista nueva que mantener. Solo las del idioma del enunciado, no las de los tres:
+   en "¿Qué hace un bucle for?", `for` es vacía en inglés pero es el término que se busca (revisión del PR #510). Las de contenido quedan escritas como en el enunciado, con tildes, porque el índice las compara así. Si
    no queda ninguna, se busca con el enunciado tal cual. Aplica a las dos búsquedas léxicas, la de cualquier término
    y la de todos.
 2. **Material sin líneas repetidas** (`RepeatedLines`, dominio): una línea es encabezado o pie si aparece, sin contar
@@ -47,7 +48,8 @@ como en producción, aparecen dos causas en el material, independientes de la pr
    fragmentos de su documento. El solapamiento entre fragmentos vecinos repite una línea en dos, nunca en cuatro, así
    que el contenido no se pierde. Una línea con menos de tres letras (un número, una viñeta) nunca cuenta. Para
    reconocerlas se leen hasta 200 fragmentos del documento (`LexicalSearchPort.chunkTexts`, con el mismo aislamiento
-   por cohorte y documento activo que la búsqueda). El encabezado se repite en cada página, así que un libro largo no
+   por cohorte y documento activo que la búsqueda), una sola vez por corrección aunque el documento lo traigan las
+   dos búsquedas. El encabezado se repite en cada página, así que un libro largo no
    hace falta leerlo entero. Si esa lectura falla, el material sale como está: limpiar nunca deja una pregunta sin
    material. Aplica a lo que trae la búsqueda léxica y a lo que trae la vectorial.
 3. **Interruptores**, encendidos por defecto, para volver atrás sin recompilar:
@@ -105,6 +107,8 @@ del equipo eran palabras del video de Python de la misma cohorte). Ese es el cas
   las listan (ver la confirmación en el servidor). Lo resuelve el mismo paso siguiente: elegir el pasaje o los
   términos por rareza.
 - Los parafraseos con otras palabras ("latency" por "latencia") siguen bajos: es el límite de comparar palabras.
+- Las líneas repetidas de un documento se leen en cada corrección (hasta 200 fragmentos, una consulta). Con el volumen
+  actual no pesa; si crece, cachearlas por documento o calcularlas en la ingesta.
 
 ## Confirmación en el servidor (2026-11-16)
 
@@ -148,6 +152,8 @@ interruptores (`lexical-without-stopwords`, `without-repeated-lines`) están enc
   `LexicalCorpusReportTest`: 63 pruebas, todas en verde.
 - `MaterialCleanupCorpusIT`: en verde y con cifras repetibles (dos corridas iguales). Afirma que no hay incorrectas
   como correctas en el acervo ni en el apunte, que en el acervo no suben las correctas marcadas como incorrectas y que
-  el acuerdo del apunte sube.
+  el acuerdo del apunte no baja (sube de 4/14 a 8/14; desde la revisión del PR #510 no se exige una mejora estricta,
+  para que un empate futuro no rompa el IT sin regresión). Con las palabras vacías solo del idioma del enunciado las
+  cifras son las mismas.
 
 Responsable: responsable de LLM (Tema 07).

@@ -196,6 +196,25 @@ class RagStatementMaterialSearchTest {
     verify(lexical).chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE);
   }
 
+  // Revisión del PR #510: si la vectorial no deja material y la léxica trae el mismo documento,
+  // sus líneas repetidas se leen una sola vez en la corrección.
+  @Test
+  void theVectorAndLexicalSearchesShareTheRepeatedLinesOfADocument() {
+    var cleaning = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, true, true,
+            true));
+    when(vectorStore.searchTopKExcludingSuspects(eq(COHORT), eq(List.of(DOCUMENT)), any(), eq(3)))
+        .thenReturn(List.of(chunk(HEADER + "1", 0.9)));
+    when(lexical.searchAnyTermTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk(HEADER + "2\nUna pila es LIFO.", 0.5)));
+    when(lexical.chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE))
+        .thenReturn(List.of(HEADER + "1", HEADER + "2", HEADER + "3", HEADER + "4"));
+
+    assertThat(cleaning.searchByStatement(COHORT, STATEMENT, true))
+        .containsExactly("Una pila es LIFO.");
+    verify(lexical).chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE);
+  }
+
   // Si no se pueden leer los fragmentos del documento, el material sale como está.
   @Test
   void aFailureReadingTheDocumentLeavesTheMaterialAsItIs() {
