@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record CalibrationRepetitionProperties(
     @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
     @DefaultValue("5") int parallelRepetitions, @DefaultValue("4096") int maxOutputTokens,
-    @DefaultValue("5") int parallelCases) {
+    @DefaultValue("1") int parallelCases) {
 
   /** Cantidad mínima de repeticiones por caso. */
   private static final int MIN_REPETITIONS = 1;
@@ -36,7 +36,7 @@ public record CalibrationRepetitionProperties(
   /** Máximo de casos simultáneos. */
   private static final int MAX_PARALLEL_CASES = 10;
   /** Casos simultáneos por defecto. */
-  private static final int DEFAULT_PARALLEL_CASES = 5;
+  private static final int DEFAULT_PARALLEL_CASES = 1;
 
   /** Tope de tokens de salida mínimo permitido. */
   private static final int MIN_OUTPUT_TOKENS = 512;

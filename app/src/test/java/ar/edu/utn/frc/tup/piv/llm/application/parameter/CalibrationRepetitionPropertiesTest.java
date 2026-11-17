@@ -63,9 +63,9 @@ class CalibrationRepetitionPropertiesTest {
   }
 
   @Test
-  void parallelCasesDefaultsToFiveAndAcceptsOneToTen() {
-    assertThat(new CalibrationRepetitionProperties(3).parallelCases()).isEqualTo(5);
-    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096).parallelCases()).isEqualTo(5);
+  void parallelCasesDefaultsToOneAndAcceptsOneToTen() {
+    assertThat(new CalibrationRepetitionProperties(3).parallelCases()).isEqualTo(1);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096).parallelCases()).isEqualTo(1);
     assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096, 1).parallelCases()).isEqualTo(1);
     assertThat(new CalibrationRepetitionProperties(3, 15, 5, 4096, 10).parallelCases()).isEqualTo(10);
   }
