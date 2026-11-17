@@ -321,6 +321,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Corrector de desafíos prácticos: tope diario de la organización. Agotado, la operación falla con
+        # BUDGET_EXHAUSTED en vez de esperar (Practical publica la nota provisoria). La key del docente no cuenta.
+        practical-grader:
+          max-calls: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_COST_USD:100}
         # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
         # presupuesto del Tutor; este límite solo aplica cuando tiene override.
         agent:
@@ -555,7 +560,7 @@ llm:
         correction-window: ${LLM_INFERENCE_PRACTICAL_RETENTION_CORRECTION_WINDOW:P0D}
         idempotency: ${LLM_INFERENCE_PRACTICAL_RETENTION_IDEMPOTENCY:P365D}
       budget:
-        course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
+        course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:50}
         window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
     # Tope de salida cuando el agente usa su función propia (AGENT). Al heredar

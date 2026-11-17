@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -42,7 +43,7 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
    * @param capParam tope en USD por curso en la ventana
    * @param windowParam ventana de suma del gasto */
   public JdbcInferenceBudget(JdbcTemplate jdbcParam, PlatformTransactionManager transactionsParam,
-      @Value("${llm.inference.practical.budget.course-cap-usd:5}") BigDecimal capParam,
+      @Value("${llm.inference.practical.budget.course-cap-usd:50}") BigDecimal capParam,
       @Value("${llm.inference.practical.budget.window:P30D}") Duration windowParam) {
     if (capParam.signum() < 0 || windowParam.isNegative() || windowParam.isZero()) {
       throw new IllegalArgumentException("practical budget cap and window must be positive");
@@ -68,11 +69,12 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
     if (!held.isEmpty() && !"RELEASED".equals(held.getFirst())) {
       return true;
     }
+    var rule = ruleOf(key.courseCohortId());
     var spent = jdbc.queryForObject("select coalesce(sum(case when state = 'SETTLED' then settled_usd"
             + " else reserved_usd end), 0) from " + TABLE + " where course_cohort_id = ? and state <> 'RELEASED'"
             + " and created_at > now() - make_interval(secs => ?)",
-        BigDecimal.class, key.courseCohortId(), window.toMillis() / MILLIS_PER_SECOND);
-    if (spent.add(estimatedUsd).compareTo(courseCapUsd) > 0) {
+        BigDecimal.class, key.courseCohortId(), rule.window().toMillis() / MILLIS_PER_SECOND);
+    if (spent.add(estimatedUsd).compareTo(rule.capUsd()) > 0) {
       return false;
     }
     jdbc.update("insert into " + TABLE + " (caller_service, course_cohort_id, inference_id, reserved_usd)"
@@ -82,6 +84,18 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
         key.callerService(), key.courseCohortId(), key.inferenceId(), estimatedUsd);
     return true;
   }
+
+  // An admin can set the cap and the window of one course; without a row the defaults rule.
+  private Rule ruleOf(UUID course) {
+    return jdbc.query("select cap_usd, window_days from llm.course_practical_grader_budget"
+        + " where course_cohort_id = ?",
+        (rs, row) -> new Rule(rs.getBigDecimal("cap_usd"), Duration.ofDays(rs.getInt("window_days"))), course)
+        .stream().findFirst().orElseGet(() -> new Rule(courseCapUsd, window));
+  }
+
+  /** @param capUsd cap of the course in the window
+   * @param window span the spend of the course is summed over */
+  private record Rule(BigDecimal capUsd, Duration window) { }
 
   /** {@inheritDoc}. */
   @Override

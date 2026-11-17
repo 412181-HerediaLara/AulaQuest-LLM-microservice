@@ -31,7 +31,9 @@ import org.slf4j.LoggerFactory;
  */
 // Si la política retiene la función, la operación espera con el motivo y su
 // ai_hold_until (que no se prorroga) y no reserva presupuesto. Con la key del
-// docente sirviendo tampoco reserva el presupuesto de la organización.
+// docente sirviendo tampoco reserva el presupuesto de la organización. Si al
+// ejecutar no queda presupuesto (tope del curso o tope diario), la operación
+// falla con BUDGET_EXHAUSTED: nunca espera sin plazo.
 public class ExecuteInference {
   /** Logger; nunca recibe pedidos ni mensajes del proveedor. */
   private static final Logger LOG = LoggerFactory.getLogger(ExecuteInference.class);
@@ -109,7 +111,9 @@ public class ExecuteInference {
       return held.get();
     }
     if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
-      return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
+      // The practical grader never waits without a deadline for budget: the caller gets the failure
+      // and decides (the provisional grade), instead of the operation sitting in WAITING.
+      return save(current, budgetExhausted(current));
     }
     var dispatched = current.dispatched();
     if (!operations.replace(current, dispatched)) {
@@ -195,6 +199,9 @@ public class ExecuteInference {
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
+      if (e.reason() == WaitReason.BUDGET_EXHAUSTED) {
+        return budgetExhausted(dispatched);
+      }
       pauseIfRateLimited(e);
       return e.reason() == WaitReason.MODEL_UNAVAILABLE ? providerWait(dispatched, e.summary())
           : dispatched.waiting(e.reason());
@@ -249,6 +256,10 @@ public class ExecuteInference {
         current.key().inferenceId(), current.key().courseCohortId(), retryWindow.minutes(), summary);
     String reason = "El proveedor no respondió en " + retryWindow.minutes() + " min";
     return failed(current, summary == null ? reason : reason + ": " + summary);
+  }
+
+  private static InferenceOperation budgetExhausted(InferenceOperation current) {
+    return failed(current, FailureReason.BUDGET_EXHAUSTED, FailureReason.BUDGET_EXHAUSTED.detail());
   }
 
   private static InferenceOperation failed(InferenceOperation current, String failureDetail) {

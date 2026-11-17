@@ -72,7 +72,8 @@ class AdminRouteOrganizationCoverageTest {
       entry("CourseBudgetController", "PolicyOrganizationIsolationIT"),
       entry("FunctionModeController", "FunctionModeAdminIT"),
       entry("ByokModelAdminController", "ByokModelAdminIT"),
-      entry("PracticalGraderModelsController", "PracticalGraderModelsAdminIT"));
+      entry("PracticalGraderModelsController", "PracticalGraderModelsAdminIT"),
+      entry("CoursePracticalGraderBudgetController", "CoursePracticalGraderBudgetIT"));
 
   /** Handlers that are the same for every organization, by design, each with its reason. */
   private static final Map<String, String> GLOBAL = Map.ofEntries(

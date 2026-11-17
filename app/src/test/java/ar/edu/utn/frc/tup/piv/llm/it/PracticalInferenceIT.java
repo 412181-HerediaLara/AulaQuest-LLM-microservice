@@ -233,7 +233,7 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void anAcceptedOperationWaitsWhileCoursesIsDownOrTheBudgetIsGoneAndResumes() throws Exception {
+  void anAcceptedOperationWaitsWhileCoursesIsDownAndFailsWhenTheBudgetIsGone() throws Exception {
     UUID course = UUID.randomUUID();
     UUID id = UUID.randomUUID();
     String json = body(id, "Compila.");
@@ -250,7 +250,10 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         + " reserved_usd) values ('practical-challenge-service', ?, ?, 6)", course, UUID.randomUUID());
     mvc.perform(create(course, id, json)).andExpect(status().isOk());
     worker.dispatch();
-    assertThat(read(course, id).path("waiting_reason").asText()).isEqualTo("BUDGET_EXHAUSTED");
+    // Running out of budget never leaves the operation waiting: it fails and the caller decides.
+    var exhausted = read(course, id);
+    assertThat(exhausted.path("status").asText()).isEqualTo("FAILED");
+    assertThat(exhausted.path("failure").path("reason").asText()).isEqualTo("BUDGET_EXHAUSTED");
     assertThat(modelCalls(course)).isZero();
 
     UUID other = UUID.randomUUID();
@@ -258,9 +261,10 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.error").value("budget_exhausted"));
     jdbc.update("delete from llm.inference_budget_reservations where course_cohort_id = ? and reserved_usd = 6",
         course);
-    mvc.perform(create(course, id, json)).andExpect(status().isOk());
+    UUID retried = UUID.randomUUID();
+    mvc.perform(create(course, retried, body(retried, "Compila."))).andExpect(status().isAccepted());
     worker.dispatch();
-    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(read(course, retried).path("status").asText()).isEqualTo("COMPLETED");
   }
 
   @Test

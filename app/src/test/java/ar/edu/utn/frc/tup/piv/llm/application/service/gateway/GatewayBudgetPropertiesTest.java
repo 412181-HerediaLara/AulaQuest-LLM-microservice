@@ -104,4 +104,19 @@ class GatewayBudgetPropertiesTest {
           assertThat(limit.maxCostUsd()).isEqualByComparingTo("5");
         });
   }
+
+  @Test
+  void theDailyPracticalCapIsReadFromConfiguration() {
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withUserConfiguration(Props.class)
+        .run(context -> {
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class),
+              new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+
+          var limit = budget.snapshot(ModelFunction.PRACTICAL_GRADER).limit();
+          assertThat(limit.maxCalls()).isEqualTo(2_000);
+          assertThat(limit.maxCostUsd()).isEqualByComparingTo("100");
+        });
+  }
 }

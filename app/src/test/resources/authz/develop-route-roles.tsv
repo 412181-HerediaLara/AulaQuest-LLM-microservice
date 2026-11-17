@@ -138,6 +138,9 @@ CourseModelAssignmentController.list	llm.provider-credential.read	ADMIN,DOCENTE,
 CourseModelAssignmentController.overrides	llm.course-ai.read	ADMIN
 CourseModelAssignmentController.reset	llm.course-ai.write	ADMIN
 CoursePendingEvaluationCountController.count	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CoursePracticalGraderBudgetController.get	llm.catalog.read	ADMIN
+CoursePracticalGraderBudgetController.put	llm.budget-admin.write	ADMIN
+CoursePracticalGraderBudgetController.reset	llm.budget-admin.write	ADMIN
 CourseProviderCredentialController.correctFunds	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.create	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.list	llm.provider-credential.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
