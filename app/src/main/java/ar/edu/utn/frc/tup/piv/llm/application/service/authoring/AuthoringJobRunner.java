@@ -89,10 +89,8 @@ public class AuthoringJobRunner {
     tasksParam.forEach(task -> tasks.put(task.kind(), task));
   }
 
-  /** Peor caso de la propuesta de golden set: casos × (1 + regeneraciones) ×
-   * intentos del Gateway × (generación + ensayo), más un margen. Con los
-   * valores por defecto: 5 × 3 × 3 × (120 s + 60 s) = 135 min, más el 5 min
-   * de margen. Un intento que sigue trabajando no se da por muerto.
+  /** Peor caso de la propuesta: casos x (1 + regeneraciones) x intentos del
+   * Gateway x (generación + ensayo), más margen; por defecto 135 min + 5.
    * @param proposal regeneraciones por caso
    * @param generator espera por llamada del generador
    * @return reserva de un intento */
