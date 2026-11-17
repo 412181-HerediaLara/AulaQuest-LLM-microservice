@@ -1,4 +1,4 @@
--- V275 the models an organization admits for practical grading; an empty list admits any chat model, as before.
+-- V283 the models an organization admits for practical grading; an empty list admits any chat model, as before.
 CREATE TABLE llm.practical_grader_allowed_model (
     id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,

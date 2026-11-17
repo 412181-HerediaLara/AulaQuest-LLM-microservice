@@ -26,6 +26,6 @@ ALTER TABLE llm.inference_operations
   CHECK (fallback_reason IS NULL OR credential_scope = 'ORGANIZATION');
 
 COMMENT ON COLUMN llm.inference_operations.credential_scope IS
-  'Which credential graded: PERSONAL (the teacher key) or ORGANIZATION (the organization key). NULL before V277 or when nothing was generated.';
+  'Which credential graded: PERSONAL (the teacher key) or ORGANIZATION (the organization key). NULL before V285 or when nothing was generated.';
 COMMENT ON COLUMN llm.inference_operations.fallback_reason IS
   'Why the organization key graded instead of the teacher key. Only with credential_scope ORGANIZATION.';

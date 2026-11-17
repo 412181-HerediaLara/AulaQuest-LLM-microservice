@@ -1,4 +1,4 @@
--- V276 an admin can raise or lower the practical grading budget of one course.
+-- V284 an admin can raise or lower the practical grading budget of one course.
 CREATE TABLE llm.course_practical_grader_budget (
     course_cohort_id uuid NOT NULL,
     organization_id uuid NOT NULL,

@@ -8,12 +8,12 @@ info:
 
     ## Cambios de la 4.97.0 (resiliencia del corrector de prácticos: modelos aptos, presupuestos y key del recibo)
 
-    Additive. Migrations V275, V276 and V277.
+    Additive. Migrations V283, V284 and V285.
 
-    - **Models admitted for grading (V275).** `GET /admin/practical-grader-models` (`llm.catalog.read`) and `PUT /admin/practical-grader-models` (`llm.catalog.write`, ADMIN) read and replace the list of `{provider_key, model_id}` pairs the organization admits for practical grading. An empty list admits any chat model, as before. With a list, `PUT /courses/{courseId}/personal-keys/practical_grader` with a model outside it answers 422 `LLM_MODEL_NOT_ALLOWED_FOR_GRADING` (`params.reason = model_not_allowed_for_grading`); an activation that was left outside is not used (the organization grades instead) and `GET /courses/{courseId}/personal-keys` returns `allowed: false` for it (the field only appears on `practical_grader`).
-    - **Budgets that never leave an operation waiting (V276).** When the practical grader budget runs out at execution (course cap or daily cap), the operation closes as `FAILED` with `failure.reason = BUDGET_EXHAUSTED`; acceptance still answers 503 `budget_exhausted`. A teacher key route reserves nothing and is never stopped by these caps. `POST /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation` also cancels an `OUTCOME_UNKNOWN` operation and releases its reservation. The daily cap is configured with `llm.gateway.budget.limits.practical-grader` and the default cap per course is 50 USD. New `GET`, `PUT` and `DELETE /admin/courses/{courseId}/practical-grader-budget` (`llm.catalog.read` / `llm.budget-admin.write`, ADMIN of the organization of the course) read, override and drop the cap (`cap_usd`) and window (`window_days`) of one course.
-    - **Failure reasons (V277).** `failure.reason` admits `AI_UNAVAILABLE` (no key can grade now) and `BUDGET_EXHAUSTED`.
-    - **Receipt credential (V277).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. Operations older than V277 carry no `credential`.
+    - **Models admitted for grading (V283).** `GET /admin/practical-grader-models` (`llm.catalog.read`) and `PUT /admin/practical-grader-models` (`llm.catalog.write`, ADMIN) read and replace the list of `{provider_key, model_id}` pairs the organization admits for practical grading. An empty list admits any chat model, as before. With a list, `PUT /courses/{courseId}/personal-keys/practical_grader` with a model outside it answers 422 `LLM_MODEL_NOT_ALLOWED_FOR_GRADING` (`params.reason = model_not_allowed_for_grading`); an activation that was left outside is not used (the organization grades instead) and `GET /courses/{courseId}/personal-keys` returns `allowed: false` for it (the field only appears on `practical_grader`).
+    - **Budgets that never leave an operation waiting (V284).** When the practical grader budget runs out at execution (course cap or daily cap), the operation closes as `FAILED` with `failure.reason = BUDGET_EXHAUSTED`; acceptance still answers 503 `budget_exhausted`. A teacher key route reserves nothing and is never stopped by these caps. `POST /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation` also cancels an `OUTCOME_UNKNOWN` operation and releases its reservation. The daily cap is configured with `llm.gateway.budget.limits.practical-grader` and the default cap per course is 50 USD. New `GET`, `PUT` and `DELETE /admin/courses/{courseId}/practical-grader-budget` (`llm.catalog.read` / `llm.budget-admin.write`, ADMIN of the organization of the course) read, override and drop the cap (`cap_usd`) and window (`window_days`) of one course.
+    - **Failure reasons (V285).** `failure.reason` admits `AI_UNAVAILABLE` (no key can grade now) and `BUDGET_EXHAUSTED`.
+    - **Receipt credential (V285).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. Operations older than V277 carry no `credential`.
 
     ## Cambios de la 4.96.0 (aditivo)
 
@@ -11760,7 +11760,7 @@ components:
         student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Only for its owner'}
         terms_version: {type: string, nullable: true, description: 'Version of the terms the owner accepted; null in the activations that predate V261. Only for its owner'}
         terms_accepted_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
-        allowed: {type: boolean, description: 'Since 4.90.0. Only on practical_grader and only for its owner: false when the model is outside the list the organization admits for grading (the activation is not used)'}
+        allowed: {type: boolean, description: 'Since 4.97.0. Only on practical_grader and only for its owner: false when the model is outside the list the organization admits for grading (the activation is not used)'}
         updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object
@@ -12858,7 +12858,7 @@ components:
         finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
         credential:
           type: object
-          description: 'Since 4.90.0. Which key generated; absent in operations older than V277 or when nothing was generated.'
+          description: 'Since 4.97.0. Which key generated; absent in operations older than V285 or when nothing was generated.'
           required: [scope]
           properties:
             scope: { type: string, enum: [PERSONAL, ORGANIZATION], description: 'PERSONAL: the teacher key. ORGANIZATION: the organization key.' }
