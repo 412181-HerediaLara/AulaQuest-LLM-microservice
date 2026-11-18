@@ -488,8 +488,9 @@ class AdminControllersCoverageTest {
     var drafts = mock(RubricDraftService.class);
     var controller =
         rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
-    when(drafts.list(any(UUID.class))).thenReturn(List.of(version()));
-    when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
+    var detail = new RubricDraftService.RubricDetail(version(), List.of());
+    when(drafts.listDetails(any(UUID.class))).thenReturn(List.of(detail));
+    when(drafts.detail(any(UUID.class), any(UUID.class))).thenReturn(detail);
 
     RubricPage page = controller.list(UUID.randomUUID());
     RubricVersionResponse fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());

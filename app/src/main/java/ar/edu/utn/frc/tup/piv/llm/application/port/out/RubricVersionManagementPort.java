@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricInput;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
@@ -41,6 +42,13 @@ public interface RubricVersionManagementPort {
   /** @param versionId version to update
    * @param dimensions replacement dimensions */
   void replaceDimensions(UUID versionId, List<DimensionInput> dimensions);
+  /** @param versionId rubric version created by bundle or pack
+   * @return its free-key dimensions in display order (empty for a standard rubric) */
+  List<DimensionCustomInput> challengeCustomDimensions(UUID versionId);
+  /** @param rubricVersionId rubric of free-key dimensions (bundle, pack)
+   * @param dimensionKeys keys the rubric defines
+   * @return whether a prepared Golden Set has every key scored in every case */
+  boolean hasPreparedReferences(UUID rubricVersionId, List<String> dimensionKeys);
   /** @param courseId owning course
    * @param versionId draft to inspect
    * @return dimensions when it is a draft */
