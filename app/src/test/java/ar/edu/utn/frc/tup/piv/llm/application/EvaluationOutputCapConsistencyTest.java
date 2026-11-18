@@ -3,8 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LangChain4jModelAdapter;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OutputTokenCapsConfiguration;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,13 +18,13 @@ class EvaluationOutputCapConsistencyTest {
 
   @Test
   void evaluatorKeepsItsOwnOutputTokenProperty() {
-    assertThat(outputTokensExpression(LangChain4jModelAdapter.class))
-        .contains("llm.evaluation.max-output-tokens");
+    assertThat(capExpression("llm.evaluation.max-output-tokens"))
+        .contains("llm.evaluation.max-output-tokens:2048");
   }
 
   @Test
   void generatorDefaultCapFitsAWholeCaseProposal() {
-    assertThat(generatorTokensExpression()).contains("llm.generator.max-output-tokens:8192");
+    assertThat(capExpression("llm.generator.max-output-tokens")).contains("llm.generator.max-output-tokens:8192");
   }
 
   @Test
@@ -38,28 +39,16 @@ class EvaluationOutputCapConsistencyTest {
     }
   }
 
-  private static String generatorTokensExpression() {
-    for (Constructor<?> constructor : LangChain4jModelAdapter.class.getDeclaredConstructors()) {
-      for (Parameter parameter : constructor.getParameters()) {
+  /** Los topes de salida se leen en {@link OutputTokenCapsConfiguration#outputTokenCaps}. */
+  private static String capExpression(String property) {
+    for (Method method : OutputTokenCapsConfiguration.class.getDeclaredMethods()) {
+      for (Parameter parameter : method.getParameters()) {
         Value value = parameter.getAnnotation(Value.class);
-        if (value != null && value.value().contains("llm.generator.max-output-tokens")) {
+        if (value != null && value.value().startsWith("${" + property)) {
           return value.value();
         }
       }
     }
-    return fail("No hay un @Value de llm.generator.max-output-tokens");
-  }
-
-  private static String outputTokensExpression(Class<?> type) {
-    for (Constructor<?> constructor : type.getDeclaredConstructors()) {
-      for (Parameter parameter : constructor.getParameters()) {
-        Value value = parameter.getAnnotation(Value.class);
-        if (value != null && value.value().contains("max-output-tokens")) {
-          return value.value();
-        }
-      }
-    }
-    fail("No hay un @Value de max-output-tokens en " + type.getSimpleName());
-    return null;
+    return fail("No hay un @Value de " + property + " en OutputTokenCapsConfiguration");
   }
 }
