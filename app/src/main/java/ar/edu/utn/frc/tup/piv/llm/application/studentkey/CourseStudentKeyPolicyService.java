@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.P
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -202,18 +201,12 @@ public class CourseStudentKeyPolicyService {
     var domain = level == Assistance.SOCRATIC_TUTOR ? AiCallDomain.TUTOR : AiCallDomain.ASSISTANT;
     FunctionGate.Reason student = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
         FunctionGate.Source.STUDENT)).reason();
-    FunctionGate.Reason reason = student;
-    if (reason == FunctionGate.Reason.ALLOWED) {
-      reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
-          FunctionGate.Source.SYSTEM)).reason();
-      // En TEACHER_KEY_ONLY el Agente de código responde con la key del alumno
-      // o la del docente: el nivel está disponible si el docente puede servirlo.
-      if (reason == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY && function == ModelFunction.CODE_AGENT
-          && domain == AiCallDomain.ASSISTANT) {
-        reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
-            FunctionGate.Source.TEACHER)).reason();
-      }
-    }
+    // En TEACHER_KEY_ONLY el Agente de código responde con la key del alumno
+    // o la del docente: el nivel está disponible si el docente puede servirlo.
+    FunctionGate.Reason reason = student == FunctionGate.Reason.ALLOWED
+        ? FunctionGate.reasonForLevel(gate, new FunctionGate.Request(function, organization, course, domain,
+            FunctionGate.Source.SYSTEM))
+        : student;
     boolean available = reason == FunctionGate.Reason.ALLOWED;
     boolean byok = student == FunctionGate.Reason.ALLOWED;
     return new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,

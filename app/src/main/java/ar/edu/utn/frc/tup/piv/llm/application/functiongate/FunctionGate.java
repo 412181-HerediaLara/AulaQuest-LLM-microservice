@@ -67,6 +67,22 @@ public interface FunctionGate {
   Decision inspect(Request request);
 
   /**
+   * Asks the platform's key and, for a code agent level, the teacher's.
+   * @param gate gate that evaluates each request
+   * @param system the level evaluated with the platform key
+   * @return the resulting reason
+   */
+  static Reason reasonForLevel(FunctionGate gate, Request system) {
+    Reason reason = gate.inspect(system).reason();
+    if (reason == Reason.FUNCTION_TEACHER_KEY_ONLY && system.function() == ModelFunction.CODE_AGENT
+        && system.domain() == AiCallDomain.ASSISTANT) {
+      reason = gate.inspect(new Request(system.function(), system.organizationId(), system.courseCohortId(),
+          system.domain(), Source.TEACHER)).reason();
+    }
+    return reason;
+  }
+
+  /**
    * Evaluates the request and rejects it when it is not allowed.
    *
    * @param request admission request
