@@ -15,7 +15,7 @@ info:
     (retención `FORCED_NO_STORE`). El ADMIN da de alta y de baja los modelos de Codex en el catálogo de la organización
     (`POST` y `DELETE /admin/byok-models/catalog`) y los marca por función con `PUT /admin/byok-models`, como cualquier otro modelo.
     La política del curso admite varios modelos por proveedor y función, en orden de prioridad. El proveedor no entra por defecto:
-    hay que listarlo en `llm.student-keys.admitted-providers`. **Migración V283** (solo agrega: clave primaria de la política del curso
+    hay que listarlo en `llm.student-keys.admitted-providers`. **Migración V287** (solo agrega: clave primaria de la política del curso
     por despliegue, índice único de prioridad y restricción del catálogo de Codex).
 
     ## Cambios de la 4.102.0 (cuaderno del alumno: limpiar el chat)
