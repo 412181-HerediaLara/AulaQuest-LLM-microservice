@@ -812,6 +812,20 @@ class AssistantStepServiceTest {
   }
 
   @Test
+  void underTeacherKeyOnlyAStudentOnlyWithoutAKeyKeepsTheReasonOfTheKeyAndSpendsNothing() {
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(any());
+    var routing = mock(StudentKeyRouting.class);
+    when(routing.offersStudentKey(any())).thenThrow(StudentKeyException.inTurn(
+        StudentKeyFailure.STUDENT_KEY_REQUIRED, NextTurnSource.NONE, List.of()));
+
+    assertThatThrownBy(() -> gated(gate, classifier, routing)
+        .step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isInstanceOf(StudentKeyException.class);
+    verify(registry, never()).tryConsume(any(), any(), any(), anyInt());
+  }
+
+  @Test
   void underTeacherKeyOnlyAMissingModeratorStillCutsBeforeSpendingQuota() {
     var gate = mock(FunctionGate.class);
     // The real sequence: SYSTEM and TEACHER answer the mode, only STUDENT reaches the moderator.

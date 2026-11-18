@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
@@ -25,7 +26,9 @@ public class FunctionGateService implements FunctionGate {
   /** Binder of the organization scope. */
   private final OrganizationScopeContext organizations;
   /** Resolver con la key del docente del curso; sin ella no hay ruta del docente. */
-  private FunctionAvailabilityResolver teacherRoute;
+  private FunctionAvailabilityResolver teacherRoute = FunctionAvailabilityResolver.none();
+  /** Cadenas de candidatos: las mismas que usa la invocación del agente de código. */
+  private ModelCandidateChainPort chains;
 
   /**
    * Creates the gate.
@@ -49,6 +52,16 @@ public class FunctionGateService implements FunctionGate {
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeys) {
     this.teacherRoute = new FunctionAvailabilityResolver(personalKeys);
+  }
+
+  /**
+   * Injects the candidate chains, when configured.
+   *
+   * @param chainPort chains per function and course
+   */
+  @Autowired(required = false)
+  void setChains(ModelCandidateChainPort chainPort) {
+    this.chains = chainPort;
   }
 
   /** {@inheritDoc} */
@@ -115,13 +128,21 @@ public class FunctionGateService implements FunctionGate {
         || request.domain() != AiCallDomain.ASSISTANT) {
       return true;
     }
-    if (teacherRoute == null) {
-      return false;
-    }
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, request.courseCohortId(), null);
-    return !AiCallScope.with(attribution, () -> teacherRoute.decide(FunctionAvailabilityResolver.query(
-        ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT,
-        () -> assignments.findConfiguration(ModelFunction.CODE_AGENT, request.courseCohortId())))).unavailable();
+    return !AiCallScope.with(attribution, () -> teacherRoute.decide(routeQuery(request))).unavailable();
+  }
+
+  // La misma cadena que usa la invocación: la del curso y, si no tiene, la global.
+  private FunctionAvailabilityResolver.Query routeQuery(Request request) {
+    if (chains == null) {
+      return FunctionAvailabilityResolver.query(ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT,
+          () -> assignments.findConfiguration(ModelFunction.CODE_AGENT, request.courseCohortId()));
+    }
+    return FunctionAvailabilityResolver.chainQuery(ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT, () -> {
+      var course = request.courseCohortId() == null ? null
+          : chains.loadRuntime(ModelFunction.CODE_AGENT, request.courseCohortId());
+      return course != null ? course : chains.loadRuntime(ModelFunction.CODE_AGENT);
+    });
   }
 
   private boolean configurable(ModelFunction function) {

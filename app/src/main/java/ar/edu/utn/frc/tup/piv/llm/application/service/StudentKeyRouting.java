@@ -203,16 +203,16 @@ public class StudentKeyRouting {
         fallback ? null : evaluation.missingReason());
   }
 
-  /** Si un turno nuevo saldría con la key del alumno, sin escribir nada.
-   * @param request datos del turno
-   * @return si el turno es elegible y le toca su key primaria o de respaldo */
+  /** Si el paso saldría con la key del alumno, sin escribir nada: un turno ya
+   * fijado manda (como en {@code choose}); uno nuevo, lo que resolvería hoy.
+   * @param request datos del paso
+   * @return si el paso es elegible y le toca su key
+   * @throws StudentKeyException 424 si el modo exige la key del alumno y
+   *     ninguna sirve */
   @Transactional(readOnly = true)
   public boolean offersStudentKey(ChoiceRequest request) {
-    if (!eligible(request)) {
-      return false;
-    }
-    var source = resolve(request).source();
-    return source == NextTurnSource.STUDENT_PRIMARY || source == NextTurnSource.STUDENT_BACKUP;
+    return eligible(request) && find(request).map(row -> Scope.STUDENT.name().equals(row.credentialScope()))
+        .orElseGet(() -> StudentKeyChain.ownKeyOrFail(resolve(request)));
   }
 
   /** La key sirvió: queda activa y con su último uso, salvo que otro paso del

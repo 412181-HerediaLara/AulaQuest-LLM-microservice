@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRe
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import java.time.Clock;
@@ -134,6 +135,17 @@ class StudentKeyChain {
   static NextTurnSource sourceOf(StoredKey key) {
     return StudentKeyRouting.ROLE_PRIMARY.equals(roleOf(key))
         ? NextTurnSource.STUDENT_PRIMARY : NextTurnSource.STUDENT_BACKUP;
+  }
+
+  /** @param resolution lo que resolvería hoy un turno nuevo
+   * @return si ese turno sale con una key del alumno
+   * @throws StudentKeyException 424 si el modo exige la key y ninguna sirve */
+  static boolean ownKeyOrFail(StudentKeyRouting.Resolution resolution) {
+    if (resolution.source() == NextTurnSource.NONE) {
+      throw StudentKeyException.inTurn(resolution.unavailableReason(), NextTurnSource.NONE, resolution.skipped());
+    }
+    return resolution.source() == NextTurnSource.STUDENT_PRIMARY
+        || resolution.source() == NextTurnSource.STUDENT_BACKUP;
   }
 
   /** Recorre las keys en el orden del alumno y devuelve la primera que entra.

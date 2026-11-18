@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
@@ -40,7 +41,7 @@ public class StudentKeyCourseViewService {
   /** Razón de la compuerta cuando el sistema no tiene modelo asignado. */
   private static final String NO_MODEL_ASSIGNED = "NO_MODEL_ASSIGNED";
   /** Razón de la compuerta cuando solo sirve la key del docente. */
-  private static final String TEACHER_KEY_ONLY = "FUNCTION_TEACHER_KEY_ONLY";
+  private static final String TEACHER_KEY_ONLY = FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY.name();
 
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
@@ -157,7 +158,7 @@ public class StudentKeyCourseViewService {
     // del alumno responde igual.
     // Igual el agente de código en TEACHER_KEY_ONLY: su propia key lo atiende.
     boolean ownKeyServes = byStudent && (NO_MODEL_ASSIGNED.equals(gate)
-        || level.modelFunction() == ModelFunction.CODE_AGENT && TEACHER_KEY_ONLY.equals(gate));
+        || (level.modelFunction() == ModelFunction.CODE_AGENT && TEACHER_KEY_ONLY.equals(gate)));
     String reason = ownKeyServes ? null : gate;
     if (reason != null) {
       return new LevelView(level.name(), NextTurnSource.NONE, null, resolution.skipped(), reason, applicable);
