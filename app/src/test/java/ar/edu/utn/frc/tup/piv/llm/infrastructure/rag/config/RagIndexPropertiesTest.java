@@ -24,6 +24,24 @@ class RagIndexPropertiesTest {
     assertThat(properties.resolvedMode()).isEqualTo(RagIndexMode.LEXICAL);
   }
 
+  // Registro 2026-11-17: el índice por idioma está apagado por defecto.
+  @Test
+  void theLexicalIndexByLanguageIsOffByDefault() {
+    assertThat(new RagIndexProperties(null, null).lexicalByLanguage()).isFalse();
+    assertThat(new RagIndexProperties("both", new RagIndexProperties.Lexical("postgres-fts"))
+        .lexicalByLanguage()).isFalse();
+  }
+
+  // Encendido sin motor, conserva el interruptor y toma el motor por defecto.
+  @Test
+  void theSwitchSurvivesAMissingMotor() {
+    RagIndexProperties properties =
+        new RagIndexProperties("both", new RagIndexProperties.Lexical(null, true));
+
+    assertThat(properties.lexicalByLanguage()).isTrue();
+    assertThat(properties.motor()).isEqualTo("postgres-fts");
+  }
+
   @Test
   void failsFastOnAnUnknownMode() {
     assertThatThrownBy(() -> new RagIndexProperties("magic", null))
