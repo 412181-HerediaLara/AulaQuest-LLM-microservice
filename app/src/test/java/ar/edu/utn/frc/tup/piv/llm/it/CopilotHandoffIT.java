@@ -186,6 +186,10 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
       jdbc.update("delete from llm.calibration_draft_skills where skill_version_id in (select skill_version_id"
           + " from llm.evaluator_skill_versions v join llm.evaluator_skill_artifacts a on a.artifact_id ="
           + " v.artifact_id where a.skill_key = ?)", key);
+      // La skill del catálogo no puede quedar: otros ITs cuentan el catálogo compartido.
+      jdbc.update("delete from llm.evaluator_skill_versions where artifact_id in (select artifact_id from"
+          + " llm.evaluator_skill_artifacts where skill_key = ?)", key);
+      jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key = ?", key);
     }
   }
 

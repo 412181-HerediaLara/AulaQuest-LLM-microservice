@@ -309,11 +309,13 @@ class GatewayTutorPolicyTest {
   private GatewayExecutor executor() {
     var breakers = mock(ProviderBreakers.class);
     when(breakers.of("fake")).thenReturn(breaker);
-    // PRACTICAL_GRADER, AGENT y MODERATOR tienen su propio breaker: misma política, otra clave.
-    when(breakers.of("fake|practical_grader")).thenReturn(breaker);
-    when(breakers.of("fake|agent")).thenReturn(breaker);
-    when(breakers.of("fake|code_agent")).thenReturn(breaker);
-    when(breakers.of("fake|moderator")).thenReturn(breaker);
+    // Toda función con breaker propio (p. ej. PRACTICAL_GRADER, AGENT, MODERATOR, CALIBRATION_COPILOT)
+    // usa la misma política con otra clave.
+    for (ModelFunction function : ModelFunction.values()) {
+      if (function.ownBreaker()) {
+        when(breakers.of("fake|" + function.name().toLowerCase(java.util.Locale.ROOT))).thenReturn(breaker);
+      }
+    }
     when(breaker.tryAcquirePermission()).thenReturn(true);
     return new GatewayExecutor(FAST, budget, usage, breakers);
   }

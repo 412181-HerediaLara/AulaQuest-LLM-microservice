@@ -20,8 +20,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
@@ -130,7 +130,7 @@ public class CopilotTurnTask implements AuthoringTask {
    * @param sessionId sesión del copiloto
    * @param turnId turno del docente que se responde
    */
-  record Payload(@JsonProperty("session_id") UUID sessionId, @JsonProperty("turn_id") UUID turnId) {
+  record Payload(UUID sessionId, UUID turnId) {
   }
 
   // El runner ya fijó la organización y el curso (los de la atribución).
@@ -222,9 +222,16 @@ public class CopilotTurnTask implements AuthoringTask {
 
   private Payload read(String input) {
     try {
-      return mapper.readValue(input, Payload.class);
-    } catch (JsonProcessingException e) {
+      JsonNode node = mapper.readTree(input);
+      return new Payload(uuidOf(node, "session_id"), uuidOf(node, "turn_id"));
+    } catch (JsonProcessingException | IllegalArgumentException e) {
       throw new IllegalArgumentException("La entrada del turno del copiloto no es válida", e);
     }
+  }
+
+  // Los campos del cable van en snake_case; el valor ausente queda en null.
+  private static UUID uuidOf(JsonNode node, String field) {
+    JsonNode value = node == null ? null : node.get(field);
+    return value == null || value.isNull() ? null : UUID.fromString(value.asText());
   }
 }

@@ -51,11 +51,21 @@ class CalibrationFailureReportTest {
   }
 
   @Test
-  void theRunTimeBudgetAndOtherFailuresKeepTheirDiagnosis() {
+  void theRunTimeBudgetHasItsOwnDiagnosisAlsoWhenWrapped() {
+    var budget = new ProviderException("CALIBRATION_TIME_BUDGET_EXCEEDED", "tope", null,
+        ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    var diagnostic = CalibrationFailureReport.diagnose(budget, "m");
+    assertThat(diagnostic.code()).isEqualTo("CALIBRATION_TIME_BUDGET_EXCEEDED");
+    assertThat(diagnostic.detail()).isEqualTo("La calibración superó el tiempo máximo porque el"
+        + " proveedor respondió lento. Reintentá en unos minutos.");
+    assertThat(diagnostic.blamesModel()).isFalse();
     assertThat(CalibrationFailureReport.diagnose(
-        new ProviderException("CALIBRATION_TIME_BUDGET_EXCEEDED", "tope", null,
-            ProviderFailure.of(ProviderFailureCategory.TIMEOUT)), "m").code())
-        .isEqualTo("CALIBRATION_EXECUTION_FAILED");
+        new IllegalStateException("envuelto", budget), "m").code())
+        .isEqualTo("CALIBRATION_TIME_BUDGET_EXCEEDED");
+  }
+
+  @Test
+  void otherFailuresKeepTheirDiagnosis() {
     assertThat(CalibrationFailureReport.diagnose(
         new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST)), "m")
         .code()).isEqualTo("CALIBRATION_EXECUTION_FAILED");

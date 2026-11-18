@@ -1122,8 +1122,8 @@ class RealCalibrationExecutorTest {
     verify(runs, times(1)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
     verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
     verify(events, never()).publish(any(), any());
-    // Código de falla de timeout del proveedor, que hoy asigna handleFailure a una falla TIMEOUT.
-    verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+    // El tope de tiempo de la corrida tiene su propio código de falla.
+    verify(runs).fail(eq(runId), eq("CALIBRATION_TIME_BUDGET_EXCEEDED"), anyString());
   }
 
   @Test
@@ -1405,7 +1405,7 @@ class RealCalibrationExecutorTest {
         any(CalibrationProviderInvocation.class));
     verify(runs, times(1)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
     verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
-    verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+    verify(runs).fail(eq(runId), eq("CALIBRATION_TIME_BUDGET_EXCEEDED"), anyString());
   }
 
   /** Ejecutor con una repetición por caso, {@code parallelCases} casos a la vez y el reloj dado.
@@ -1638,7 +1638,7 @@ class RealCalibrationExecutorTest {
         any(CalibrationProviderInvocation.class));
     verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
     verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
-    verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+    verify(runs).fail(eq(runId), eq("CALIBRATION_TIME_BUDGET_EXCEEDED"), anyString());
   }
 
   @Test

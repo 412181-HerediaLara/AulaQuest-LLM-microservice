@@ -56,8 +56,6 @@ class AdminRouteOrganizationCoverageTest {
       entry("InstitutionalCalibrationMetricsController", "InstitutionalOrganizationIsolationIT"),
       entry("AdminGoldenSetController", "InstitutionalOrganizationIsolationIT"),
       entry("InstitutionalCalibrationController", "InstitutionalOrganizationIsolationIT"),
-      entry("AdminGoldenSetAuthoringController", "InstitutionalRubricAuthoringIT"),
-      entry("AdminGoldenSetConfirmationController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAssistController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
       entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),

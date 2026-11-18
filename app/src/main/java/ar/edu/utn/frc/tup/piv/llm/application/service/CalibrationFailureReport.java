@@ -77,6 +77,12 @@ final class CalibrationFailureReport {
           MALFORMED_MODEL_RESPONSE,
           "El modelo respondió, pero no en el formato de evaluación requerido.");
     }
+    if (isTimeBudgetExceeded(failure)) {
+      return new Diagnostic(
+          TIME_BUDGET_EXCEEDED,
+          "La calibración superó el tiempo máximo porque el proveedor respondió lento."
+              + " Reintentá en unos minutos.");
+    }
     if (isProviderTimeout(failure)) {
       return new Diagnostic(
           "PROVIDER_TIMEOUT",
@@ -125,6 +131,19 @@ final class CalibrationFailureReport {
           && provider.metadata().category()
               == ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.TIMEOUT
           && !TIME_BUDGET_EXCEEDED.equals(provider.code())) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
+  }
+
+  // El tope de tiempo de la corrida tiene su diagnóstico, aunque llegue envuelto.
+  private static boolean isTimeBudgetExceeded(Throwable failure) {
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException provider
+          && TIME_BUDGET_EXCEEDED.equals(provider.code())) {
         return true;
       }
       current = current.getCause();

@@ -138,8 +138,11 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
         .isEqualTo(draftId);
 
     // Corrida con el proveedor local: aprueba y rige el desafío; el curso queda igual.
+    // Los casos se generan por nivel: el objetivo de «alto» es el ancla de la rúbrica (90), no el 80 pedido.
+    providerScore = 90;
     UUID run = launchAndRun(course, json.createObjectNode().put("draft_id", draftId.toString()),
         COURSE_DIMENSIONS);
+    providerScore = 80;
     assertThat(stateOf(run)).isEqualTo("PASSED");
     assertThat(assignedRun(challenge)).isEqualTo(run);
     assertThat(activeRunOf(course)).isEqualTo(courseRun);

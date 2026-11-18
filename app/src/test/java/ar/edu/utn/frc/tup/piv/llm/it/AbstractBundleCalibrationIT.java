@@ -45,6 +45,8 @@ abstract class AbstractBundleCalibrationIT extends AbstractIntegrationIT {
   protected HttpServer server;
   /** Claves de dimensión que el proveedor responde en la corrida que se despacha. */
   protected volatile List<String> providerKeys = List.of();
+  /** Nota que el proveedor local responde en cada clave (80 salvo que el test pida otra). */
+  protected volatile int providerScore = 80;
 
   @BeforeEach
   void prepare() throws Exception {
@@ -205,7 +207,7 @@ abstract class AbstractBundleCalibrationIT extends AbstractIntegrationIT {
     return root;
   }
 
-  /** Proveedor OpenAI-compatible local: responde la nota 80 en cada clave de {@link #providerKeys}. */
+  /** Proveedor OpenAI-compatible local: responde {@link #providerScore} en cada clave de {@link #providerKeys}. */
   protected void startProvider() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/v1/chat/completions", ex -> {
@@ -217,7 +219,8 @@ abstract class AbstractBundleCalibrationIT extends AbstractIntegrationIT {
         if (scores.length() > 0) {
           scores.append(',');
         }
-        scores.append("{\\\"unitId\\\":\\\"").append(key).append("\\\",\\\"score\\\":80}");
+        scores.append("{\\\"unitId\\\":\\\"").append(key).append("\\\",\\\"score\\\":")
+            .append(providerScore).append("}");
       }
       String content = "{\\\"schemaVersion\\\":\\\"1.0\\\",\\\"profileHash\\\":\\\"" + hash + "\\\",\\\"scores\\\":["
           + scores + "]}";

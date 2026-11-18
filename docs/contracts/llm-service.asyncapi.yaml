@@ -1079,7 +1079,7 @@ components:
         Una corrida no pudo ejecutarse por una falla técnica (no es "fuera de tolerancia").
         event_type distingue este hecho de CALIBRATION_OUT_OF_TOLERANCE. `reason` es el código estable
         de la falla (PROVIDER_RATE_LIMIT, PROVIDER_UNAVAILABLE, PROVIDER_CONNECTION_FAILED,
-        PROVIDER_TIMEOUT, MALFORMED_MODEL_RESPONSE, QUOTA_EXCEEDED o CALIBRATION_EXECUTION_FAILED), nunca el detalle del
+        PROVIDER_TIMEOUT, CALIBRATION_TIME_BUDGET_EXCEEDED, MALFORMED_MODEL_RESPONSE, QUOTA_EXCEEDED o CALIBRATION_EXECUTION_FAILED), nunca el detalle del
         proveedor.
       allOf:
         - $ref: '#/components/schemas/Envelope'
