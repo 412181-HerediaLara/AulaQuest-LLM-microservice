@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.106.0
+  version: 4.107.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.107.0 (memoria del docente)
+
+    Endpoints aditivos para proponer, revisar y retirar reglas por curso y consultar candidatos de verificación.
 
     ## Cambios de la 4.106.0 (evaluador sostenible, ola 1)
 
@@ -4689,6 +4693,65 @@ paths:
         '403': {$ref: '#/components/responses/CourseMutationForbidden'}
         '413': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/teacher-rules:
+    get:
+      summary: List teacher evaluator rules for a course
+      operationId: listTeacherEvaluatorRules
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses:
+        '200': {description: Rules and active budget, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRuleList'}}}}
+        '401': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '503': {$ref: '#/components/responses/TeacherRuleProblem'}
+  /courses/{courseId}/teacher-rule-proposals:
+    post:
+      summary: Propose an abstract rule from a teacher-resolved doubt
+      description: The system checks the criterion against the source and approved rules; a proposal never takes effect until a teacher approves it.
+      operationId: proposeTeacherEvaluatorRule
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRuleProposalRequest'}}}}
+      responses:
+        '201': {description: Proposed rule and any conflicting approved rules, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRule'}}}}
+        '400': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '401': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '409': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '422': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '503': {$ref: '#/components/responses/TeacherRuleProblem'}
+  /courses/{courseId}/teacher-rules/{ruleId}/decision:
+    post:
+      summary: Approve, edit and approve, reject, or retire a teacher rule
+      description: Approval creates a new course rule-set version and marks the governing calibration outdated; approved conflicting rules must be explicitly retired in the same decision.
+      operationId: decideTeacherEvaluatorRule
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {name: ruleId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRuleDecisionRequest'}}}}
+      responses:
+        '200': {description: Updated rule and current version, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRuleDecisionResponse'}}}}
+        '400': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '401': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '409': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '422': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '503': {$ref: '#/components/responses/TeacherRuleProblem'}
+  /courses/{courseId}/verification-candidates:
+    get:
+      summary: List resolved cases eligible for calibration verification
+      description: A missing source transcript invalidates a candidate; the response warns when candidates cannot be used or exceed the available twelve-case budget.
+      operationId: listVerificationCandidates
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses:
+        '200': {description: Candidate references and warnings, content: {application/json: {schema: {$ref: '#/components/schemas/VerificationCandidateList'}}}}
+        '401': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '403': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '503': {$ref: '#/components/responses/TeacherRuleProblem'}
   /courses/{courseId}/evaluator-skills:
     get:
       summary: List the evaluator skills of a course with their activation state
@@ -7669,6 +7732,11 @@ components:
     CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato global queda solo como último recurso. Un modelo que no es candidato da 422."}, funding: {type: string, enum: [ORGANIZATION, TEACHER_KEY], description: "TEACHER_KEY: la corrida se paga con la key personal del docente que la lanza (no consume la cuota de la organización). Sin él o con ORGANIZATION, paga la organización."}, personal_deployment_id: {type: string, format: uuid, description: "Modelo de una de las keys del docente (source PERSONAL_KEY de GET /courses/{courseId}/calibration-models). Obligatorio con funding TEACHER_KEY; una key de otro docente o de otra organización da 422 LLM_DEPLOYMENT_FOREIGN_SCOPE."}, accept_terms_version: {type: string, description: "Versión vigente de los términos de uso de datos (GET /personal-keys/terms). Obligatoria con funding TEACHER_KEY; si no es la vigente, 422 LLM_PERSONAL_KEY_TERMS_REQUIRED."}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
+    TeacherRuleProblem:
+      description: RFC 9457 Problem Details
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/TeacherRuleProblem'}
     AiDisabled:
       description: El curso no usa IA. No se llamó a ningún modelo.
       content:
@@ -7834,6 +7902,79 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    TeacherRuleProblem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string, format: uri-reference}
+        code: {type: string}
+        request_id: {type: string}
+        traceparent: {type: string}
+    TeacherRule:
+      type: object
+      required: [id, origin_attempt_id, criterion, state, proposed_by, conflicts]
+      properties:
+        id: {type: string, format: uuid}
+        origin_attempt_id: {type: string, format: uuid}
+        criterion: {type: string, minLength: 1, maxLength: 300}
+        dimension: {type: [string, 'null']}
+        state: {type: string, enum: [PROPOSED, APPROVED, REJECTED, RETIRED]}
+        proposed_by: {type: string, enum: [SYSTEM]}
+        approved_by: {type: [string, 'null'], format: uuid}
+        entered_version: {type: [integer, 'null'], minimum: 1}
+        conflicts: {type: array, items: {$ref: '#/components/schemas/TeacherRuleConflict'}}
+    TeacherRuleConflict:
+      type: object
+      required: [id, criterion]
+      properties:
+        id: {type: string, format: uuid}
+        criterion: {type: string}
+        dimension: {type: [string, 'null']}
+    TeacherRuleList:
+      type: object
+      required: [items, active_count, active_limit, version]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/TeacherRule'}}
+        active_count: {type: integer, minimum: 0}
+        active_limit: {type: integer, minimum: 1}
+        version: {type: integer, minimum: 0}
+    TeacherRuleProposalRequest:
+      type: object
+      required: [attempt_id]
+      properties:
+        attempt_id: {type: string, format: uuid}
+    TeacherRuleDecisionRequest:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [APPROVE, REJECT, RETIRE]}
+        criterion: {type: string, minLength: 1, maxLength: 300, description: Optional edited abstract criterion on approval.}
+        retire_rule_ids: {type: array, items: {type: string, format: uuid}, uniqueItems: true, description: Approved conflicting rules to retire as part of this approval.}
+    TeacherRuleDecisionResponse:
+      type: object
+      required: [rule, version, recalibration_required]
+      properties:
+        rule: {$ref: '#/components/schemas/TeacherRule'}
+        version: {type: integer, minimum: 0}
+        recalibration_required: {type: boolean}
+    VerificationCandidateList:
+      type: object
+      required: [items, missing_transcripts, overflow]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/VerificationCandidate'}}
+        missing_transcripts: {type: integer, minimum: 0}
+        overflow: {type: integer, minimum: 0}
+    VerificationCandidate:
+      type: object
+      required: [attempt_id, state, resolved_at]
+      properties:
+        attempt_id: {type: string, format: uuid}
+        state: {type: string, enum: [CANDIDATE, INVALID]}
+        resolved_at: {type: string, format: date-time}
     FunctionPolicyMode:
       type: string
       enum: [ORGANIZATION, TEACHER_KEY_ONLY, OFF]
