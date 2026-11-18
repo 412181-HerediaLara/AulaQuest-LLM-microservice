@@ -137,8 +137,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
   // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
   // alfiler), revisada igual que las anteriores.
-  // 431: las 427 de develop más las 4 rutas de Codex de arriba.
-  private static final int INVENTARIO_ESPERADO = 431;
+  // 436: el descubrimiento real tras integrar develop: las 427 declaradas más las 5 rutas del cuaderno de las
+  // 4.100 a 4.102 (fuentes por conversación, cancelar y limpiar el chat) y las 4 rutas de Codex de arriba.
+  private static final int INVENTARIO_ESPERADO = 436;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
