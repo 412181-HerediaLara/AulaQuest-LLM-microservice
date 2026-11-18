@@ -330,7 +330,7 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
         + " values (?,?,0.25,'ADMIN_POOL',?,?,clock_timestamp())", otherCourse, UUID.randomUUID(), UUID.randomUUID(), TEACHER);
     physicalCost("tutor", student, 10, 5, new BigDecimal("0.01"));
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,input_tokens,output_tokens,"
-        + "cost_usd,latency_ms,outcome,attempts,organization_id) values (clock_timestamp(),'MODERATION','fake','fixture','moderation',"
+        + "cost_usd,latency_ms,outcome,attempts,organization_id) values (clock_timestamp(),'SOCIAL_MODERATION','fake','fixture','moderation',"
         + "20,0,0.02,1,'OK',1,?)", TestOrganization.ID);
     var after = response(asHumanAdmin(get(route)));
     var single = response(asHumanAdmin(get("/api/llm/courses/" + course + "/ai-consumption/credits")));
@@ -383,7 +383,7 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   private void platformActivity(UUID organization, UUID cohort, String cost) {
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,organization_id,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
-        + " values (clock_timestamp(),'MODERATION','fake','fixture','moderation',?,?,20,0,?,1,'OK',1)",
+        + " values (clock_timestamp(),'SOCIAL_MODERATION','fake','fixture','moderation',?,?,20,0,?,1,'OK',1)",
         cohort, organization, new BigDecimal(cost));
   }
 
