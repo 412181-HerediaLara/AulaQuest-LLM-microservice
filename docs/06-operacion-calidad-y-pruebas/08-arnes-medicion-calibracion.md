@@ -205,6 +205,22 @@ Ajustes del nivel declarado (`level_hint`), porque la corrección rompía el dis
 
 Efecto en la medición: con `harness.golden=noise` la referencia sale de las corridas, no de estas notas, así que esa medición no cambia. Solo cambia `harness.golden=teacher`, que lee `reference_scores`. Las mediciones TEACHER anteriores a esta fecha se hicieron contra las notas viejas.
 
+## Veredicto por acuerdo de nivel (`llm.calibration.verdict.mode`)
+
+Con anclas de saltos grandes (25/60/90) el veredicto por puntos (error promedio ≤ 5, nota final de cada caso ≤ 10, cada dimensión ≤ 20) es demasiado estricto: una lectura de nivel distinta en una dimensión, razonable entre lectores, supera los 20 puntos, y un sesgo chico y constante supera el promedio de 5. Con el arnés, `deepseek-v4.1-flash` queda a 5–8 puntos de promedio de un criterio docente coherente, y los falsos negativos de estabilidad vienen de un caso que el modelo puntúa a veces 25 y a veces 50.
+
+- **`points`** (default): el veredicto de siempre, sin cambios.
+- **`levels`**: cada nota (del docente y del modelo, por caso y dimensión) se convierte al nivel del ancla más cercana de su dimensión en la rúbrica calibrada (los `referenceScore` de `rubric_dimension_v2`/`rubric_custom_dimensions`; en un empate gana el nivel más bajo). Aprueba si se cumplen las tres: acuerdo exacto de nivel ≥ `llm.calibration.verdict.levels.min-agreement` (0.80), ninguna nota a más de `levels.max-level-distance` niveles (1) y la nota final de cada caso a ≤ `levels.max-case-final-error` puntos (15) del docente. Una dimensión sin anclas con puntaje no entra en el acuerdo; si ninguna las tiene, se juzga por puntos.
+- `mae_final` y `max_individual_error` se siguen informando igual; el motivo de rechazo (`failure_detail`) agrega el acuerdo de nivel en %, la mayor distancia de nivel con su caso y dimensión, y el caso con la peor nota final.
+
+En el arnés alcanza con pasar la propiedad de Spring a la tanda (el IT forkeado la lee como propiedad de sistema; un valor inválido hace fallar el arranque, lo que confirma que llega):
+
+```bash
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=deepseek-v4.1-flash -Dharness.variant='skills=no' -Dharness.runs=20 -Dllm.calibration.verdict.mode=levels -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Los umbrales de `levels` se ajustan igual (`-Dllm.calibration.verdict.levels.min-agreement=0.7`, etc.). Conviene usar un checkpoint propio para la tanda en `levels`: la clave del checkpoint no incluye el modo, y mezclarlo con corridas medidas en `points` falsearía la comparación. El modo `points` sigue siendo el de producción hasta que se mida y se decida el cambio.
+
 ## Presupuesto de llamadas
 
 - Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).
