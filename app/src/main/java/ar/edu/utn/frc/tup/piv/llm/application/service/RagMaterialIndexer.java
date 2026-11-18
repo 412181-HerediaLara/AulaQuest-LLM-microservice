@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -303,7 +304,7 @@ public class RagMaterialIndexer {
     Indexed found = reuse.find(job, contentHash, metadata);
     // La publicación actualiza el idioma al reutilizar contenido, salvo que
     // un trabajo anterior haya sido superado por una versión activa más nueva.
-    java.util.Optional.ofNullable(found)
+    Optional.ofNullable(found)
         .filter(indexed -> indexed.reportedVersion() == job.version())
         .ifPresent(indexed -> materialIndex.setLexicalLanguage(
             indexed.document().id(), job.source().language()));
