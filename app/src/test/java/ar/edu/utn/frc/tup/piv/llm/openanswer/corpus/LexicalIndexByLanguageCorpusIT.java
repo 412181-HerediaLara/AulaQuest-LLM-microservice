@@ -22,13 +22,14 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
  * Registro 2026-11-17 (paso 7 del plan léxico): mide el índice léxico por idioma sobre Postgres real
- * con la migración V281. Indexa el acervo léxico (una cohorte por idioma) primero todo en español,
+ * con la migración V286. Indexa el acervo léxico (una cohorte por idioma) primero todo en español,
  * como antes, y después cada documento en el idioma de su pregunta, y compara las dos búsquedas:
  * la del tutor (todas las palabras) y la del corrector (cualquier palabra). También mide un apunte en
  * español con términos en inglés, que con el idioma declarado ({@code es}) no cambia. Escribe
@@ -103,15 +104,31 @@ class LexicalIndexByLanguageCorpusIT {
         }
       }
 
-      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(new JdbcTemplate(
-          new DriverManagerDataSource(
-              postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
+      JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
+          postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+      // Revisión del PR #515: la consulta por idioma se arma con la configuración de cada idioma
+      // como constante; se guarda la última para pedirle el plan a Postgres.
+      List<Object> lastQuery = new ArrayList<>();
+      PgLexicalIndexAdapter byLanguage = new PgLexicalIndexAdapter(new JdbcTemplate(
+          jdbc.getDataSource()) {
+        @Override
+        public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+          lastQuery.clear();
+          lastQuery.add(sql);
+          lastQuery.addAll(List.of(args));
+          return super.query(sql, mapper, args);
+        }
+      }, true);
 
       Map<String, Found> before = search(adapter, cohortByLanguage, documentsByLanguage,
           questionByDocument);
       Map<String, List<DocumentChunk>> noteBefore = searchNote(adapter, noteCohort, note);
       Map<String, LexicalCorpus.Question> materialBefore =
           material(adapter, cohortByLanguage, documentsByLanguage);
+      // Encendido y con todo en español, se encuentra lo mismo que apagado.
+      Map<String, Found> beforeByLanguage = search(byLanguage, cohortByLanguage,
+          documentsByLanguage, questionByDocument);
 
       // Cada documento en el idioma de su pregunta, como lo dejaría la ingesta con el interruptor
       // encendido. El apunte se declara en español: setLanguage(ES) no cambia nada.
@@ -119,11 +136,13 @@ class LexicalIndexByLanguageCorpusIT {
           document -> adapter.setLanguage(document, LexicalLanguage.fromIso(language))));
       adapter.setLanguage(note, LexicalLanguage.ES);
 
-      Map<String, Found> after = search(adapter, cohortByLanguage, documentsByLanguage,
+      Map<String, Found> after = search(byLanguage, cohortByLanguage, documentsByLanguage,
           questionByDocument);
-      Map<String, List<DocumentChunk>> noteAfter = searchNote(adapter, noteCohort, note);
+      Map<String, List<DocumentChunk>> noteAfter = searchNote(byLanguage, noteCohort, note);
       Map<String, LexicalCorpus.Question> materialAfter =
-          material(adapter, cohortByLanguage, documentsByLanguage);
+          material(byLanguage, cohortByLanguage, documentsByLanguage);
+      String plan = plan(postgres, lastQuery);
+      Map<String, Long> generatedMismatches = generatedMismatches(jdbc);
 
       Map<String, List<LexicalCorpusReport.Metrics>> correction = new LinkedHashMap<>();
       correction.put("todo en español", correction(materialBefore));
@@ -137,6 +156,14 @@ class LexicalIndexByLanguageCorpusIT {
       Files.writeString(target.resolve("rag-lexical-index-by-language.md"), report,
           StandardCharsets.UTF_8);
 
+      assertThat(beforeByLanguage).as("encendido con todo en español\n%s", report)
+          .isEqualTo(before);
+      // Revisión del PR #515: la búsqueda por idioma usa el índice GIN.
+      assertThat(plan).as("plan de la búsqueda por idioma").contains("rag_chunks_tsv_idx");
+      // Revisión del PR #515: el CASE de la migración y LexicalLanguage dicen lo mismo.
+      assertThat(generatedMismatches).as("content_tsv distinto de la configuración del idioma")
+          .containsOnlyKeys("es", "en", "pt").allSatisfy((language, mismatches) ->
+              assertThat(mismatches).as(language).isZero());
       // El material en español no cambia: ni el tutor ni el corrector traen otra cosa.
       for (LexicalCorpus.Question question : LexicalCorpus.questions().values()) {
         if ("es".equals(language(question))) {
@@ -161,6 +188,53 @@ class LexicalIndexByLanguageCorpusIT {
             .isGreaterThanOrEqualTo(count(before, language, false));
       }
     }
+  }
+
+  // Plan de la condición léxica de la última consulta, sola y sin barrido secuencial: con pocas
+  // filas Postgres prefiere el índice por documento, y lo que se comprueba es que cada rama del OR
+  // se puede resolver con el GIN (la configuración llega como constante, no leída de la fila).
+  private static String plan(PostgreSQLContainer<?> postgres, List<Object> lastQuery)
+      throws java.sql.SQLException {
+    String sql = (String) lastQuery.get(0);
+    String match = sql.substring(sql.indexOf(") and ((c.lexical_language") + ") and ".length(),
+        sql.indexOf(" order by "));
+    StringBuilder plan = new StringBuilder();
+    try (Connection connection = DriverManager.getConnection(
+        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+      connection.createStatement().execute("set enable_seqscan = off");
+      try (PreparedStatement explain = connection.prepareStatement(
+          "explain select c.id from llm.rag_chunks c where " + match)) {
+        // Los valores de la condición son los tres anteriores al topK.
+        int languages = LexicalLanguage.values().length;
+        for (int i = 0; i < languages; i++) {
+          explain.setObject(i + 1, lastQuery.get(lastQuery.size() - 1 - languages + i));
+        }
+        try (var rows = explain.executeQuery()) {
+          while (rows.next()) {
+            plan.append(rows.getString(1)).append('\n');
+          }
+        }
+      }
+    }
+    return plan.toString();
+  }
+
+  // Por idioma, fragmentos cuyo content_tsv (el CASE de la migración) no coincide con el que
+  // arma la configuración de LexicalLanguage.
+  private static Map<String, Long> generatedMismatches(JdbcTemplate jdbc) {
+    Map<String, Long> mismatches = new LinkedHashMap<>();
+    for (LexicalLanguage language : LexicalLanguage.values()) {
+      String config = "'" + language.textSearchConfig() + "'::regconfig";
+      Long rows = jdbc.queryForObject("select count(*) from llm.rag_chunks where"
+          + " lexical_language = ?", Long.class, language.code());
+      assertThat(rows).as("fragmentos en %s", language.code()).isPositive();
+      mismatches.put(language.code(), jdbc.queryForObject("select count(*) from llm.rag_chunks"
+          + " where lexical_language = ? and content_tsv is distinct from"
+          + " (setweight(to_tsvector(" + config + ", coalesce(section_title, '')), 'A')"
+          + " || setweight(to_tsvector(" + config + ", content), 'B'))",
+          Long.class, language.code()));
+    }
+    return mismatches;
   }
 
   private static Map<String, Found> search(PgLexicalIndexAdapter adapter,

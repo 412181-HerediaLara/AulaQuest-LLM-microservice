@@ -10,24 +10,35 @@ import java.util.Locale;
 public enum LexicalLanguage {
 
   /** Español: la configuración de siempre. */
-  ES("es"),
+  ES("es", "spanish"),
 
   /** Inglés. */
-  EN("en"),
+  EN("en", "english"),
 
   /** Portugués. */
-  PT("pt");
+  PT("pt", "portuguese");
 
   /** Código ISO 639-1 que se guarda en {@code rag_chunks.lexical_language}. */
   private final String isoCode;
 
-  LexicalLanguage(String codeParam) {
+  /** Configuración de texto de PostgreSQL ({@code regconfig}) del idioma. */
+  private final String regconfig;
+
+  LexicalLanguage(String codeParam, String textSearchConfigParam) {
     this.isoCode = codeParam;
+    this.regconfig = textSearchConfigParam;
   }
 
   /** @return el código ISO 639-1 del idioma */
   public String code() {
     return isoCode;
+  }
+
+  // La migración V286 escribe el mismo mapeo en el CASE de content_tsv;
+  // LexicalIndexByLanguageCorpusIT compara los dos.
+  /** @return la configuración de texto de PostgreSQL del idioma */
+  public String textSearchConfig() {
+    return regconfig;
   }
 
   /** @param iso código ISO 639-1 declarado, posiblemente null

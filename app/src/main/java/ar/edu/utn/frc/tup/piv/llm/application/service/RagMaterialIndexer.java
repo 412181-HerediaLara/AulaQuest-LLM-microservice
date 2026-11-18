@@ -199,7 +199,15 @@ public class RagMaterialIndexer {
     // aplican al RAG: no participan de filtros ni de la cita.
     MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     String contentHash = contentHash(bytes, pages);
-    Indexed reused = transactionTemplate.execute(status -> reuse.find(job, contentHash, metadata));
+    Indexed reused = transactionTemplate.execute(status -> {
+      Indexed found = reuse.find(job, contentHash, metadata);
+      // Registro 2026-11-17: el mismo contenido publicado con otro idioma
+      // reutiliza el documento, que pasa al idioma de esta publicación.
+      if (found != null) {
+        materialIndex.setLexicalLanguage(found.document().id(), job.source().language());
+      }
+      return found;
+    });
     if (reused != null) {
       return reused;
     }

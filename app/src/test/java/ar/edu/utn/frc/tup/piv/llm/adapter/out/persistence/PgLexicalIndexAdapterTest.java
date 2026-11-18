@@ -61,8 +61,8 @@ class PgLexicalIndexAdapterTest {
     assertThat(adapter.searchAnyTermTopK(cohort, List.of(doc), "¿Pila & (cola)?", 3)).isEmpty();
 
     assertThat(sql.getValue())
-        .contains("to_tsquery((case c.lexical_language when 'en' then 'english'::regconfig"
-            + " when 'pt' then 'portuguese'::regconfig else 'spanish'::regconfig end), ?)")
+        .contains("c.content_tsv @@ to_tsquery('spanish', ?)")
+        .doesNotContain("lexical_language")
         .contains("d.active = true and d.course_cohort_id = ?")
         .doesNotContain("plainto_tsquery");
     assertThat(params.getValue()).containsExactly("pila | cola", cohort, doc, "pila | cola", 3);
@@ -76,10 +76,33 @@ class PgLexicalIndexAdapterTest {
         String.class, int.class).getDeclaringClass()).isEqualTo(PgLexicalIndexAdapter.class);
   }
 
-  // Registro 2026-11-17: la búsqueda del tutor también analiza la consulta en el idioma de cada
-  // fragmento; con todo en español es la consulta de siempre.
+  // Registro 2026-11-17 y revisión del PR #515: con el interruptor, cada idioma se compara con su
+  // configuración como constante (una rama del OR por idioma) para que Postgres use el GIN.
   @Test
-  void theTutorSearchUsesTheLanguageOfEachChunk() {
+  void byLanguageEachLanguageIsComparedWithItsOwnConfiguration() {
+    PgLexicalIndexAdapter byLanguage = new PgLexicalIndexAdapter(jdbc, true);
+    UUID cohort = UUID.randomUUID();
+    UUID doc = UUID.randomUUID();
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+    when(jdbc.query(sql.capture(), ArgumentMatchers.<RowMapper<Object>>any(), params.capture()))
+        .thenReturn(List.of());
+
+    assertThat(byLanguage.searchTopK(cohort, List.of(doc), "pila", 3)).isEmpty();
+
+    assertThat(sql.getValue())
+        .contains("(c.lexical_language = 'es' and c.content_tsv @@ plainto_tsquery('spanish', ?))"
+            + " or (c.lexical_language = 'en' and c.content_tsv @@ plainto_tsquery('english', ?))"
+            + " or (c.lexical_language = 'pt' and c.content_tsv @@ plainto_tsquery('portuguese', ?))")
+        .contains("ts_rank_cd(c.content_tsv, case c.lexical_language"
+            + " when 'es' then plainto_tsquery('spanish', ?)")
+        .doesNotContain("::regconfig");
+    assertThat(params.getValue())
+        .containsExactly("pila", "pila", "pila", cohort, doc, "pila", "pila", "pila", 3);
+  }
+
+  @Test
+  void withoutTheSwitchTheTutorSearchIsTheSpanishOneOfAlways() {
     ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
     when(jdbc.query(sql.capture(), ArgumentMatchers.<RowMapper<Object>>any(), params.capture()))
@@ -88,8 +111,24 @@ class PgLexicalIndexAdapterTest {
     assertThat(adapter.searchTopK(UUID.randomUUID(), List.of(UUID.randomUUID()), "pila", 3))
         .isEmpty();
     assertThat(sql.getValue())
-        .contains("plainto_tsquery((case c.lexical_language")
-        .doesNotContain("('spanish', ?)");
+        .contains("c.content_tsv @@ plainto_tsquery('spanish', ?)")
+        .doesNotContain("lexical_language");
+    assertThat(params.getValue()).hasSize(5);
+  }
+
+  // Revisión del PR #515: un fragmento sumado después (la descripción de un diagrama) toma el
+  // idioma del documento.
+  @Test
+  void alignLanguageGivesTheNewChunksTheLanguageOfTheDocument() {
+    UUID doc = UUID.randomUUID();
+
+    adapter.alignLanguage(doc);
+    adapter.alignLanguage(null);
+
+    verify(jdbc).update("update llm.rag_chunks c set lexical_language = o.language from (select"
+        + " lexical_language as language from llm.rag_chunks where document_id = ? and"
+        + " lexical_language <> 'es' limit 1) o where c.document_id = ?"
+        + " and c.lexical_language <> o.language", doc, doc);
   }
 
   // El idioma se reescribe en los fragmentos del documento y Postgres regenera su tsvector.

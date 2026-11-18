@@ -371,6 +371,33 @@ class RagMaterialIndexerTest {
     verify(materialIndex).setLexicalLanguage(result.id(), "en");
   }
 
+  // Revisión del PR #515: el mismo contenido publicado con otro idioma reutiliza el documento,
+  // que pasa al idioma de esta publicación.
+  @Test
+  void reusingTheSameContentAppliesTheLanguageOfThisPublication() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source("cnt-1", SourceType.LINK, "http://example.com/material", null, 1,
+            null, null, null, null, null, null, null, null, "en", null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    byte[] bytes = "%PDF-1.7 mismo contenido en inglés".getBytes(StandardCharsets.UTF_8);
+    RagDocument alreadyIndexed = existing(job, 2);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), sha256(bytes)))
+        .thenReturn(Optional.of(alreadyIndexed));
+
+    withIndex.ingestText(job, List.of(new ExtractedPage(1, "text")), bytes);
+
+    verify(materialIndex).setLexicalLanguage(alreadyIndexed.id(), "en");
+    verify(materialIndex, never()).indexChunks(any(), anyList(), any());
+  }
+
   @Test
   void firstVersionOfAMaterialEntersActive() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);

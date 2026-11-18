@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -22,19 +24,29 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPort {
 
-  /** Configuración de texto de cada fragmento, la misma que arma su
-   * {@code content_tsv} (V281): la consulta se analiza en el idioma del
-   * fragmento contra el que se compara. */
-  private static final String ROW_CONFIG = "(case c.lexical_language"
-      + " when 'en' then 'english'::regconfig when 'pt' then 'portuguese'::regconfig"
-      + " else 'spanish'::regconfig end)";
+  /** Configuración de texto de siempre: la del español. */
+  private static final String SPANISH = "'" + LexicalLanguage.ES.textSearchConfig() + "'";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
+  /** Si la consulta se analiza en el idioma de cada fragmento (registro
+   * 2026-11-17, {@code llm.rag.index.lexical.by-language}). */
+  private final boolean byLanguage;
+
+  /** Búsqueda en español, como antes del índice por idioma.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio */
   public PgLexicalIndexAdapter(JdbcTemplate jdbcParam) {
+    this(jdbcParam, false);
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param byLanguageParam si la consulta usa el idioma de cada fragmento */
+  @Autowired
+  public PgLexicalIndexAdapter(JdbcTemplate jdbcParam,
+      @Value("${llm.rag.index.lexical.by-language:false}") boolean byLanguageParam) {
     this.jdbc = jdbcParam;
+    this.byLanguage = byLanguageParam;
   }
 
   /** No-op bajo la Opción B del ADR-025: {@code content_tsv} es una columna
@@ -69,6 +81,20 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
     }
     jdbc.update("update llm.rag_chunks set lexical_language = ? where document_id = ?"
         + " and lexical_language <> ?", language.code(), documentId, language.code());
+  }
+
+  /** Los fragmentos sumados después nacen en español; toman el idioma de los
+   * que ya tenía el documento, si no era español.
+   * @param documentId documento cuyos fragmentos se alinean */
+  @Override
+  public void alignLanguage(UUID documentId) {
+    if (documentId == null) {
+      return;
+    }
+    jdbc.update("update llm.rag_chunks c set lexical_language = o.language from (select"
+        + " lexical_language as language from llm.rag_chunks where document_id = ? and"
+        + " lexical_language <> 'es' limit 1) o where c.document_id = ?"
+        + " and c.lexical_language <> o.language", documentId, documentId);
   }
 
   /** @param documentId documento cuyos fragmentos se listan
@@ -133,25 +159,48 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   // ya aplica x/(x+1) y duplicaría la normalización (capando el score en 0,5).
   private List<DocumentChunk> rankedSearch(String tsQueryFunction, String orderBy,
       String query, UUID courseCohortId, List<UUID> documentIds, int topK) {
-    // Registro 2026-11-17: en el idioma de cada fragmento. Con todos en
-    // español (lo que hay antes del paso 7) es la misma consulta de siempre.
-    String tsQuery = tsQueryFunction + "(" + ROW_CONFIG + ", ?)";
+    // Registro 2026-11-17: con el interruptor, cada idioma se compara con su
+    // propia configuración. Va como constante en cada rama del OR para que
+    // Postgres use el GIN (rag_chunks_tsv_idx); una configuración leída de la
+    // fila lo impide. Apagado, es la consulta de siempre, en español.
+    List<Object> params = new ArrayList<>();
+    String match;
+    String rankQuery;
+    if (byLanguage) {
+      List<String> branches = new ArrayList<>();
+      StringBuilder rankCase = new StringBuilder(256).append("case c.lexical_language");
+      for (LexicalLanguage language : LexicalLanguage.values()) {
+        String config = tsQueryFunction + "('" + language.textSearchConfig() + "', ?)";
+        branches.add("(c.lexical_language = '" + language.code() + "' and c.content_tsv @@ "
+            + config + ")");
+        rankCase.append(" when '").append(language.code()).append("' then ").append(config);
+        params.add(query);
+      }
+      rankQuery = rankCase.append(" end").toString();
+      match = "(" + String.join(" or ", branches) + ")";
+    } else {
+      rankQuery = tsQueryFunction + "(" + SPANISH + ", ?)";
+      match = "c.content_tsv @@ " + rankQuery;
+      params.add(query);
+    }
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     String sql =
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
             + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
-            + " ts_rank_cd(c.content_tsv, " + tsQuery + ") as rank from"
+            + " ts_rank_cd(c.content_tsv, " + rankQuery + ") as rank from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
             + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
             + inSql
-            + ") and c.content_tsv @@ " + tsQuery
+            + ") and " + match
             + " order by " + orderBy + " limit ?";
 
-    List<Object> params = new ArrayList<>();
-    params.add(query);
     params.add(courseCohortId);
     params.addAll(documentIds);
-    params.add(query);
+    if (byLanguage) {
+      params.addAll(Collections.nCopies(LexicalLanguage.values().length, query));
+    } else {
+      params.add(query);
+    }
     params.add(topK);
 
     return jdbc.query(

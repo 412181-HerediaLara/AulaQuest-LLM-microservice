@@ -2,7 +2,7 @@
 
 Fecha del registro: 2026-11-17. Épica G03 "Corrector de preguntas abiertas teóricas". Paso 7 del plan léxico.
 
-> **Aprobado el 2026-11-17 por el responsable de LLM (Tema 07), incluida la migración V281.** El índice léxico
+> **Aprobado el 2026-11-17 por el responsable de LLM (Tema 07), incluida la migración V286.** El índice léxico
 > del material (`rag_chunks.content_tsv`) deja de armarse siempre en `spanish`: cada fragmento guarda el idioma de
 > su índice (`lexical_language`: `es`, `en` o `pt`) y la columna generada usa la configuración de texto de ese
 > idioma. El idioma sale del que declara Cursos en `COURSE_MATERIAL_PUBLISHED`, sin detección automática, y solo
@@ -27,24 +27,48 @@ preferencia de subtítulos de los videos.
 
 ## Qué se decidió
 
-1. **Migración V281** (`V281__rag_lexical_index_by_language.sql`):
+1. **Migración V286** (`V286__rag_lexical_index_by_language.sql`):
    - `rag_ingestion_jobs.language VARCHAR(2)` (ISO 639-1, opcional): el idioma declarado se guarda con el trabajo.
    - `rag_chunks.lexical_language CHAR(2) NOT NULL DEFAULT 'es'` con `CHECK (es, en, pt)`.
    - `content_tsv` se recrea (Postgres 16 no deja cambiar la expresión de una columna generada) con un `CASE` sobre
      `lexical_language` que elige `spanish`, `english` o `portuguese`, y se vuelve a crear el GIN
      `rag_chunks_tsv_idx`. El `CASE` con constantes es inmutable; un cast de texto a `regconfig` no lo es.
    - Todo lo existente queda en `es`: el `tsvector` es idéntico al de antes y no hay relleno de datos.
-2. **Consulta en el idioma de cada fragmento** (`PgLexicalIndexAdapter`): las dos búsquedas analizan la consulta
-   con la configuración de la fila (`to_tsquery(<config de c.lexical_language>, ?)`). Una cohorte con documentos
-   en varios idiomas se busca en una sola consulta; con todo en `es` es la consulta de siempre.
+2. **Consulta en el idioma de cada fragmento** (`PgLexicalIndexAdapter`), solo con el interruptor encendido: una
+   rama por idioma, `(c.lexical_language = 'en' and c.content_tsv @@ to_tsquery('english', ?)) or …`, con la
+   configuración como constante para que Postgres use el GIN `rag_chunks_tsv_idx`. Una cohorte con documentos en
+   varios idiomas se busca en una sola consulta. Apagado, es la consulta de siempre, `to_tsquery('spanish', ?)`.
 3. **Idioma solo del declarado**: `en` → `english`, `pt` → `portuguese`; sin idioma o con cualquier otro, español.
    No hay detección: un apunte en español con términos en inglés (*UpDownCounter*, *Golden Signals*) se declara `es`
    y queda en español, y un material con mucho código no pasa a inglés por `if`, `for` o `in`.
-4. **Interruptor** `llm.rag.index.lexical.by-language` (`LLM_RAG_LEXICAL_BY_LANGUAGE`), apagado por defecto. Gobierna
-   solo la ingesta: `RagMaterialIndexer` pasa el idioma del trabajo a `MaterialIndexPort.setLexicalLanguage` y
-   `ConfigurableMaterialIndexer` lo aplica (`LexicalIndexPort.setLanguage`) solo encendido, con índice léxico y si no
-   es español. Como la consulta usa el idioma de cada fila, apagarlo después no rompe lo ya indexado en otro idioma.
+4. **Interruptor** `llm.rag.index.lexical.by-language` (`LLM_RAG_LEXICAL_BY_LANGUAGE`), apagado por defecto.
+   Gobierna la ingesta y la consulta:
+   - `RagMaterialIndexer` pasa el idioma del trabajo a `MaterialIndexPort.setLexicalLanguage`, tanto al indexar
+     como al reutilizar un documento con el mismo contenido (el documento pasa al idioma de la última
+     publicación). `ConfigurableMaterialIndexer` lo aplica (`LexicalIndexPort.setLanguage`) solo encendido y con
+     índice léxico, también el español, para que un documento pueda volver a él si Cursos corrige el idioma.
+   - Un fragmento que se suma después a un documento (la descripción de un diagrama, `addChunk`) toma el idioma
+     de los que ya tenía (`LexicalIndexPort.alignLanguage`).
+   - Apagarlo después de indexar material en otro idioma vuelve a la consulta en español: ese material se sigue
+     encontrando, con la calidad de antes.
 5. **Aplica a lo nuevo**: un documento existente cambia de idioma cuando Cursos vuelve a publicar el material.
+6. **Un solo mapeo** idioma → configuración en Java (`LexicalLanguage.textSearchConfig`); el `CASE` de la migración
+   lo repite y `LexicalIndexByLanguageCorpusIT` comprueba que los dos generan el mismo `tsvector`.
+
+**Costo de la migración.** Recrear `content_tsv` reescribe `rag_chunks` y recalcula cada `tsvector` con un
+`ACCESS EXCLUSIVE` sobre la tabla: mientras dura, el tutor y el corrector no pueden leer material. Y entre el
+`DROP INDEX` y el `CREATE INDEX` la tabla no tiene índice léxico, aunque como todo pasa en la misma transacción de
+Flyway nadie la ve en ese estado. Medido en Postgres 16 (`pgvector/pgvector:pg16`, Docker Desktop en Windows), con
+una tabla con la misma columna generada y el mismo GIN y fragmentos de unos 1.000 caracteres:
+
+| Fragmentos | Tamaño | Reescritura | GIN | Total |
+|---|---|---|---|---|
+| 10.000 | 17 MB | 6,0 s | 0,2 s | 6,3 s |
+| 100.000 | 167 MB | 40,2 s | 1,9 s | 42,4 s |
+
+Crece en forma lineal: en la ventana del deploy, un corte de lectura de segundos por cada diez mil fragmentos. Si
+hiciera falta evitarlo, la alternativa es reemplazar la columna generada por una común que mantenga un trigger. No
+se hizo porque complica la escritura de todos los fragmentos para ahorrar un corte único.
 
 No cambia: los contratos (el campo `language` ya estaba en el AsyncAPI de Cursos), el índice del manual de ayuda, la
 búsqueda vectorial y las subidas sin idioma declarado (multipart, repositorios), que siguen en español.
@@ -54,7 +78,7 @@ que declara Cursos, como estaba previsto.
 
 ## Medición
 
-`LexicalIndexByLanguageCorpusIT` indexa el acervo léxico en Postgres real con V281 (una cohorte por idioma, 6
+`LexicalIndexByLanguageCorpusIT` indexa el acervo léxico en Postgres real con V286 (una cohorte por idioma, 6
 preguntas por idioma), primero todo en español y después cada documento en el idioma de su pregunta. Escribe
 `target/rag-lexical-index-by-language.md`. Cifras repetibles (ids fijos, dos corridas iguales).
 
@@ -89,30 +113,42 @@ estructurados, Four Golden Signals) traen el mismo fragmento antes y después.
 
 - Encenderlo cuando haya material real en inglés o portugués, y medir con ese material.
 - El acervo tiene 6 preguntas por idioma: alcanza para ver la dirección, no para afinar.
-- Un material sin idioma declarado (subidas multipart, repositorios) sigue en español; si hiciera falta, la subida
-  podría recibir el idioma.
+- Un material sin idioma declarado sigue en español: las subidas multipart (`RagIngestionService.indexChunks`) y
+  los repositorios no reciben idioma. Es intencional; si hiciera falta, la subida podría recibirlo.
 
 ## Regla vigente
 
 El índice léxico de cada fragmento usa la configuración de texto de su idioma (`lexical_language`), y la consulta
 se analiza en ese mismo idioma. Con el interruptor encendido, el idioma es el que declara Cursos (`es`, `en`, `pt`;
-cualquier otro, español); apagado, todo es español, como antes.
+cualquier otro, español); apagado, la consulta es en español, como antes.
 
 ## Código
 
-- `V281__rag_lexical_index_by_language.sql`.
+- `V286__rag_lexical_index_by_language.sql`.
 - `domain/rag/LexicalLanguage` (nuevo); `LexicalIndexPort.setLanguage` y `MaterialIndexPort.setLexicalLanguage`
   (métodos `default` sin efecto).
-- `PgLexicalIndexAdapter`: `setLanguage` y la consulta con la configuración de cada fragmento.
-- `ConfigurableMaterialIndexer.setLexicalLanguage`, `RagMaterialIndexer` (llama después de indexar),
+- `PgLexicalIndexAdapter`: `setLanguage`, `alignLanguage` y la consulta por idioma con el interruptor.
+- `ConfigurableMaterialIndexer.setLexicalLanguage` y `addChunk`, `RagMaterialIndexer` (después de indexar y al
+  reutilizar),
   `RagIndexProperties.Lexical.byLanguage`, `application.yml`.
 - `RagIngestionJobRepository`: guarda y lee `language`.
+
+## Cambios por la revisión del PR #515
+
+- La consulta por idioma usa el GIN (una rama por idioma, con la configuración constante) y solo con el interruptor
+  encendido; apagado vuelve la consulta de antes. `LexicalIndexByLanguageCorpusIT` comprueba el plan.
+- El idioma también se aplica al reutilizar un documento por hash, a los fragmentos de diagramas que se suman
+  después y al español, para poder volver a él.
+- Un solo mapeo idioma → configuración (`LexicalLanguage.textSearchConfig`), comparado contra el `CASE` de la
+  migración.
+- La migración pasó a V286 por choques de número con `develop` y con PRs abiertos, y su costo quedó medido.
 
 ## Evidencia de prueba
 
 - `LexicalLanguageTest`, `PgLexicalIndexAdapterTest`, `RagIndexPropertiesTest`, `ConfigurableMaterialIndexerTest`,
-  `RagMaterialIndexerTest`: 47 pruebas en verde.
+  `RagMaterialIndexerTest`: 53 pruebas en verde.
 - `LexicalIndexByLanguageCorpusIT`, `MaterialSearchCorpusIT`, `RagLexicalIndexIT` y `RagIngestionJobRepositoryIT`
-  (incluye que el idioma declarado vuelve al releer el trabajo): 50 pruebas en verde.
+  (incluye que el idioma declarado vuelve al releer el trabajo, el plan con el GIN y que la migración y
+  `LexicalLanguage` arman el mismo `tsvector`): 50 pruebas en verde.
 
 Responsable: responsable de LLM (Tema 07).

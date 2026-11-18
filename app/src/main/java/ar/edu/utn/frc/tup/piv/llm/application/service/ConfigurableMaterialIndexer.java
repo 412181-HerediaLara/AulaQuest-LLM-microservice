@@ -99,17 +99,21 @@ public final class ConfigurableMaterialIndexer implements MaterialIndexPort {
     vectorStore.addChunk(chunk, embedding);
     if (properties.resolvedMode().indexesLexical() && chunk != null) {
       lexicalIndex.indexChunks(chunk.documentId(), List.of(chunk));
+      // Registro 2026-11-17: el fragmento nuevo toma el idioma del documento.
+      if (properties.lexicalByLanguage()) {
+        lexicalIndex.alignLanguage(chunk.documentId());
+      }
     }
     metrics.recordIndexArtifacts(MOTOR_VECTOR, 1, STATUS_SUCCESS);
   }
 
-  // Registro 2026-11-17: solo con el interruptor y con índice léxico; un
-  // material en español (o sin idioma) no se toca.
+  // Registro 2026-11-17: solo con el interruptor y con índice léxico. También
+  // se aplica el español, para que un documento pueda volver a él si Cursos
+  // corrige el idioma; si ya está en ese idioma, no se toca ninguna fila.
   @Override
   public void setLexicalLanguage(UUID documentId, String isoLanguage) {
     LexicalLanguage language = LexicalLanguage.fromIso(isoLanguage);
-    if (properties.lexicalByLanguage() && properties.resolvedMode().indexesLexical()
-        && language != LexicalLanguage.ES) {
+    if (properties.lexicalByLanguage() && properties.resolvedMode().indexesLexical()) {
       lexicalIndex.setLanguage(documentId, language);
     }
   }

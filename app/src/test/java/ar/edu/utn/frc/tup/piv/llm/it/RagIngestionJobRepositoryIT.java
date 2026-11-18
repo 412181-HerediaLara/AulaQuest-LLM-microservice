@@ -189,7 +189,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     return id;
   }
 
-  // Registro 2026-11-17 (V281): el idioma que declara Cursos se guarda con el trabajo y vuelve al
+  // Registro 2026-11-17 (V286): el idioma que declara Cursos se guarda con el trabajo y vuelve al
   // releerlo; antes se perdía al encolar.
   @Test
   void theDeclaredLanguageIsKeptWithTheJob() {

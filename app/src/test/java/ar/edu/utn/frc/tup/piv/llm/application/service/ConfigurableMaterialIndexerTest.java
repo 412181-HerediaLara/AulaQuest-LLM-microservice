@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -59,18 +60,42 @@ class ConfigurableMaterialIndexerTest {
     verify(lexicalIndex).setLanguage(documentId, LexicalLanguage.PT);
   }
 
-  // Apagado, sin índice léxico, en español, sin idioma o en otro idioma: no se toca nada.
+  // Revisión del PR #515: el español también se aplica, para que un documento pueda volver a él
+  // si Cursos corrige el idioma; sin idioma u otro idioma, también es español.
+  @Test
+  void withTheSwitchADocumentCanGoBackToSpanish() {
+    UUID documentId = UUID.randomUUID();
+
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "es");
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, null);
+    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "fr");
+
+    verify(lexicalIndex, times(3)).setLanguage(documentId, LexicalLanguage.ES);
+  }
+
+  // Apagado o sin índice léxico: no se toca nada.
   @Test
   void otherwiseTheMaterialStaysInSpanish() {
     UUID documentId = UUID.randomUUID();
 
     byLanguage(RagIndexMode.BOTH, false).setLexicalLanguage(documentId, "en");
     byLanguage(RagIndexMode.VECTORS, true).setLexicalLanguage(documentId, "en");
-    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "es");
-    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, null);
-    byLanguage(RagIndexMode.BOTH, true).setLexicalLanguage(documentId, "fr");
 
     verify(lexicalIndex, never()).setLanguage(any(), any());
+  }
+
+  // Revisión del PR #515: el fragmento que se suma después (un diagrama) toma el idioma del
+  // documento; apagado, no se toca.
+  @Test
+  void anAddedChunkTakesTheLanguageOfItsDocumentOnlyWithTheSwitch() {
+    UUID documentId = UUID.randomUUID();
+
+    byLanguage(RagIndexMode.BOTH, true).addChunk(chunk(documentId), null);
+    verify(lexicalIndex).alignLanguage(documentId);
+
+    UUID other = UUID.randomUUID();
+    byLanguage(RagIndexMode.BOTH, false).addChunk(chunk(other), null);
+    verify(lexicalIndex, never()).alignLanguage(other);
   }
 
   private DocumentChunk chunk(UUID documentId) {

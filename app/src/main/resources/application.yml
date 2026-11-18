@@ -847,7 +847,7 @@ llm:
       lexical:
         motor: ${LLM_RAG_LEXICAL_MOTOR:postgres-fts}
         # Registro 2026-11-17 (paso 7 del léxico): el material se indexa en el idioma que declara Cursos
-        # (es, en o pt; cualquier otro, español). Apagado: todo en español, como antes de V281.
+        # (es, en o pt; cualquier otro, español). Apagado: todo en español, como antes de V286.
         by-language: ${LLM_RAG_LEXICAL_BY_LANGUAGE:false}
     # LLM-EP09-H10 (T9): modalidad de recuperación del chat. `con-ia` (default)
     # vectoriza la pregunta y sintetiza con el modelo; `sin-ia` recupera por el

@@ -15,6 +15,15 @@ class LexicalLanguageTest {
     assertThat(LexicalLanguage.EN.code()).isEqualTo("en");
   }
 
+  // Revisión del PR #515: la configuración de texto sale de un solo lugar; el IT de corpus la
+  // compara con la de la migración.
+  @Test
+  void eachLanguageHasItsPostgresTextConfiguration() {
+    assertThat(LexicalLanguage.ES.textSearchConfig()).isEqualTo("spanish");
+    assertThat(LexicalLanguage.EN.textSearchConfig()).isEqualTo("english");
+    assertThat(LexicalLanguage.PT.textSearchConfig()).isEqualTo("portuguese");
+  }
+
   // Sin idioma, o con uno que el índice no distingue, queda en español como hasta ahora.
   @Test
   void anyOtherLanguageIsSpanish() {
