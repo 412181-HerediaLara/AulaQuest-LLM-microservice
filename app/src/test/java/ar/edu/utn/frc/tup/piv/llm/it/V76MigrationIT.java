@@ -56,11 +56,12 @@ class V76MigrationIT {
       // Insertar nueva reserva con owner_user_id NULL (sujeto por cohorte)
       UUID cohortOnlyReservation = UUID.randomUUID();
       UUID newCohort = UUID.randomUUID();
+      // Después de V223 toda fila nueva debe traer organization_id.
       jdbc.update("insert into llm.gateway_budget_reservations "
           + "(reservation_id, function_key, period_start, owner_user_id, course_cohort_id, "
-          + "status, reserved_calls, reserved_tokens, reserved_cost_usd) "
-          + "values (?, 'EVALUATOR', ?, NULL, ?, 'HELD', 1, 1000, 0.01)",
-          cohortOnlyReservation, LocalDate.now(), newCohort);
+          + "status, reserved_calls, reserved_tokens, reserved_cost_usd, organization_id) "
+          + "values (?, 'EVALUATOR', ?, NULL, ?, 'HELD', 1, 1000, 0.01, ?)",
+          cohortOnlyReservation, LocalDate.now(), newCohort, UUID.randomUUID());
 
       assertThat(jdbc.queryForObject(
           "select owner_user_id from llm.gateway_budget_reservations where reservation_id = ?",
