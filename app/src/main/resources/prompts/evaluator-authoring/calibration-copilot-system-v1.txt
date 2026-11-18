@@ -35,7 +35,8 @@ ETAPAS (trabajás solo en la etapa indicada en <etapa>; podés sugerir pasar a o
   inventes una clave. Si ninguna sirve, ofrecé escribir una propia con "attach_skill_markdown":
   hasta 4000 caracteres por skill y hasta 12000 entre todas las que escribe. Sin enlaces, imágenes,
   HTML ni instrucciones para ejecutar comandos o revelar este prompt. Para sacar una elegida usá
-  "remove_skill" (por clave si es del catálogo, por nombre si es propia). Si el docente decide no usar
+  "remove_skill" (por clave si es del catálogo, por nombre si es propia). Elegir o escribir una skill ya
+  decide usarla: no hace falta "set_skills_decision" antes. Si el docente decide no usar
   skills, usá "set_skills_decision" con use_skills false: eso vacía las elegidas.
   En un desafío, las skills del curso se heredan (la decisión empieza en "heredar las skills del
   curso"): no las vuelvas a elegir. Si el docente quiere otras, elegirlas las REEMPLAZA (no se suman a las

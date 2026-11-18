@@ -147,7 +147,9 @@ class CopilotPatchApplierTest {
     assertThat(first.bundleDraft().get("skills")).hasSize(1);
     assertThat(first.bundleDraft().get("skills").get(0).get("key").asText()).isEqualTo("evaluacion-de-codigo");
     assertThat(second.bundleDraft().get("skills")).hasSize(1);
-    assertThat(second.draftMeta().edits()).hasSize(1);
+    // Elegir la skill también decide usarla (skills_decision); repetirla no suma ediciones.
+    assertThat(second.draftMeta().edits()).extracting(CopilotDraftMeta.Edit::path)
+        .containsExactlyInAnyOrder("skills", "skills_decision");
   }
 
   @Test
@@ -648,6 +650,36 @@ class CopilotPatchApplierTest {
   private static CopilotDraftMeta metaWith(SkillsDecision decision) {
     var base = metaWithRehearsedCase0();
     return new CopilotDraftMeta(base.caseStatus(), decision, false, false, List.of());
+  }
+
+  @Test
+  void selectingASkillMovesTheDecisionToUseFromPendingSkipAndInherit() {
+    for (SkillsDecision from : SkillsDecision.values()) {
+      if (from == SkillsDecision.USE) {
+        continue;
+      }
+      var draft = from == SkillsDecision.INHERIT ? challengeDraft() : completeDraft();
+      var viaKey = withRules(draft, metaWith(from), CATALOG, new CopilotPatchOp.SelectSkill("tdd"));
+      var viaInline = withRules(draft, metaWith(from), CATALOG,
+          new CopilotPatchOp.AttachSkillMarkdown("Pauta", "Pedí ayuda con el error exacto"));
+
+      assertThat(viaKey.draftMeta().skillsDecision()).as("select desde %s", from).isEqualTo(SkillsDecision.USE);
+      assertThat(viaInline.draftMeta().skillsDecision()).as("attach desde %s", from).isEqualTo(SkillsDecision.USE);
+      assertThat(viaKey.draftMeta().edits()).extracting(CopilotDraftMeta.Edit::path).contains("skills_decision");
+    }
+  }
+
+  @Test
+  void removingTheLastChosenSkillKeepsUseWithAnEmptyList() {
+    var chosen = withRules(completeDraft(), metaWith(SkillsDecision.PENDING), CATALOG,
+        new CopilotPatchOp.SelectSkill("tdd"));
+
+    var removed = withRules(chosen.bundleDraft(), chosen.draftMeta(), CATALOG,
+        new CopilotPatchOp.RemoveSkill("tdd", null));
+
+    assertThat(removed.valid()).isTrue();
+    assertThat(removed.bundleDraft().get("skills")).isEmpty();
+    assertThat(removed.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.USE);
   }
 
   @Test

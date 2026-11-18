@@ -10,7 +10,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.Edit;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -138,6 +141,30 @@ class CopilotStageRulesTest {
     ObjectNode withSkill = draft(KEYS, WEIGHTS, 3);
     withSkill.putArray("skills").addObject().put("key", "rubrica-clara");
     assertThat(done(evaluate(withSkill, use, true), CopilotStage.SKILLS, Code.SKILLS_DECIDED)).isTrue();
+  }
+
+  @Test
+  void usingSkillsWithAnEmptyListLeavesTheStageIncompleteAndAChosenSkillCompletesIt() {
+    CopilotDraftMeta use = withSkills(completeMeta(3), SkillsDecision.USE);
+    ObjectNode emptied = draft(KEYS, WEIGHTS, 3);
+    emptied.putArray("skills");
+    assertThat(done(evaluate(emptied, use, true), CopilotStage.SKILLS, Code.SKILLS_DECIDED)).isFalse();
+
+    for (SkillsDecision from : List.of(SkillsDecision.PENDING, SkillsDecision.SKIP, SkillsDecision.INHERIT)) {
+      var applied = CopilotPatchApplier.apply(draft(KEYS, WEIGHTS, 3), withSkills(completeMeta(3), from),
+          List.of(new CopilotPatchOp.SelectSkill("rubrica-clara")),
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1, CopilotSkillRules.NONE));
+      assertThat(applied.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.USE);
+      assertThat(done(evaluate(applied.bundleDraft(), applied.draftMeta(), true), CopilotStage.SKILLS,
+          Code.SKILLS_DECIDED)).as("desde %s", from).isTrue();
+    }
+
+    var removed = CopilotPatchApplier.apply(draft(KEYS, WEIGHTS, 3), withSkills(completeMeta(3), SkillsDecision.PENDING),
+        List.of(new CopilotPatchOp.SelectSkill("rubrica-clara"), new CopilotPatchOp.RemoveSkill("rubrica-clara", null)),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1, CopilotSkillRules.NONE));
+    assertThat(removed.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.USE);
+    assertThat(done(evaluate(removed.bundleDraft(), removed.draftMeta(), true), CopilotStage.SKILLS,
+        Code.SKILLS_DECIDED)).isFalse();
   }
 
   @Test

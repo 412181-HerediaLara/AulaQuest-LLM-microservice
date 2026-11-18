@@ -101,8 +101,7 @@ final class K7FakeCopilot implements Function<String, String> {
     Matcher catalog = CATALOG_KEY.matcher(request);
     if (script.useCatalogSkill() && catalog.find()) {
       patch.addObject().put("op", "select_skill").put("key", catalog.group(1));
-      // Elegir una skill en un curso no pasa solo la decisión a USE: hay que decirlo.
-      patch.addObject().put("op", "set_skills_decision").put("use_skills", true);
+      // Elegir una skill ya pasa la decisión a USE: no hace falta mandarla aparte.
     } else {
       patch.addObject().put("op", "set_skills_decision").put("use_skills", false);
     }

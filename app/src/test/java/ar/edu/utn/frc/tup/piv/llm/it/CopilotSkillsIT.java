@@ -211,6 +211,23 @@ class CopilotSkillsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void selectingASkillAloneDecidesToUseItAndRemovingTheLastKeepsUseEmpty() {
+    Ref ref = newSession(UUID.randomUUID(), null, ACTOR);
+    ArrayNode add = ops();
+    add.addObject().put("op", "select_skill").put("key", publicKey);
+    CopilotSession chosen = patch(ref, add);
+
+    assertThat(chosen.draftMeta().path("skills_decision").asText()).isEqualTo("USE");
+    assertThat(chosen.bundleDraft().path("skills")).hasSize(1);
+
+    ArrayNode remove = ops();
+    remove.addObject().put("op", "remove_skill").put("key", publicKey);
+    CopilotSession removed = patch(ref, remove);
+    assertThat(removed.draftMeta().path("skills_decision").asText()).isEqualTo("USE");
+    assertThat(removed.bundleDraft().path("skills")).isEmpty();
+  }
+
+  @Test
   void skippingSkillsEmptiesTheChosenOnesAndStoresTheDecision() {
     Ref ref = newSession(UUID.randomUUID(), null, ACTOR);
     ArrayNode add = ops();

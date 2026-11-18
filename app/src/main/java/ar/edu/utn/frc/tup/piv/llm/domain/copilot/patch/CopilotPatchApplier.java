@@ -274,10 +274,11 @@ public final class CopilotPatchApplier {
       return !arrayOf(SKILLS).isEmpty();
     }
 
-    // Elegir skills en un desafío que heredaba las del curso las reemplaza: no
+    // Elegir una skill es decidir usarla: la decisión pasa a USE desde PENDING,
+    // SKIP o INHERIT. En un desafío que heredaba las del curso las reemplaza: no
     // se combinan (decisión 4 del plan §7.4b).
-    private void replaceInheritedSkills() {
-      if (skillsDecision == SkillsDecision.INHERIT) {
+    private void useSkillsDecision() {
+      if (skillsDecision != SkillsDecision.USE) {
         skillsDecision = SkillsDecision.USE;
         touch("skills_decision");
       }
@@ -692,7 +693,7 @@ public final class CopilotPatchApplier {
         return;
       }
       skills.addObject().put(KEY, op.key());
-      s.replaceInheritedSkills();
+      s.useSkillsDecision();
       s.touch(SKILLS);
       s.markRehearsalsStale();
     }
@@ -719,7 +720,7 @@ public final class CopilotPatchApplier {
       ObjectNode inline = skills.addObject();
       inline.put(NAME, op.name());
       inline.put(MARKDOWN, op.markdown());
-      s.replaceInheritedSkills();
+      s.useSkillsDecision();
       s.touch(SKILLS);
       s.markRehearsalsStale();
     }
