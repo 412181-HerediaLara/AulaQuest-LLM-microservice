@@ -1,0 +1,33 @@
+# Pares que el stemmer del portugués tiene que dejar en raíces distintas.
+# La tolerancia a typos del corrector es aparte: acá se mira solo la raíz.
+
+partido, partição
+seguro, seguir
+instância, instante
+comissão, comitê
+experiência, experimento
+importante, importar
+importância, importar
+racional, ração
+corrente, correr
+sentido, sentença
+presente, presa
+cliente, clima
+interesse, inter
+classe, clã
+subclasse, subcl
+temporária, tempo
+direção, direto
+correção, correto
+exceção, exceto
+projeção, projeto
+recurso, recursão
+interno, internacional
+provável, provar
+operário, operar
+material, matéria
+geral, gerar
+ambiente, ambição
+componente, compor
+evento, evitar
+momento, mover

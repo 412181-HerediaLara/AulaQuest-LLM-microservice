@@ -64,17 +64,33 @@ public final class CoverageCorrector {
         ? Negation.of(answer, analyzer) : new Negation.Polarity(answerTerms, Set.of());
     List<String> matched = new ArrayList<>();
     List<String> missing = new ArrayList<>();
+    List<String> fromStatement = new ArrayList<>();
     double found = 0;
     double total = 0;
     for (String term : keyTerms) {
       double weight = rules.weightOf(term);
-      total += weight;
-      if (isCovered(term, polarity, rules, tolerance.maxEditDistance())) {
+      boolean covered = isCovered(term, polarity, rules, tolerance.maxEditDistance());
+      if (rules.statementTerms().contains(term)) {
+        if (covered) {
+          fromStatement.add(term);
+        }
+      } else if (covered) {
         matched.add(term);
         found += weight;
+        total += weight;
       } else {
         missing.add(term);
+        total += weight;
       }
+    }
+    // Registro 2026-11-16: el enunciado suma si la respuesta ya cubre la parte
+    // mínima del resto (repetir la pregunta no cuenta) y, si falta, no resta.
+    // Va con la negación: sin ella, una respuesta negada aprobaría.
+    if (rules.negation() && !matched.isEmpty() && found / total >= tolerance.rejectCoverage()) {
+      double extra = fromStatement.stream().mapToDouble(rules::weightOf).sum();
+      matched.addAll(fromStatement);
+      found += extra;
+      total += extra;
     }
     double coverage = found / total;
     ReviewReason reason = reasonFor(answer, answerTerms, coverage, tolerance, analyzer);

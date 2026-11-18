@@ -1,0 +1,220 @@
+# Familias que el stemmer del portugués tiene que llevar a una sola raíz.
+# Una familia por línea, separadas por coma; se normalizan como las respuestas.
+
+# presente
+validar, valido, valida, validamos, validam
+compilar, compilo, compila, compilamos, compilam
+executar, executo, executa, executamos, executam
+armazenar, armazena, armazenamos, armazenam
+processar, processa, processamos, processam
+monitorar, monitora, monitoramos, monitoram
+testar, testa, testamos, testam
+depender, depende, dependemos, dependem
+escrever, escreve, escrevemos, escrevem
+resolver, resolve, resolvemos, resolvem
+decidir, decide, decidimos, decidem
+definir, define, definimos, definem
+permitir, permite, permitimos, permitem
+dividir, divide, dividimos, dividem
+incluir, inclui, incluímos, incluem
+distribuir, distribui, distribuímos, distribuem
+
+# pretérito
+validar, validou, validei, validaram, validava, validavam, validávamos
+executar, executou, executei, executaram, executava
+resolver, resolveu, resolvi, resolveram, resolvia, resolviam
+escrever, escreveu, escrevi, escreveram, escrevia
+decidir, decidiu, decidi, decidiram, decidia
+definir, definiu, defini, definiram, definia
+permitir, permitiu, permitiram, permitia
+processar, processou, processaram, processava
+
+# futuro e condicional
+validar, validará, validarão, validaremos, validariam
+executar, executará, executarão, executaríamos
+decidir, decidirá, decidirão, decidiremos, decidiriam
+permitir, permitirá, permitirão, permitiriam
+
+# subjuntivo e infinitivo pessoal
+validar, valide, validem, validemos, validarmos, validarem
+executar, execute, executem, executemos, executarmos
+resolver, resolva, resolvam, resolvamos, resolvermos
+decidir, decida, decidam, decidamos, decidirmos
+
+# gerúndio e particípio
+validar, validando, validado, validada, validados
+resolver, resolvendo, resolvido, resolvida
+decidir, decidindo, decidido, decidida
+escrever, escrevendo, escrito, escrita, escritos
+
+# -ção após vogal
+validação, validar, validações
+iteração, iterar, iterações
+migração, migrar, migrações
+configuração, configurar, configurações
+autenticação, autenticar
+comunicação, comunicar
+implementação, implementar, implementações
+documentação, documentar
+criação, criar, criações
+definição, definir, definições
+adição, adicionar
+condição, condicionar, condições, condicional
+função, funcionar, funções, funcional, funcionalidade
+posição, posicionar, posições
+relação, relacionar, relações, relacional
+solução, solucionar, soluções
+seleção, selecionar, seleções
+opção, opções, opcional
+exceção, exceções, excepcional
+transação, transações, transacional
+execução, executar, execuções
+resolução, resolver
+evolução, evoluir
+distribuição, distribuir
+construção, construir, construções
+produção, produzir
+redução, reduzir
+tradução, traduzir
+introdução, introduzir
+devolução, devolver
+
+# -são / -xão / -ção após consoante
+decisão, decidir, decisões
+divisão, dividir
+inclusão, incluir
+exclusão, excluir
+conclusão, concluir
+extensão, estender, extensões
+compreensão, compreender
+suspensão, suspender
+conversão, converter
+inversão, inverter
+impressão, imprimir
+compressão, comprimir
+expressão, expressar, expressões
+transmissão, transmitir
+permissão, permitir, permissões
+admissão, admitir
+revisão, revisar
+versão, versões, versionar
+sessão, sessões
+conexão, conectar, conexões
+proteção, proteger, protegido
+correção, corrigir, corrige, corrigido
+direção, dirigir
+detecção, detectar
+injeção, injetar
+inserção, inserir
+abstração, abstrair, abstrato
+recursão, recursivo, recursiva
+
+# -mento
+processamento, processar
+armazenamento, armazenar
+gerenciamento, gerenciar
+mapeamento, mapear
+balanceamento, balancear
+carregamento, carregar
+comportamento, comportar
+conhecimento, conhecer
+crescimento, crescer
+requisito, requisitos
+
+# -ência / -ente / -ança
+dependência, dependente, depender, dependências
+eficiência, eficiente, eficientemente
+consistência, consistente
+persistência, persistente, persistir
+existência, existente, existir
+frequência, frequente, frequentemente
+diferença, diferente, diferentes
+independência, independente
+transparência, transparente
+latência, latências
+referência, referências, referenciar
+herança, herdar, herda
+segurança, seguro, segura
+confiança, confiar
+esperança, esperar
+lembrança, lembrar
+cobrança, cobrar
+liderança, liderar
+
+# -dade / -bilidade / -ável / -ível
+escalabilidade, escalável, escalar
+disponibilidade, disponível
+manutenibilidade, manutenível
+compatibilidade, compatível
+possibilidade, possível
+responsabilidade, responsável
+confiabilidade, confiável
+testabilidade, testável, testar
+flexibilidade, flexível
+complexidade, complexo
+simplicidade, simples
+portabilidade, portável
+
+# -ise
+análise, analisar, analisa, analisamos, análises
+síntese, sintetizar
+
+# agente, -ura, -ismo, -ista
+compilador, compilar, compiladores
+validador, validar
+leitor, ler, leitura
+analista, analisar
+paralelismo, paralelo
+
+# -ivo / -ativo
+iterativo, iterar, iterativa
+declarativo, declarar
+interativo, interagir
+produtivo, produtividade
+conectividade, conectar
+alternativo, alternativa
+
+# -mente
+rápido, rapidamente
+correto, corretamente
+automático, automaticamente
+explícito, explicitamente
+direto, diretamente
+
+# gênero e número
+padrão, padrões
+servidor, servidores
+classe, classes
+índice, índices
+chave, chaves
+sistema, sistemas
+dado, dados
+camada, camadas
+luz, luzes
+binário, binária, binários, binárias
+necessário, necessária, necessários
+primário, primária
+temporário, temporária
+
+# palavras curtas e verbos irregulares
+usar, uso, usa, usamos, usado, usou
+criar, cria, criamos, criado, criou
+ler, lê, leem, lemos, lido, lendo
+fazer, faz, fazem, fazemos, fez, feito, feita
+poder, pode, podem, podemos, pôde, pude
+construir, constrói, constroem, construímos
+trazer, traz, trouxe, trazido
+
+# vocabulário de programação
+agendar, agendamento, agendador
+criptografar, criptografia, criptografado
+publicar, publicação, publicador, publicado
+instanciar, instância, instanciação
+alocar, alocação, alocador
+replicar, replicação, réplica
+particionar, partição, particionamento
+refatorar, refatoração, refatorado
+depurar, depuração, depurador
+encapsular, encapsulamento, encapsulado
+herdar, herança, herdado
+serializar, serialização, serializado

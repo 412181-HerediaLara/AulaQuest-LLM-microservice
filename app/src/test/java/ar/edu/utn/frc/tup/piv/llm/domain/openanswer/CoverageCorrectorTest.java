@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -269,6 +271,50 @@ class CoverageCorrectorTest {
     assertThat(rules.weightOf("concurrentes")).isEqualTo(1.0);
     assertThatNullPointerException().isThrownBy(() -> CoverageCorrector.correct("respuesta", terms,
         TOLERANCE, TermAnalyzer.SPANISH, null));
+  }
+
+  // Registro 2026-11-16: la palabra del enunciado suma solo si la respuesta ya cubre la parte
+  // mínima de los demás términos, y si falta no resta. Va con la negación.
+  private static final List<String> STACK_TERMS =
+      List.of("estructura", "lifo", "apilar", "desapilar", "pila");
+
+  private static final CoverageRules STATEMENT_RULES =
+      new CoverageRules(true, Negation.Polarity.NONE, Map.of(), Set.of("pila"));
+
+  @Test
+  void repeatingOnlyTheStatementWordDoesNotCount() {
+    var verdict = CoverageCorrector.correct("Una pila es una pila, siempre una pila.", STACK_TERMS,
+        TOLERANCE, TermAnalyzer.SPANISH, STATEMENT_RULES);
+
+    assertThat(verdict.coverage()).isZero();
+    assertThat(verdict.matchedTerms()).isEmpty();
+  }
+
+  @Test
+  void theStatementWordAddsToAnAnswerThatAlreadyCoversOtherTerms() {
+    var verdict = CoverageCorrector.correct("La pila es una estructura LIFO.", STACK_TERMS,
+        TOLERANCE, TermAnalyzer.SPANISH, STATEMENT_RULES);
+
+    assertThat(verdict.coverage()).isEqualTo(0.6);
+    assertThat(verdict.matchedTerms()).containsExactly("estructura", "lifo", "pila");
+  }
+
+  @Test
+  void aMissingStatementWordDoesNotLowerTheCoverage() {
+    var verdict = CoverageCorrector.correct("Es una estructura LIFO para apilar.", STACK_TERMS,
+        TOLERANCE, TermAnalyzer.SPANISH, STATEMENT_RULES);
+
+    assertThat(verdict.coverage()).isEqualTo(0.75);
+    assertThat(verdict.missingTerms()).containsExactly("desapilar");
+  }
+
+  @Test
+  void withoutTheNegationTheStatementWordDoesNotAdd() {
+    var verdict = CoverageCorrector.correct("La pila es una estructura LIFO.", STACK_TERMS,
+        TOLERANCE, TermAnalyzer.SPANISH,
+        new CoverageRules(false, Negation.Polarity.NONE, Map.of(), Set.of("pila")));
+
+    assertThat(verdict.coverage()).isEqualTo(0.5);
   }
 
   // CA9: ninguna respuesta del camino sin IA sale sin revisión.

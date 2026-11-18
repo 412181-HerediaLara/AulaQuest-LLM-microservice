@@ -1,0 +1,316 @@
+# Familias que el stemmer del inglés tiene que llevar a una sola raíz.
+# Una familia por línea, separadas por coma; se normalizan como las respuestas.
+
+# regular verbs: -s, -ed, -ing
+validate, validates, validated, validating
+compile, compiles, compiled, compiling
+execute, executes, executed, executing
+deploy, deploys, deployed, deploying
+store, stores, stored, storing
+test, tests, tested, testing
+cache, caches, cached, caching
+parse, parses, parsed, parsing
+return, returns, returned, returning
+handle, handles, handled, handling
+measure, measures, measured, measuring
+monitor, monitors, monitored, monitoring
+query, queries, queried, querying
+retry, retries, retried, retrying
+apply, applies, applied, applying
+copy, copies, copied, copying
+process, processes, processed, processing
+access, accesses, accessed, accessing
+receive, receives, received, receiving
+achieve, achieves, achieved, achieving
+retrieve, retrieves, retrieved, retrieving
+believe, believes, believed
+perceive, perceives, perceived
+represent, represents, represented, representing
+implement, implements, implemented, implementing
+prevent, prevents, prevented, preventing
+capture, captures, captured, capturing
+secure, secures, secured, securing
+
+# doubled consonant
+log, logs, logged, logging
+split, splits, splitting
+commit, commits, committed, committing
+map, maps, mapped, mapping
+run, runs, running
+stop, stops, stopped, stopping
+plan, plans, planned, planning
+refer, refers, referred, referring
+occur, occurs, occurred, occurring
+control, controls, controlled, controlling
+
+# irregular verbs
+write, writes, wrote, written, writing
+build, builds, built, building
+run, ran, running
+choose, chose, chosen, choosing
+throw, throws, threw, thrown, throwing
+send, sends, sent, sending
+find, finds, found, finding
+make, makes, made, making
+take, takes, took, taken, taking
+give, gives, gave, given, giving
+get, gets, got, gotten, getting
+hold, holds, held, holding
+keep, keeps, kept, keeping
+mean, means, meant, meaning
+understand, understands, understood, understanding
+break, breaks, broke, broken, breaking
+begin, begins, began, begun, beginning
+spend, spends, spent, spending
+think, thinks, thought, thinking
+bring, brings, brought, bringing
+catch, catches, caught, catching
+know, knows, knew, known, knowing
+show, shows, showed, shown, showing
+grow, grows, grew, grown, growing
+draw, draws, drew, drawn, drawing
+hide, hides, hid, hidden, hiding
+drive, drives, drove, driven, driving
+freeze, freezes, froze, frozen
+pay, pays, paid, paying
+say, says, said, saying
+tell, tells, told, telling
+feel, feels, felt, feeling
+
+# -tion / -ation
+validation, validate, validations
+iteration, iterate, iterations
+migration, migrate, migrations
+configuration, configure, configured
+authentication, authenticate, authenticated
+communication, communicate, communicating
+insertion, insert, inserted
+connection, connect, connected, connections
+protection, protect, protected
+selection, select, selected
+injection, inject, injected
+detection, detect, detected
+abstraction, abstract, abstracted
+encapsulation, encapsulate, encapsulated
+exception, except
+function, functions
+condition, conditions
+option, options
+operation, operate, operations
+implementation, implement, implementations
+documentation, document, documented
+creation, create, created
+definition, define, defined
+addition, add, added
+
+# -sion and nouns that change the verb stem
+decision, decide, decided, decisions
+division, divide, divided
+inclusion, include, included, includes
+exclusion, exclude, excluded
+conclusion, conclude, concluded
+extension, extend, extended, extensions
+comprehension, comprehend
+suspension, suspend, suspended
+resolution, resolve, resolved
+solution, solve, solved
+evolution, evolve, evolved
+reduction, reduce, reduced
+production, produce, produced
+introduction, introduce, introduced
+revision, revise, revised
+permission, permit, permitted
+transmission, transmit
+expression, express, expressed
+compression, compress, compressed
+conversion, convert, converted
+recursion, recursive, recursively
+session, sessions
+version, versions, versioned
+collision, collide
+provision, provide, provided
+confusion, confuse, confused
+immersion, immerse, immersed
+dispersion, disperse, dispersed
+conduction, conduct, conducted
+abduction, abduct
+deduction, deduce
+induction, induce
+
+# -ment / -ness
+deployment, deploy, deployed
+management, manage, managed
+requirement, require, required
+statement, state, stated
+measurement, measure, measured
+improvement, improve, improved
+development, develop, developed
+environment, environments
+readiness, ready
+correctness, correct
+awareness, aware
+
+# -ence / -ency / -ent / -ance
+dependency, dependencies, dependent, dependence, depend, depends
+consistency, consistent, consistently, consist
+efficiency, efficient, efficiently
+persistence, persistent, persist, persisted
+existence, existent, exist, exists
+frequency, frequent, frequently
+difference, different, differ, differently
+reference, references, refer, referenced
+preference, prefer, preferred
+independence, independent, independently
+transparency, transparent
+latency, latencies
+inheritance, inherit, inherited, inherits
+performance, perform, performed
+maintenance, maintain, maintained
+resistance, resist
+acceptance, accept, accepted
+tolerance, tolerant, tolerate
+compliance, compliant, comply
+redundancy, redundant
+relevance, relevant
+governance, govern
+coherence, coherent
+convenience, convenient
+
+# -ity / -ability / -able
+scalability, scalable, scale, scaling
+availability, available
+maintainability, maintainable, maintain
+reliability, reliable, rely
+testability, testable, test
+readability, readable, read
+extensibility, extensible, extend
+flexibility, flexible
+compatibility, compatible
+possibility, possible
+responsibility, responsible
+visibility, visible
+security, secure
+complexity, complex
+simplicity, simple
+mutability, mutable
+immutability, immutable
+portability, portable
+
+# -ive / -ivity
+iterative, iteratively, iterate
+recursive, recursively, recursion
+inclusive, include
+exclusive, exclusively, exclude
+connectivity, connect
+productivity, productive
+interactive, interact
+effective, effectively
+responsive, response
+declarative, declare
+alternative, alternate
+comparative, compare
+creative, create
+objective, objectives
+relative, relatively
+active, activity, actively
+
+# agent nouns
+analyzer, analyze, analyzers
+optimizer, optimize
+tokenizer, tokenize
+serializer, serialize
+validator, validate, validators
+iterator, iterate
+generator, generate
+operator, operate
+compiler, compile
+reader, read
+writer, write
+parser, parse
+builder, build
+
+# -ize / -ization / -ysis
+analysis, analyze, analyzes, analyzed, analyses
+optimization, optimize, optimized, optimizing
+normalization, normalize, normalized
+serialization, serialize, serialized
+authorization, authorize, authorized
+organization, organize, organized
+initialization, initialize, initialized
+synchronization, synchronize, synchronized
+virtualization, virtualize
+containerization, containerize
+optimisation, optimise, optimised
+paralysis, paralyze
+
+# -ify / -ification
+specification, specify, specified, specifies
+verification, verify, verified
+notification, notify, notified
+modification, modify, modified
+classification, classify, classified
+identification, identify, identified
+application, apply, applied
+
+# -al / -ional
+functional, function, functionality
+conditional, condition, conditionally
+optional, option, optionally
+additional, addition, additionally
+exceptional, exception
+transactional, transaction
+removal, remove, removed
+approval, approve, approved
+retrieval, retrieve, retrieved
+arrival, arrive
+proposal, propose, proposed
+refusal, refuse
+survival, survive
+
+# adverbs -ly
+quick, quickly
+correct, correctly
+automatic, automatically
+explicit, explicitly
+direct, directly
+secure, securely
+easy, easily
+
+# plurals
+class, classes
+index, indexes, indices
+matrix, matrices
+vertex, vertices
+child, children
+key, keys
+query, queries
+policy, policies
+status, statuses
+process, processes
+bus, buses
+criterion, criteria
+
+# programming vocabulary
+thread, threads, threaded, threading
+queue, queues, queued, queuing
+lock, locks, locked, locking
+schedule, scheduler, scheduled, scheduling
+encrypt, encryption, encrypted
+decrypt, decryption, decrypted
+hash, hashes, hashed, hashing
+route, router, routing, routes
+load, loader, loaded, loading
+balance, balancer, balancing
+publish, publisher, published, publishing
+subscribe, subscriber, subscription, subscribed
+consume, consumer, consumption, consumed
+produce, producer, produced
+inherit, inheritance, inherited
+override, overrides, overridden, overriding
+allocate, allocation, allocator
+persist, persistence, persistent
+partition, partitions, partitioned, partitioning
+throttle, throttling, throttled
+refactor, refactoring, refactored
+debug, debugger, debugging
+mock, mocks, mocked, mocking
