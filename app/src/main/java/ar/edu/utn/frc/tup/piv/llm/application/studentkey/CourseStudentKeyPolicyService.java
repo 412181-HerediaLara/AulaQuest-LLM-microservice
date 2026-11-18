@@ -218,10 +218,9 @@ public class CourseStudentKeyPolicyService {
     }
     // Solo key del docente: el nivel responde si el curso la tiene activada,
     // y la key del alumno no aplica.
-    if (reason == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY && domain == AiCallDomain.ASSISTANT
-        && teacherKeys != null && teacherKeys.activated(function, course, null)) {
-      reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
-          FunctionGate.Source.TEACHER)).reason();
+    if (teacherKeys != null) {
+      reason = teacherKeys.withTeacherKey(gate, new FunctionGate.Request(function, organization, course, domain,
+          FunctionGate.Source.SYSTEM), reason);
     }
     boolean available = reason == FunctionGate.Reason.ALLOWED;
     boolean byok = student == FunctionGate.Reason.ALLOWED;

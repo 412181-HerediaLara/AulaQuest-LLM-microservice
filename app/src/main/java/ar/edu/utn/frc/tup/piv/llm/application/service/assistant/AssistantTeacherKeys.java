@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -31,5 +32,21 @@ public class AssistantTeacherKeys {
     return course != null && PersonalKeyUse.of(AiCallDomain.ASSISTANT, function)
         .map(use -> keys.inspect(use, new AiCallAttribution(AiCallDomain.ASSISTANT, course, student)).present())
         .orElse(false);
+  }
+
+  // Si la compuerta solo rechazó por "solo key del docente" y el curso tiene
+  // una activada, vuelve a preguntar como docente.
+  /** @param gate compuerta por función
+   * @param request pedido que se inspeccionó
+   * @param reason lo que respondió
+   * @return la respuesta con la key del docente, o la misma si no aplica */
+  public FunctionGate.Reason withTeacherKey(FunctionGate gate, FunctionGate.Request request,
+      FunctionGate.Reason reason) {
+    if (reason != FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY || request.domain() != AiCallDomain.ASSISTANT
+        || !activated(request.function(), request.courseCohortId(), null)) {
+      return reason;
+    }
+    return gate.inspect(new FunctionGate.Request(request.function(), request.organizationId(),
+        request.courseCohortId(), request.domain(), FunctionGate.Source.TEACHER)).reason();
   }
 }

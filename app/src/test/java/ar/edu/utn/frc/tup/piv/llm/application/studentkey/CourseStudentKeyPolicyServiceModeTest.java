@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTeacherKeys;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.LevelState;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -93,15 +94,17 @@ class CourseStudentKeyPolicyServiceModeTest {
   void underTeacherKeyOnlyTheCodeAgentAnswersOnlyWhenTheCourseActivatedATeacherKey() {
     configured("STUDENT_THEN_SYSTEM");
     studentReason.put(ModelFunction.CODE_AGENT, Reason.FUNCTION_TEACHER_KEY_ONLY);
-    var teacherKeys = mock(AssistantTeacherKeys.class);
-    service.setTeacherKeys(teacherKeys);
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.inspect(any(), any())).thenReturn(PersonalKeyRouting.KeyCheck.ABSENT);
+    service.setTeacherKeys(new AssistantTeacherKeys(routing));
 
     assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::available, LevelState::reason)
         .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true, null),
             org.assertj.core.groups.Tuple.tuple("ASSISTED", false, "FUNCTION_TEACHER_KEY_ONLY"),
             org.assertj.core.groups.Tuple.tuple("AGENT", false, "FUNCTION_TEACHER_KEY_ONLY"));
 
-    when(teacherKeys.activated(ModelFunction.CODE_AGENT, COURSE, null)).thenReturn(true);
+    when(routing.inspect(any(), any())).thenReturn(
+        new PersonalKeyRouting.KeyCheck(PersonalKeyRouting.KeyState.USABLE, null, null));
     assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::available,
             LevelState::byokApplicable)
         .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true, true),

@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -32,6 +34,28 @@ class AssistantTeacherKeysTest {
 
     when(routing.inspect(any(), any())).thenReturn(PersonalKeyRouting.KeyCheck.ABSENT);
     assertThat(keys.activated(ModelFunction.CODE_AGENT, course, student)).isFalse();
+  }
+
+  @Test
+  void theGateIsAskedAgainAsTheTeacherOnlyForATeacherOnlyRefusalOfTheAssistantWithAnActivation() {
+    var gate = mock(FunctionGate.class);
+    when(gate.inspect(any())).thenReturn(new FunctionGate.Decision(FunctionGate.Reason.ALLOWED));
+    var assistant = new FunctionGate.Request(ModelFunction.CODE_AGENT, UUID.randomUUID(), course,
+        AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM);
+    var tutor = new FunctionGate.Request(ModelFunction.TUTOR, UUID.randomUUID(), course,
+        AiCallDomain.TUTOR, FunctionGate.Source.SYSTEM);
+    var teacherOnly = FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY;
+    when(routing.inspect(any(), any())).thenReturn(PersonalKeyRouting.KeyCheck.ABSENT);
+
+    assertThat(keys.withTeacherKey(gate, assistant, FunctionGate.Reason.FUNCTION_DISABLED))
+        .isEqualTo(FunctionGate.Reason.FUNCTION_DISABLED);
+    assertThat(keys.withTeacherKey(gate, tutor, teacherOnly)).isEqualTo(teacherOnly);
+    assertThat(keys.withTeacherKey(gate, assistant, teacherOnly)).isEqualTo(teacherOnly);
+
+    when(routing.inspect(any(), any())).thenReturn(
+        new PersonalKeyRouting.KeyCheck(PersonalKeyRouting.KeyState.USABLE, null, null));
+    assertThat(keys.withTeacherKey(gate, assistant, teacherOnly)).isEqualTo(FunctionGate.Reason.ALLOWED);
+    verify(gate).inspect(ArgumentMatchers.argThat(request -> request.source() == FunctionGate.Source.TEACHER));
   }
 
   @Test
