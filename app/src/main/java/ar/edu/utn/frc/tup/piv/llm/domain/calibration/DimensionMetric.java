@@ -14,7 +14,8 @@ public record DimensionMetric(
     BigDecimal modelScore,
     BigDecimal absoluteError,
     BigDecimal threshold,
-    boolean unstable) {
+    boolean unstable,
+    ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome team) {
   /** Valida que ningún componente falte. */
   public DimensionMetric {
     Objects.requireNonNull(runId);

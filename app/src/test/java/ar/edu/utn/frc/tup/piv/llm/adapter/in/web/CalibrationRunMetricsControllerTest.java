@@ -38,7 +38,7 @@ class CalibrationRunMetricsControllerTest {
     when(metrics.find(course, run)).thenReturn(List.of(new CalibrationMetric(run, caseId, subcriterion,
         BigDecimal.valueOf(80), BigDecimal.valueOf(70), BigDecimal.TEN, BigDecimal.TEN)));
     when(metrics.findDimensions(course, run)).thenReturn(List.of(new DimensionMetric(run, caseId, "PROGRESSION",
-        BigDecimal.valueOf(90), BigDecimal.valueOf(60), BigDecimal.valueOf(30), BigDecimal.TEN, true)));
+        BigDecimal.valueOf(90), BigDecimal.valueOf(60), BigDecimal.valueOf(30), BigDecimal.TEN, true, null)));
 
     var response = controller.metrics(course, run);
 

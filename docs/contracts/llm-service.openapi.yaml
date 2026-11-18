@@ -10059,7 +10059,7 @@ components:
         draft_id: {type: string, format: uuid, description: 'Opcional. Borrador de calibración del que salió la corrida; se omite si no se lanzó desde un borrador.'}
         parent_run_id: {type: string, format: uuid, description: 'Opcional. Corrida original de la que deriva esta corrección de puntajes; se omite en las demás.'}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
-    ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}}}
+    ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}, team: {type: object, description: 'Aditivo y opcional. Equipo que certificó la calibración a activar (mismo contenido que `team` de CalibrationMetricsResponse). Con complete=false se muestra "equipo incompleto"; no bloquea la activación.', required: [complete, missing, doubtful_cases, members], properties: {complete: {type: boolean}, missing: {type: array, items: {type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER]}}, doubtful_cases: {type: integer, minimum: 0}, members: {type: object, additionalProperties: {type: object, required: [model_id], properties: {model_id: {type: string}}}}}}}}
     ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}, skills_outdated: {type: boolean, description: 'Solo aparece (true) cuando las skills activas del curso ya no son las de la calibración vigente. La evaluación sigue con las skills con las que se calibró; hay que lanzar una calibración nueva desde el borrador para que rijan las actuales. No expira la calibración.'}}}
     EligibleInteraction: {type: object, required: [id], properties: {id: {type: string, format: uuid}, preview: {type: string}, external_challenge_id: {type: string}, statement: {type: string}}}
     ChallengeCalibrationAssignment: {type: object, required: [challenge_id, calibration_run_id, locked], properties: {challenge_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, locked: {type: boolean}, locked_at: {type: string, format: date-time}}}
@@ -12807,11 +12807,31 @@ components:
           additionalProperties: {type: integer, format: int64, minimum: 1}
           propertyNames: {enum: [TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY]}
         next_hold_expires_at: {type: string, format: date-time, description: 'Since 4.70.0. Soonest ai_hold_until among the held evaluations: when the first one goes to manual correction. Absent with nothing held.'}
+    CalibrationTeamReading:
+      type: object
+      required: [level, score, turn, citation]
+      properties:
+        level: {type: string, enum: [low, medium, high]}
+        score: {type: integer, minimum: 0, maximum: 100}
+        turn: {type: integer, minimum: 0, description: Índice del turno del alumno que justifica el nivel.}
+        citation: {type: string, description: Extracto del turno citado.}
     CalibrationMetricsResponse:
       type: object
       required: [run_id, metrics]
       properties:
         run_id: {type: string, format: uuid}
+        team:
+          type: object
+          description: 'Aditivo y opcional. Equipo que certificó la corrida; ausente si no usó equipo. Con `complete=false` la calibración corrió con el evaluador A solo ("equipo incompleto"): se muestra al activar, sin bloquear.'
+          required: [complete, missing, doubtful_cases, members]
+          properties:
+            complete: {type: boolean}
+            missing: {type: array, items: {type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER]}}
+            doubtful_cases: {type: integer, minimum: 0, description: Casos en que el equipo declaró duda; cuentan como duda y no como acierto.}
+            members:
+              type: object
+              description: Modelo de cada miembro certificado (a, b, arbiter).
+              additionalProperties: {type: object, required: [model_id], properties: {model_id: {type: string}}}
         metrics:
           type: array
           items:
@@ -12827,6 +12847,26 @@ components:
               absolute_error: {type: number}
               unstable: {type: boolean, description: "Solo en los ítems por dimensión (rúbrica global): true si en alguna dimensión la diferencia entre la mayor y la menor nota de las repeticiones válidas del caso supera `llm.calibration.unstable-spread` (15 por defecto). Ausente en rúbricas jerárquicas; false si el caso no tiene repeticiones guardadas."}
               threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
+              team:
+                type: object
+                description: 'Aditivo y opcional (solo en ítems por dimensión de una corrida con equipo). Lo que leyó cada miembro y cómo se resolvió: si A y B coinciden de nivel vale A; si no decide el árbitro, que elige un lado citando una regla o declara duda (DOUBT, que no cuenta como acierto).'
+                required: [resolution]
+                properties:
+                  resolution: {type: string, enum: [AGREED, ARBITER_A, ARBITER_B, DOUBT]}
+                  reference_level: {type: string, enum: [low, medium, high], description: Nivel de la nota de referencia del docente.}
+                  level: {type: string, enum: [low, medium, high], description: Nivel resuelto; ausente si DOUBT.}
+                  score: {type: integer, minimum: 0, maximum: 100, description: Nota resuelta; ausente si DOUBT.}
+                  a: {$ref: '#/components/schemas/CalibrationTeamReading'}
+                  b: {$ref: '#/components/schemas/CalibrationTeamReading'}
+                  arbiter:
+                    type: object
+                    description: Solo si A y B difirieron de nivel.
+                    required: [decision]
+                    properties:
+                      decision: {type: string, enum: [CHOSEN, DOUBT]}
+                      side: {type: string, enum: [A, B]}
+                      rule: {type: string, description: Regla que cita al elegir.}
+                      reason: {type: string, description: Motivo de la duda.}
     TriggerCalibrationVerificationRequest:
       type: object
       required: [reason]

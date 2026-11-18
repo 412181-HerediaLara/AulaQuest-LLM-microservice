@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
@@ -72,6 +73,17 @@ final class CalibrationEvaluationPrompts {
             + " claves ni Markdown.")
         .formatted(
             rubric, teacher, item.transcript(), item.challengeContext(), STANDARD_UNIT_IDS);
+  }
+
+  // Prompt del equipo (team-1.0): el mismo para A y B, con la misma rúbrica,
+  // instrucciones, skills y perfil; devuelve nivel, puntaje y cita por clave.
+  String promptTeam(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys) {
+    StringBuilder extra = new StringBuilder();
+    appendTeacherInstructions(extra, userPrompt);
+    appendSkillsAndProfile(extra, skills, effectiveProfile);
+    return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
+        + "\nConversación: " + item.transcript() + "\nContexto: " + item.challengeContext() + '\n';
   }
 
   /** @param rubric rúbrica aplicable

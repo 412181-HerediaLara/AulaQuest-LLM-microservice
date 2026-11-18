@@ -900,7 +900,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     List<ReusableRow> rows = jdbc.query(
         """
 select gd.id as derived_case_id, r.model_scores::text as model_scores,
-  r.repetition_scores::text as repetition_scores
+  r.repetition_scores::text as repetition_scores, (r.output_artifact->'team')::text as team
 from llm.calibration_runs d
 join llm.calibration_runs p on p.id = d.parent_run_id
 join llm.golden_set_cases gd on gd.golden_set_version_id = d.golden_set_version_id
@@ -909,7 +909,7 @@ join llm.calibration_case_results r on r.calibration_run_id = p.id and r.golden_
 where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.rerun_case_orders)))
 """,
         (rs, row) -> new ReusableRow(rs.getObject("derived_case_id", UUID.class),
-            rs.getString("model_scores"), rs.getString("repetition_scores")),
+            rs.getString("model_scores"), rs.getString("repetition_scores"), rs.getString("team")),
         runId);
     Map<UUID, ReusedCase> reused =
         new java.util.LinkedHashMap<>();
@@ -921,14 +921,23 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
 
   private ReusedCase reusedCase(
       ReusableRow row) {
-    return new ReusedCase(readScores(row.modelScores()), readRepetitions(row.repetitionScores()));
+    return new ReusedCase(readScores(row.modelScores()), readRepetitions(row.repetitionScores()), row.team());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveTeamEvidence(UUID runId, UUID caseId, String teamJson) {
+    jdbc.update("update llm.calibration_case_results set output_artifact = output_artifact"
+        + " || jsonb_build_object('team', cast(? as jsonb))"
+        + " where calibration_run_id = ? and golden_set_case_id = ?", teamJson, runId, caseId);
   }
 
   /** Fila reutilizable de una corrida original.
    * @param caseId caso de la corrida derivada
    * @param modelScores medianas guardadas, en JSON
-   * @param repetitionScores repeticiones guardadas, en JSON o nulo */
-  private record ReusableRow(UUID caseId, String modelScores, String repetitionScores) { }
+   * @param repetitionScores repeticiones guardadas, en JSON o nulo
+   * @param team lectura del equipo guardada con el caso, en JSON o nulo */
+  private record ReusableRow(UUID caseId, String modelScores, String repetitionScores, String team) { }
 
   /** Tipo de rúbrica de una versión y las instrucciones del evaluador.
    * @param kind tipo de rúbrica (institucional por defecto o modular)

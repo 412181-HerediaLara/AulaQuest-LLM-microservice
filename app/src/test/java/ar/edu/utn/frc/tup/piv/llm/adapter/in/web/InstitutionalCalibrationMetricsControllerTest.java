@@ -32,7 +32,7 @@ class InstitutionalCalibrationMetricsControllerTest {
     when(metrics.findPlatform(RUN)).thenReturn(List.of(new CalibrationMetric(RUN, CASE, subcriterion,
         new BigDecimal("80"), new BigDecimal("75"), new BigDecimal("5"), new BigDecimal("10"))));
     when(metrics.findPlatformDimensions(RUN)).thenReturn(List.of(new DimensionMetric(RUN, CASE, "autonomy",
-        new BigDecimal("80"), new BigDecimal("70"), new BigDecimal("10"), new BigDecimal("8"), true)));
+        new BigDecimal("80"), new BigDecimal("70"), new BigDecimal("10"), new BigDecimal("8"), true, null)));
 
     var response = controller.metrics(RUN);
 

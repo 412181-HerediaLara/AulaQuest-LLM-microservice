@@ -76,12 +76,26 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    */
   void recordVerdict(UUID runId, String code, String detail);
 
-  /** Salida ya guardada de un caso de la corrida original, que una corrida
-   * derivada reutiliza sin llamar al proveedor.
-   * @param median notas finales del modelo por clave (mediana de las repeticiones)
-   * @param repetitions notas de cada repetición válida por clave, o nulo si la
-   *     corrida original es anterior a V295 */
-  record ReusedCase(Map<String, Integer> median, List<Map<String, Integer>> repetitions) { }
+  /** Salida guardada de un caso que una corrida derivada reutiliza.
+   * @param median notas finales del modelo por clave
+   * @param repetitions repeticiones válidas por clave, o nulo (previo a V295)
+   * @param team lectura del equipo (JSON), o nulo si no usó equipo */
+  record ReusedCase(Map<String, Integer> median, List<Map<String, Integer>> repetitions, String team) {
+    /** Caso reutilizado de una corrida sin equipo.
+     * @param medianParam notas finales
+     * @param repetitionsParam repeticiones guardadas, o nulo */
+    public ReusedCase(Map<String, Integer> medianParam, List<Map<String, Integer>> repetitionsParam) {
+      this(medianParam, repetitionsParam, null);
+    }
+  }
+
+  /** Guarda con el caso lo que leyó cada miembro del equipo y cómo se resolvió.
+   * @param runId corrida
+   * @param caseId caso del Golden Set
+   * @param teamJson lectura del equipo, en JSON */
+  default void saveTeamEvidence(UUID runId, UUID caseId, String teamJson) {
+    // Los puertos sin evidencia del equipo la ignoran.
+  }
 
   /** Persists scores, weights and the valid repetitions of a case.
    * @param runId run identifier

@@ -44,4 +44,22 @@ class CalibrationVerdictLevelsTest {
 
     assertThat(detail).hasSize(280).contains("…");
   }
+
+  @Test
+  void explainsTheCasesTheTeamLeftInDoubtAsNotHits() {
+    var outcome = new CalibrationLevels.Outcome(new BigDecimal("0.6667"), 0, 0, null, 1, 2);
+    var result = new CalibrationMetrics.Result(BigDecimal.ONE, 5, BigDecimal.ONE, false, outcome);
+
+    assertThat(CalibrationVerdict.explainLevels("m", result, RULE))
+        .contains("coincidió en el nivel del docente en el 67 % de las notas")
+        .contains("el equipo dejó 2 casos en duda (no cuentan como acierto)");
+  }
+
+  @Test
+  void aSingleDoubtfulCaseIsNamedInSingular() {
+    var outcome = new CalibrationLevels.Outcome(new BigDecimal("0.5"), 0, 0, null, 1, 1);
+    var result = new CalibrationMetrics.Result(BigDecimal.ONE, 5, BigDecimal.ONE, false, outcome);
+
+    assertThat(CalibrationVerdict.explainLevels("m", result, RULE)).contains("el equipo dejó 1 caso en duda");
+  }
 }

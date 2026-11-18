@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Veredicto de calibración por acuerdo de nivel: en vez de medir cuántos
  * puntos se aleja el modelo del docente, convierte cada nota al nivel de la
@@ -14,6 +15,9 @@ import java.util.Map;
 public final class CalibrationLevels {
   /** Escala decimal del acuerdo (fracción 0-1). */
   private static final int AGREEMENT_SCALE = 4;
+
+  /** Distancia centinela de una nota que el equipo dejó en duda. */
+  private static final int DOUBT = -2;
 
   private CalibrationLevels() { }
 
@@ -43,27 +47,54 @@ public final class CalibrationLevels {
    * @return el acuerdo, o {@code null} si nada es comparable */
   public static Outcome measure(List<Map<String, Integer>> human, List<Map<String, Integer>> model,
       Map<String, List<Integer>> anchors, int worstFinalCase) {
+    return measure(human, model, anchors, worstFinalCase, Set.of());
+  }
+
+  // Un caso en duda cuenta en el total de notas pero nunca como acierto y no
+  // aporta distancia: el equipo no puso nota.
+  /** @param human notas del docente por caso y dimensión
+   * @param model notas del modelo, en el mismo orden
+   * @param anchors puntajes de ancla por dimensión
+   * @param worstFinalCase caso con el mayor desvío de nota final
+   * @param doubtfulCases casos (desde 1) en que el equipo declaró duda
+   * @return el acuerdo, o {@code null} si nada es comparable */
+  public static Outcome measure(List<Map<String, Integer>> human, List<Map<String, Integer>> model,
+      Map<String, List<Integer>> anchors, int worstFinalCase, Set<Integer> doubtfulCases) {
     if (anchors == null || human == null || model == null) {
       return null;
     }
     List<Note> notes = new ArrayList<>();
     for (int index = 0; index < Math.min(human.size(), model.size()); index++) {
-      for (var entry : human.get(index).entrySet()) {
-        int distance = distance(entry.getValue(), model.get(index).get(entry.getKey()),
-            anchors.get(entry.getKey()));
-        if (distance >= 0) {
-          notes.add(new Note(index + 1, entry.getKey(), distance));
-        }
+      notes.addAll(notesOf(index + 1, human.get(index), model.get(index), anchors,
+          doubtfulCases.contains(index + 1)));
+    }
+    return notes.isEmpty() ? null : outcomeOf(notes, worstFinalCase);
+  }
+
+  // Las notas comparables de un caso; en duda, ninguna aporta distancia.
+  private static List<Note> notesOf(int caseNumber, Map<String, Integer> human, Map<String, Integer> model,
+      Map<String, List<Integer>> anchors, boolean doubtful) {
+    List<Note> notes = new ArrayList<>();
+    for (var entry : human.entrySet()) {
+      int distance = distance(entry.getValue(), model.get(entry.getKey()), anchors.get(entry.getKey()));
+      if (distance >= 0) {
+        notes.add(new Note(caseNumber, entry.getKey(), doubtful ? DOUBT : distance));
       }
     }
-    if (notes.isEmpty()) {
-      return null;
-    }
-    Note worst = notes.stream().reduce((first, next) -> next.distance() > first.distance() ? next : first).get();
+    return notes;
+  }
+
+  private static Outcome outcomeOf(List<Note> notes, int worstFinalCase) {
+    Note worst = notes.stream().filter(note -> note.distance() != DOUBT)
+        .reduce((first, next) -> next.distance() > first.distance() ? next : first)
+        .orElse(new Note(0, null, 0));
     long agreed = notes.stream().filter(note -> note.distance() == 0).count();
     BigDecimal agreement = BigDecimal.valueOf(agreed)
         .divide(BigDecimal.valueOf(notes.size()), AGREEMENT_SCALE, RoundingMode.HALF_UP);
-    return new Outcome(agreement, worst.distance(), worst.caseNumber(), worst.dimension(), worstFinalCase);
+    int doubts = (int) notes.stream().filter(note -> note.distance() == DOUBT)
+        .map(Note::caseNumber).distinct().count();
+    return new Outcome(agreement, worst.distance(), worst.caseNumber(), worst.dimension(), worstFinalCase,
+        doubts);
   }
 
   private record Note(int caseNumber, String dimension, int distance) { }
@@ -76,14 +107,24 @@ public final class CalibrationLevels {
     return Math.abs(levelOf(model, scale) - levelOf(human, scale));
   }
 
-  /** Lo medido en una corrida con el veredicto por niveles.
-   * @param agreement fracción (0-1) de notas con el mismo nivel que el docente
+  /** @param agreement fracción (0-1) de notas con el mismo nivel que el docente
    * @param maxDistance mayor distancia de nivel de una nota
    * @param distanceCase caso (desde 1) de esa mayor distancia
    * @param distanceDimension dimensión de esa mayor distancia
-   * @param worstFinalCase caso (desde 1) con el mayor desvío de nota final */
+   * @param worstFinalCase caso (desde 1) con el mayor desvío de nota final
+   * @param doubtfulCases casos en que el equipo declaró duda, sin acierto */
   public record Outcome(BigDecimal agreement, int maxDistance, int distanceCase,
-      String distanceDimension, int worstFinalCase) { }
+      String distanceDimension, int worstFinalCase, int doubtfulCases) {
+    /** @param agreementParam fracción de notas con el mismo nivel
+     * @param distanceParam mayor distancia de nivel de una nota
+     * @param caseParam caso de esa mayor distancia
+     * @param dimensionParam dimensión de esa mayor distancia
+     * @param worstParam caso con el mayor desvío de nota final */
+    public Outcome(BigDecimal agreementParam, int distanceParam, int caseParam, String dimensionParam,
+        int worstParam) {
+      this(agreementParam, distanceParam, caseParam, dimensionParam, worstParam, 0);
+    }
+  }
 
   /** Condiciones del veredicto por niveles (`llm.calibration.verdict.levels`).
    * @param minAgreement acuerdo exacto de nivel mínimo, fracción 0-1

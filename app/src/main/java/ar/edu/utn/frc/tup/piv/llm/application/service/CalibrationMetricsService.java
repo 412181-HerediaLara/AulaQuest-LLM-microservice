@@ -70,7 +70,7 @@ public final class CalibrationMetricsService {
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit,
-            CaseStability.isUnstable(item.repetitions(), spread)))
+            CaseStability.isUnstable(item.repetitions(), spread), item.team()))
         .toList();
   }
 
@@ -85,8 +85,20 @@ public final class CalibrationMetricsService {
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit,
-            CaseStability.isUnstable(item.repetitions(), spread)))
+            CaseStability.isUnstable(item.repetitions(), spread), item.team()))
         .toList();
+  }
+
+  /** Equipo que certificó una corrida del curso.
+   * @param courseId owning course
+   * @param runId calibration run
+   * @return el equipo; vacío si la corrida no usó equipo */
+  public java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.calibration.TeamSummary> findTeam(UUID courseId,
+      UUID runId) {
+    if (!metrics.belongsToCourse(courseId, runId)) {
+      throw resourceNotFound(runId);
+    }
+    return metrics.findTeam(runId);
   }
 
   /** Reads the safe metrics of an institutional run.

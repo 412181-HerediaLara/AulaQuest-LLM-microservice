@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ScoreMedian;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -79,6 +80,40 @@ final class CalibrationCaseEvaluator {
     return cases.start(count, evaluate);
   }
 
+  /** @return llamadas de A en el peor caso de la regla de repeticiones */
+  int maxCalls() {
+    return rule.maxCalls();
+  }
+
+  /** Una llamada de B o del árbitro, con su modelo y el mismo perfil.
+   * @param run ejecución y uso medido de la corrida
+   * @param member miembro que responde
+   * @param prompt prompt completo
+   * @param call número de llamada del caso, que se suma a la semilla
+   * @return respuesta del proveedor */
+  CalibrationProviderReply invokeMember(EvaluationRun run, CalibrationTeam.Member member, String prompt,
+      int call) {
+    CalibrationUsage measuredUsage = run.usage();
+    if (measuredUsage.budgetSpent()) {
+      throw new ProviderException(FAILURE_TIME_BUDGET_EXCEEDED,
+          "La corrida superó el tope de tiempo y no se invocó más al proveedor", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }
+    measuredUsage.startInvocation();
+    var settings = policy.resolve(member.capabilities(), seedOf(run.execution()) + call);
+    Supplier<CalibrationProviderReply> invoke = () -> AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.PLATFORM, run.execution().courseId(), null), () -> provider.invoke(
+        member.deploymentId(), member.credential(),
+        new CalibrationProviderInvocation(member.modelId(), prompt, settings.settings(), callTimeout,
+            measuredUsage.deadline())));
+    CalibrationProviderReply reply = run.teacherRun() == null ? invoke.get()
+        : TeacherKeyCalibrationScope.with(run.teacherRun(), invoke);
+    measuredUsage.record(reply);
+    measuredUsage.memberFingerprint(member.deploymentId(), reply.providerFingerprint());
+    usage.recordUsage(member.deploymentId(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
+    return reply;
+  }
+
   /** Corta los casos y repeticiones que sigan en vuelo y libera los hilos. */
   void close() {
     cases.close();
@@ -89,8 +124,23 @@ final class CalibrationCaseEvaluator {
    * @param reply respuesta del proveedor
    * @param scores notas que salen de ella, o nulo si no se pudieron interpretar
    * @param invalid por qué no se pudieron interpretar, o nulo si se pudo
+   * @param detail lo demás que trae la respuesta (la evaluación del equipo), o nulo
    * @param <K> tipo de la clave de dimensión */
-  private record Parsed<K>(CalibrationProviderReply reply, Map<K, Integer> scores, IllegalArgumentException invalid) { }
+  private record Parsed<K>(CalibrationProviderReply reply, Map<K, Integer> scores, IllegalArgumentException invalid,
+      Object detail) { }
+
+  /** Lo que se lee de una respuesta: las notas y, si la respuesta trae más
+   * (nivel y cita del equipo), ese detalle.
+   * @param scores notas por clave
+   * @param detail lo demás que trae la respuesta, o nulo
+   * @param <K> tipo de la clave de dimensión */
+  private record Reading<K>(Map<K, Integer> scores, Object detail) { }
+
+  /** Caso evaluado por A con el formato del equipo: las notas finales de la
+   * regla y la lectura completa de cada repetición válida.
+   * @param scores notas finales del caso, o el caso fallido
+   * @param readings evaluación completa de cada repetición válida, en orden */
+  record TeamRepeated(RepeatedScores<String> scores, List<TeamEvaluation> readings) { }
 
   /** Lo que comparten todos los casos de una corrida al evaluarse.
    * @param execution datos de la corrida
@@ -173,12 +223,41 @@ final class CalibrationCaseEvaluator {
       EvaluationRun run,
       String prompt,
       Function<String, Map<K, Integer>> parser) {
+    return repeat(slot, run, prompt, text -> new Reading<>(parser.apply(text), null)).scores();
+  }
+
+  /** Como {@link #repeatCase} pero con el formato del equipo (con cita).
+   * @param slot corrida, número del caso desde 1 y cantidad de casos
+   * @param run ejecución, credencial, settings y uso medido de la corrida
+   * @param prompt prompt del equipo del caso
+   * @param parser convierte la respuesta cruda en la evaluación del equipo
+   * @return las notas finales y las evaluaciones de cada repetición válida */
+  TeamRepeated repeatTeamCase(
+      CaseSlot slot, EvaluationRun run, String prompt, Function<String, TeamEvaluation> parser) {
+    var result = repeat(slot, run, prompt, text -> {
+      TeamEvaluation evaluation = parser.apply(text);
+      Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+      evaluation.verdicts().forEach((key, verdict) -> scores.put(key, verdict.score()));
+      return new Reading<>(scores, evaluation);
+    });
+    return new TeamRepeated(result.scores(),
+        result.details().stream().map(TeamEvaluation.class::cast).toList());
+  }
+
+  private record Repeated<K>(RepeatedScores<K> scores, List<Object> details) { }
+
+  private <K> Repeated<K> repeat(
+      CaseSlot slot,
+      EvaluationRun run,
+      String prompt,
+      Function<String, Reading<K>> parser) {
     CalibrationRunExecution execution = run.execution();
     CalibrationUsage measuredUsage = run.usage();
     UUID runId = slot.runId();
     int caseNumber = slot.caseNumber();
     int total = slot.total();
     List<Map<K, Integer>> valid = new ArrayList<>(rule.maxCalls());
+    List<Object> details = new ArrayList<>(rule.maxCalls());
     String fingerprint = null;
     CalibrationProviderReply lastReply = null;
     IllegalArgumentException lastInvalid = null;
@@ -208,6 +287,7 @@ final class CalibrationCaseEvaluator {
       lastReply = reply;
       if (parsed.invalid() == null) {
         valid.add(parsed.scores());
+        details.add(parsed.detail());
       } else {
         lastInvalid = parsed.invalid();
         lastAttemptInvalid = true;
@@ -230,13 +310,15 @@ final class CalibrationCaseEvaluator {
     // Insufficient: con escalón, menos de 2 válidas no alcanzan y el caso
     // queda fallido como si no hubiera ninguna.
     if (!valid.isEmpty() && !(staged.decision() instanceof StagedScoringDecision.Insufficient)) {
-      return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null, keyNames(valid));
+      return new Repeated<>(new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null, keyNames(valid)),
+          details);
     }
     // Ninguna repetición sirve: el caso queda fallido con su última excepción.
     if (lastAttemptInvalid) {
-      return RepeatedScores.failed(malformed(runId, caseNumber, total, lastReply.text(), lastInvalid));
+      return new Repeated<>(
+          RepeatedScores.failed(malformed(runId, caseNumber, total, lastReply.text(), lastInvalid)), List.of());
     }
-    return RepeatedScores.failed(lastProviderFailure);
+    return new Repeated<>(RepeatedScores.failed(lastProviderFailure), List.of());
   }
 
   private static String latest(String current, String candidate) {
@@ -247,7 +329,7 @@ final class CalibrationCaseEvaluator {
   // sepa si la repetición es válida (el uso se acumula después, en el hilo de
   // la corrida). `repetition` es el número de llamada, desde 0.
   private <K> StagedRepetitionRunner.Call<Parsed<K>> attemptOf(EvaluationRun run, String prompt, int repetition,
-      Function<String, Map<K, Integer>> parser) {
+      Function<String, Reading<K>> parser) {
     CalibrationProviderReply reply;
     try {
       reply = invokeWithinBudget(run, prompt, settingsForRepetition(run, repetition));
@@ -255,11 +337,11 @@ final class CalibrationCaseEvaluator {
       return StagedRepetitionRunner.Call.failed(failure);
     }
     try {
-      Map<K, Integer> scores = reply.parsed(() -> parser.apply(reply.text()));
-      return StagedRepetitionRunner.Call.valid(new Parsed<>(reply, scores, null),
-          new StagedScoringRule.Repetition(namedScores(scores), null));
+      Reading<K> reading = reply.parsed(() -> parser.apply(reply.text()));
+      return StagedRepetitionRunner.Call.valid(new Parsed<>(reply, reading.scores(), null, reading.detail()),
+          new StagedScoringRule.Repetition(namedScores(reading.scores()), null));
     } catch (IllegalArgumentException invalid) {
-      return StagedRepetitionRunner.Call.invalid(new Parsed<>(reply, null, invalid));
+      return StagedRepetitionRunner.Call.invalid(new Parsed<>(reply, null, invalid, null));
     }
   }
 

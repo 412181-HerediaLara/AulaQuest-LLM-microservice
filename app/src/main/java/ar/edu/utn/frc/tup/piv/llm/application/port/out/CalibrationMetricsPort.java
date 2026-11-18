@@ -29,6 +29,12 @@ public interface CalibrationMetricsPort {
    */
   boolean belongsToCourse(UUID courseId, UUID runId);
 
+  /** @param runId corrida de calibración
+   * @return el equipo que certificó la corrida; vacío si no usó equipo */
+  default java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.calibration.TeamSummary> findTeam(UUID runId) {
+    return java.util.Optional.empty();
+  }
+
   /**
    * @param runId calibration run
    * @return whether it is an institutional (platform) run
@@ -40,6 +46,7 @@ public interface CalibrationMetricsPort {
   // @param humanScore score docente @param modelScore score del modelo
   // @param absoluteError diferencia absoluta entre ambos
   // @param repetitions notas por dimensión de las repeticiones; nulo si no
+  // @param team lectura del equipo en la dimensión; nulo sin equipo
   record DimensionError(
       UUID runId,
       UUID caseId,
@@ -47,5 +54,7 @@ public interface CalibrationMetricsPort {
       BigDecimal humanScore,
       BigDecimal modelScore,
       BigDecimal absoluteError,
-      List<Map<String, Integer>> repetitions) { }
+      List<Map<String, Integer>> repetitions,
+      ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome team) {
+  }
 }

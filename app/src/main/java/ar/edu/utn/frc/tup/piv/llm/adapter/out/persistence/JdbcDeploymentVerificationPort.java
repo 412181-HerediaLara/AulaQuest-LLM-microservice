@@ -70,6 +70,22 @@ public final class JdbcDeploymentVerificationPort implements DeploymentVerificat
 
   /** {@inheritDoc} */
   @Override
+  public java.util.List<ObservedDeployment> certifiedTeamBaselines(UUID courseCohortId, UUID activationId) {
+    // Los miembros que certificó la corrida quedan en inference_policy.team.members
+    // (B y árbitro; A se verifica con calibrationBaseline). Sin equipo, no hay lista.
+    return jdbc.query("SELECT m.value->>'deploymentId' AS id, m.value->>'provider' AS provider_key, "
+        + "m.value->>'model' AS model_id, m.value->>'modelVersion' AS model_version, "
+        + "m.value->>'providerFingerprint' AS provider_fingerprint "
+        + "FROM llm.calibration_runs r, "
+        + "LATERAL jsonb_each(COALESCE(r.inference_policy->'team'->'members', '{}'::jsonb)) m "
+        + "WHERE r.id=? AND r.course_id=? ORDER BY m.key", (rs, row) -> new ObservedDeployment(
+            UUID.fromString(rs.getString("id")), rs.getString("provider_fingerprint"),
+            rs.getString("provider_key"), rs.getString("model_id"), rs.getString("model_version")),
+        activationId, courseCohortId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<ObservedDeployment> calibrationBaseline(UUID courseCohortId, UUID activationId) {
     Optional<ObservedDeployment> course = jdbc.query("SELECT r.model_deployment_id AS id, "
         + "a.deployment_provider AS provider_key, a.deployment_model AS model_id, "

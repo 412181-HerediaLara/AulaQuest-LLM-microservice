@@ -116,6 +116,10 @@ final class CalibrationVerdict {
       reasons.add("coincidió en el nivel del docente en el " + percent(outcome.agreement())
           + " % de las notas (mínimo " + percent(rule.minAgreement()) + " %)");
     }
+    if (outcome.doubtfulCases() > 0) {
+      reasons.add("el equipo dejó " + outcome.doubtfulCases()
+          + (outcome.doubtfulCases() == 1 ? " caso en duda" : " casos en duda") + " (no cuentan como acierto)");
+    }
     if (outcome.maxDistance() > rule.maxLevelDistance()) {
       reasons.add("en el caso " + outcome.distanceCase() + ", dimensión "
           + DIMENSION_LABELS.getOrDefault(outcome.distanceDimension(), outcome.distanceDimension())

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationTeamParser;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TurnCitation;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -57,8 +58,20 @@ public final class EvaluationTeamPrompt {
     String prompt = OPENING + EvaluatorPrompt.dimensionLines(dimensions)
         + (teacherSection == null ? "" : teacherSection)
         + (skillSection == null ? "" : skillSection)
-        + FORMAT.formatted(keys, ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TurnCitation.MAX_TEXT_LENGTH);
+        + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH);
     return new EvaluatorPrompt.Rendered(prompt, weights);
+  }
+
+  /** Texto de instrucciones del equipo cuando la rúbrica ya viene armada como
+   * texto (la calibración): la misma apertura y el mismo formato con cita.
+   * @param rubricText rúbrica tal como la ve el evaluador
+   * @param keys claves de las dimensiones, exactamente las que tiene que devolver
+   * @param extraSections instrucciones del docente, skills y perfil; vacío si no hay
+   * @return las instrucciones del evaluador del equipo */
+  public static String instructions(String rubricText, List<String> keys, String extraSections) {
+    String lowered = String.join(", ", keys.stream().map(key -> key.toLowerCase(Locale.ROOT)).toList());
+    return OPENING + rubricText + "\n" + (extraSections == null ? "" : extraSections)
+        + FORMAT.formatted(lowered, TurnCitation.MAX_TEXT_LENGTH);
   }
 
   /** @param challengeContext contexto del desafío
