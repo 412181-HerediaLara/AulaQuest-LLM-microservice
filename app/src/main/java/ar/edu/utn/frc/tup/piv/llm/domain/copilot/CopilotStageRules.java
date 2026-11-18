@@ -114,12 +114,14 @@ public final class CopilotStageRules {
     var cases = elements(bundleDraft, GOLDEN_CASES);
     var statuses = statusesByIndex(draftMeta);
     var skills = elements(bundleDraft, SKILLS);
+    boolean inherited = inheritsRubric(bundleDraft, draftMeta);
     return List.of(
         StageChecklist.of(CopilotStage.SCOPE,
             List.of(scopeItem(bundleDraft))),
-        StageChecklist.of(CopilotStage.FOCUS, focusItems(dimensions)),
-        StageChecklist.of(CopilotStage.CRITERIA,
-            List.of(criteriaItem(dimensions), levelsItem(dimensions))),
+        StageChecklist.of(CopilotStage.FOCUS, inherited ? inheritedFocusItems(dimensions) : focusItems(dimensions)),
+        StageChecklist.of(CopilotStage.CRITERIA, inherited
+            ? List.of(Item.of(Code.CRITERIA_ALL, true), Item.of(Code.LEVELS_ALL, true))
+            : List.of(criteriaItem(dimensions), levelsItem(dimensions))),
         StageChecklist.of(CopilotStage.SKILLS,
             List.of(skillsItem(draftMeta.skillsDecision(), skills))),
         StageChecklist.of(CopilotStage.CASES,
@@ -185,6 +187,24 @@ public final class CopilotStageRules {
     var reset = new CopilotDraftMeta(List.of(), challenge ? SkillsDecision.INHERIT : SkillsDecision.PENDING,
         false, draftMeta.ownRubric(), kept);
     return new ScopeReset(root, reset, CopilotStage.SCOPE);
+  }
+
+  /**
+   * Un desafío con la rúbrica del curso: foco y criterios vienen resueltos,
+   * porque las dimensiones son las de la calibración activa del curso y no se
+   * editan.
+   * @param bundleDraft borrador
+   * @param draftMeta metadatos
+   * @return si el desafío hereda la rúbrica
+   */
+  private static boolean inheritsRubric(JsonNode bundleDraft, CopilotDraftMeta draftMeta) {
+    return kindOf(bundleDraft) == BundleKind.CHALLENGE && !draftMeta.ownRubric();
+  }
+
+  private static List<Item> inheritedFocusItems(List<JsonNode> dimensions) {
+    return List.of(
+        new Item(Code.DIMENSIONS_COUNT, true, Map.of("count", dimensions.size())),
+        new Item(Code.WEIGHTS_SUM_100, true, Map.of("sum", TOTAL_WEIGHT)));
   }
 
   private static Item scopeItem(JsonNode bundle) {

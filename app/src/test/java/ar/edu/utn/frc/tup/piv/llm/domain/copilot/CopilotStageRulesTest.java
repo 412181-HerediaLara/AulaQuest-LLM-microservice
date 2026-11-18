@@ -477,4 +477,35 @@ class CopilotStageRulesTest {
     assertThat(done(evaluate(inherited, completeMeta(3), true), CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
     assertThat(dimensionOf(inherited, 0).has("levels")).isFalse();
   }
+
+  // ---------- Desafío que hereda la rúbrica del curso ----------
+
+  @Test
+  void aChallengeThatInheritsTheRubricHasFocusAndCriteriaResolved() {
+    ObjectNode challenge = draft(List.of(), List.of(), 3);
+    challenge.put("kind", "CHALLENGE");
+    challenge.put("challenge_id", UUID.randomUUID().toString());
+    var inheriting = new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, false, false, List.of());
+
+    var checklist = evaluate(challenge, inheriting, true);
+
+    assertThat(done(checklist, CopilotStage.FOCUS, Code.DIMENSIONS_COUNT)).isTrue();
+    assertThat(done(checklist, CopilotStage.FOCUS, Code.WEIGHTS_SUM_100)).isTrue();
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.CRITERIA_ALL)).isTrue();
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.LEVELS_ALL)).isTrue();
+    assertThat(stage(checklist, CopilotStage.SKILLS).complete()).isTrue();
+  }
+
+  @Test
+  void aChallengeWithItsOwnRubricStillNeedsItsDimensions() {
+    ObjectNode challenge = draft(List.of(), List.of(), 3);
+    challenge.put("kind", "CHALLENGE");
+    challenge.put("challenge_id", UUID.randomUUID().toString());
+    var own = new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, false, true, List.of());
+
+    var checklist = evaluate(challenge, own, true);
+
+    assertThat(done(checklist, CopilotStage.FOCUS, Code.DIMENSIONS_COUNT)).isFalse();
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.CRITERIA_ALL)).isFalse();
+  }
 }

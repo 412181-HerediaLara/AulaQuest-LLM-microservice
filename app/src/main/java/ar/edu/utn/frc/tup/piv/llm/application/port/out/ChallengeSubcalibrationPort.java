@@ -59,4 +59,10 @@ public interface ChallengeSubcalibrationPort {
    * @param challengeId desafío
    * @param runId corrida propia activa, o {@code null} para volver a heredar */
   void activeSlot(UUID courseId, UUID challengeId, UUID runId);
+
+  /** @param courseId curso
+   * @param challengeId desafío
+   * @return si la asignación del desafío está congelada: tuvo un intento
+   *     calificado y una calibración nueva no lo reemplaza */
+  boolean isFrozen(UUID courseId, UUID challengeId);
 }

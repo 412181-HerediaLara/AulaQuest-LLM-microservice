@@ -89,14 +89,27 @@ public final class CopilotPatchApplier {
    * @param author quién propone el parche
    * @param focus foco del turno, o null
    * @param turnNo número del turno
-   * @param skillRules catálogo y control de skills en línea; sin reglas no se
-   * validan
+   * @param skillRules reglas de skills; sin reglas no se validan
+   * @param inherited rúbrica heredable del curso; nulo si no se administra
    */
-  public record Turn(CopilotPatchAuthor author, CopilotFocus focus, int turnNo, CopilotSkillRules skillRules) {
+  public record Turn(CopilotPatchAuthor author, CopilotFocus focus, int turnNo, CopilotSkillRules skillRules,
+      CopilotInheritedRubric inherited) {
 
     /** Las reglas de skills son obligatorias (sin reglas: {@code NONE}). */
     public Turn {
       Objects.requireNonNull(skillRules, "skillRules es obligatorio");
+    }
+
+    /**
+     * Turno sin herencia administrada.
+     * @param authorParam quién propone el parche
+     * @param focusParam foco del turno, o null
+     * @param turnNoParam número del turno
+     * @param skillRulesParam reglas de skills
+     */
+    public Turn(CopilotPatchAuthor authorParam, CopilotFocus focusParam, int turnNoParam,
+        CopilotSkillRules skillRulesParam) {
+      this(authorParam, focusParam, turnNoParam, skillRulesParam, null);
     }
 
     /**
@@ -204,6 +217,8 @@ public final class CopilotPatchApplier {
     private boolean ownRubric;
     /** Catálogo y control de skills en línea. */
     private final CopilotSkillRules skillRules;
+    /** Rúbrica heredable del curso; nulo si el llamador no administra la herencia. */
+    private final CopilotInheritedRubric inherited;
 
 
     /**
@@ -219,6 +234,7 @@ public final class CopilotPatchApplier {
       this.focus = turnOf.focus();
       this.turnNo = turnOf.turnNo();
       this.skillRules = turnOf.skillRules();
+      this.inherited = turnOf.inherited();
       meta.caseStatus().forEach(status -> caseStatus.put(status.index(), status));
       meta.edits().forEach(edit -> edits.put(edit.path(), edit));
       this.skillsDecision = meta.skillsDecision();
@@ -228,6 +244,30 @@ public final class CopilotPatchApplier {
 
     private boolean isChallenge() {
       return "CHALLENGE".equals(root.path("kind").asText(null));
+    }
+
+    // Un desafío que hereda la rúbrica del curso: sus dimensiones son de solo
+    // lectura. Solo si el llamador administra la herencia.
+    private boolean rubricIsInherited() {
+      return inherited != null && isChallenge() && !ownRubric;
+    }
+
+    // Cambia de rúbrica: quita dimensiones y casos (sus notas ya no
+    // corresponden) y, si hereda, deja las del curso. Sin herencia
+    // administrada no toca nada.
+    private void resetRubricOnScopeChange(boolean inherits) {
+      if (inherited == null) {
+        return;
+      }
+      dimensions.removeAll();
+      cases.removeAll();
+      caseStatus.clear();
+      summaryApproved = false;
+      edits.keySet().removeIf(path -> path.startsWith(DIMENSIONS) || path.startsWith(GOLDEN_CASES)
+          || "summary".equals(path));
+      if (inherits) {
+        inherited.copyOfDimensions().forEach(dimensions::add);
+      }
     }
 
     private boolean hasSkills() {
@@ -396,6 +436,11 @@ public final class CopilotPatchApplier {
         s.reject(index, CopilotPatchViolation.INVALID_VALUE, "Un curso no lleva challenge_id");
         return;
       }
+      if (!inheritable(op)) {
+        s.reject(index, CopilotPatchViolation.CHALLENGE_RUBRIC_NOT_INHERITABLE,
+            "El curso no tiene calibración activa: no hay rúbrica que heredar");
+        return;
+      }
       String currentKind = s.root.path("kind").asText(null);
       String currentChallenge = s.root.path(CHALLENGE_ID).isTextual() ? s.root.get(CHALLENGE_ID).asText() : null;
       String newChallenge = op.challengeId() == null ? null : op.challengeId().toString();
@@ -411,10 +456,30 @@ public final class CopilotPatchApplier {
         s.root.put(CHALLENGE_ID, newChallenge);
       }
       s.ownRubric = op.ownRubric();
+      s.resetRubricOnScopeChange(op.kind() == BundleKind.CHALLENGE && !op.ownRubric());
       s.touch("scope");
     }
 
+    // Heredar solo se puede si el curso tiene una calibración activa.
+    private boolean inheritable(CopilotPatchOp.SetScope op) {
+      boolean inherits = op.kind() == BundleKind.CHALLENGE && !op.ownRubric();
+      return s.inherited == null || !inherits || s.inherited.available();
+    }
+
+    // La rúbrica heredada del curso no se edita; para cambiarla hay que elegir
+    // rúbrica propia.
+    private boolean rejectIfInherited(int index) {
+      if (!s.rubricIsInherited()) {
+        return false;
+      }
+      s.reject(index, CopilotPatchViolation.RUBRIC_INHERITED, "La rúbrica del desafío es la del curso");
+      return true;
+    }
+
     void upsertDimension(int index, CopilotPatchOp.UpsertDimension op) {
+      if (rejectIfInherited(index)) {
+        return;
+      }
       if (s.focus != null && (s.focus.kind() != CopilotFocus.Kind.DIMENSION_FIELD || !op.key().equals(s.focus.key()))) {
         s.reject(index, CopilotPatchViolation.OUT_OF_FOCUS, "La operación toca otra dimensión que el foco");
         return;
@@ -507,6 +572,9 @@ public final class CopilotPatchApplier {
      * @param op niveles pedidos
      */
     void setLevels(int index, CopilotPatchOp.SetLevels op) {
+      if (rejectIfInherited(index)) {
+        return;
+      }
       ObjectNode dim = s.findDimension(op.key());
       if (dim == null) {
         s.reject(index, CopilotPatchViolation.UNKNOWN_DIMENSION, "La dimensión no existe en el borrador");
@@ -571,6 +639,9 @@ public final class CopilotPatchApplier {
     }
 
     void removeDimension(int index, CopilotPatchOp.RemoveDimension op) {
+      if (rejectIfInherited(index)) {
+        return;
+      }
       if (s.outOfFocus(index)) {
         return;
       }

@@ -56,8 +56,6 @@ class CalibrationCopilotExceptionHandlerTest {
         .getStatus()).isEqualTo(409);
     assertThat(handler.copilot(new CopilotException.Conflict("COPILOT_STAGE_INCOMPLETE", INTERNAL), request)
         .getStatus()).isEqualTo(409);
-    assertThat(handler.copilot(new CopilotException.Conflict("COPILOT_HANDOFF_UNAVAILABLE", INTERNAL), request)
-        .getStatus()).isEqualTo(409);
   }
 
   @Test

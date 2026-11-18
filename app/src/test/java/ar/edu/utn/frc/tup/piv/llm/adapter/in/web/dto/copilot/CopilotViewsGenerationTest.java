@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.SessionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
@@ -57,5 +58,43 @@ class CopilotViewsGenerationTest {
     var view = CopilotViews.session(new SessionSnapshot(session, List.of(), null));
 
     assertThat(view.skillsDecision()).isEqualTo("INHERIT");
+  }
+
+  @Test
+  void aChallengeSessionExposesItsRubricModeAndTheCourseAndFrozenState() throws Exception {
+    ObjectNode bundle = new ObjectMapper().createObjectNode();
+    bundle.putArray("golden_cases");
+    var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT, false, false, List.of());
+    var session = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), CopilotStage.SCOPE, bundle, CopilotDraftJson.toJson(meta, null, List.of()), 1, 1, NOW,
+        NOW, NOW.plusSeconds(60));
+
+    var view = CopilotViews.session(new SessionSnapshot(session, List.of(), null,
+        new CopilotCourseRubric.ChallengeStatus(true, true)));
+    var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(view));
+
+    assertThat(view.ownRubric()).isFalse();
+    assertThat(view.courseCalibrationActive()).isTrue();
+    assertThat(view.challengeFrozen()).isTrue();
+    assertThat(json.path("own_rubric").asBoolean(true)).isFalse();
+    assertThat(json.path("course_calibration_active").asBoolean()).isTrue();
+    assertThat(json.path("challenge_frozen").asBoolean()).isTrue();
+  }
+
+  @Test
+  void aCourseSessionOmitsTheChallengeFields() throws Exception {
+    ObjectNode bundle = new ObjectMapper().createObjectNode();
+    bundle.putArray("golden_cases");
+    var session = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, UUID.randomUUID(), null,
+        UUID.randomUUID(), CopilotStage.SCOPE, bundle,
+        CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of()), 1, 1, NOW, NOW, NOW.plusSeconds(60));
+
+    var view = CopilotViews.session(new SessionSnapshot(session, List.of(), null));
+    var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(view));
+
+    assertThat(view.ownRubric()).isNull();
+    assertThat(json.has("own_rubric")).isFalse();
+    assertThat(json.has("course_calibration_active")).isFalse();
+    assertThat(json.has("challenge_frozen")).isFalse();
   }
 }

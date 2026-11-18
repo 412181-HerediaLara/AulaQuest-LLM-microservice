@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseS
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCases;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnRuntime;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
@@ -128,6 +129,12 @@ public class CopilotTurnConfig {
     return new CopilotContextAssembler(retrieval, documents, calibrations, rubrics, skillCatalog, limits);
   }
 
+  // Serializador, reloj y rúbrica heredable que usa la tarea del turno.
+  @Bean
+  static CopilotTurnRuntime copilotTurnRuntime(ObjectMapper mapper, Clock clock, CopilotCourseRubric courseRubric) {
+    return new CopilotTurnRuntime(mapper, clock, courseRubric);
+  }
+
   // Tarea COPILOT_TURN de la cola; el modelo es la función CALIBRATION_COPILOT.
   @Bean
   static CopilotTurnTask copilotTurnTask(
@@ -135,11 +142,10 @@ public class CopilotTurnConfig {
       CopilotSessionStore store,
       CopilotContextAssembler assembler,
       CopilotTurnSettings settings,
-      ObjectMapper mapper,
-      Clock clock,
+      CopilotTurnRuntime runtime,
       CopilotCases cases) {
     return new CopilotTurnTask(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), store, assembler, settings,
-        new CopilotTurnRuntime(mapper, clock), cases);
+        runtime, cases);
   }
 
   /**

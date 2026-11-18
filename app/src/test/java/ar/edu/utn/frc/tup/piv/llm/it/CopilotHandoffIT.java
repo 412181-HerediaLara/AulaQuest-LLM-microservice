@@ -222,21 +222,19 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void laEntregaDeUnDesafioSigueNoDisponibleYLaSesionNoCambia() {
+  void laEntregaDeUnDesafioConRubricaPropiaCreaElBorradorDelDesafio() {
     UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     CopilotSession session = seed(course, challenge, summaryDraft("CHALLENGE", challenge), true);
 
-    assertThatThrownBy(() -> handoffs.handoff(course, session.id(), session.revision(), ACTOR))
-        .isInstanceOfSatisfying(CopilotException.Conflict.class,
-            e -> assertThat(e.code()).isEqualTo("COPILOT_HANDOFF_UNAVAILABLE"));
+    UUID draftId = handoffs.handoff(course, session.id(), session.revision(), ACTOR);
 
-    verify(drafts, never()).create(any(), any(), any(), any());
-    CopilotSession same = store.find(TestOrganization.ID, course, session.id()).orElseThrow();
-    assertThat(same.stage()).isEqualTo(CopilotStage.SUMMARY);
-    assertThat(same.revision()).isEqualTo(session.revision());
-    assertThat(same.draftMeta().has("calibration_draft_id")).isFalse();
-    assertThat(count("select count(*) from llm.calibration_drafts where course_id = ?", course)).isZero();
+    assertThat(count("select count(*) from llm.calibration_drafts where draft_id = ? and course_id = ?"
+        + " and target_type = 'CHALLENGE' and challenge_id = ?", draftId, course, challenge)).isEqualTo(1);
+    CopilotSession done = store.find(TestOrganization.ID, course, session.id()).orElseThrow();
+    assertThat(done.stage()).isEqualTo(CopilotStage.DONE);
+    assertThat(done.draftMeta().path("calibration_draft_id").asText()).isEqualTo(draftId.toString());
+    assertThat(handoffs.handoff(course, session.id(), session.revision(), ACTOR)).isEqualTo(draftId);
   }
 
   @Test
@@ -310,7 +308,7 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
         new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.DONE, Map.of("claridad", 70, "autonomia", 55)),
         new CaseStatus(1, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, Map.of("claridad", 5, "autonomia", 5)),
         new CaseStatus(2, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, null)),
-        decision, summaryApproved, false, List.of());
+        decision, summaryApproved, challenge != null, List.of());
     CopilotSession fresh = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, course, challenge, TEACHER,
         CopilotStage.SUMMARY, bundle, CopilotDraftJson.toJson(meta, null, List.of()), 12, 3, now, now,
         CopilotPolicy.expiresAfter(now));

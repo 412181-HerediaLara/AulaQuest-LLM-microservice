@@ -29,6 +29,8 @@ import java.util.TreeMap;
  */
 public final class CopilotPromptBuilder {
 
+  /** Valor de {@code kind} del borrador de un desafío. */
+  private static final String CHALLENGE = "CHALLENGE";
   /** Plantilla del prompt de sistema (carpeta prompts/evaluator-authoring). */
   static final String SYSTEM_PROMPT_RESOURCE = "prompts/evaluator-authoring/calibration-copilot-system-v1.txt";
   /** Marca que se agrega cuando el borrador se corta por el tope. */
@@ -71,10 +73,11 @@ public final class CopilotPromptBuilder {
   // parcial); draftMeta (casos, ensayo, skills, resumen); history (turnos
   // previos, del más viejo al más nuevo); context (contexto del curso ya
   // filtrado); teacherMessage (mensaje del docente); previousErrors (errores
-  // del intento anterior; vacío si es el primero).
+  // del intento anterior; vacío si es el primero); challengeFrozen (el desafío
+  // ya tiene su calibración congelada).
   public record Input(CopilotStage stage, String focus, JsonNode bundleDraft, CopilotDraftMeta draftMeta,
       List<HistoryTurn> history, CopilotContext context, String teacherMessage,
-      List<CopilotPatchViolation> previousErrors) {
+      List<CopilotPatchViolation> previousErrors, boolean challengeFrozen) {
 
     /** Valida los campos obligatorios. */
     public Input {
@@ -137,7 +140,7 @@ public final class CopilotPromptBuilder {
     if (json.length() > limits.maxDraftChars()) {
       json = json.substring(0, limits.maxDraftChars()) + "\n" + DRAFT_CUT_MARK;
     }
-    return "Bundle parcial (JSON):\n" + json + "\n\n" + stateBody(in.bundleDraft(), in.draftMeta());
+    return "Bundle parcial (JSON):\n" + json + "\n\n" + stateBody(in.bundleDraft(), in.draftMeta(), in.challengeFrozen());
   }
 
   /**
@@ -164,9 +167,10 @@ public final class CopilotPromptBuilder {
    * desde 0, ensayo y decisiones.
    * @param draft bundle parcial
    * @param meta metadatos del borrador
+   * @param challengeFrozen si el desafío ya tiene su calibración congelada
    * @return el resumen de estado
    */
-  private static String stateBody(JsonNode draft, CopilotDraftMeta meta) {
+  private static String stateBody(JsonNode draft, CopilotDraftMeta meta, boolean challengeFrozen) {
     var body = new StringBuilder(BODY_SIZE_HINT);
     line(body, "Estado del borrador:");
     int count = draft.path("golden_cases").size();
@@ -183,6 +187,14 @@ public final class CopilotPromptBuilder {
     line(body, "Decisión sobre skills: " + skillsText(meta));
     line(body, "Resumen aprobado por el docente: " + (meta.summaryApproved() ? "sí" : "no"));
     line(body, "Rúbrica propia del desafío: " + (meta.ownRubric() ? "sí" : "no"));
+    if (CHALLENGE.equals(draft.path("kind").asText(null))) {
+      line(body, "Alcance de lo que se calibra: si el docente aprueba, la calibración rige solo para este desafío"
+          + " desde el próximo intento; el curso queda igual. Decíselo en el resumen.");
+      if (challengeFrozen) {
+        line(body, "El desafío ya está congelado (tiene intentos calificados): la calibración nueva no lo"
+            + " reemplaza. Decíselo en el resumen.");
+      }
+    }
     return body.toString();
   }
 

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -13,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotInheritedRubric;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyTurnResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
@@ -390,10 +393,14 @@ class CopilotTurnTaskTest {
   }
 
   private String run() {
+    return run(task);
+  }
+
+  private String run(CopilotTurnTask target) {
     String payload = "{\"session_id\":\"" + SESSION + "\",\"turn_id\":\"" + TURN + "\"}";
     AtomicReference<String> out = new AtomicReference<>();
     AiCallScope.with(new AiCallAttribution(AiCallDomain.CALIBRATION_COPILOT, COURSE, TEACHER), () -> {
-      out.set(TestOrganization.rows().call(TestOrganization.ID, COURSE, () -> task.run(payload)));
+      out.set(TestOrganization.rows().call(TestOrganization.ID, COURSE, () -> target.run(payload)));
       return null;
     });
     return out.get();
@@ -430,5 +437,75 @@ class CopilotTurnTaskTest {
     dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
         .put("description", "Trabaja solo.");
     return node;
+  }
+
+  // ----- desafío: herencia de la rúbrica del curso y desafío congelado -----
+
+  private CopilotTurnTask taskWith(CopilotCourseRubric rubric) {
+    return new CopilotTurnTask(model, store, assembler, new CopilotTurnSettings(CopilotPromptLimits.DEFAULT, 2000),
+        new CopilotTurnRuntime(mapper, Clock.fixed(NOW, java.time.ZoneOffset.UTC), rubric), null);
+  }
+
+  private void challengeSession(boolean ownRubric) {
+    UUID challenge = UUID.randomUUID();
+    bundle.put("kind", "CHALLENGE");
+    bundle.put("challenge_id", challenge.toString());
+    var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT, false, ownRubric, List.of());
+    session = new CopilotSession(SESSION, TestOrganization.ID, COURSE, challenge, TEACHER, CopilotStage.CRITERIA,
+        bundle, CopilotDraftJson.toJson(meta, null, List.of()), 3, 1, NOW, NOW, NOW.plusSeconds(86_400));
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session));
+  }
+
+  @Test
+  void theCopilotCannotEditTheRubricAChallengeInheritsFromTheCourse() {
+    var rubric = mock(CopilotCourseRubric.class);
+    when(rubric.inheritable(COURSE)).thenReturn(new CopilotInheritedRubric(mapper.createArrayNode()));
+    challengeSession(false);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+
+    assertThat(run(taskWith(rubric))).contains("COPILOT_INVALID_RESPONSE");
+
+    verify(store, never()).applyTurnResult(any());
+    verify(model, times(2)).ask(anyString(), anyString(), anyInt());
+    verify(model).ask(anyString(), argThat(prompt -> prompt.contains("RUBRIC_INHERITED")), anyInt());
+  }
+
+  @Test
+  void theCopilotCannotMakeAChallengeInheritWhenTheCourseHasNoActiveCalibration() {
+    var rubric = mock(CopilotCourseRubric.class);
+    when(rubric.inheritable(COURSE)).thenReturn(CopilotInheritedRubric.unavailable());
+    challengeSession(true);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply("{\"message\":\"Heredo.\",\"patch\":["
+        + "{\"op\":\"set_scope\",\"kind\":\"CHALLENGE\",\"challenge_id\":\"" + session.challengeId()
+        + "\",\"own_rubric\":false}]}"));
+
+    assertThat(run(taskWith(rubric))).contains("COPILOT_INVALID_RESPONSE");
+
+    verify(store, never()).applyTurnResult(any());
+    verify(model, times(2)).ask(anyString(), anyString(), anyInt());
+    verify(model).ask(anyString(), argThat(prompt -> prompt.contains("CHALLENGE_RUBRIC_NOT_INHERITABLE")), anyInt());
+  }
+
+  @Test
+  void aFrozenChallengeTellsTheModelThatTheNewCalibrationDoesNotReplaceIt() {
+    var rubric = mock(CopilotCourseRubric.class);
+    when(rubric.inheritable(COURSE)).thenReturn(CopilotInheritedRubric.unavailable());
+    challengeSession(true);
+    when(rubric.frozen(COURSE, session.challengeId())).thenReturn(true);
+
+    assertThat(run(taskWith(rubric))).contains("\"SUCCEEDED\"");
+
+    verify(model).ask(anyString(), argThat(prompt -> prompt.contains("ya está congelado")), anyInt());
+  }
+
+  @Test
+  void aCourseSessionNeverAsksIfTheChallengeIsFrozen() {
+    var rubric = mock(CopilotCourseRubric.class);
+    when(rubric.inheritable(COURSE)).thenReturn(CopilotInheritedRubric.unavailable());
+
+    assertThat(run(taskWith(rubric))).contains("\"SUCCEEDED\"");
+
+    verify(rubric, never()).frozen(any(), any());
+    verify(model).ask(anyString(), argThat(prompt -> !prompt.contains("congelado")), anyInt());
   }
 }

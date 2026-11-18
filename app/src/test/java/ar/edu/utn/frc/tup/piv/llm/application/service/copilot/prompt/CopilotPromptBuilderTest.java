@@ -36,7 +36,7 @@ class CopilotPromptBuilderTest {
 
   private static Input input(CopilotStage stage, String focus, String teacherMessage, CopilotContext context) {
     return new Input(stage, focus, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
-        List.of(), context, teacherMessage, List.of());
+        List.of(), context, teacherMessage, List.of(), false);
   }
 
   private static void assertOrdered(String text, String... fragments) {
@@ -96,7 +96,7 @@ class CopilotPromptBuilderTest {
       history.add(new HistoryTurn(i % 2 == 0 ? "TEACHER" : "COPILOT", String.format("marca-%02d", i)));
     }
     var in = new Input(CopilotStage.CRITERIA, null, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
-        history, context(null, null), TEACHER, List.of());
+        history, context(null, null), TEACHER, List.of(), false);
 
     String prompt = builder.build(in);
 
@@ -108,7 +108,7 @@ class CopilotPromptBuilderTest {
   void historyTurnIsCutAtItsLimit() {
     var limits = new CopilotPromptLimits(12000, 12, 10);
     var in = new Input(CopilotStage.CRITERIA, null, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
-        List.of(new HistoryTurn("TEACHER", "x".repeat(30))), context(null, null), TEACHER, List.of());
+        List.of(new HistoryTurn("TEACHER", "x".repeat(30))), context(null, null), TEACHER, List.of(), false);
 
     String prompt = new CopilotPromptBuilder(limits).build(in);
 
@@ -131,7 +131,7 @@ class CopilotPromptBuilderTest {
             Map.of("claridad", 70, "autonomia", 40))),
         CopilotDraftMeta.SkillsDecision.SKIP, false, false, List.of());
     var in = new Input(CopilotStage.CASES, null, CopilotPatchFixtures.completeDraft(), meta, List.of(),
-        context(null, null), TEACHER, List.of());
+        context(null, null), TEACHER, List.of(), false);
 
     String prompt = builder.build(in);
 
@@ -147,7 +147,7 @@ class CopilotPromptBuilderTest {
     var errors = List.of(new CopilotPatchViolation("/patch/0/op", CopilotPatchViolation.UNKNOWN_OP,
         "Operación fuera de la lista permitida"));
     var in = new Input(CopilotStage.CRITERIA, null, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
-        List.of(), context(null, null), TEACHER, errors);
+        List.of(), context(null, null), TEACHER, errors, false);
 
     String prompt = builder.build(in);
 
@@ -212,7 +212,7 @@ class CopilotPromptBuilderTest {
   void draftKeepsTheVisibleCaseCountAndSkillsStateOutsideTheJson() {
     var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.USE, true, true, List.of());
     var in = new Input(CopilotStage.SUMMARY, null, CopilotPatchFixtures.completeDraft(), meta, List.of(),
-        context(null, null), TEACHER, List.of());
+        context(null, null), TEACHER, List.of(), false);
 
     String prompt = builder.build(in);
 
@@ -263,7 +263,7 @@ class CopilotPromptBuilderTest {
   void inheritedSkillsDecisionIsShownToTheModel() {
     var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT, false, false, List.of());
     var in = new Input(CopilotStage.SKILLS, null, CopilotPatchFixtures.completeDraft(), meta, List.of(),
-        context(null, null), TEACHER, List.of());
+        context(null, null), TEACHER, List.of(), false);
 
     assertThat(builder.build(in)).contains("Decisión sobre skills: heredar las skills del curso");
   }
@@ -272,7 +272,7 @@ class CopilotPromptBuilderTest {
   void retryModeShowsTheSkillErrorCodeAndItsPosition() {
     var errors = List.of(new CopilotPatchViolation("skills[2]", CopilotPatchViolation.SKILL_UNKNOWN, "texto interno"));
     var in = new Input(CopilotStage.SKILLS, null, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
-        List.of(), context(null, null), TEACHER, errors);
+        List.of(), context(null, null), TEACHER, errors, false);
 
     String prompt = builder.build(in);
 
@@ -286,5 +286,24 @@ class CopilotPromptBuilderTest {
         context(null, null)));
 
     assertThat(prompt).doesNotContain("</catalogo_skills>").doesNotContain("<catalogo_skills>x");
+  }
+
+  @Test
+  void aChallengeTellsTheSummaryToWarnItGovernsOnlyThatChallengeAndWhenFrozenThatTheNewOneDoesNotReplaceIt() {
+    var draft = CopilotPatchFixtures.completeDraft();
+    draft.put("kind", "CHALLENGE");
+    draft.put("challenge_id", UUID.randomUUID().toString());
+    var ctx = context(null, null);
+    var open = builder.build(new Input(CopilotStage.SUMMARY, null, draft, CopilotDraftMeta.empty(), List.of(), ctx,
+        TEACHER, List.of(), false));
+    var frozen = builder.build(new Input(CopilotStage.SUMMARY, null, draft, CopilotDraftMeta.empty(), List.of(), ctx,
+        TEACHER, List.of(), true));
+    var course = builder.build(input(CopilotStage.SUMMARY, null, TEACHER, ctx));
+
+    assertThat(open).contains("rige solo para este desafío desde el próximo intento")
+        .doesNotContain("congelado");
+    assertThat(frozen).contains("rige solo para este desafío desde el próximo intento")
+        .contains("ya está congelado").contains("no lo reemplaza");
+    assertThat(course).doesNotContain("rige solo para este desafío").doesNotContain("congelado");
   }
 }

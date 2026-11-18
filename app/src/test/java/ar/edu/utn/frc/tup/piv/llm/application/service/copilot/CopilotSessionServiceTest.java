@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService.Submission;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotInheritedRubric;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Conflict;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Expired;
@@ -79,8 +80,9 @@ class CopilotSessionServiceTest {
   private final AuthoringJob job = mock(AuthoringJob.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final CopilotSkillCatalog skillCatalog = mock(CopilotSkillCatalog.class);
-  private final CopilotSessionService service = new CopilotSessionService(store, queue, guard, mapper, clock,
-      skillCatalog);
+  private final CopilotCourseRubric courseRubric = mock(CopilotCourseRubric.class);
+  private final CopilotSessionService service = new CopilotSessionService(store, queue, guard, clock,
+      skillCatalog, courseRubric);
 
   private OrganizationScopeContext.Binding binding;
 
@@ -88,6 +90,7 @@ class CopilotSessionServiceTest {
   void setUp() {
     binding = new OrganizationScopeContext().bindOrganization(ORG);
     when(skillCatalog.rulesFor(any())).thenReturn(CopilotSkillRules.NONE);
+    when(courseRubric.inheritable(any())).thenReturn(CopilotInheritedRubric.unavailable());
     when(job.id()).thenReturn(UUID.fromString("00000000-0000-4000-8000-0000000000b0"));
     when(queue.submit(any(Submission.class), any(CallerIdentity.class))).thenReturn(job);
     when(store.hasInFlightTurn(SESSION)).thenReturn(false);
@@ -623,5 +626,99 @@ class CopilotSessionServiceTest {
     return new CopilotSession(session.id(), session.organizationId(), session.courseCohortId(),
         session.challengeId(), owner, session.stage(), session.bundleDraft(), session.draftMeta(),
         session.revision(), session.turnCount(), session.createdAt(), session.updatedAt(), session.expiresAt());
+  }
+
+  // ----- desafío: herencia de la rúbrica del curso -----
+
+  private CopilotInheritedRubric courseRubric() {
+    var dims = mapper.createArrayNode();
+    dims.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 100)
+        .put("description", "Explica");
+    return new CopilotInheritedRubric(dims);
+  }
+
+  @Test
+  void unDesafioDeUnCursoCalibradoNaceHeredandoLaRubricaConSusDimensionesDeSoloLectura() {
+    UUID challenge = UUID.randomUUID();
+    when(courseRubric.inheritable(COURSE)).thenReturn(courseRubric());
+    when(courseRubric.statusOf(any())).thenReturn(new CopilotCourseRubric.ChallengeStatus(true, false));
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    var resumed = service.createOrResume(COURSE, challenge, ACTOR);
+
+    var captor = ArgumentCaptor.forClass(CopilotSession.class);
+    verify(store).createOrGetActive(captor.capture());
+    CopilotSession created = captor.getValue();
+    assertThat(created.bundleDraft().path("dimensions")).hasSize(1);
+    assertThat(created.bundleDraft().at("/dimensions/0/key").asText()).isEqualTo("claridad");
+    var meta = CopilotDraftJson.metaOf(created.draftMeta());
+    assertThat(meta.ownRubric()).isFalse();
+    assertThat(meta.skillsDecision()).isEqualTo(CopilotDraftMeta.SkillsDecision.INHERIT);
+    assertThat(resumed.snapshot().challenge()).isEqualTo(new CopilotCourseRubric.ChallengeStatus(true, false));
+  }
+
+  @Test
+  void unDesafioDeUnCursoSinCalibracionActivaNaceConRubricaPropiaYSinDimensiones() {
+    when(courseRubric.statusOf(any())).thenReturn(new CopilotCourseRubric.ChallengeStatus(false, false));
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    var resumed = service.createOrResume(COURSE, UUID.randomUUID(), ACTOR);
+
+    var captor = ArgumentCaptor.forClass(CopilotSession.class);
+    verify(store).createOrGetActive(captor.capture());
+    assertThat(captor.getValue().bundleDraft().path("dimensions")).isEmpty();
+    assertThat(CopilotDraftJson.metaOf(captor.getValue().draftMeta()).ownRubric()).isTrue();
+    assertThat(resumed.snapshot().challenge()).isEqualTo(new CopilotCourseRubric.ChallengeStatus(false, false));
+  }
+
+  @Test
+  void laSesionDeCursoNoLeeLaHerenciaNiTieneEstadoDeDesafio() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    var resumed = service.createOrResume(COURSE, null, ACTOR);
+
+    assertThat(resumed.snapshot().challenge()).isNull();
+    org.mockito.Mockito.verify(courseRubric, org.mockito.Mockito.never()).inheritable(any());
+  }
+
+  @Test
+  void laVistaDeUnaSesionLeeElEstadoDelDesafioDelColaborador() {
+    ObjectNode bundle = mapper.createObjectNode().put("kind", "CHALLENGE");
+    bundle.put("challenge_id", UUID.randomUUID().toString());
+    CopilotSession session = new CopilotSession(SESSION, ORG, COURSE, null, TEACHER, CopilotStage.SCOPE, bundle,
+        CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of()), 0, 0, NOW, NOW, NOW.plusSeconds(3600));
+    when(store.find(ORG, COURSE, SESSION)).thenReturn(Optional.of(session));
+    when(courseRubric.statusOf(session)).thenReturn(new CopilotCourseRubric.ChallengeStatus(true, true));
+
+    var snapshot = service.get(COURSE, SESSION, ACTOR);
+
+    assertThat(snapshot.challenge()).isEqualTo(new CopilotCourseRubric.ChallengeStatus(true, true));
+  }
+
+  @Test
+  void unParcheDeDesafioQueEditaLaRubricaHeredadaSeRechaza() {
+    UUID challenge = UUID.randomUUID();
+    ObjectNode bundle = mapper.createObjectNode().put("schema_version", 2).put("kind", "CHALLENGE");
+    bundle.put("challenge_id", challenge.toString());
+    bundle.putArray("dimensions").addObject().put("key", "claridad").put("name", "Claridad").put("weight", 100)
+        .put("description", "Explica");
+    bundle.putArray("golden_cases");
+    CopilotSession session = new CopilotSession(SESSION, ORG, COURSE, challenge, TEACHER, CopilotStage.CRITERIA,
+        bundle, CopilotDraftJson.toJson(new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT,
+        false, false, List.of()), null, List.of()), 4, 0, NOW, NOW, NOW.plusSeconds(3600));
+    when(store.find(ORG, COURSE, SESSION)).thenReturn(Optional.of(session));
+    when(courseRubric.inheritable(COURSE)).thenReturn(courseRubric());
+    var edit = mapper.createArrayNode();
+    edit.addObject().put("op", "upsert_dimension").put("key", "claridad").put("name", "Otra").put("weight", 100)
+        .put("description", "Otra");
+
+    assertThatThrownBy(() -> service.patchDraft(new CopilotSessionService.Ref(COURSE, SESSION, ACTOR),
+        new CopilotSessionService.DraftCommand(4L, edit, KEY)))
+        .isInstanceOfSatisfying(CopilotException.Validation.class, e -> assertThat(e.errors())
+            .extracting(CopilotException.Violation::code).containsExactly("RUBRIC_INHERITED"));
+
   }
 }

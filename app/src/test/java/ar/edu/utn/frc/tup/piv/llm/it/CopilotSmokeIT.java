@@ -251,6 +251,49 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aChallengeSessionGoesOverTheSameRoutesAndExposesItsRubricAndCalibrationState() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+
+    // Sesión de desafío en un curso sin calibración activa: rúbrica propia, nada que heredar, no congelado.
+    var created = call(post(base(course) + "/sessions").content("{\"challenge_id\":\"" + challenge + "\"}"),
+        course, 201);
+    String sid = created.path("id").asText();
+    assertThat(created.path("challenge_id").asText()).isEqualTo(challenge.toString());
+    assertThat(created.path("bundle_draft").path("kind").asText()).isEqualTo("CHALLENGE");
+    assertThat(created.path("own_rubric").asBoolean(false)).isTrue();
+    assertThat(created.path("course_calibration_active").asBoolean(true)).isFalse();
+    assertThat(created.path("challenge_frozen").asBoolean(true)).isFalse();
+    assertThat(created.path("skills_decision").asText()).isEqualTo("INHERIT");
+    call(get(base(course) + "/sessions/active").param("challenge_id", challenge.toString()), course, 200);
+
+    // Heredar no se puede elegir: 400 con el motivo por ruta y la sesión sin cambios.
+    ArrayNode inherit = json.createArrayNode();
+    inherit.addObject().put("op", "set_scope").put("kind", "CHALLENGE").put("challenge_id", challenge.toString())
+        .put("own_rubric", false);
+    var rejected = patchDraft(course, sid, created.path("revision").asLong(), inherit, 400);
+    assertProblem(rejected, "COPILOT_VALIDATION");
+    assertThat(rejected.path("errors").toString()).contains("CHALLENGE_RUBRIC_NOT_INHERITABLE");
+    assertThat(call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong())
+        .isEqualTo(created.path("revision").asLong());
+
+    // Con rúbrica propia se arma como la de un curso; entregar antes de tiempo da 409.
+    ArrayNode own = json.createArrayNode();
+    upsert(own, "razonamiento", "Razonamiento", 100);
+    var edited = patchDraft(course, sid, created.path("revision").asLong(), own, 200);
+    assertThat(edited.path("bundle_draft").path("dimensions")).hasSize(1);
+    assertProblem(call(post(base(course) + "/sessions/" + sid + "/handoff")
+        .content("{\"revision\":" + edited.path("revision").asLong() + "}"), course, 409),
+        "COPILOT_STAGE_INCOMPLETE");
+
+    // Una sesión de curso no trae esos campos.
+    var courseSession = call(post(base(course) + "/sessions").content("{}"), course, 201);
+    assertThat(courseSession.has("own_rubric")).isFalse();
+    assertThat(courseSession.has("course_calibration_active")).isFalse();
+    assertThat(courseSession.has("challenge_frozen")).isFalse();
+  }
+
+  @Test
   void errorsAreProblemDetailsWithoutInternals() throws Exception {
     UUID course = UUID.randomUUID();
     var session = call(post(base(course) + "/sessions").content("{}"), course, 201);

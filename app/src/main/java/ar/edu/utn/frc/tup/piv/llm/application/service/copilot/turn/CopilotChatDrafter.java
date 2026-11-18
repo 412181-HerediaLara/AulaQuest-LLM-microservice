@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotInheritedRubric;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
@@ -51,6 +53,8 @@ final class CopilotChatDrafter {
   private final CopilotPromptLimits limits;
   /** Tope de tokens de salida por llamada. */
   private final int maxOutputTokens;
+  /** Rúbrica que un desafío hereda del curso; nulo si no se administra. */
+  private final CopilotCourseRubric courseRubric;
 
   /**
    * @param modelParam modelo de la función del copiloto
@@ -60,6 +64,20 @@ final class CopilotChatDrafter {
    */
   CopilotChatDrafter(EvaluatorAuthoringModelPort modelParam, CopilotSessionStore storeParam,
       CopilotContextAssembler assemblerParam, CopilotTurnSettings settingsParam) {
+    this(modelParam, storeParam, assemblerParam, settingsParam, null);
+  }
+
+  /**
+   * @param modelParam modelo de la función del copiloto
+   * @param storeParam sesiones y turnos
+   * @param assemblerParam contexto del curso
+   * @param settingsParam topes del prompt y de la salida
+   * @param courseRubricParam rúbrica que un desafío hereda del curso, o nulo
+   */
+  CopilotChatDrafter(EvaluatorAuthoringModelPort modelParam, CopilotSessionStore storeParam,
+      CopilotContextAssembler assemblerParam, CopilotTurnSettings settingsParam,
+      CopilotCourseRubric courseRubricParam) {
+    this.courseRubric = courseRubricParam;
     this.model = modelParam;
     this.store = storeParam;
     this.assembler = assemblerParam;
@@ -80,7 +98,9 @@ final class CopilotChatDrafter {
     CopilotContext context = assembler.assemble(course, session.challengeId(), session.ownerUserId(), turn.text(),
         session.bundleDraft());
     CopilotSkillRules skillRules = assembler.skillRules(session.ownerUserId());
-    Attempt attempt = new Attempt(session, turn, context, skillRules, history(organization, course, session, turn));
+    CopilotInheritedRubric inherited = courseRubric == null ? null : courseRubric.inheritable(course);
+    Attempt attempt = new Attempt(session, turn, context, skillRules, inherited,
+        history(organization, course, session, turn));
     List<CopilotPatchViolation> previousErrors = List.of();
     for (int number = 1; number <= MAX_ATTEMPTS; number++) {
       Step step = attempt.run(number, previousErrors);
@@ -110,6 +130,10 @@ final class CopilotChatDrafter {
     private final CopilotContext context;
     /** Reglas con que se validan las skills del parche. */
     private final CopilotSkillRules skillRules;
+    /** Rúbrica heredable del curso, o nulo. */
+    private final CopilotInheritedRubric inherited;
+    /** Si el desafío de la sesión tiene su calibración congelada. */
+    private final boolean frozen;
     /** Turnos previos para el prompt. */
     private final List<HistoryTurn> history;
     /** Metadatos del borrador. */
@@ -120,7 +144,10 @@ final class CopilotChatDrafter {
     private final Set<String> dimensionKeys;
 
     Attempt(CopilotSession sessionParam, CopilotTurn turnParam, CopilotContext contextParam,
-        CopilotSkillRules skillRulesParam, List<HistoryTurn> historyParam) {
+        CopilotSkillRules skillRulesParam, CopilotInheritedRubric inheritedParam, List<HistoryTurn> historyParam) {
+      this.inherited = inheritedParam;
+      this.frozen = courseRubric != null && sessionParam.challengeId() != null
+          && courseRubric.frozen(sessionParam.courseCohortId(), sessionParam.challengeId());
       this.session = sessionParam;
       this.turn = turnParam;
       this.context = contextParam;
@@ -134,7 +161,7 @@ final class CopilotChatDrafter {
     Step run(int number, List<CopilotPatchViolation> previousErrors) {
       store.markRunning(turn.id(), CopilotTurnTask.PHASE_DRAFTING, null);
       String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage(), turn.focus(),
-          session.bundleDraft(), meta, history, context, turn.text(), previousErrors));
+          session.bundleDraft(), meta, history, context, turn.text(), previousErrors, frozen));
       ModelInvocationResult reply = model.ask(CopilotPromptBuilder.systemPrompt(), prompt, maxOutputTokens);
       if (reply == null || reply.text() == null || reply.text().isBlank()) {
         throw new InvalidModelResponseException("La respuesta del copiloto llegó vacía");
@@ -147,13 +174,13 @@ final class CopilotChatDrafter {
         return new Step(null, parsed.violations());
       }
       var applied = CopilotPatchApplier.apply(session.bundleDraft(), meta, parsed.reply().ops(),
-          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules));
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules, inherited));
       if (!applied.valid()) {
         LOG.info("Turno {} del copiloto: el parche no se aplica en el intento {} ({} errores)", turn.id(), number,
             applied.violations().size());
         return new Step(null, applied.violations());
       }
-      return new Step(new CopilotProposal(parsed.reply(), applied, focus, skillRules), List.of());
+      return new Step(new CopilotProposal(parsed.reply(), applied, focus, skillRules, inherited), List.of());
     }
   }
 

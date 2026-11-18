@@ -99,7 +99,8 @@ public class CopilotTurnTask implements AuthoringTask {
     this.store = storeParam;
     this.mapper = runtimeParam.mapper();
     this.clock = runtimeParam.clock();
-    this.drafter = new CopilotChatDrafter(modelParam, storeParam, assemblerParam, settingsParam);
+    this.drafter = new CopilotChatDrafter(modelParam, storeParam, assemblerParam, settingsParam,
+        runtimeParam.rubrics());
     this.saver = new CopilotTurnSaver(storeParam, mapper, clock, serviceOf(casesParam));
     this.caseRunner = runnerOf(casesParam);
   }

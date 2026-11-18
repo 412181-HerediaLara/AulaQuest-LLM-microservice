@@ -59,6 +59,7 @@ class CopilotHandoffServiceTest {
   private static final UUID COURSE = UUID.fromString("00000000-0000-4000-8000-0000000000c0");
   private static final UUID SESSION = UUID.fromString("00000000-0000-4000-8000-0000000000e0");
   private static final UUID TEACHER = UUID.fromString("00000000-0000-4000-8000-0000000000d0");
+  private static final UUID CHALLENGE = UUID.fromString("00000000-0000-4000-8000-0000000000c1");
   private static final UUID DRAFT = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
   private static final UUID GOLDEN_SET = UUID.fromString("00000000-0000-4000-8000-0000000000b2");
   private static final Instant NOW = Instant.parse("2026-11-17T12:00:00Z");
@@ -329,28 +330,96 @@ class CopilotHandoffServiceTest {
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
 
-  @Test
-  void lasEntregasDeDesafioSiguenNoDisponiblesYNoTocanNada() {
-    ObjectNode challenge = CopilotPatchFixtures.completeDraft();
-    challenge.put("kind", "CHALLENGE");
-    challenge.put("challenge_id", UUID.randomUUID().toString());
-    stub(session(CopilotStage.SUMMARY, REVISION, challenge,
-        CopilotDraftJson.toJson(meta(true, doneCases()), null, List.of())));
+  // Sesión de desafío lista para entregar: borrador kind CHALLENGE con las dimensiones (las del curso si hereda
+  // la rúbrica, las suyas si es propia), el contexto del desafío y la decisión de skills dada.
+  private static CopilotSession challengeSession(boolean ownRubric, SkillsDecision skills) {
+    ObjectNode draft = CopilotPatchFixtures.completeDraft();
+    draft.put("kind", "CHALLENGE");
+    draft.put("challenge_id", CHALLENGE.toString());
+    draft.putObject("context").put("statement", "Implementá una lista enlazada");
+    var meta = new CopilotDraftMeta(doneCases(), skills, true, ownRubric, List.of());
+    return new CopilotSession(SESSION, ORG, COURSE, CHALLENGE, TEACHER, CopilotStage.SUMMARY, draft,
+        CopilotDraftJson.toJson(meta, null, List.of()), REVISION, 0, NOW, NOW, NOW.plusSeconds(30L * 24 * 3600));
+  }
 
-    assertThatThrownBy(() -> service.handoff(COURSE, SESSION, REVISION, ACTOR))
-        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_HANDOFF_UNAVAILABLE"));
-    verify(drafts, never()).create(any(), any(), any(), any());
-    verify(store, never()).applyTurnResult(any());
+  private JsonNode deliveredBundle(CopilotSession session) {
+    stub(session);
+    when(drafts.create(any(), any(), any(JsonNode.class), any()))
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), CHALLENGE));
+    when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
+    when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(session, null));
+    assertThat(service.handoff(COURSE, SESSION, REVISION, ACTOR)).isEqualTo(DRAFT);
+    var bundle = ArgumentCaptor.forClass(JsonNode.class);
+    verify(drafts).create(eq(COURSE), any(), bundle.capture(), eq(ACTOR));
+    return bundle.getValue();
   }
 
   @Test
-  void unaSesionConDesafioEnLaSesionTambienEsDeDesafio() {
-    CopilotSession course = ready(REVISION);
-    stub(new CopilotSession(course.id(), ORG, COURSE, UUID.randomUUID(), TEACHER, CopilotStage.SUMMARY,
-        course.bundleDraft(), course.draftMeta(), REVISION, 0, NOW, NOW, NOW.plusSeconds(3600)));
+  void unDesafioQueHeredaLaRubricaYLasSkillsVaSinDimensionsNiSkills() {
+    JsonNode sent = deliveredBundle(challengeSession(false, SkillsDecision.INHERIT));
+
+    assertThat(sent.path("kind").asText()).isEqualTo("CHALLENGE");
+    assertThat(sent.path("challenge_id").asText()).isEqualTo(CHALLENGE.toString());
+    assertThat(sent.path("context").path("statement").asText()).isEqualTo("Implementá una lista enlazada");
+    assertThat(sent.has("dimensions")).isFalse();
+    assertThat(sent.has("skills")).isFalse();
+    assertThat(sent.path("golden_cases")).hasSize(3);
+    assertThat(sent.path("golden_cases").get(0).path("score_source").path("claridad").asText()).isEqualTo("TEACHER");
+  }
+
+  @Test
+  void unDesafioConRubricaPropiaVaConSusDimensions() {
+    JsonNode sent = deliveredBundle(challengeSession(true, SkillsDecision.INHERIT));
+
+    assertThat(sent.path("kind").asText()).isEqualTo("CHALLENGE");
+    assertThat(sent.path("dimensions")).hasSize(2);
+    assertThat(sent.has("skills")).isFalse();
+  }
+
+  @Test
+  void unDesafioConSkillsElegidasLasReemplazaYConNingunaVaVacio() {
+    CopilotSession used = challengeSession(false, SkillsDecision.USE);
+    ((ObjectNode) used.bundleDraft()).putArray("skills").addObject().put("key", "pauta-de-catalogo");
+    JsonNode sent = deliveredBundle(used);
+    assertThat(sent.path("skills")).hasSize(1);
+    assertThat(sent.path("skills").get(0).path("key").asText()).isEqualTo("pauta-de-catalogo");
+    assertThat(sent.has("dimensions")).isFalse();
+  }
+
+  @Test
+  void unDesafioSinSkillsEntregaLaListaVaciaYNoLasHereda() {
+    CopilotSession none = challengeSession(false, SkillsDecision.SKIP);
+    ((ObjectNode) none.bundleDraft()).putArray("skills").addObject().put("key", "sobrante");
+    JsonNode sent = deliveredBundle(none);
+    assertThat(sent.path("skills").isArray()).isTrue();
+    assertThat(sent.path("skills")).isEmpty();
+  }
+
+  @Test
+  void siElCursoNoTieneCalibracionActivaB3RechazaConSuRutaYNoQuedaNada() {
+    stub(challengeSession(false, SkillsDecision.INHERIT));
+    when(drafts.create(any(), any(), any(JsonNode.class), any())).thenThrow(new InvalidRubricBundleException(
+        InvalidRubricBundleException.INVALID, List.of(new BundleViolation("/dimensions",
+        "CHALLENGE_RUBRIC_NOT_INHERITABLE", "El curso no tiene una calibración activa"))));
 
     assertThatThrownBy(() -> service.handoff(COURSE, SESSION, REVISION, ACTOR))
-        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_HANDOFF_UNAVAILABLE"));
+        .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> {
+          assertThat(e.violations()).hasSize(1);
+          assertThat(e.violations().get(0).path()).isEqualTo("/dimensions");
+          assertThat(e.violations().get(0).code()).isEqualTo("CHALLENGE_RUBRIC_NOT_INHERITABLE");
+        });
+    verify(store, never()).applyTurnResult(any());
+    verify(goldenSets, never()).updateCase(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void unaSesionConDesafioQueVolvioAlCursoSeEntregaComoCurso() {
+    CopilotSession course = ready(REVISION);
+    CopilotSession fromChallenge = new CopilotSession(course.id(), ORG, COURSE, UUID.randomUUID(), TEACHER,
+        CopilotStage.SUMMARY, course.bundleDraft(), course.draftMeta(), REVISION, 0, NOW, NOW, NOW.plusSeconds(3600));
+    JsonNode sent = deliveredBundle(fromChallenge);
+    assertThat(sent.path("kind").asText()).isEqualTo("COURSE");
+    assertThat(sent.path("dimensions")).isNotEmpty();
   }
 
   @Test

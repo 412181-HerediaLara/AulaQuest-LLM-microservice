@@ -241,7 +241,7 @@ class CalibrationCopilotControllerTest {
   @Test
   void lasFallasDeLaEntregaDelCopilotoSalenTalCual() {
     when(handoffs.handoff(COURSE, SESSION, 7L, ACTOR))
-        .thenThrow(new CopilotException.Conflict("COPILOT_HANDOFF_UNAVAILABLE", "desafío"));
+        .thenThrow(new CopilotException.Conflict("COPILOT_STAGE_INCOMPLETE", "etapa"));
 
     assertThatThrownBy(() -> controller.handoff(COURSE, SESSION, new CopilotRequests.Handoff(7L)))
         .isInstanceOf(CopilotException.Conflict.class);

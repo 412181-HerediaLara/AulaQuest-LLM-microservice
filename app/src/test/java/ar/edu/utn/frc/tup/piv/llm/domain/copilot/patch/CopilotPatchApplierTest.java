@@ -871,4 +871,116 @@ class CopilotPatchApplierTest {
     assertThat(new CopilotPatchOp.SetSkillsDecision(SkillsDecision.INHERIT).useSkills()).isFalse();
     assertThat(new CopilotPatchOp.RemoveSkill("tdd", null).op()).isEqualTo("remove_skill");
   }
+
+  // ----- desafío que hereda la rúbrica del curso -----
+
+  private static CopilotInheritedRubric courseRubric() {
+    var dims = MAPPER.createArrayNode();
+    dims.add(completeDraft().get("dimensions").get(0));
+    return new CopilotInheritedRubric(dims);
+  }
+
+  private static CopilotPatchApplier.Result withInherited(JsonNode draft, CopilotDraftMeta meta,
+      CopilotInheritedRubric inherited, CopilotPatchOp... ops) {
+    return CopilotPatchApplier.apply(draft, meta, List.of(ops), new CopilotPatchApplier.Turn(
+        CopilotPatchAuthor.TEACHER, null, TURN, CopilotSkillRules.NONE, inherited));
+  }
+
+  private static ObjectNode challengeDraft(boolean withDimensions) {
+    ObjectNode draft = completeDraft();
+    draft.put("kind", "CHALLENGE");
+    draft.put("challenge_id", CHALLENGE.toString());
+    if (!withDimensions) {
+      draft.putArray("dimensions");
+    }
+    return draft;
+  }
+
+  private static CopilotDraftMeta inheritingMeta() {
+    return new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, false, false, List.of());
+  }
+
+  @Test
+  void aChallengeThatInheritsTheCourseRubricRejectsEditingItsDimensions() {
+    var draft = challengeDraft(true);
+    var inherited = courseRubric();
+
+    var upsert = withInherited(draft, inheritingMeta(), inherited, weightOnly("claridad", 30));
+    var levels = withInherited(draft, inheritingMeta(), inherited, new CopilotPatchOp.SetLevels("claridad", null,
+        null, new CopilotPatchOp.LevelText("Conducta", "Ejemplo")));
+    var remove = withInherited(draft, inheritingMeta(), inherited, new CopilotPatchOp.RemoveDimension("claridad"));
+
+    for (var result : List.of(upsert, levels, remove)) {
+      assertThat(result.valid()).isFalse();
+      assertThat(result.violations()).extracting(CopilotPatchViolation::code)
+          .containsExactly(CopilotPatchViolation.RUBRIC_INHERITED);
+      assertThat(result.bundleDraft()).isEqualTo(draft);
+    }
+  }
+
+  @Test
+  void withOwnRubricOrWithoutManagedInheritanceTheDimensionsAreEditable() {
+    var ownMeta = new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, false, true, List.of());
+
+    assertThat(withInherited(challengeDraft(true), ownMeta, courseRubric(), weightOnly("claridad", 30)).valid())
+        .isTrue();
+    assertThat(withInherited(challengeDraft(true), inheritingMeta(), null, weightOnly("claridad", 30)).valid())
+        .isTrue();
+    assertThat(withInherited(completeDraft(), CopilotDraftMeta.empty(), courseRubric(),
+        weightOnly("claridad", 30)).valid()).isTrue();
+  }
+
+  @Test
+  void choosingToInheritWithoutAnActiveCourseCalibrationIsRejectedAtTheScope() {
+    var draft = challengeDraft(false);
+    var ownMeta = new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, false, true, List.of());
+
+    var result = withInherited(draft, ownMeta, CopilotInheritedRubric.unavailable(),
+        new CopilotPatchOp.SetScope(BundleKind.CHALLENGE, CHALLENGE, false));
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.violations()).extracting(CopilotPatchViolation::code)
+        .containsExactly(CopilotPatchViolation.CHALLENGE_RUBRIC_NOT_INHERITABLE);
+    assertThat(result.draftMeta().ownRubric()).isTrue();
+    // Con rúbrica propia, el mismo curso sí admite el alcance.
+    assertThat(withInherited(draft, ownMeta, CopilotInheritedRubric.unavailable(),
+        new CopilotPatchOp.SetScope(BundleKind.CHALLENGE, CHALLENGE, true)).valid()).isTrue();
+  }
+
+  @Test
+  void switchingTheScopeToInheritLoadsTheCourseRubricAndDropsTheCases() {
+    var draft = challengeDraft(true);
+    var ownMeta = new CopilotDraftMeta(List.of(), SkillsDecision.INHERIT, true, true, List.of());
+
+    var result = withInherited(draft, ownMeta, courseRubric(),
+        new CopilotPatchOp.SetScope(BundleKind.CHALLENGE, CHALLENGE, false));
+
+    assertThat(result.valid()).isTrue();
+    assertThat(result.draftMeta().ownRubric()).isFalse();
+    assertThat(result.draftMeta().summaryApproved()).isFalse();
+    assertThat(result.bundleDraft().get("dimensions")).hasSize(1);
+    assertThat(result.bundleDraft().get("golden_cases")).isEmpty();
+    assertThat(result.draftMeta().caseStatus()).isEmpty();
+  }
+
+  @Test
+  void switchingToOwnRubricStartsWithoutDimensionsOrCases() {
+    var result = withInherited(challengeDraft(true), inheritingMeta(), courseRubric(),
+        new CopilotPatchOp.SetScope(BundleKind.CHALLENGE, CHALLENGE, true));
+
+    assertThat(result.valid()).isTrue();
+    assertThat(result.draftMeta().ownRubric()).isTrue();
+    assertThat(result.bundleDraft().get("dimensions")).isEmpty();
+    assertThat(result.bundleDraft().get("golden_cases")).isEmpty();
+  }
+
+  @Test
+  void movingBackToTheCourseDropsTheInheritedRubric() {
+    var result = withInherited(challengeDraft(true), inheritingMeta(), courseRubric(),
+        new CopilotPatchOp.SetScope(BundleKind.COURSE, null, false));
+
+    assertThat(result.valid()).isTrue();
+    assertThat(result.bundleDraft().get("kind").asText()).isEqualTo("COURSE");
+    assertThat(result.bundleDraft().get("dimensions")).isEmpty();
+  }
 }

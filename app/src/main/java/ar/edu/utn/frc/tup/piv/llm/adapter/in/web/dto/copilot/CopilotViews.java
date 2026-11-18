@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -31,6 +32,10 @@ public final class CopilotViews {
   // Sesión con su estado. Componentes: id, courseId, challengeId, stage,
   // revision, turnCount, turnLimit, expiresAt, bundleDraft, checklist,
   // caseStatus, edits, skillsDecision, summaryApproved, turns, pendingTurn.
+  // Solo en una sesión de desafío (opcionales, ausentes en una de curso):
+  // ownRubric (rúbrica propia; false hereda la del curso),
+  // courseCalibrationActive (el curso tiene una calibración que heredar) y
+  // challengeFrozen (la calibración del desafío está congelada).
   public record SessionView(
       UUID id,
       @JsonProperty("course_id") UUID courseId,
@@ -47,7 +52,11 @@ public final class CopilotViews {
       @JsonProperty("skills_decision") String skillsDecision,
       @JsonProperty("summary_approved") boolean summaryApproved,
       List<TurnView> turns,
-      @JsonProperty("pending_turn") TurnView pendingTurn) {
+      @JsonProperty("pending_turn") TurnView pendingTurn,
+      @JsonProperty("own_rubric") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean ownRubric,
+      @JsonProperty("course_calibration_active") @JsonInclude(JsonInclude.Include.NON_NULL)
+      Boolean courseCalibrationActive,
+      @JsonProperty("challenge_frozen") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean challengeFrozen) {
   }
 
   /**
@@ -151,7 +160,14 @@ public final class CopilotViews {
         session.revision(), session.turnCount(), CopilotPolicy.MAX_MESSAGE_TURNS_PER_SESSION,
         session.expiresAt().toString(), session.bundleDraft(), checklist(session, meta, bundleValid),
         caseStatus(session, meta), edits(meta), meta.skillsDecision().name(), meta.summaryApproved(), turns,
-        snapshot.pending() == null ? null : turn(snapshot.pending()));
+        snapshot.pending() == null ? null : turn(snapshot.pending()), ownRubric(session, snapshot),
+        snapshot.challenge() == null ? null : snapshot.challenge().courseCalibrationActive(),
+        snapshot.challenge() == null ? null : snapshot.challenge().frozen());
+  }
+
+  // Solo una sesión de desafío dice si usa rúbrica propia.
+  private static Boolean ownRubric(CopilotSession session, SessionSnapshot snapshot) {
+    return snapshot.challenge() == null ? null : CopilotDraftJson.metaOf(session.draftMeta()).ownRubric();
   }
 
   /**

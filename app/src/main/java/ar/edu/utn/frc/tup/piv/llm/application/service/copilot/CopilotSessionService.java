@@ -25,13 +25,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotInheritedRubric;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchParser;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -90,28 +92,28 @@ public class CopilotSessionService {
   private final EvaluatorAuthoringService queue;
   /** Dice si el curso tiene IA habilitada. */
   private final CourseAiGuard guard;
-  /** Serializador JSON. */
-  private final ObjectMapper mapper;
   /** Reloj del sistema. */
   private final Clock clock;
   /** Catálogo de skills del docente y control de skills en línea. */
   private final CopilotSkillCatalog skillCatalog;
+  /** Rúbrica del curso que un desafío hereda, y si el desafío está congelado. */
+  private final CopilotCourseRubric courseRubric;
 
   /**
    * @param storeParam sesiones y turnos
    * @param queueParam cola de autoría
    * @param guardParam guard de IA del curso
-   * @param mapperParam serializador JSON
    * @param clockParam reloj del sistema
    * @param skillCatalogParam catálogo y control de skills
+   * @param courseRubricParam rúbrica del curso que un desafío hereda
    */
   public CopilotSessionService(CopilotSessionStore storeParam, EvaluatorAuthoringService queueParam,
-      CourseAiGuard guardParam, ObjectMapper mapperParam, Clock clockParam,
-      CopilotSkillCatalog skillCatalogParam) {
+      CourseAiGuard guardParam, Clock clockParam,
+      CopilotSkillCatalog skillCatalogParam, CopilotCourseRubric courseRubricParam) {
+    this.courseRubric = courseRubricParam;
     this.store = storeParam;
     this.queue = queueParam;
     this.guard = guardParam;
-    this.mapper = mapperParam;
     this.clock = clockParam;
     this.skillCatalog = skillCatalogParam;
   }
@@ -134,8 +136,20 @@ public class CopilotSessionService {
    * @param session sesión
    * @param turns últimos turnos, del más viejo al más nuevo
    * @param pending turno en curso, o nulo
+   * @param challenge estado del desafío de la sesión; nulo si no es de desafío
    */
-  public record SessionSnapshot(CopilotSession session, List<CopilotTurn> turns, CopilotTurn pending) {
+  public record SessionSnapshot(CopilotSession session, List<CopilotTurn> turns, CopilotTurn pending,
+      CopilotCourseRubric.ChallengeStatus challenge) {
+
+    /**
+     * Sesión sin estado de desafío.
+     * @param sessionParam sesión
+     * @param turnsParam últimos turnos
+     * @param pendingParam turno en curso, o nulo
+     */
+    public SessionSnapshot(CopilotSession sessionParam, List<CopilotTurn> turnsParam, CopilotTurn pendingParam) {
+      this(sessionParam, turnsParam, pendingParam, null);
+    }
   }
 
   /** Resultado de crear o reanudar: la sesión y si se creó ahora.
@@ -160,9 +174,10 @@ public Resumed createOrResume(UUID courseId, UUID challengeId, CallerIdentity ac
     UUID owner = owner(actor);
     guard.requireAi(courseId, AiCallDomain.CALIBRATION_COPILOT);
     Instant now = clock.instant();
+    CopilotInheritedRubric inherited = challengeId == null ? null : courseRubric.inheritable(courseId);
     CopilotSession fresh = new CopilotSession(UUID.randomUUID(), organization, courseId, challengeId, owner,
-        CopilotStage.SCOPE, bundleDraft(challengeId), CopilotDraftJson.toJson(initialMeta(challengeId), null,
-        List.of()), 0, 0, now, now, CopilotPolicy.expiresAfter(now));
+        CopilotStage.SCOPE, bundleDraft(challengeId, inherited), CopilotDraftJson.toJson(initialMeta(challengeId,
+        inherited), null, List.of()), 0, 0, now, now, CopilotPolicy.expiresAfter(now));
     var creation = store.createOrGetActive(fresh);
     if (creation.session().isExpired(now)) {
       throw new Expired("La sesión activa venció");
@@ -280,7 +295,7 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     }
     var applied = CopilotPatchApplier.apply(session.bundleDraft(), CopilotDraftJson.metaOf(session.draftMeta()),
         parsed.ops(), new CopilotPatchApplier.Turn(CopilotPatchAuthor.TEACHER, null, nextTurnNo(session),
-            skillCatalog.rulesFor(owner(actor))));
+            skillCatalog.rulesFor(owner(actor)), inheritedFor(session, parsed.ops())));
     if (!applied.valid()) {
       throw new Validation("El parche no se puede aplicar", violations(applied.violations()));
     }
@@ -340,6 +355,14 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     }
   }
 
+  // La rúbrica heredable se lee solo si el borrador es de desafío o el parche
+  // cambia el alcance: una sesión de curso no la necesita.
+  private CopilotInheritedRubric inheritedFor(CopilotSession session, List<CopilotPatchOp> ops) {
+    boolean needed = session.scopedChallengeId() != null
+        || ops.stream().anyMatch(CopilotPatchOp.SetScope.class::isInstance);
+    return needed ? courseRubric.inheritable(session.courseCohortId()) : null;
+  }
+
   // Arma la vista de la sesión: sus turnos recientes y el que está en curso.
   private SessionSnapshot snapshot(CopilotSession session) {
     List<CopilotTurn> turns = store.recentTurns(session.organizationId(), session.courseCohortId(), session.id(),
@@ -350,7 +373,7 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
         pending = turn;
       }
     }
-    return new SessionSnapshot(session, turns, pending);
+    return new SessionSnapshot(session, turns, pending, courseRubric.statusOf(session));
   }
 
   // Guarda el turno del docente y lo encola. El id del turno y la clave del
@@ -496,22 +519,29 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     return keys;
   }
 
-  // Un desafío empieza heredando las skills del curso; el docente puede elegir
-  // otras (reemplazan) o ninguna.
-  private static CopilotDraftMeta initialMeta(UUID challengeId) {
+  // Un desafío empieza heredando las skills del curso (el docente puede elegir
+  // otras, que las reemplazan, o ninguna) y su rúbrica: si el curso no tiene
+  // calibración activa no hay nada que heredar y empieza con rúbrica propia.
+  private static CopilotDraftMeta initialMeta(UUID challengeId, CopilotInheritedRubric inherited) {
     CopilotDraftMeta empty = CopilotDraftMeta.empty();
     return challengeId == null ? empty : new CopilotDraftMeta(empty.caseStatus(),
-        CopilotDraftMeta.SkillsDecision.INHERIT, empty.summaryApproved(), empty.ownRubric(), empty.edits());
+        CopilotDraftMeta.SkillsDecision.INHERIT, empty.summaryApproved(), !inherited.available(), empty.edits());
   }
 
-  private ObjectNode bundleDraft(UUID challengeId) {
-    ObjectNode bundle = mapper.createObjectNode();
+  // El borrador de un desafío que hereda la rúbrica lleva las dimensiones del
+  // curso, de solo lectura: con ellas se generan los casos. La entrega las
+  // quita del bundle.
+  private ObjectNode bundleDraft(UUID challengeId, CopilotInheritedRubric inherited) {
+    ObjectNode bundle = JsonNodeFactory.instance.objectNode();
     bundle.put("schema_version", 2);
     bundle.put("kind", challengeId == null ? "COURSE" : "CHALLENGE");
     if (challengeId != null) {
       bundle.put("challenge_id", challengeId.toString());
     }
-    bundle.putArray("dimensions");
+    ArrayNode dimensions = bundle.putArray("dimensions");
+    if (inherited != null && inherited.available()) {
+      inherited.copyOfDimensions().forEach(dimensions::add);
+    }
     bundle.putArray("golden_cases");
     bundle.putArray("skills");
     return bundle;

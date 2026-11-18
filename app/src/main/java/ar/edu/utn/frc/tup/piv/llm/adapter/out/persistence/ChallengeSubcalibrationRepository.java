@@ -129,6 +129,15 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
 
   /** {@inheritDoc} */
   @Override
+  public boolean isFrozen(UUID courseId, UUID challengeId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists (select 1 from llm.challenge_calibration_assignments where challenge_id = ?"
+            + " and course_id = ? and locked_at is not null)",
+        Boolean.class, challengeId, courseId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public void activeSlot(UUID courseId, UUID challengeId, UUID runId) {
     jdbc.update(
         "update llm.challenge_subcalibration_runs set active_slot = false where course_id = ?"

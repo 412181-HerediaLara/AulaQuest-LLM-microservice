@@ -57,4 +57,11 @@ public record CopilotSession(
   public boolean isExpired(Instant now) {
     return now.isAfter(expiresAt);
   }
+
+  /** @return desafío que calibra el borrador, o nulo si es del curso */
+  public UUID scopedChallengeId() {
+    JsonNode scoped = bundleDraft.path("challenge_id");
+    return "CHALLENGE".equals(bundleDraft.path("kind").asText(null)) && scoped.isTextual()
+        ? UUID.fromString(scoped.asText()) : null;
+  }
 }

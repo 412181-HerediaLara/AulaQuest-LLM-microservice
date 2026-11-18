@@ -42,4 +42,8 @@ public record CopilotPatchViolation(String path, String code, String message) {
   public static final String SKILL_NOT_SELECTED = "SKILL_NOT_SELECTED";
   /** Skill en línea que el sanitizador o el tope de largo rechazan. */
   public static final String SKILL_CONTENT_REJECTED = "SKILL_CONTENT_REJECTED";
+  /** La rúbrica del desafío es la del curso y no se edita desde acá. */
+  public static final String RUBRIC_INHERITED = "RUBRIC_INHERITED";
+  /** El curso no tiene calibración activa: no hay rúbrica que heredar. */
+  public static final String CHALLENGE_RUBRIC_NOT_INHERITABLE = "CHALLENGE_RUBRIC_NOT_INHERITABLE";
 }

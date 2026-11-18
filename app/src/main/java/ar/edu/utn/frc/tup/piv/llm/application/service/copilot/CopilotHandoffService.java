@@ -51,8 +51,6 @@ public class CopilotHandoffService {
   static final String REVISION_CONFLICT = "COPILOT_REVISION_CONFLICT";
   /** Código de la etapa incompleta. */
   static final String STAGE_INCOMPLETE = "COPILOT_STAGE_INCOMPLETE";
-  /** Código de la entrega que todavía no existe para desafíos. */
-  static final String HANDOFF_UNAVAILABLE = "COPILOT_HANDOFF_UNAVAILABLE";
   /** Código del turno en curso. */
   static final String TURN_IN_PROGRESS = "COPILOT_TURN_IN_PROGRESS";
   /** Código de la sesión inexistente. */
@@ -63,6 +61,8 @@ public class CopilotHandoffService {
   private static final String KEY_PREFIX = "copilot-handoff:";
   /** Procedencia de una nota que no declara la suya. */
   private static final String TEACHER = "TEACHER";
+  /** Valor de {@code kind} de un bundle de desafío. */
+  private static final String CHALLENGE = "CHALLENGE";
   /** Campo del bundle con la procedencia de las notas de un caso. */
   private static final String SCORE_SOURCE = "score_source";
 
@@ -111,9 +111,6 @@ public class CopilotHandoffService {
     if (session.isExpired(clock.instant())) {
       throw new CopilotException.Expired("La sesión venció");
     }
-    if (isChallenge(session)) {
-      throw new Conflict(HANDOFF_UNAVAILABLE, "La entrega de desafíos todavía no está disponible");
-    }
     requireRevision(session, revision);
     if (store.hasInFlightTurn(session.id())) {
       throw new Conflict(TURN_IN_PROGRESS, "Ya hay un turno en curso en la sesión");
@@ -153,9 +150,10 @@ public class CopilotHandoffService {
     return invalid;
   }
 
-  // Una sesión de desafío, por su alcance o por el del borrador.
+  // Una sesión de desafío, por el alcance del borrador (set_scope puede
+  // haberlo cambiado respecto del de la sesión).
   private static boolean isChallenge(CopilotSession session) {
-    return session.challengeId() != null || "CHALLENGE".equals(session.bundleDraft().path("kind").asText());
+    return CHALLENGE.equals(session.bundleDraft().path("kind").asText(null));
   }
 
   private static UUID deliveredDraft(CopilotSession session) {
@@ -191,23 +189,29 @@ public class CopilotHandoffService {
     }
   }
 
-  // INHERIT solo existe en desafío, que responde 409 antes de llegar acá: si
-  // llega, es un error de programación y no se entrega nada.
+  // INHERIT solo existe en desafío: en un curso es un error de programación y
+  // no se entrega nada.
   private static SkillsDecision skillsDecisionOf(CopilotSession session) {
     SkillsDecision decision = CopilotDraftJson.metaOf(session.draftMeta()).skillsDecision();
-    if (decision == SkillsDecision.INHERIT) {
+    if (decision == SkillsDecision.INHERIT && !isChallenge(session)) {
       throw new IllegalStateException("La sesión " + session.id()
           + " de curso tiene la decisión de skills INHERIT, que solo existe en desafío");
     }
     return decision;
   }
 
-  // Bundle v2 del borrador, con las skills según la decisión (USE: la lista
-  // elegida; SKIP: ninguna). Cada caso lleva la procedencia de todas sus notas:
+  // Bundle v2 del borrador. Skills según la decisión (INHERIT: la clave
+  // ausente, rigen las del curso; USE: la lista elegida, que las reemplaza;
+  // SKIP: ninguna). Un desafío que hereda la rúbrica va SIN dimensions: B3 toma
+  // la de la calibración activa del curso (el borrador las lleva solo para
+  // trabajar los casos). Cada caso lleva la procedencia de todas sus notas:
   // TARGET si es generado y nadie lo tocó, TEACHER si el docente la cambió (el
   // parche set_case_note la deja escrita); la que falte se toma como TEACHER.
   private static JsonNode bundleOf(CopilotSession session) {
     ObjectNode bundle = CopilotBundleSkills.forBundle(session.bundleDraft(), skillsDecisionOf(session));
+    if (isChallenge(session) && !CopilotDraftJson.metaOf(session.draftMeta()).ownRubric()) {
+      bundle.remove("dimensions");
+    }
     for (JsonNode golden : bundle.path("golden_cases")) {
       if (golden instanceof ObjectNode item) {
         ObjectNode sources = item.get(SCORE_SOURCE) instanceof ObjectNode existing
