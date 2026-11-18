@@ -367,10 +367,6 @@ public enum LlmErrorCode {
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
   /** La revisión del borrador de calibración cambió. */
   CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
-  /** La revisión del overlay del desafío cambió. */
-  CALIBRATION_OVERLAY_REVISION_CONFLICT(HttpStatus.CONFLICT),
-  /** El baseline del curso no existe. */
-  CALIBRATION_BASELINE_NOT_FOUND(HttpStatus.CONFLICT),
   /** No hay un usuario delegado que firme la operación. */
   CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
@@ -385,22 +381,6 @@ public enum LlmErrorCode {
   CALIBRATION_RUN_NOT_FOUND(HttpStatus.CONFLICT),
   /** La corrida no tiene rúbrica o golden set. */
   CALIBRATION_RUN_TARGETS_MISSING(HttpStatus.CONFLICT),
-  /** El desafío no es elegible para calibrarse. */
-  CALIBRATION_CHALLENGE_NOT_ELIGIBLE(HttpStatus.CONFLICT),
-  /** El overlay cambió o el baseline no existe al hacer rebase. */
-  CALIBRATION_REBASE_CONFLICT(HttpStatus.CONFLICT),
-  /** Falta la calibración base del curso. */
-  CALIBRATION_PRECONDITION_REQUIRED(HttpStatus.CONFLICT),
-  /** El overlay del desafío es inválido. */
-  CALIBRATION_OVERLAY_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** Los pesos del overlay son inválidos. */
-  CALIBRATION_OVERLAY_WEIGHT_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** Las skills del overlay son inválidas. */
-  CALIBRATION_OVERLAY_SKILL_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** El borrador de calibración venció. */
-  CALIBRATION_DRAFT_EXPIRED(HttpStatus.CONFLICT),
-  /** El golden set elegido no está disponible en el curso. */
-  CALIBRATION_GOLDEN_SET_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Faltan rúbrica o golden set en el borrador de calibración. */
   LLM_CALIBRATION_DRAFT_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El borrador de calibración ya no se puede editar. */

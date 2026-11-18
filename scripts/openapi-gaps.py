@@ -123,7 +123,7 @@ def main() -> None:
                   f"{classes_count['Sin clasificación previa']} sin clasificación previa).",
                   gaps, count=1)
     gaps = gaps.replace("las 12 rutas con discrepancia de prefijo", "las rutas que la tabla (b) identifica como discrepancia de ruta")
-    dup = "\n- Para las rutas que la tabla (b) identifica como discrepancia de ruta (`CalibrationProfileContractController`, `CalibrationManualVerificationController`, `HierarchicalCalibrationController`, `ModelAssignmentController`): Evaluar si el estándar REST corporativo exige los prefijos jerárquicos (`/courses/{courseId}/...`, `/model-assignments/...`) tal como están especificados en OpenAPI o si los controladores deben conservar las rutas planas. Una vez consensuado, sincronizar el contrato OpenAPI o refactorizar los `@RequestMapping` de los controladores respectivos."
+    dup = "\n- Para las rutas que la tabla (b) identifica como discrepancia de ruta (`CalibrationProfileContractController`, `CalibrationManualVerificationController`, `ModelAssignmentController`): Evaluar si el estándar REST corporativo exige los prefijos jerárquicos (`/courses/{courseId}/...`, `/model-assignments/...`) tal como están especificados en OpenAPI o si los controladores deben conservar las rutas planas. Una vez consensuado, sincronizar el contrato OpenAPI o refactorizar los `@RequestMapping` de los controladores respectivos."
     first = gaps.find(dup)
     second = gaps.find(dup, first + len(dup)) if first >= 0 else -1
     if second >= 0:

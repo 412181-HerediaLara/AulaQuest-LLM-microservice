@@ -260,25 +260,22 @@ End (Programación IV) — nginx como gateway, rolling update, etc. **No define 
 requisitos nuestros**, es contenido pedagógico compartido que además nutre el glosario de
 infraestructura (`11-glosario-y-metadata.md`).
 
-### Calibración propia de un desafío (OpenAPI 3.17.0, 2026-10-17)
+### Calibración propia de un desafío (OpenAPI 4.103.0)
 
-Es opcional: un desafío sin calibración propia **hereda la activa del curso**.
+Es opcional: un desafío sin calibración propia **hereda la activa del curso**. Desde la 4.103.0 se
+calibra por el borrador del copiloto o del bundle (`POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs`)
+y la corrida aprobada rige sola para ese desafío. **Se retiraron** las rutas `challenge-calibrations/*`
+(`POST` raíz, `PUT .../draft`, `POST .../rebase`, `GET .../reviews`, `POST .../runs`, `POST` y `DELETE .../activation`
+y `GET .../governing`): el front de `develop` anterior las usaba desde `challenge-calibration-panel` y
+`ChallengeCalibrationService`; el front integrado ya no, y tiene que salir antes o junto con este backend.
 
 | Acción | Llamada |
 |---|---|
-| Ver si la que rige es propia o heredada | `GET /api/llm/courses/{courseId}/challenge-calibrations/{challengeId}/governing` → `{source: CHALLENGE \| COURSE \| NONE, calibration_run_id}` |
-| Crear el borrador del desafío (hereda del curso) | `POST /api/llm/courses/{courseId}/challenge-calibrations` `{challenge_id, baseline_run_id}` |
-| Cambiar el Golden Set del desafío | `PUT .../challenge-calibrations/{challengeId}/draft` `{golden_set_version_id}` (un Golden Set publicado del curso) |
-| Calibrar el desafío | `POST .../challenge-calibrations/{challengeId}/runs` con `Idempotency-Key` → 202 con la corrida |
-| Hacer que rija la calibración aprobada | `POST .../challenge-calibrations/{challengeId}/activation` `{run_id}` |
-| Volver a heredar la del curso | `DELETE .../challenge-calibrations/{challengeId}/activation` |
+| Ver cómo se califica cada desafío del curso | `GET /api/llm/courses/{courseId}/calibration/challenges` → `{challenges: [{challenge_id, governing: INHERITS \| OWN \| FROZEN, calibration_run_id?, state?, frozen_at?, course_calibration_newer, copilot_session_active}]}` |
 
-Errores a contemplar:
-
-- **409:** el curso no tiene una calibración activa y aprobada; el borrador parte de una calibración
-  vieja del curso (hacer rebase); el desafío ya tiene intentos calificados (conserva la calibración
-  con la que empezaron).
-- **422:** el borrador cambia skills o pesos; por ahora solo se puede reemplazar el Golden Set.
+El título del desafío no viene en la respuesta: se resuelve desde Cursos con el `challenge_id`.
+`course_calibration_newer` es el aviso de que la rúbrica del curso cambió después de la del desafío
+(solo con calibración propia o congelada); se calcula al leer.
 
 ### Códigos estables de calibración (OpenAPI 3.21.0)
 
@@ -293,9 +290,4 @@ venía. La pantalla decide por `code`, nunca por el texto.
 | 409 | `CALIBRATION_RUN_NOT_PASSED` | Se intenta activar una corrida que no aprobó (o su grupo no es estable) | No ofrecer activar; esperar o calibrar de nuevo |
 | 409 | `CALIBRATION_RECALIBRATION_REQUIRED` | Cambiaron las skills del curso desde la corrida | Iniciar una calibración nueva |
 | 409 | `CALIBRATION_ACTIVATION_CONFLICT` | Otra activación llegó primero | Recargar el estado |
-| 409 | `CALIBRATION_PRECONDITION_REQUIRED` | El curso no tiene calibración activa (desafío) | Estado vacío con "Ir a la calibración del curso" |
-| 409 | `CALIBRATION_CHALLENGE_DRAFT_REQUIRED` | Se corre un desafío sin borrador | Crear el borrador primero |
-| 409 | `CALIBRATION_REBASE_REQUIRED` | El borrador parte de una calibración vieja del curso | Ofrecer el rebase |
-| 409 | `CALIBRATION_CHALLENGE_LOCKED` | El desafío ya tiene intentos calificados | Explicar que conserva la calibración con la que empezaron |
-| 422 | `CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED` | El borrador cambia skills o pesos | Solo se puede reemplazar el Golden Set |
 | 409 | `CALIBRATION_CANCELLATION_UNSUPPORTED` | Cancelar una corrida | No hay botón de cancelar |

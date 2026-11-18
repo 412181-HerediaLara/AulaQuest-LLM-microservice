@@ -52,11 +52,11 @@ export const DEFAULT_PROBLEM_MESSAGE =
  */
 export const PROBLEM_MESSAGES: Readonly<Record<KnownProblemCode, string>> = Object.freeze({
   CALIBRATION_PRECONDITION_REQUIRED:
-    'El curso no tiene una calibración activa. Activá una corrida PASSED antes de crear una subcalibración.',
+    'El curso no tiene una calibración activa. Activá una corrida PASSED antes de continuar.',
   CALIBRATION_ACTIVATION_CONFLICT:
     'La confirmación de migración quedó obsoleta. Volvé a generar el preview antes de activar.',
   CALIBRATION_ALREADY_ACTIVE:
-    'El curso ya tiene una calibración activa. Desactivá la vigente o trabajá sobre el overlay existente.',
+    'El curso ya tiene una calibración activa. Desactivá la vigente antes de activar otra.',
   CALIBRATION_NOT_PASSED:
     'Solo se puede activar una calibración aprobada. Revisá las métricas de precisión.',
   CALIBRATION_NOT_FOUND: 'No se encontró la corrida de calibración solicitada.',

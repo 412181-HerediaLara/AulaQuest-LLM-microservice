@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.102.0
+  version: 4.103.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.103.0 (calibración de desafíos: un solo mecanismo y panel de desafíos)
+
+    Retira el mecanismo viejo de overlays de desafío, que el front integrado ya no usa (el del `develop` anterior lo llamaba desde `challenge-calibration-panel` y `ChallengeCalibrationService`). **Rutas retiradas:** `POST /courses/{courseCohorteId}/challenge-calibrations`, `PUT .../challenge-calibrations/{challengeId}/draft`, `POST .../challenge-calibrations/{challengeId}/rebase`, `GET .../challenge-calibrations/{challengeId}/reviews`, `POST .../challenge-calibrations/{challengeId}/runs`, `POST` y `DELETE .../challenge-calibrations/{challengeId}/activation` y `GET .../challenge-calibrations/{challengeId}/governing`. Un desafío se calibra por el borrador del copiloto o del bundle (`POST /courses/{courseId}/calibration-drafts/{draftId}/runs`) y su corrida aprobada rige sola para ese desafío; para saber cuál rige se usa la ruta nueva. **No cambia** `GET /courses/{courseCohorteId}/calibrations/{runId}/metrics`. Códigos de error sin emisor y fuera del contrato: `CALIBRATION_OVERLAY_REVISION_CONFLICT`, `CALIBRATION_BASELINE_NOT_FOUND`, `CALIBRATION_CHALLENGE_NOT_ELIGIBLE`, `CALIBRATION_REBASE_CONFLICT`, `CALIBRATION_PRECONDITION_REQUIRED`, `CALIBRATION_OVERLAY_INVALID`, `CALIBRATION_OVERLAY_WEIGHT_INVALID`, `CALIBRATION_OVERLAY_SKILL_INVALID`, `CALIBRATION_DRAFT_EXPIRED` y `CALIBRATION_GOLDEN_SET_NOT_AVAILABLE`. **Ruta nueva (aditiva):** `GET /courses/{courseId}/calibration/challenges`, un ítem por desafío del curso con `challenge_id`, `governing` (`INHERITS`, `OWN`, `FROZEN`), `calibration_run_id`, `state`, `frozen_at`, `course_calibration_newer` (la calibración del curso es más nueva que la propia o congelada del desafío; se calcula al leer) y `copilot_session_active`. El título del desafío no está en este servicio: lo resuelve el front desde Cursos. Migración V293: elimina las tablas del overlay y la columna `overlay_id` de `challenge_subcalibration_runs`; aborta si alguna tiene filas.
 
     ## Cambios de la 4.102.0 (cuaderno del alumno: limpiar el chat)
 
@@ -728,7 +732,7 @@ info:
 
     `POST /admin/institutional-calibration/runs` declara `Idempotency-Key` (ya exigida por el código) y documenta `400` (header faltante) y `409` (sin perfil o sin candidato), además del `422` existente. `GET /admin/institutional-calibration/runs/{runId}` documenta el `404 not_found` que ya responde el servicio. `CalibrationRun.state` incorpora `EXPIRED` y aclara que `FAILED` es técnico con `failure_code` y "fuera de tolerancia" sin él. No se retira ni renombra ninguna propiedad.
 
-    Códigos estables: los 409/422 de calibración que la UI necesita distinguir suman `code` (y `type` `urn:tpi:llm:problem:<code>`) sin cambiar el status ni el `detail` en castellano: `CALIBRATION_VERSIONS_NOT_PUBLISHED`, `CALIBRATION_MODEL_NOT_SELECTED`, `CALIBRATION_PREVIEW_INVALID`, `CALIBRATION_RUN_NOT_PASSED`, `CALIBRATION_RECALIBRATION_REQUIRED`, `CALIBRATION_PRECONDITION_REQUIRED`, `CALIBRATION_CHALLENGE_DRAFT_REQUIRED`, `CALIBRATION_REBASE_REQUIRED`, `CALIBRATION_CHALLENGE_LOCKED` (409) y `CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED` (422).
+    Códigos estables: los 409/422 de calibración que la UI necesita distinguir suman `code` (y `type` `urn:tpi:llm:problem:<code>`) sin cambiar el status ni el `detail` en castellano: `CALIBRATION_VERSIONS_NOT_PUBLISHED`, `CALIBRATION_MODEL_NOT_SELECTED`, `CALIBRATION_PREVIEW_INVALID`, `CALIBRATION_RUN_NOT_PASSED` y `CALIBRATION_RECALIBRATION_REQUIRED` (409). Desde la 4.103.0 no se emiten `CALIBRATION_PRECONDITION_REQUIRED`, `CALIBRATION_CHALLENGE_DRAFT_REQUIRED`, `CALIBRATION_REBASE_REQUIRED`, `CALIBRATION_CHALLENGE_LOCKED` ni `CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED`: sus rutas se retiraron.
 
     Golden Set del curso: `GET /courses/{courseId}/golden-sets/base-versions` lista las versiones publicadas del Golden Set base que se pueden copiar con `copy-from-base`; `DELETE /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}` quita un caso de un borrador; y el detalle de una versión devuelve por caso `challengeContext`, `metadata`, `author`, `review_state` y `score_justifications`, como ya declaraba `GoldenSetCase`, para que editar un caso no pierda datos.
 
@@ -748,7 +752,7 @@ info:
 
     ## Cambios de la 3.17.0 (aditivo)
 
-    Calibración propia de un desafío, opcional (D-07 a D-09): sin ella el desafío hereda la calibración activa del curso. `POST /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/runs` corre la calibración con el Golden Set del borrador del desafío, la rúbrica del curso y el modelo que calibra el curso; `POST .../activation` hace que una corrida aprobada rija solo para ese desafío; `DELETE .../activation` lo devuelve a heredar; `GET .../governing` dice qué calibración rige y si es propia o heredada. Recalibrar el curso no pisa a los desafíos con calibración propia, y un desafío con intentos calificados conserva la suya (D-11).
+    Calibración propia de un desafío, opcional (D-07 a D-09): sin ella el desafío hereda la calibración activa del curso. Las rutas `challenge-calibrations/{challengeId}/runs`, `activation` y `governing` que la 3.17.0 agregó se retiraron en la 4.103.0 (ver ese apartado): hoy se calibra por el borrador del copiloto y la corrida aprobada rige sola para su desafío. Recalibrar el curso no pisa a los desafíos con calibración propia, y un desafío con intentos calificados conserva la suya (D-11).
 
     ## Cambios de la 3.16.0 (aditivo)
 
@@ -6551,79 +6555,33 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '500': {$ref: '#/components/responses/Problem'}
         '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
-  /courses/{courseCohorteId}/challenge-calibrations:
-    post:
-      summary: Create challenge calibration draft
-      operationId: createChallengeCalibration
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/draft:
-    put:
-      summary: Update challenge calibration draft
-      operationId: updateChallengeCalibrationDraft
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationDraftRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/rebase:
-    post:
-      summary: Rebase challenge calibration draft
-      operationId: rebaseChallengeCalibrationDraft
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RebaseRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/reviews:
+  /courses/{courseId}/calibration/challenges:
     get:
-      summary: Read challenge calibration reviews
-      operationId: readChallengeCalibrationReviews
+      tags: [Calibration]
+      summary: Cómo se califica cada desafío del curso
+      description: |
+        Alimenta la sección "Desafíos del curso" del panel de calibración. Un ítem por desafío del curso
+        (los registrados como activos y los que ya tienen una calibración asignada). Solo lectura.
+
+        `governing` sale de la misma regla que usa la evaluación del intento: `OWN` si lo rige una
+        calibración propia aprobada, `FROZEN` si quedó fijo con la calibración con la que se calificó el
+        primer intento (aunque haya vencido), `INHERITS` en cualquier otro caso (sigue la activa del curso).
+        `course_calibration_newer` es `true` solo con calibración propia o congelada, y cuando la del curso
+        se activó después que la del desafío: se calcula al leer, no hay eventos ni notificaciones.
+        `copilot_session_active` dice si el docente que llama tiene una sesión activa del copiloto para ese
+        desafío. El título del desafío no es un dato de este servicio: lo resuelve el front desde Cursos.
+
+        Errores: 401 sin autenticación; 403 si el llamador no es docente del curso; 503 si no se puede
+        consultar la membresía del curso.
+      operationId: listCourseChallengeCalibrations
       security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/runs:
-    post:
-      summary: Calibrate a challenge with its own Golden Set (D-07 to D-09)
-      description: 'Optional. Without its own calibration a challenge inherits the active course calibration. Requires an active and PASSED course calibration and a challenge draft based on it (otherwise 409; rebase the draft first). The run uses the course rubric, the draft Golden Set and the model that calibrates the course. For now only the Golden Set can be replaced: drafts with skill or weight changes answer 422.'
-      operationId: runChallengeCalibration
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
       responses:
-        '202': {$ref: '#/components/responses/CalibrationRun'}
-        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
-        '409':
-          description: "Conflict (draft sin rebase) o curso sin IA (AI_DISABLED). Se distinguen por error o code."
-          content:
-            application/problem+json:
-              schema:
-                oneOf:
-                  - {$ref: '#/components/schemas/Problem'}
-                  - {$ref: '#/components/schemas/AiDisabledProblem'}
-        '422': {$ref: '#/components/responses/Problem'}
-        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/activation:
-    post:
-      summary: Make a PASSED own calibration govern the challenge
-      description: 'Only that challenge changes; recalibrating the course later does not override it. A challenge with graded attempts keeps the calibration they started with (409, D-11).'
-      operationId: activateChallengeCalibration
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [run_id], properties: {run_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-    delete:
-      summary: The challenge goes back to inheriting the active course calibration
-      operationId: inheritCourseCalibration
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/governing:
-    get:
-      summary: Which calibration governs the challenge and whether it is its own or inherited
-      operationId: readChallengeCalibrationGoverning
-      security: [{gatewayUser: []}]
-      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Governing calibration, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+        '200': {description: Un ítem por desafío del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseChallengeCalibrations'}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /courses/{courseCohorteId}/calibrations/{runId}/metrics:
     get:
       summary: Read safe calibration metrics
@@ -9523,12 +9481,24 @@ components:
         error: { type: string, const: ai_disabled }
         course_cohort_id: { type: string, format: uuid }
         instance: { type: string }
-    ChallengeCalibrationGoverning:
+    CourseChallengeCalibrations:
       type: object
-      required: [source]
+      required: [challenges]
       properties:
-        source: {type: string, enum: [CHALLENGE, COURSE, NONE], description: 'CHALLENGE = its own calibration; COURSE = inherited from the course; NONE = the course has no active calibration yet'}
-        calibration_run_id: {type: [string, 'null'], format: uuid}
+        challenges:
+          type: array
+          items: {$ref: '#/components/schemas/CourseChallengeCalibration'}
+    CourseChallengeCalibration:
+      type: object
+      required: [challenge_id, governing, course_calibration_newer, copilot_session_active]
+      properties:
+        challenge_id: {type: string, format: uuid}
+        governing: {type: string, enum: [INHERITS, OWN, FROZEN], description: 'INHERITS = sigue la calibración activa del curso; OWN = tiene una calibración propia vigente; FROZEN = quedó fijo con la calibración del primer intento calificado.'}
+        calibration_run_id: {type: string, format: uuid, description: 'Corrida que rige al desafío. Ausente si el curso todavía no tiene calibración.'}
+        state: {type: string, description: 'Estado de esa corrida (por ejemplo PASSED, o EXPIRED si es un desafío congelado cuya corrida venció). Ausente sin corrida.'}
+        frozen_at: {type: string, format: date-time, description: 'Cuándo se congeló. Solo con governing FROZEN.'}
+        course_calibration_newer: {type: boolean, description: 'La calibración activa del curso se activó después que la propia o congelada del desafío. Siempre false con INHERITS.'}
+        copilot_session_active: {type: boolean, description: 'El docente que llama tiene una sesión activa del copiloto para este desafío.'}
     CopilotCreateSessionInput: {type: object, description: 'Desafío de la sesión; sin él, la sesión del curso.', properties: {challenge_id: {type: [string, 'null'], format: uuid}}}
     CopilotRevisionInput: {type: object, required: [revision], properties: {revision: {type: integer, minimum: 0, description: 'Revisión de la sesión que vio el docente.'}}}
     CopilotTurnInput: {type: object, required: [text, revision], properties: {text: {type: string, minLength: 1, maxLength: 2000, description: 'Mensaje del docente. Más de 2000 caracteres: 400 COPILOT_VALIDATION con errors[].'}, revision: {type: integer, minimum: 0}, focus: {type: [string, 'null'], description: 'Ruta del elemento que puede cambiar el copiloto: dimensions[<key>].name|weight|description, golden_cases[<n>] o teacher_prompt. Mal formada: 400 COPILOT_VALIDATION.'}}}
@@ -9657,8 +9627,6 @@ components:
         - LLM_MODEL_NOT_ENABLED
         - LLM_MODEL_NOT_ASSIGNED
         - LLM_REQUEST_IN_PROGRESS
-        - CALIBRATION_OVERLAY_REVISION_CONFLICT
-        - CALIBRATION_BASELINE_NOT_FOUND
         - CALIBRATION_CALLER_NOT_FOUND
         - CALIBRATION_RESOURCE_NOT_ELIGIBLE
         - LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED
@@ -9666,14 +9634,6 @@ components:
         - LLM_CALIBRATION_TARGET_NOT_SELECTED
         - CALIBRATION_RUN_NOT_FOUND
         - CALIBRATION_RUN_TARGETS_MISSING
-        - CALIBRATION_CHALLENGE_NOT_ELIGIBLE
-        - CALIBRATION_REBASE_CONFLICT
-        - CALIBRATION_PRECONDITION_REQUIRED
-        - CALIBRATION_OVERLAY_INVALID
-        - CALIBRATION_OVERLAY_WEIGHT_INVALID
-        - CALIBRATION_OVERLAY_SKILL_INVALID
-        - CALIBRATION_DRAFT_EXPIRED
-        - CALIBRATION_GOLDEN_SET_NOT_AVAILABLE
         - LLM_CALIBRATION_DRAFT_INCOMPLETE
         - LLM_CALIBRATION_DRAFT_NOT_EDITABLE
         - LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL
@@ -12926,38 +12886,6 @@ components:
           additionalProperties: {type: integer, format: int64, minimum: 1}
           propertyNames: {enum: [TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY]}
         next_hold_expires_at: {type: string, format: date-time, description: 'Since 4.70.0. Soonest ai_hold_until among the held evaluations: when the first one goes to manual correction. Absent with nothing held.'}
-    ChallengeCalibrationRequest:
-      type: object
-      required: [baseline_run_id]
-      properties:
-        challenge_id: {type: string, format: uuid}
-        baseline_run_id: {type: string, format: uuid}
-        idempotency_key: {type: string, format: uuid}
-    ChallengeCalibrationDraftRequest:
-      type: object
-      properties:
-        skills:
-          type: array
-          items:
-            type: object
-            properties:
-              skill_version_id: {type: string, format: uuid}
-              action: {type: string}
-              replaces_skill_version_id: {type: string, format: uuid}
-        dimensions:
-          type: array
-          items:
-            type: object
-            properties:
-              key: {type: string}
-              weight: {type: number}
-        golden_set_version_id: {type: string, format: uuid}
-    RebaseRequest:
-      type: object
-      required: [baseline_run_id, expected_revision]
-      properties:
-        baseline_run_id: {type: string, format: uuid}
-        expected_revision: {type: integer}
     CalibrationMetricsResponse:
       type: object
       required: [run_id, metrics]

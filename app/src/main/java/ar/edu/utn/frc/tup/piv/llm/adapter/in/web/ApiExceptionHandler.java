@@ -113,8 +113,6 @@ public final class ApiExceptionHandler {
   private final Logger logger;
   /** Tokens de calibración que conservan el type URN que emitía el handler de ISE. */
   private static final Set<String> CALIBRATION_TOKEN_CODES = Set.of(
-      "CALIBRATION_OVERLAY_REVISION_CONFLICT",
-      "CALIBRATION_BASELINE_NOT_FOUND",
       "CALIBRATION_CALLER_NOT_FOUND",
       "CALIBRATION_RESOURCE_NOT_ELIGIBLE",
       "MANUAL_VERIFICATION_REASON_REQUIRED",
@@ -126,15 +124,7 @@ public final class ApiExceptionHandler {
       "CALIBRATION_ACTIVATION_CONFLICT",
       "CALIBRATION_ACTIVATION_NOT_ACTIVE",
       "CALIBRATION_RUN_NOT_FOUND",
-      "CALIBRATION_RUN_TARGETS_MISSING",
-      "CALIBRATION_CHALLENGE_NOT_ELIGIBLE",
-      "CALIBRATION_REBASE_CONFLICT",
-      "CALIBRATION_PRECONDITION_REQUIRED",
-      "CALIBRATION_OVERLAY_INVALID",
-      "CALIBRATION_OVERLAY_WEIGHT_INVALID",
-      "CALIBRATION_OVERLAY_SKILL_INVALID",
-      "CALIBRATION_DRAFT_EXPIRED",
-      "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE");
+      "CALIBRATION_RUN_TARGETS_MISSING");
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
@@ -1891,19 +1881,6 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     return codedCalibrationProblem(
         HttpStatus.CONFLICT, exception.code(), exception.getMessage(), request);
-  }
-
-  /** Pedido de calibración inválido con código: 422 con {@code code}.
-   * @param exception rechazo con su código
-   * @param request petición HTTP en curso
-   * @return problema RFC 7807 con {@code code} */
-  @ExceptionHandler(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException.class)
-  ProblemDetail calibrationRejected(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException exception,
-      HttpServletRequest request) {
-    return codedCalibrationProblem(
-        HttpStatus.UNPROCESSABLE_ENTITY, exception.code(), exception.getMessage(), request);
   }
 
   private ProblemDetail codedCalibrationProblem(

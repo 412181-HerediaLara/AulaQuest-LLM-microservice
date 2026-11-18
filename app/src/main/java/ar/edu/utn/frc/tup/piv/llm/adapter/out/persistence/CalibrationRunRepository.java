@@ -197,7 +197,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return byId(id).orElseThrow();
   }
 
-  /** Registra la corrida de un borrador de desafío como propia, sin overlay.
+  /** Registra la corrida de un borrador de desafío como propia, ligada a su borrador.
    * @param runId corrida
    * @param course curso
    * @param challenge desafío

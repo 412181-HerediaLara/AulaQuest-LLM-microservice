@@ -1,6 +1,12 @@
 # Subcalibración por desafío — herencia, cascada y rebase
 
 > **Estado:** vigente para diseño e implementación (directivas de Producto).
+> **Retiro del mecanismo de overlays (OpenAPI 4.103.0, migración V293):** las anulaciones por clave, peso y
+> skills de un desafío (overlay), el rebase, los conflictos de rebase y las tareas de cascada se retiraron
+> con sus rutas `challenge-calibrations/*` y sus tablas. Hoy un desafío se calibra por su borrador
+> (`challenge_subcalibration_runs.draft_id`), la corrida aprobada rige sola para ese desafío y el panel lo
+> lee en `GET /courses/{courseId}/calibration/challenges`. Lo que sigue describe el diseño original y queda
+> como referencia histórica en lo que toca a overlays, rebase y cascada.
 > **Decisiones:** D-07 a D-11, D-45 a D-51, D-56 a D-59 y D-73 a D-77. Amplía y en algunos puntos
 > **reemplaza** la sección 11 ("Activación y asociación con desafíos") de
 > [02 — Especificación funcional](02-especificacion-funcional.md), que describía una asociación
