@@ -1625,7 +1625,9 @@ paths:
       summary: Valida un bundle v1 o v2 sin guardar nada
       description: >
         Siempre 200. Un bundle inválido responde `valid: false` con `errors` y `warnings`, cada uno con su `path`
-        (JSON pointer) y `message`, para pegárselos al agente del docente. Solo responde 400 si el cuerpo no es JSON.
+        (JSON pointer) y `message`, para pegárselos al agente del docente. Responde lo mismo que respondería la
+        creación: un desafío sin `dimensions` es inválido si el curso no tiene calibración activa o si las notas de
+        sus casos no son las de esa rúbrica. Solo responde 400 si el cuerpo no es JSON.
         Exige los mismos permisos que la escritura de rúbricas del curso (`llm.rubric.write`).
       operationId: validateCalibrationBundle
       security: [{gatewayUser: []}]
@@ -1652,7 +1654,13 @@ paths:
         mismo bundle devuelve lo ya creado, y repetirla con otro cuerpo responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`
         (ProblemDetail). Un bundle inválido responde 422 `RUBRIC_BUNDLE_INVALID` con un error por ruta en
         `errors` y no crea nada. Las dimensiones pueden venir sin `levels`: se guardan sin anclas y los prompts de
-        calibración y de evaluación las omiten.
+        calibración y de evaluación las omiten. Con `kind` CHALLENGE, `dimensions` es opcional: si falta, el
+        desafío hereda la rúbrica de la calibración activa del curso (no crea una rúbrica nueva; los casos puntúan
+        las dimensiones de esa rúbrica; no admite `teacher_prompt`) y, si el curso no tiene calibración activa,
+        responde 422 `RUBRIC_BUNDLE_INVALID` con el error `CHALLENGE_RUBRIC_NOT_INHERITABLE` en `/dimensions`. Con
+        `dimensions`, la rúbrica es propia del desafío y no aparece en la lista de rúbricas del curso. Con
+        `kind` CHALLENGE, `skills` ausente hereda las skills que rigen al curso (las versiones exactas de la
+        calibración activa), `[]` no deja ninguna y una lista las reemplaza; con COURSE, ausente equivale a ninguna.
       operationId: createCalibrationBundleDraft
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
@@ -10047,7 +10055,7 @@ components:
     GoldenSetPublication: {type: object, required: [recalibration_required], description: 'Resultado de publicar un Golden Set del curso. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean, description: 'true si la calibración vigente usa la familia y hace falta recalibrar'}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
     RubricPackPublication: {type: object, required: [recalibration_required], description: 'Pack publicado (campos de RubricPack) más el aviso de recalibración. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
     AdminCalibrationBundleCreated: {type: object, required: [rubric_template_id, golden_set_id, warnings], properties: {rubric_template_id: {type: string, format: uuid}, golden_set_id: {type: string, format: uuid}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
-    CalibrationBundleCreated: {type: object, required: [draft_id, rubric_version_id, golden_set_version_id, skill_version_ids, warnings], properties: {draft_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, skill_version_ids: {type: array, items: {type: string, format: uuid}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
+    CalibrationBundleCreated: {type: object, required: [draft_id, rubric_version_id, golden_set_version_id, skill_version_ids, warnings], properties: {draft_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, skill_version_ids: {type: array, items: {type: string, format: uuid}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}, challenge_id: {type: string, format: uuid, description: 'Desafío del borrador; solo viene si es de desafío. Una corrida de un desafío rige solo a ese desafío: al aprobar se activa sola para él y nunca reemplaza la calibración del curso (si el desafío ya está congelado, queda registrada sin reemplazarlo).'}}}
     RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
     RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}

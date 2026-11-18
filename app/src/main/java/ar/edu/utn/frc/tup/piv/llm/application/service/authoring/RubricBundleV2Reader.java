@@ -21,8 +21,10 @@ final class RubricBundleV2Reader {
   /** Campos admitidos en la raíz. */
   static final Set<String> ROOT_FIELDS = Set.of("schema_version", "kind", "challenge_id", "context",
       "teacher_prompt", "skills", "dimensions", "golden_cases", "provenance");
-  /** Campos obligatorios de la raíz. */
-  static final Set<String> REQUIRED_ROOT = Set.of("schema_version", "kind", "dimensions", "golden_cases");
+  /** Campos obligatorios de la raíz con cualquier {@code kind}. */
+  static final Set<String> REQUIRED_ROOT = Set.of("schema_version", "kind", "golden_cases");
+  /** Obligatorios solo con COURSE. */
+  static final Set<String> REQUIRED_COURSE_ROOT = Set.of("dimensions");
   /** Campos de una dimensión. */
   static final Set<String> DIMENSION_FIELDS = Set.of("key", "name", "weight", "description", "levels");
   /** Campos obligatorios de una dimensión. */
@@ -45,6 +47,8 @@ final class RubricBundleV2Reader {
   static final String CHALLENGE_ID_REQUIRED = "CHALLENGE_ID_REQUIRED";
   /** Con COURSE no va challenge_id. */
   static final String CHALLENGE_ID_NOT_ALLOWED = "CHALLENGE_ID_NOT_ALLOWED";
+  /** Con la rúbrica heredada no va teacher_prompt. */
+  static final String TEACHER_PROMPT_WITH_INHERITED_RUBRIC = "TEACHER_PROMPT_WITH_INHERITED_RUBRIC";
   /** Un caso no trae score_source y se toma como del docente. */
   static final String SCORE_SOURCE_MISSING = "SCORE_SOURCE_MISSING";
 
@@ -65,13 +69,20 @@ final class RubricBundleV2Reader {
     String teacherPrompt = issues.optionalText(bundle.get("teacher_prompt"), "/teacher_prompt",
         RubricBundleV2.MAX_TEACHER_PROMPT);
     List<BundleSkill> skills = BundleSkillsReader.read(issues, bundle.get("skills"));
-    BundleDimensionsReader.Dimensions dimensions = BundleDimensionsReader.read(issues, bundle.get("dimensions"));
-    List<GoldenCase> cases = RubricBundleV2CasesReader.read(issues, bundle.get("golden_cases"), dimensions.keys());
+    BundleDimensionsReader.Dimensions dimensions = BundleDimensionsReader.read(issues, bundle.get("dimensions"),
+        kind == BundleKind.CHALLENGE);
+    if (dimensions.inherited() && teacherPrompt != null && !teacherPrompt.isBlank()) {
+      issues.error("/teacher_prompt", TEACHER_PROMPT_WITH_INHERITED_RUBRIC,
+          "Con la rúbrica heredada del curso no va teacher_prompt: es el de la rúbrica del curso. "
+              + "Quitalo, o agregá 'dimensions' para una rúbrica propia del desafío");
+    }
+    List<GoldenCase> cases = RubricBundleV2CasesReader.read(issues, bundle.get("golden_cases"),
+        dimensions.inherited() ? null : dimensions.keys());
     if (kind == null || issues.errorCount() > 0) {
       return issues.result(null);
     }
-    return issues.result(new RubricBundleV2(new RubricBundleV2.Scope(kind, challengeId), context,
-        teacherPrompt, skills, dimensions.valid(), cases));
+    return issues.result(new RubricBundleV2(new RubricBundleV2.Scope(kind, challengeId,
+        BundleSkillsReader.given(bundle.get("skills"))), context, teacherPrompt, skills, dimensions.valid(), cases));
   }
 
   private static BundleKind kind(BundleIssues issues, JsonNode node) {

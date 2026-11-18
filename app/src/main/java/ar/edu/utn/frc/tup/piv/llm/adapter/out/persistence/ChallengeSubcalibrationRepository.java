@@ -66,6 +66,22 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
 
   /** {@inheritDoc} */
   @Override
+  public Optional<UUID> challengeOfRun(UUID runId) {
+    return jdbc.query(
+            "select challenge_id from llm.challenge_subcalibration_runs where calibration_run_id = ?",
+            (rs, row) -> rs.getObject(1, UUID.class), runId)
+        .stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markPassed(UUID runId) {
+    jdbc.update("update llm.challenge_subcalibration_runs set state = 'PASSED' where calibration_run_id = ?",
+        runId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<String> runState(UUID courseId, UUID challengeId, UUID runId) {
     return jdbc.query(
             "select r.state::text from llm.challenge_subcalibration_runs s join llm.calibration_runs r"
@@ -124,9 +140,10 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
               + " where course_id = ? and challenge_id = ? and calibration_run_id = ?",
           courseId, challengeId, runId);
       jdbc.update(
+          // Una corrida de borrador (B3) no tiene overlay: no hay nada que marcar.
           "update llm.challenge_calibration_overlays set state = 'PASSED' where overlay_id ="
               + " (select overlay_id from llm.challenge_subcalibration_runs where calibration_run_id = ?"
-              + " and challenge_id = ?)",
+              + " and challenge_id = ? and overlay_id is not null)",
           runId, challengeId);
     }
   }

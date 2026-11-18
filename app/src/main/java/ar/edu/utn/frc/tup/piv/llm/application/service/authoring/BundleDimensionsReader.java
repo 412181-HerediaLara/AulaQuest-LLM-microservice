@@ -45,12 +45,23 @@ final class BundleDimensionsReader {
   private BundleDimensionsReader() {
   }
 
-  /** Dimensiones leídas: las válidas y las claves que se pudieron leer, aunque
-   * la dimensión tuviera otros errores.
-   * @param valid dimensiones armadas, con pesos normalizados si correspondía
-   * @param keys claves de las dimensiones, para revisar las notas de los casos
+  /** Dimensiones leídas.
+   * @param valid dimensiones armadas
+   * @param keys claves leídas
+   * @param inherited si no vinieron y se hereda la rúbrica del curso
    */
-  record Dimensions(List<Dimension> valid, List<String> keys) { }
+  record Dimensions(List<Dimension> valid, List<String> keys, boolean inherited) { }
+
+  /** @param issues acumulador de errores y avisos del bundle
+   * @param node lista de dimensiones del bundle, o null
+   * @param optional si la lista puede faltar (un desafío que hereda la rúbrica)
+   * @return las dimensiones válidas y las claves leídas; heredadas si faltaban */
+  static Dimensions read(BundleIssues issues, JsonNode node, boolean optional) {
+    if (optional && (node == null || node.isNull())) {
+      return new Dimensions(List.of(), List.of(), true);
+    }
+    return read(issues, node);
+  }
 
   /** @param issues acumulador de errores y avisos del bundle
    * @param node lista de dimensiones del bundle, o null
@@ -58,7 +69,7 @@ final class BundleDimensionsReader {
   static Dimensions read(BundleIssues issues, JsonNode node) {
     JsonNode items = issues.array(DIMENSIONS_PATH, node, 1, RubricSpecs.MAX_DIMENSIONS, "dimensiones");
     if (items == null) {
-      return new Dimensions(List.of(), List.of());
+      return new Dimensions(List.of(), List.of(), false);
     }
     int start = issues.errorCount();
     List<Dimension> valid = new ArrayList<>();
@@ -81,9 +92,9 @@ final class BundleDimensionsReader {
       }
     }
     if (issues.errorCount() > start) {
-      return new Dimensions(valid, keys);
+      return new Dimensions(valid, keys, false);
     }
-    return new Dimensions(normalized(issues, valid), keys);
+    return new Dimensions(normalized(issues, valid), keys, false);
   }
 
   /** @param issues acumulador de errores del bundle
@@ -184,5 +195,20 @@ final class BundleDimensionsReader {
     }
     return new Dimension(dimension.key(), dimension.name(), weight, dimension.description(),
         dimension.anchors());
+  }
+
+  /** @param issues errores
+   * @param node notas de un caso
+   * @param path ruta
+   * @return las claves del caso */
+    static List<String> inheritedKeys(BundleIssues issues, JsonNode node, String path) {
+    List<String> keys = new ArrayList<>();
+    if (node != null && node.isObject()) {
+      node.fieldNames().forEachRemaining(keys::add);
+      if (keys.isEmpty()) {
+        issues.error(path, BundleCasesReader.KEYS_MISMATCH, "El caso no trae ninguna nota de referencia");
+      }
+    }
+    return keys;
   }
 }

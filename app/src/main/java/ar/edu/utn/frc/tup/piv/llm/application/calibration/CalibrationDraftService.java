@@ -387,6 +387,11 @@ public class CalibrationDraftService {
         new RunTarget(
             selection.rubricVersionId(), selection.goldenSetVersionId(), deployment.id()),
         idempotencyKey, actor.delegatedUserId());
+    if (draft.challengeId() != null) {
+      // La corrida de un desafío rige solo a ese desafío: nunca reemplaza al curso.
+      runDispatcher.registerChallengeRun(run.id(), courseId, draft.challengeId(), draftId,
+          actor.delegatedUserId());
+    }
     prepare(run.id(), courseId, draft, deployment.id(), selection, actor);
     var consumed = drafts.consume(draftId, draft.revision());
     appendMutation(consumed, actor, "DRAFT_CONSUMED", "RUN_QUEUED");

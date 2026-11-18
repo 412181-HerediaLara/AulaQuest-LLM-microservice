@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupP
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService.PackVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
@@ -61,6 +62,8 @@ public class CalibrationBundleDraftService {
   private static final int MAX_SKILL_KEY = 60;
   /** Largo del sufijo aleatorio de la clave de una skill en línea. */
   private static final int SUFFIX_LENGTH = 8;
+  /** El curso no tiene calibración activa: no hay rúbrica que heredar. */
+  static final String NOT_INHERITABLE = "CHALLENGE_RUBRIC_NOT_INHERITABLE";
   /** Clave de contexto que nombra la rúbrica. */
   static final String RUBRIC_NAME_CONTEXT = "rubric_name";
   /** Origen con el que se guardan los bundles v1 y v2 que llegan por esta vía. */
@@ -82,13 +85,15 @@ public class CalibrationBundleDraftService {
   private final SkillManagementUseCase skills;
   /** Versiones de skills del catálogo. */
   private final SkillVersionPort skillVersions;
+  /** Skills y calibración activa del curso, para heredar. */
+  private final BundleSkillSupport inheritance;
 
-  /** @param packsParam packs de rúbrica
+  /** @param packsParam packs
    * @param goldenSetsParam golden sets
-   * @param promptsParam aprobación de prompts
-   * @param calibrationsParam borradores de calibración
-   * @param confirmationsParam bloqueo por idempotencia
-   * @param skillSupport altas y versiones de skills */
+   * @param promptsParam prompts
+   * @param calibrationsParam borradores
+   * @param confirmationsParam idempotencia
+   * @param skillSupport skills y herencia */
   public CalibrationBundleDraftService(CourseRubricPackService packsParam, CourseGoldenSetService goldenSetsParam,
       BundlePromptApprover promptsParam, CalibrationDraftService calibrationsParam,
       RubricConfirmationLookupPort confirmationsParam, BundleSkillSupport skillSupport) {
@@ -99,6 +104,7 @@ public class CalibrationBundleDraftService {
     this.confirmations = confirmationsParam;
     this.skills = skillSupport.skills();
     this.skillVersions = skillSupport.versions();
+    this.inheritance = skillSupport;
   }
 
   /**
@@ -110,6 +116,60 @@ public class CalibrationBundleDraftService {
   public BundleValidation validate(JsonNode bundle) {
     return RubricBundleValidator.validateAny(bundle);
   }
+
+  /**
+   * Valida sin guardar, con lo que depende del curso (rúbrica heredada).
+   *
+   * @param courseId curso
+   * @param bundle bundle en JSON, v1 o v2
+   * @return errores y avisos con su ruta
+   */
+  public BundleValidation validate(UUID courseId, JsonNode bundle) {
+    BundleValidation base = validate(bundle);
+    if (!base.valid() || base.v2() == null || !base.v2().inheritsRubric()) {
+      return base;
+    }
+    List<BundleViolation> errors = new ArrayList<>(base.errors());
+    Inherited inherited = inheritedRubric(courseId).orElse(null);
+    if (inherited == null) {
+      errors.add(new BundleViolation("/dimensions", NOT_INHERITABLE,
+          "El curso no tiene una calibración activa: no hay rúbrica que heredar. "
+              + "Calibrá el curso, o agregá 'dimensions' para una rúbrica propia del desafío"));
+    } else {
+      errors.addAll(keyMismatches(base.v2(), inherited.keys()));
+    }
+    return errors.isEmpty() ? base : new BundleValidation(errors, base.warnings(), null, null);
+  }
+
+  // Las notas de cada caso tienen que ser exactamente las de la rúbrica heredada.
+  private static List<BundleViolation> keyMismatches(RubricBundleV2 bundle, List<String> keys) {
+    List<BundleViolation> problems = new ArrayList<>();
+    List<RubricBundleV2.GoldenCase> cases = bundle.goldenCases();
+    for (int i = 0; i < cases.size(); i++) {
+      java.util.Set<String> given = cases.get(i).referenceScores().keySet();
+      if (!given.equals(new java.util.HashSet<>(keys))) {
+        problems.add(new BundleViolation("/golden_cases/" + i + "/reference_scores", BundleCasesReader.KEYS_MISMATCH,
+            "Las notas del caso " + (i + 1) + " tienen que ser las de la rúbrica heredada del curso: " + keys));
+      }
+    }
+    return problems;
+  }
+
+  // La rúbrica de la calibración activa del curso, con sus claves.
+  private Optional<Inherited> inheritedRubric(UUID courseId) {
+    return inheritance.courseRuns().activeCourseRun(courseId).flatMap(run ->
+        inheritance.runs().findTargets(courseId, run).map(targets -> {
+          PackVersion rubric = packs.get(courseId, targets.rubricVersionId());
+          return new Inherited(run, rubric.id(),
+              rubric.dimensions().stream().map(d -> d.key()).toList());
+        }));
+  }
+
+  /** Rúbrica de la calibración activa del curso.
+   * @param runId calibración activa
+   * @param rubricVersionId rúbrica que fijó
+   * @param keys claves de sus dimensiones */
+  private record Inherited(UUID runId, UUID rubricVersionId, List<String> keys) { }
 
   /**
    * Crea el borrador completo. La misma clave devuelve lo ya creado.
@@ -128,31 +188,61 @@ public class CalibrationBundleDraftService {
       requireSameRequest(courseId, idempotencyKey, actor, requestHash);
       return replay(previous.get(), actor);
     }
-    BundleValidation validation = validate(bundle);
+    BundleValidation validation = validate(courseId, bundle);
     if (!validation.valid()) {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, validation.errors());
     }
+    RubricBundleV2 v2 = validation.v2();
+    boolean challenge = v2 != null && v2.kind() == BundleKind.CHALLENGE;
+    UUID challengeId = challenge ? v2.challengeId() : null;
+    Inherited inherited = v2 != null && v2.inheritsRubric() ? inheritedRubric(courseId).orElseThrow() : null;
     // Las skills van antes de guardar nada: una de catálogo sin versión
     // publicada corta el pedido sin efectos.
     List<UUID> skillIds = skillIds(validation, courseId, actor);
-    RubricBundle rubric = rubricBundle(validation);
-    var saved = BundlePacks.save(new BundlePacks.Stores(packs, goldenSets), courseId,
-        new BundlePacks.Content(name(validation), null, rubric), actor);
-    var pack = saved.pack();
-    var goldenSet = goldenSets.createPreparedDraft(courseId, saved.goldenSetName(),
-        new CourseGoldenSetService.PreparedFor(pack.id(), rubric.keys()), actor);
-    for (GoldenSetCaseInput input : cases(validation, rubric.keys())) {
-      goldenSets.addCase(courseId, goldenSet.id(), input, actor);
+    UUID rubricVersionId;
+    UUID goldenSetId;
+    if (inherited != null) {
+      rubricVersionId = inherited.rubricVersionId();
+      goldenSetId = goldenSets.createPreparedDraft(courseId, inheritedGoldenSetName(validation),
+          new CourseGoldenSetService.PreparedFor(rubricVersionId, inherited.keys()), actor).id();
+      addCases(courseId, goldenSetId, validation, inherited.keys(), actor);
+    } else {
+      RubricBundle rubric = rubricBundle(validation);
+      var saved = BundlePacks.save(new BundlePacks.Stores(packs, goldenSets), courseId,
+          new BundlePacks.Content(name(validation), null, rubric), actor);
+      var pack = saved.pack();
+      if (challenge) {
+        // La rúbrica propia del desafío no es una rúbrica más del curso.
+        packs.ownByChallenge(courseId, pack.id(), challengeId);
+      }
+      rubricVersionId = pack.id();
+      goldenSetId = goldenSets.createPreparedDraft(courseId, saved.goldenSetName(),
+          new CourseGoldenSetService.PreparedFor(pack.id(), rubric.keys()), actor).id();
+      addCases(courseId, goldenSetId, validation, rubric.keys(), actor);
+      if (v2 != null && hasText(v2.teacherPrompt())) {
+        prompts.approve(courseId, pack.id(), v2.teacherPrompt(), rubric, actor);
+      }
     }
-    if (validation.v2() != null && hasText(validation.v2().teacherPrompt())) {
-      prompts.approve(courseId, pack.id(), validation.v2().teacherPrompt(), rubric, actor);
-    }
-    UUID challengeId = validation.v2() != null && validation.v2().kind() == BundleKind.CHALLENGE
-        ? validation.v2().challengeId() : null;
     CalibrationDraft draft = calibrations.create(courseId, challengeId, RubricBundleConfirmationService.BASELINE,
-        new ResourceSelection(pack.id(), goldenSet.id(), challengeId, skillIds), actor);
+        new ResourceSelection(rubricVersionId, goldenSetId, challengeId, skillIds), actor);
     calibrations.bindCreationKey(draft.draftId(), idempotencyKey, requestHash);
-    return new Created(draft.draftId(), pack.id(), goldenSet.id(), skillIds, validation.warnings());
+    return new Created(draft.draftId(), rubricVersionId, goldenSetId, skillIds, validation.warnings(),
+        challengeId);
+  }
+
+  private void addCases(UUID courseId, UUID goldenSetId, BundleValidation validation, List<String> keys,
+      CallerIdentity actor) {
+    for (GoldenSetCaseInput input : cases(validation, keys)) {
+      goldenSets.addCase(courseId, goldenSetId, input, actor);
+    }
+  }
+
+  // Un desafío que hereda la rúbrica no crea pack: solo su golden set lleva nombre.
+  private static String inheritedGoldenSetName(BundleValidation validation) {
+    String base = name(validation);
+    String suffix = " · casos del desafío";
+    return (base.length() > MAX_NAME - suffix.length() ? base.substring(0, MAX_NAME - suffix.length()) : base)
+        + suffix;
   }
 
   // La misma clave con otro cuerpo no repite ni reemplaza lo creado:
@@ -181,7 +271,7 @@ public class CalibrationBundleDraftService {
   private Created replay(UUID draftId, CallerIdentity actor) {
     ResourceSelection selection = calibrations.getResourceSelection(draftId, actor);
     return new Created(draftId, selection.rubricVersionId(), selection.goldenSetVersionId(),
-        selection.skillVersionIds(), List.of());
+        selection.skillVersionIds(), List.of(), selection.challengeId());
   }
 
   static RubricBundle rubricBundle(BundleValidation validation) {
@@ -233,7 +323,8 @@ public class CalibrationBundleDraftService {
     ObjectNode sources = NODES.objectNode();
     keys.forEach(key -> {
       scores.put(key, item.referenceScores().get(key));
-      reasons.put(key, item.scoreJustifications().get(key));
+      String reason = item.scoreJustifications().get(key);
+      reasons.put(key, reason == null ? BundleCasesReader.DEFAULT_JUSTIFICATION : reason);
       ReferenceScoreSource source = item.scoreSources().get(key);
       sources.put(key, (source == null ? ReferenceScoreSource.TEACHER : source).name());
     });
@@ -251,9 +342,17 @@ public class CalibrationBundleDraftService {
         input.referenceScores(), input.scoreJustifications(), sources, input.rehearsalScores());
   }
 
+  // COURSE: lo que trae el bundle. CHALLENGE: sin la clave 'skills' hereda las
+  // que rigen al curso (versiones exactas de la foto de su calibración activa);
+  // con [] no tiene ninguna; con una lista, esa lista las reemplaza.
   private List<UUID> skillIds(BundleValidation validation, UUID courseId, CallerIdentity actor) {
     if (validation.v2() == null) {
       return List.of();
+    }
+    if (validation.v2().inheritsSkills()) {
+      return inheritance.courseRuns().activeCourseRun(courseId)
+          .map(run -> inheritance.snapshots().findSnapshots(run).stream().map(snap -> snap.skillVersionId()).toList())
+          .orElse(List.of());
     }
     List<UUID> ids = new ArrayList<>();
     for (BundleSkill skill : validation.v2().skills()) {
@@ -296,15 +395,13 @@ public class CalibrationBundleDraftService {
     return value != null && !value.isBlank();
   }
 
-  /**
-   * Lo creado por el pedido.
-   * @param draftId borrador de calibración
-   * @param rubricVersionId versión de rúbrica en borrador
-   * @param goldenSetVersionId golden set en borrador
-   * @param skillVersionIds skills seleccionadas
-   * @param warnings avisos del bundle; un reintento no los repite
-   */
+  /** @param draftId borrador de calibración
+   * @param rubricVersionId rúbrica
+   * @param goldenSetVersionId golden set
+   * @param skillVersionIds skills
+   * @param warnings avisos del bundle
+   * @param challengeId desafío, o {@code null} */
   public record Created(UUID draftId, UUID rubricVersionId, UUID goldenSetVersionId, List<UUID> skillVersionIds,
-      List<BundleViolation> warnings) { }
+      List<BundleViolation> warnings, UUID challengeId) { }
 
 }

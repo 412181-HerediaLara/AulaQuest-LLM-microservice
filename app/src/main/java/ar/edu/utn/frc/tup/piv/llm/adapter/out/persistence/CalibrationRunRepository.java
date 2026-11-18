@@ -197,6 +197,27 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return byId(id).orElseThrow();
   }
 
+  /** Registra la corrida de un borrador de desafío como propia, sin overlay.
+   * @param runId corrida
+   * @param course curso
+   * @param challenge desafío
+   * @param draftId borrador
+   * @param actor docente */
+  public void registerChallengeRun(UUID runId, UUID course, UUID challenge, UUID draftId, UUID actor) {
+    jdbc.update("update llm.calibration_runs set effective_scope='CHALLENGE' where id=?", runId);
+    jdbc.update("insert into llm.challenge_subcalibration_runs (course_id,challenge_id,draft_id,"
+        + "calibration_run_id,created_by_user_id) values (?,?,?,?,?) on conflict do nothing",
+        course, challenge, draftId, runId, actor);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean isChallengeRun(UUID courseId, UUID runId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.calibration_runs where id=? and course_id=?"
+            + " and effective_scope='CHALLENGE')", Boolean.class, runId, courseId));
+  }
+
   /** {@inheritDoc} */
   @Override
   public Optional<ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets> findTargets(

@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "rubric-bundle-v2.schema.json",
   "title": "Bundle de rúbrica v2",
-  "description": "Formato único de rúbrica, golden set y skills de los tres caminos (docente con su IA, copiloto de la plataforma y pegado externo). Los campos que no aparecen acá se ignoran con un aviso y no son error, por eso additionalProperties no está en false. Reglas que este esquema no puede expresar y que el validador sí aplica: las claves de las notas de cada caso deben ser exactamente las claves de las dimensiones; la suma del markdown de las skills en línea no pasa de 12000 caracteres; los pesos que no suman 100 se normalizan con aviso; los niveles bajo, medio y alto tienen notas en orden creciente; un caso trae transcript con turnos STUDENT y TUTOR.",
+  "description": "Formato único de rúbrica, golden set y skills de los tres caminos (docente con su IA, copiloto de la plataforma y pegado externo). Los campos que no aparecen acá se ignoran con un aviso y no son error, por eso additionalProperties no está en false. Con kind COURSE, dimensions es obligatorio. Con kind CHALLENGE es opcional: si falta, el desafío hereda la rúbrica de la calibración activa del curso (y no va teacher_prompt); si está, la rúbrica es propia del desafío. Reglas que este esquema no puede expresar y que el validador sí aplica: las claves de las notas de cada caso deben ser exactamente las claves de las dimensiones (o, con la rúbrica heredada, las de la rúbrica de la calibración activa del curso); la suma del markdown de las skills en línea no pasa de 12000 caracteres; los pesos que no suman 100 se normalizan con aviso; los niveles bajo, medio y alto tienen notas en orden creciente; un caso trae transcript con turnos STUDENT y TUTOR.",
   "type": "object",
-  "required": ["schema_version", "kind", "dimensions", "golden_cases"],
+  "required": ["schema_version", "kind", "golden_cases"],
   "properties": {
     "schema_version": {
       "const": 2
@@ -33,12 +33,13 @@
     },
     "skills": {
       "type": "array",
-      "description": "Cada item es una referencia al catálogo ({key}) o una skill en línea ({name, markdown}), nunca las dos formas.",
+      "description": "Cada item es una referencia al catálogo ({key}) o una skill en línea ({name, markdown}), nunca las dos formas. Con COURSE, ausente equivale a ninguna. Con CHALLENGE: ausente = el desafío hereda las skills que rigen al curso (las versiones exactas de la calibración activa); [] = ninguna; una lista las reemplaza.",
       "items": {
         "$ref": "#/$defs/skill"
       }
     },
     "dimensions": {
+      "description": "Obligatorio con COURSE. Con CHALLENGE, opcional: ausente = hereda la rúbrica de la calibración activa del curso; presente = rúbrica propia del desafío (entre 1 y 10).",
       "type": "array",
       "minItems": 1,
       "maxItems": 10,
@@ -78,8 +79,21 @@
         "required": ["kind"]
       },
       "then": {
+        "required": ["dimensions"],
         "properties": {
           "challenge_id": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"kind": {"const": "CHALLENGE"}},
+        "required": ["kind"],
+        "not": {"required": ["dimensions"]}
+      },
+      "then": {
+        "properties": {
+          "teacher_prompt": {"type": "null"}
         }
       }
     }

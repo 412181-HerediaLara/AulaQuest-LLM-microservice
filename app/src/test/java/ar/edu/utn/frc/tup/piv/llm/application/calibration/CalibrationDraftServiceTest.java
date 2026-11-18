@@ -89,6 +89,36 @@ class CalibrationDraftServiceTest {
     assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
     verify(budget).requireProviderCapabilities(draftId, courseModel);
     verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+    verify(runDispatcher, org.mockito.Mockito.never()).registerChallengeRun(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void startRun_challengeDraft_tiesTheRunToItsChallenge() {
+    Instant now = Instant.now();
+    CalibrationDraft current = new CalibrationDraft(
+        new DraftIdentity(draftId, new DraftScope(courseId, challengeId), TargetType.CHALLENGE, ownerId),
+        new DraftProgress(1, CalibrationDraftState.DRAFT, "{}"), new DraftTimestamps(now, now, null));
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, challengeId, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    UUID runId = UUID.randomUUID();
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null,
+            null));
+    when(drafts.consume(draftId, 1))
+        .thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    verify(runDispatcher).registerChallengeRun(runId, courseId, challengeId, draftId, ownerId);
   }
 
   @Test

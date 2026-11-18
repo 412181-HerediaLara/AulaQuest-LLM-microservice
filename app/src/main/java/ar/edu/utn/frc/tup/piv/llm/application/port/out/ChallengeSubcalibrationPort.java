@@ -23,6 +23,14 @@ public interface ChallengeSubcalibrationPort {
    * @param actorId docente que la lanzó */
   void recordRun(UUID courseId, UUID challengeId, UUID overlayId, UUID runId, UUID actorId);
 
+  /** @param runId corrida de calibración
+   * @return el desafío al que pertenece, si es una corrida propia de un desafío */
+  Optional<UUID> challengeOfRun(UUID runId);
+
+  /** Deja la corrida propia registrada como aprobada, sin hacerla regir.
+   * @param runId corrida propia aprobada */
+  void markPassed(UUID runId);
+
   /** @param courseId curso
    * @param challengeId desafío
    * @param runId corrida

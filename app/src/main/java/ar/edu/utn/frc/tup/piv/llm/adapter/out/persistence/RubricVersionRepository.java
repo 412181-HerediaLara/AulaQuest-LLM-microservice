@@ -125,7 +125,7 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
         """
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
-where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
+where f.course_id = ? and f.scope = 'COURSE' and f.owner_challenge_id is null order by v.name, v.version_no desc
 """,
         (rs, row) ->
             versionRow(
@@ -944,10 +944,23 @@ from llm.rubric_version_v2 v where v.id = ?
         select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision
         from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
         where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
-          and v.rubric_kind = 'MODULAR_CUSTOM'
+          and f.owner_challenge_id is null and v.rubric_kind = 'MODULAR_CUSTOM'
         order by v.name, v.version_no desc
         """,
         (rs, row) -> coursePackRow(rs), courseId);
+  }
+
+  /** Deja la familia del pack como rúbrica propia de un desafío (KD6): sigue
+   * siendo de alcance COURSE, pero no aparece en la lista de rúbricas del curso.
+   * @param courseId curso propietario
+   * @param versionId versión del pack recién creado
+   * @param challengeId desafío dueño de la rúbrica
+   * @return true si la familia quedó marcada */
+  public boolean ownCoursePackByChallenge(UUID courseId, UUID versionId, UUID challengeId) {
+    return jdbc.update(
+        "update llm.rubric_families set owner_challenge_id = ? where scope = 'COURSE' and course_id = ?"
+            + " and id = (select family_id from llm.rubric_version_v2 where id = ?)",
+        challengeId, courseId, versionId) == 1;
   }
 
   /** Indica si el curso ya tiene una familia de pack activa con ese nombre. Usa

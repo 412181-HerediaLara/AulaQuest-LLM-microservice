@@ -81,7 +81,7 @@ public class CourseCalibrationBundleController {
       @RequestHeader(value = "traceparent", required = false) String traceparent,
       @RequestBody JsonNode bundle) {
     teacher(courseId);
-    return ResponseEntity.ok(ValidationResponse.from(drafts.validate(bundle)));
+    return ResponseEntity.ok(ValidationResponse.from(drafts.validate(courseId, bundle)));
   }
 
   /** @param courseId curso

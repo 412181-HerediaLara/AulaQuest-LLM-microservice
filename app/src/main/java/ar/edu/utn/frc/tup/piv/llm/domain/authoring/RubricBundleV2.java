@@ -15,7 +15,7 @@ import java.util.UUID;
  * @param context datos libres del curso o del desafío, tal cual vinieron
  * @param teacherPrompt instrucciones del docente al evaluador, o null
  * @param skills referencias al catálogo o skills en línea, en orden
- * @param dimensions dimensiones con pesos que suman 100
+ * @param dimensions dimensiones con pesos que suman 100; vacío = hereda
  * @param goldenCases casos con nota de referencia por cada dimensión */
 public record RubricBundleV2(Scope scope, Map<String, String> context, String teacherPrompt,
     List<BundleSkill> skills, List<Dimension> dimensions, List<GoldenCase> goldenCases) {
@@ -54,6 +54,19 @@ public record RubricBundleV2(Scope scope, Map<String, String> context, String te
     return scope.challengeId();
   }
 
+  /** @return si el desafío hereda la rúbrica de la calibración activa del curso
+   *     (el bundle no trajo dimensiones) */
+  public boolean inheritsRubric() {
+    return dimensions.isEmpty();
+  }
+
+  /** @return si el desafío hereda las skills que rigen al curso (CHALLENGE sin la
+   *     clave {@code skills}); con {@code []} no tiene ninguna y con una lista
+   *     las reemplaza */
+  public boolean inheritsSkills() {
+    return kind() == BundleKind.CHALLENGE && !scope.skillsGiven();
+  }
+
   /** @return las claves de las dimensiones, en orden */
   public List<String> keys() {
     return dimensions.stream().map(Dimension::key).toList();
@@ -70,8 +83,9 @@ public record RubricBundleV2(Scope scope, Map<String, String> context, String te
 
   /** Ámbito del bundle: curso o desafío.
    * @param kind curso o desafío
-   * @param challengeId desafío al que pertenece; solo con CHALLENGE */
-  public record Scope(BundleKind kind, UUID challengeId) { }
+   * @param challengeId desafío al que pertenece; solo con CHALLENGE
+   * @param skillsGiven si el bundle trajo la clave skills, aunque vacía */
+  public record Scope(BundleKind kind, UUID challengeId, boolean skillsGiven) { }
 
   // Caso de golden set del bundle v2.
   /** @param targetLevel ancla que busca cubrir, o null

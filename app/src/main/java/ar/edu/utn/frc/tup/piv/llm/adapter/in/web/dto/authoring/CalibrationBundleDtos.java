@@ -70,19 +70,19 @@ public interface CalibrationBundleDtos {
     }
   }
 
-  /**
-   * Lo que se creó como borrador.
-   * @param draftId borrador de calibración
-   * @param rubricVersionId versión de rúbrica en borrador
-   * @param goldenSetVersionId golden set en borrador
-   * @param skillVersionIds skills seleccionadas en el borrador
-   * @param warnings avisos del bundle
-   */
+  /** @param draftId borrador
+   * @param rubricVersionId rúbrica
+   * @param goldenSetVersionId golden set
+   * @param skillVersionIds skills
+   * @param warnings avisos
+   * @param challengeId desafío, o nulo */
   public record CreatedResponse(@JsonProperty("draft_id") UUID draftId,
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty("skill_version_ids") List<UUID> skillVersionIds,
-      List<Issue> warnings) {
+      List<Issue> warnings,
+      @JsonProperty("challenge_id") @com.fasterxml.jackson.annotation.JsonInclude(
+          com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID challengeId) {
 
     /**
      * @param created resultado del servicio
@@ -90,7 +90,8 @@ public interface CalibrationBundleDtos {
      */
     public static CreatedResponse from(CalibrationBundleDraftService.Created created) {
       return new CreatedResponse(created.draftId(), created.rubricVersionId(), created.goldenSetVersionId(),
-          created.skillVersionIds(), created.warnings().stream().map(Issue::from).toList());
+          created.skillVersionIds(), created.warnings().stream().map(Issue::from).toList(),
+          created.challengeId());
     }
   }
 }
