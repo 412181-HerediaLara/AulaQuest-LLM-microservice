@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ChatGptCodexTokenRefresher;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
@@ -155,6 +156,14 @@ public class ProviderInvocationGateway {
   public ProviderInvocationGateway(ProviderRegistry registryParam, EncryptedSecretService secretsParam,
       ObjectMapper jsonParam, DeploymentVerificationPort observationsParam) {
     this(registryParam, new LocalEncryptedSecretStore(secretsParam, jsonParam), observationsParam);
+  }
+
+  /** @param providerKey clave del proveedor
+   * @param modelId modelo
+   * @return lo que ese modelo admite, o {@code null} si el proveedor no está
+   *     instalado */
+  public ProviderCapabilities capabilitiesFor(String providerKey, String modelId) {
+    return registry.isInstalled(providerKey) ? registry.required(providerKey).capabilitiesFor(modelId) : null;
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)

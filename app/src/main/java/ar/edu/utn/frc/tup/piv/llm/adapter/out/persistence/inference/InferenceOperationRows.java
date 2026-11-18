@@ -117,7 +117,15 @@ final class InferenceOperationRows {
     var usage = input == null || output == null ? null
         : new ModelRun.Usage(input, output, "PROVIDER_REPORTED".equals(rs.getString("usage_measurement")));
     var finish = enumOf(ModelRun.FinishReason.class, rs.getString("finish_reason"));
-    return model == null && usage == null && finish == null ? null : new ModelRun(model, usage, finish);
+    var credential = credential(rs);
+    return model == null && usage == null && finish == null && credential == null ? null
+        : new ModelRun(model, usage, finish, credential);
+  }
+
+  private static ModelRun.Credential credential(ResultSet rs) throws SQLException {
+    var scope = enumOf(ModelRun.Scope.class, rs.getString("credential_scope"));
+    return scope == null ? null
+        : new ModelRun.Credential(scope, enumOf(ModelRun.FallbackReason.class, rs.getString("fallback_reason")));
   }
 
   private static InferenceCost cost(ResultSet rs) throws SQLException {

@@ -159,6 +159,20 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
+   * La base se comparte entre clases y los ITs sin transacción dejan sus modelos de catálogo
+   * (credencial global activa y despliegue) confirmados. Un IT transaccional que cuenta lo que se
+   * ofrece a la organización los vería: para este test, y solo dentro de su transacción (se
+   * deshace al terminar), se desactivan las credenciales globales que no son las propias.
+   * @param own despliegues que el test sembró y deben seguir ofrecidos
+   */
+  protected void hideCatalogModelsLeftByOtherTests(java.util.UUID... own) {
+    String marks = String.join(",", java.util.Collections.nCopies(own.length, "?"));
+    jdbc.update("update llm.provider_credentials set state = 'DISABLED' where state = 'ACTIVE'"
+        + " and scope = 'GLOBAL' and id not in (select credential_id from llm.model_deployments where id in ("
+        + marks + "))", (Object[]) own);
+  }
+
+  /**
    * El objetivo de calibración es uno por organización y la base se comparte entre las clases de
    * un mismo proceso: un objetivo que dejó otro test (sin límites certificados, por ejemplo) le
    * ganaría al que arma este, y lo mismo pasa con un evaluador activo o un trabajo de autoría sin

@@ -334,6 +334,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Corrector de desafíos prácticos: tope diario de la organización. Agotado, la operación falla con
+        # BUDGET_EXHAUSTED en vez de esperar (Practical publica la nota provisoria). La key del docente no cuenta.
+        practical-grader:
+          max-calls: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_COST_USD:20}
         # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
         # presupuesto del Tutor; este límite solo aplica cuando tiene override.
         agent:
@@ -463,10 +468,11 @@ llm:
     score-corrected-event:
       enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
     # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
-    # cerrarlo. Sin trusted-service configurado el endpoint rechaza toda llamada (401): se completa
-    # cuando se cierre el acuerdo con ese equipo. El scope lo habilita el API Gateway.
+    # cerrarlo. Por defecto confía en course-service (igual que required-resources); si se deja
+    # vacío el endpoint rechaza toda llamada (401) y el archivo de cohortes falla. El scope lo
+    # habilita el API Gateway.
     pending:
-      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:}
+      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:course-service}
       required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
@@ -527,6 +533,12 @@ llm:
       # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
       max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
       max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      # Tope de salida propio del corrector de prácticos (el razonamiento del modelo se descuenta de acá).
+      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:2048}}
+      # Muestreo del corrector. Vacío (por defecto) significa "no mandar": producción lo fija por variable de entorno.
+      temperature: ${LLM_INFERENCE_PRACTICAL_TEMPERATURE:}
+      seed: ${LLM_INFERENCE_PRACTICAL_SEED:}
+      reasoning-effort: ${LLM_INFERENCE_PRACTICAL_REASONING_EFFORT:}
       dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
       poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
       reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}

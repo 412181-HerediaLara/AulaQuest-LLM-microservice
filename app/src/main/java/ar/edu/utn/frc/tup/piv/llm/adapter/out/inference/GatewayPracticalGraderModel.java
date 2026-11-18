@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -65,6 +67,9 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   private final PracticalInferenceLimits limits;
   /** Key personal que un docente activó para el evaluador de prácticos del curso. */
   private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
+  /** Activations of the teacher key, to tell why the organization graded;
+   * {@code null} without them. */
+  private PersonalKeyRouting routing;
   /** Qué key personal y modelo de la organización rigen. */
   private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
   /** Qué hace la llamada con la política: cortar, respaldar, reservar. */
@@ -90,6 +95,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   /** @param personalKeysParam activaciones de la key personal por curso */
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.routing = personalKeysParam;
     this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
     this.availability = new FunctionAvailabilityResolver(personalKeysParam);
     this.policyRouting = new PolicyRouting(availability);
@@ -131,9 +137,15 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
         limits.outputTokens(maxOutputTokens));
   }
 
-  /** {@inheritDoc} */
+  /** Every call of one inference (teacher key and organization fallback) carries
+   * the same provider session id, which hosts like OpenCode Go require.
+   * {@inheritDoc} */
   @Override
   public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
+    return ProviderSessionScope.withInference(key.inferenceId(), () -> invokeInSession(key, payload));
+  }
+
+  private Reply invokeInSession(InferenceKey key, InferenceOperation.Payload payload) {
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
     // prácticos del curso, se prueba primero; ante una falla que no generó
@@ -142,7 +154,9 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     // con la key de la plataforma.
     var decision = AiCallScope.with(attribution,
         () -> policyRouting.decide(query(key.courseCohortId())));
-    var personal = AiCallScope.with(attribution, () -> personalReply(decision, key, payload, attribution));
+    var teacherFailure = new AtomicReference<RuntimeException>();
+    var personal = AiCallScope.with(attribution,
+        () -> personalReply(decision, key, new PersonalCall(payload, attribution, teacherFailure)));
     if (personal.isPresent()) {
       return personal.get();
     }
@@ -150,8 +164,9 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var deployment = deployment(key.courseCohortId())
         .orElseThrow(() -> new InferenceProviderRejectedException("no model assigned"));
     try {
-      return policyRouting.organization(decision, () -> call(deployment, null, payload, attribution),
+      var graded = policyRouting.organization(decision, () -> call(deployment, null, payload, attribution),
           reply -> reply.costUsd() == null ? BigDecimal.ZERO : reply.costUsd());
+      return withFallback(graded, TeacherKeyFallback.reason(routing, decision, teacherFailure.get(), attribution));
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     } catch (RuntimeException e) {
@@ -159,22 +174,36 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     }
   }
 
+  // The call of the teacher key and where its failure is kept, to tell why
+  // the organization graded instead.
+  private record PersonalCall(InferenceOperation.Payload payload, AiCallAttribution attribution,
+      AtomicReference<RuntimeException> failure) { }
+
   private Optional<Reply> personalReply(FunctionAvailabilityResolver.Decision decision, InferenceKey key,
-      InferenceOperation.Payload payload, AiCallAttribution attribution) {
+      PersonalCall personalCall) {
     try {
       return policyRouting.personal(decision, PersonalKeyUse.PRACTICAL_GRADER, personalKeys, candidate -> {
         try {
-          return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
+          return call(candidate.deployment(), candidate.credentialId(), personalCall.payload(),
+              personalCall.attribution());
         } catch (ModelTimeoutException e) {
           throw new InferenceOutcomeUnknownException("provider timeout", e);
         } catch (RuntimeException e) {
-          throw InferenceProviderFailures.classify(key,
+          var classified = InferenceProviderFailures.classify(key,
               provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
+          personalCall.failure().set(classified);
+          throw classified;
         }
       });
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     }
+  }
+
+  private static Reply withFallback(Reply reply, ModelRun.FallbackReason reason) {
+    var run = reply.run() == null ? null
+        : reply.run().withCredential(ModelRun.Credential.organization(reason));
+    return new Reply(reply.text(), reply.truncated(), reply.costUsd(), reply.providerReported(), run);
   }
 
   // Con la key de un docente (credentialId) el costo no es de la plataforma: la
@@ -252,7 +281,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     ModelRun.FinishReason finish = finishReason(result, outputCap);
     boolean truncated = finish == ModelRun.FinishReason.LENGTH;
     var run = new ModelRun(new ModelRun.Model(provider(deployment), deployment.modelId(), deployment.modelVersion()),
-        new ModelRun.Usage(in, out, reported), finish);
+        new ModelRun.Usage(in, out, reported), finish,
+        personalKey ? ModelRun.Credential.personal() : ModelRun.Credential.organization(null));
     var cost = personalKey ? BigDecimal.ZERO : usage.costOf(provider(deployment), deployment.modelId(), in, out);
     return new Reply(result.text(), truncated, cost, reported, run);
   }

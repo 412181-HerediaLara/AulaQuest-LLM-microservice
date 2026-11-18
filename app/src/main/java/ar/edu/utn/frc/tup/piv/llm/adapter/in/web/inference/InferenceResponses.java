@@ -58,7 +58,17 @@ final class InferenceResponses {
     InferenceCost cost = operation.cost();
     var measurement = cost.measurement() == null ? InferenceCost.Measurement.ESTIMATED : cost.measurement();
     return new InferenceResponse.Run(model(run), usage(run),
-        new InferenceResponse.Cost(cost.state().name(), cost.estimatedUsd(), measurement.name()), finish(run));
+        new InferenceResponse.Cost(cost.state().name(), cost.estimatedUsd(), measurement.name()), finish(run),
+        credential(run));
+  }
+
+  private static InferenceResponse.CredentialUse credential(ModelRun run) {
+    if (run == null || run.credential() == null) {
+      return null;
+    }
+    var fallback = run.credential().fallbackReason();
+    return new InferenceResponse.CredentialUse(run.credential().scope().name(),
+        fallback == null ? null : fallback.name());
   }
 
   private static InferenceResponse.Model model(ModelRun run) {

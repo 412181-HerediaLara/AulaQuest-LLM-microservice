@@ -104,4 +104,37 @@ class GatewayBudgetPropertiesTest {
           assertThat(limit.maxCostUsd()).isEqualByComparingTo("5");
         });
   }
+
+  @Test
+  void theDefaultsReproduceTodaysBudget() {
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withUserConfiguration(Props.class)
+        .run(context -> {
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class),
+              new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+
+          var limit = budget.snapshot(ModelFunction.PRACTICAL_GRADER).limit();
+          assertThat(limit).isEqualTo(new GatewayBudget().snapshot(ModelFunction.PRACTICAL_GRADER).limit());
+          assertThat(limit.maxCalls()).isEqualTo(2_000);
+          assertThat(limit.maxCostUsd()).isEqualByComparingTo("20");
+        });
+  }
+
+  @Test
+  void theDailyPracticalCapIsReadFromConfiguration() {
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withPropertyValues("LLM_GATEWAY_PRACTICAL_GRADER_MAX_CALLS=3000",
+            "LLM_GATEWAY_PRACTICAL_GRADER_MAX_COST_USD=100")
+        .withUserConfiguration(Props.class)
+        .run(context -> {
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class),
+              new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+
+          var limit = budget.snapshot(ModelFunction.PRACTICAL_GRADER).limit();
+          assertThat(limit.maxCalls()).isEqualTo(3_000);
+          assertThat(limit.maxCostUsd()).isEqualByComparingTo("100");
+        });
+  }
 }

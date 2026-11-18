@@ -205,13 +205,17 @@ class InferenceUseCasesTest {
   }
 
   @Test
-  void theDailyCapOfTheGatewayWaitsForBudgetInsteadOfFailing() {
+  void theDailyCapOfTheGatewayFailsTheOperationInsteadOfWaiting() {
     accepted("h");
     model.next = () -> {
       throw new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, new IllegalStateException("cap"));
     };
 
-    assertThat(run().detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+    var failed = run();
+
+    assertThat(failed.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(failed.detail().failureReason()).isEqualTo(InferenceOperation.FailureReason.BUDGET_EXHAUSTED);
+    assertThat(budget.held).isEmpty();
   }
 
   @Test
@@ -262,9 +266,13 @@ class InferenceUseCasesTest {
     mode.set(CourseAiMode.AI_ENABLED);
     budget.held.clear();
     budget.available = false;
-    assertThat(run().detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+    var exhausted = run();
+    assertThat(exhausted.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(exhausted.detail().failureReason()).isEqualTo(InferenceOperation.FailureReason.BUDGET_EXHAUSTED);
 
     budget.available = true;
+    operations.rows.clear();
+    accepted("h");
     assertThat(run().status()).isEqualTo(InferenceStatus.COMPLETED);
 
     operations.rows.clear();

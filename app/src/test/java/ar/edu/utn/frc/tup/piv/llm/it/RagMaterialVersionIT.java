@@ -141,6 +141,17 @@ class RagMaterialVersionIT extends AbstractIntegrationIT {
                   }
                 });
 
-    assertThat(plan).contains("rag_documents_one_active_version_idx");
+    // Con tablas chicas los costos de los índices que cubren la cohorte empatan y el planificador
+    // elige uno u otro según la corrida: se comprueba que la consulta se resuelve por un índice
+    // (sin recorrer la tabla) y, aparte, que el índice de V75 es el que cubre cohorte y material.
+    assertThat(plan).contains("Index Scan using").contains("on rag_documents").doesNotContain("Seq Scan");
+    assertThat(
+            jdbc.queryForObject(
+                "select indexdef from pg_indexes where schemaname = 'llm'"
+                    + " and indexname = 'rag_documents_one_active_version_idx'",
+                String.class))
+        .contains("UNIQUE")
+        .contains("(course_cohort_id, content_id)")
+        .contains("WHERE (active AND (content_id IS NOT NULL))");
   }
 }

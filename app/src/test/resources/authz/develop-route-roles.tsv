@@ -138,6 +138,10 @@ CourseModelAssignmentController.list	llm.provider-credential.read	ADMIN,DOCENTE,
 CourseModelAssignmentController.overrides	llm.course-ai.read	ADMIN
 CourseModelAssignmentController.reset	llm.course-ai.write	ADMIN
 CoursePendingEvaluationCountController.count	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CoursePracticalGraderBudgetController.get	llm.catalog.read	ADMIN
+CoursePracticalGraderBudgetController.put	llm.budget-admin.write	ADMIN
+CoursePracticalGraderBudgetController.reset	llm.budget-admin.write	ADMIN
+CoursePracticalGraderModelsController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseProviderCredentialController.correctFunds	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.create	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.list	llm.provider-credential.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -322,6 +326,8 @@ PersonalKeyController.probe	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROF
 PersonalKeyController.reindexEstimate	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.updateStudentCap	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyTermsController.terms	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+PracticalGraderModelsController.list	llm.catalog.read	ADMIN
+PracticalGraderModelsController.replace	llm.catalog.write	ADMIN
 ProviderCredentialAdminController.registerModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.removeModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.replaceRequestLimit	llm.provider.write	ADMIN

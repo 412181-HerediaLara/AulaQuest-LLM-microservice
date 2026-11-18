@@ -14,7 +14,12 @@ public record NotebookSourceSelection(List<UUID> documentIds, List<UUID> ownSour
 
   /** Copia defensiva, sin repetidas. */
   public NotebookSourceSelection {
-    documentIds = documentIds == null ? null : documentIds.stream().distinct().toList();
-    ownSourceIds = ownSourceIds == null ? List.of() : ownSourceIds.stream().distinct().toList();
+    documentIds = distinct(documentIds, null);
+    ownSourceIds = distinct(ownSourceIds, List.of());
+  }
+
+  // Sin repetidas; si no hay lista, el valor de reemplazo.
+  private static List<UUID> distinct(List<UUID> ids, List<UUID> whenMissing) {
+    return ids == null ? whenMissing : ids.stream().distinct().toList();
   }
 }
