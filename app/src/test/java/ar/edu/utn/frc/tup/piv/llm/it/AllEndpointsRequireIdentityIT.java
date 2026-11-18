@@ -132,8 +132,13 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 408: suma las 5 rutas de conversaciones del cuaderno (F5: historial, y listar, crear, renombrar y
   // borrar conversaciones), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
   // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
-  // 422: las 418 de develop más las 4 rutas de Codex de arriba.
-  private static final int INVENTARIO_ESPERADO = 422;
+  // 426: con las 6 operaciones del perfil del profesor (SDD 19, F9: GET, PUT y DELETE de /profile y
+  // de /conversations/{id}/profile) el descubrimiento real da 426. Revisadas: llevan
+  // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
+  // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
+  // alfiler), revisada igual que las anteriores.
+  // 431: las 427 de develop más las 4 rutas de Codex de arriba.
+  private static final int INVENTARIO_ESPERADO = 431;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

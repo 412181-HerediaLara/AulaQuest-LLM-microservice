@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort.ChunkRow;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort.Claim;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -33,6 +34,7 @@ import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -74,6 +76,8 @@ public class NotebookIngestionWorker {
   private final EmbeddingInvocationService embeddings;
   /** Organización de la fila que se procesa. */
   private final OrganizationScopeContext organizations;
+  /** Cuenta los fragmentos con instrucciones para el modelo. */
+  private NotebookInstructionScreen instructions = new NotebookInstructionScreen(new AgentMentionMetrics());
 
   /** Lectores de páginas, videos y archivos HTML.
    * @param pages lector de páginas web, si está habilitado
@@ -104,6 +108,14 @@ public class NotebookIngestionWorker {
     this.chunker = chunkerParam;
     this.embeddings = embeddingsParam;
     this.organizations = organizationsParam;
+  }
+
+  /** Cuenta en métricas las fuentes con instrucciones para el modelo; sin
+   * registro de métricas no cuenta nada.
+   * @param metricsParam métricas de los guardarraíles del cuaderno */
+  @Autowired(required = false)
+  public void useMetrics(AgentMentionMetrics metricsParam) {
+    this.instructions = new NotebookInstructionScreen(metricsParam);
   }
 
   /** Procesa una fuente por vuelta. */
@@ -144,6 +156,7 @@ public class NotebookIngestionWorker {
     if (chunks.isEmpty()) {
       throw new NotebookReadException(withoutText(source));
     }
+    instructions.count(source.id(), chunks);
     // Institucional: sin alumno en la atribución, no se le cobra nada.
     var attribution = new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null);
     List<EmbeddingResult> vectors = AiCallScope.with(attribution, () -> embeddings.embedBatch(

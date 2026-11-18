@@ -35,6 +35,12 @@ public final class AgentMentionMetrics {
   static final String PAGE_TYPE_TAG = "page_type";
   /** Valor de {@link #PAGE_TYPE_TAG} para fragmentos sin clasificación. */
   static final String UNKNOWN_PAGE_TYPE = "unknown";
+  /** Guardarraíles del cuaderno del alumno que actuaron (SDD 19, F8). */
+  static final String NOTEBOOK_GUARDRAILS = "llm.agent.notebook.guardrails";
+  /** Etiqueta con la capa del guardarraíl. */
+  static final String LAYER_TAG = "layer";
+  /** Etiqueta con el motivo del guardarraíl. */
+  static final String REASON_TAG = "reason";
   /** Etiqueta con el curso-cohorte de la mención. */
   static final String COURSE_TAG = "course_cohort_id";
   /** Valor de la etiqueta cuando la mención no trae curso o no es un UUID. */
@@ -135,6 +141,20 @@ public final class AgentMentionMetrics {
     }
   }
 
+  /** @param guardrail guardarraíl del cuaderno que actuó */
+  public void recordNotebookGuardrail(NotebookGuardrail guardrail) {
+    recordNotebookGuardrail(guardrail, 1);
+  }
+
+  /** @param guardrail guardarraíl del cuaderno que actuó
+   * @param count veces que actuó */
+  public void recordNotebookGuardrail(NotebookGuardrail guardrail, int count) {
+    if (meters != null && count > 0) {
+      meters.counter(NOTEBOOK_GUARDRAILS, LAYER_TAG, guardrail.layer, REASON_TAG, guardrail.reason)
+          .increment(count);
+    }
+  }
+
   /** @param pageType tipo declarado por el fragmento
    * @return un valor cerrado para la etiqueta, sin cardinalidad libre */
   static String pageType(String pageType) {
@@ -171,6 +191,37 @@ public final class AgentMentionMetrics {
     }
     labeledCourses.add(course);
     return true;
+  }
+
+  /** Guardarraíl del cuaderno del alumno, con la capa y el motivo de sus
+   * etiquetas (mismo formato que los del tutor). */
+  public enum NotebookGuardrail {
+    /** Entrada: la pregunta es sospechosa. */
+    INPUT_SUSPICIOUS("input", "suspicious"),
+    /** Intención: intenta cambiar las reglas del agente. */
+    INTENT_MANIPULATION("intent", "manipulation"),
+    /** Intención: insulta o agrede. */
+    INTENT_OFFENSIVE("intent", "offensive"),
+    /** Intención: ajeno a la materia y sin nada en las fuentes. */
+    INTENT_OFF_TOPIC("intent", "off_topic"),
+    /** Salida: la respuesta traía más código que el permitido y se ocultó. */
+    OUTPUT_CODE_HIDDEN("output", "code_hidden"),
+    /** Salida: la respuesta repetía las instrucciones del sistema. */
+    OUTPUT_PROMPT_LEAK("output", "prompt_leak"),
+    /** Fuente propia: un fragmento trae instrucciones para el modelo. */
+    SOURCE_INSTRUCTION_SUSPECT("source", "instruction_suspect"),
+    /** Perfil del profesor: el texto del alumno no se aceptó. */
+    PROFILE_REJECTED("profile", "rejected");
+
+    /** Valor de la etiqueta {@code layer}. */
+    private final String layer;
+    /** Valor de la etiqueta {@code reason}. */
+    private final String reason;
+
+    NotebookGuardrail(String layerParam, String reasonParam) {
+      this.layer = layerParam;
+      this.reason = reasonParam;
+    }
   }
 
   /** Resultado de una mención (valores cerrados para la etiqueta). */

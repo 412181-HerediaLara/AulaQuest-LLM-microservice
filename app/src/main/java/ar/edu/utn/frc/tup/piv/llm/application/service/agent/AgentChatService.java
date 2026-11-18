@@ -15,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSelection
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
@@ -24,10 +23,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -77,9 +78,9 @@ public class AgentChatService {
   /** Reloj de los mensajes. */
   private final Clock clock;
   /** Detecta intentos de manipulación antes de gastar cuota. */
-  private final InputGuard inputGuard = new InputGuard();
-  /** Búsqueda combinada y fuentes propias del cuaderno, si está desplegado. */
-  private final ObjectProvider<NotebookRuntime> notebookProvider;
+  private final AgentChatInputGuard inputGuard;
+  /** Reglas que aplican solo cuando responde como el cuaderno del alumno. */
+  private final NotebookTurn notebookTurn;
 
   /** @param quota cuota diaria por alumno
    * @param budget cobro de créditos del alumno, si el curso lo activa
@@ -102,7 +103,8 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-    this.notebookProvider = notebookParam;
+    this.notebookTurn = new NotebookTurn(notebookParam, chatsParam, limitsParam.metrics());
+    this.inputGuard = new AgentChatInputGuard(limitsParam.guardrail(), limitsParam.metrics());
   }
 
   AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
@@ -194,7 +196,8 @@ public class AgentChatService {
       return stored.get();
     }
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
-    guard(text, learner);
+    var tracking = notebook && requestKey != null ? notebookTurn.begin(courseCohortId, student, key) : null;
+    inputGuard.check(text, learner.toString(), notebook);
     limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
 
     Set<UUID> chosenOwnSources = Set.of();
@@ -215,45 +218,42 @@ public class AgentChatService {
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
-            personal ? List.of(ModelFunction.EMBEDDING) : List.of(ModelFunction.EMBEDDING, ModelFunction.AGENT)),
+            NotebookTurn.stages(personal, notebook)),
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text,
-            new Chosen(selection, finalOwnSources, notebook, ask.conversationId()))));
+            new Chosen(selection, finalOwnSources, notebook, ask.conversationId(), tracking))));
+    // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
+    // respuesta se descarta y la pregunta vuelve a la cuota.
+    if (!notebookTurn.complete(tracking)) {
+      if (reply.chargedDay() != null) {
+        limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString(), reply.chargedDay());
+      }
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
+    }
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
     return AgentChatHistory.save(chats, new AgentChatHistory.Owner(courseCohortId, learner), ask.conversationId(),
         new AgentChatPort.NewTurn(key, text, askedAt, answer, student.requestId(), student.traceparent()));
   }
 
-  private void guard(String text, UUID learner) {
-    if (inputGuard.isJailbreak(text)) {
-      LOG.warn("Intento de manipulación en el chat del agente: se corta antes del RAG.");
-      throw new CodedException(CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, "Intento de manipulación bloqueado");
-    }
-    if (limits.guardrail() != null) {
-      var result = limits.guardrail().validate(text, learner.toString());
-      if (!result.valid()) {
-        throw new CodedException(CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, result.userMessage());
-      }
-    }
-  }
-
   /** @param selection fuentes del curso elegidas
    * @param ownSources fuentes propias elegidas
    * @param notebook si responde como el cuaderno del alumno
-   * @param conversationId conversación; {@code null}, la de por defecto */
+   * @param conversationId conversación; {@code null}, la de por defecto
+   * @param tracking pregunta que el alumno puede cancelar, o {@code null} */
   private record Chosen(AgentChatSources.Selection selection, Set<UUID> ownSources, boolean notebook,
-      UUID conversationId) { }
+      UUID conversationId, NotebookTurn.Tracking tracking) { }
 
   private Reply answer(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen) {
     AgentChatSources.Selection selection = chosen.selection();
-    Set<UUID> ownSourcesSet = chosen.ownSources();
     boolean notebook = chosen.notebook();
     List<DocumentChunk> evidence = List.of();
     List<DocumentChunk> nearby = List.of();
-    NotebookRuntime runtime = notebookRuntime();
-    if (notebook && runtime != null) {
-      var retrieved = runtime.retrieve(courseCohortId, student, text, selection.documents(), ownSourcesSet);
-      evidence = retrieved.evidence();
-      nearby = retrieved.nearby();
+    var found = notebook ? notebookTurn.retrieve(courseCohortId, student, text,
+        new NotebookTurn.Sources(selection.documents(), chosen.ownSources(), selection.scope().documents()),
+        chosen.conversationId())
+        : Optional.<NotebookTurn.Found>empty();
+    if (found.isPresent()) {
+      evidence = found.get().evidence();
+      nearby = found.get().nearby();
     } else if (!selection.documents().isEmpty()) {
       var context = ragContext.contextFor(courseCohortId, text, selection.documents());
       if (context.support() instanceof SupportAssessment.Supported supported) {
@@ -262,10 +262,17 @@ public class AgentChatService {
         nearby = context.nearby();
       }
     }
+    notebookTurn.checkpoint(chosen.tracking());
+    var cut = notebook ? notebookTurn.cut(text, modelTimeout, !evidence.isEmpty() || !nearby.isEmpty())
+        : Optional.<String>empty();
+    if (cut.isPresent()) {
+      return new Reply(cut.get(), AgentReply.Kind.OFF_TOPIC, List.of());
+    }
     String learnerId = student.delegatedUserId().toString();
     var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
     try {
-      return generateReply(courseCohortId, student, text, chosen, new Retrieved(evidence, nearby, notebook));
+      return generateReply(courseCohortId, student, text, chosen,
+          new Retrieved(evidence, nearby, notebook, found)).charged(chargedDay);
     } catch (RuntimeException | Error failure) {
       limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
       throw failure;
@@ -274,8 +281,10 @@ public class AgentChatService {
 
   /** @param evidence fragmentos que respaldan la pregunta
    * @param nearby fragmentos cercanos cuando no hay respaldo
-   * @param notebook si responde como el cuaderno del alumno */
-  private record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby, boolean notebook) { }
+   * @param notebook si responde como el cuaderno del alumno
+   * @param found lo que trajo la búsqueda del cuaderno, si respondió como tal */
+  private record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby, boolean notebook,
+      Optional<NotebookTurn.Found> found) { }
 
   private Reply generateReply(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen,
       Retrieved retrieved) {
@@ -289,28 +298,38 @@ public class AgentChatService {
     StudentMaterialScope.Scope scope = selection.scope();
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
-    var background = new MentionContext.Background(null, null,
-        priorMessages(courseCohortId, student, chosen.conversationId(), scope.documents()));
+    var prompts = notebookTurn.prompts(notebook, courseCohortId, student, chosen.conversationId(),
+        retrieved.found().flatMap(NotebookTurn.Found::previousSummary));
+    var background = new MentionContext.Background(null, null, retrieved.found().map(NotebookTurn.Found::prior)
+        .orElseGet(() -> priorMessages(courseCohortId, student, chosen.conversationId(), scope.documents())));
     String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported,
         new AgentPromptBuilder.ChatMaterial(scope.units(), scope.unitOfDocument(), selection.chosen(), notebook),
-        new AgentPromptBuilder.ChatTurn(background, text));
-    AgentConversation.Model model = (system, user) -> generate(student, system, user);
-    AgentReply.Parsed parsed = AgentReply.parse(
-        model.generate(notebook ? AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT : AgentPromptBuilder.CHAT_SYSTEM_PROMPT,
-            userPrompt), supported, !material.isEmpty());
+        new AgentPromptBuilder.ChatTurn(background, text, prompts.extras()));
+    AgentConversation.Model model = (system, user) -> {
+      // Cada llamada al modelo vuelve a mirar si el alumno canceló.
+      notebookTurn.checkpoint(chosen.tracking());
+      return generate(student, system, user);
+    };
+    AgentReply.Parsed parsed = AgentReply.parse(model.generate(prompts.system(), userPrompt), supported,
+        !material.isEmpty());
     if (parsed.text().isBlank()) {
       return new Reply(EMPTY_REPLY, AgentReply.Kind.SMALL_TALK, List.of());
     }
-    String body = AgentConversation.fit(model, parsed.text(),
-        AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.CHAT_ANSWER_MAX_CHARS, notebook));
-    List<AgentChatPort.Citation> citations = parsed.kind() == AgentReply.Kind.MATERIAL
+    AgentReply.Kind kind = NotebookSummaries.kind(parsed.kind(), notebook);
+    String fitted = AgentConversation.fit(model, parsed.text(), notebookTurn.budget(kind, notebook));
+    var publishable = notebookTurn.review(fitted, prompts.system(), notebook);
+    if (publishable.isEmpty()) {
+      return new Reply(NotebookReplyGuard.LEAK_REPLY, AgentReply.Kind.OFF_TOPIC, List.of());
+    }
+    String body = publishable.get();
+    List<AgentChatPort.Citation> citations = kind.cites()
         ? AgentCitationBuilder.build(material, text, limits.metrics()).stream()
             .map(c -> new AgentChatPort.Citation(c.documentId(), c.documentName(), c.pageNumber(), c.excerpt(),
                 ownSourcesSet != null && ownSourcesSet.contains(c.documentId()) ? "own" : "course"))
             .toList()
         : List.of();
-    LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", parsed.kind(), courseCohortId);
-    return new Reply(AgentReply.publishable(parsed.kind(), body, notebook), parsed.kind(), citations);
+    LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", kind, courseCohortId);
+    return new Reply(AgentReply.publishable(kind, body, notebook), kind, citations);
   }
 
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId,
@@ -327,13 +346,8 @@ public class AgentChatService {
     return visible;
   }
 
-  private NotebookRuntime notebookRuntime() {
-    return notebookProvider == null ? null : notebookProvider.getIfAvailable();
-  }
-
   private Set<UUID> readyOwnSources(UUID courseCohortId, CallerIdentity student) {
-    NotebookRuntime runtime = notebookRuntime();
-    return runtime == null ? Set.of() : runtime.readySourceIds(courseCohortId, student);
+    return notebookTurn.readySources(courseCohortId, student);
   }
 
   private String generate(CallerIdentity student, String system, String user) {
@@ -360,8 +374,24 @@ public class AgentChatService {
 
   /** @param text lo que se muestra
    * @param source de dónde sale
-   * @param citations fuentes del material */
-  private record Reply(String text, AgentReply.Kind source, List<AgentChatPort.Citation> citations) {
+   * @param citations fuentes del material
+   * @param chargedDay día de la cuota que gastó, o {@code null} si no gastó */
+  private record Reply(String text, AgentReply.Kind source, List<AgentChatPort.Citation> citations,
+      LocalDate chargedDay) {
+    /** Una respuesta que no gastó cuota.
+     * @param textParam lo que se muestra
+     * @param sourceParam de dónde sale
+     * @param citationsParam fuentes del material */
+    Reply(String textParam, AgentReply.Kind sourceParam, List<AgentChatPort.Citation> citationsParam) {
+      this(textParam, sourceParam, citationsParam, null);
+    }
+
+    /** @param day día de la cuota que gastó
+     * @return la misma respuesta, con la cuota que gastó */
+    Reply charged(LocalDate day) {
+      return new Reply(text, source, citations, day);
+    }
+
     /** @return el valor guardado de {@code reply_kind} */
     String kind() {
       return switch (source) {
@@ -369,6 +399,7 @@ public class AgentChatService {
         case COURSE_TOPIC -> "course_topic";
         case SMALL_TALK -> "small_talk";
         case OFF_TOPIC -> "off_topic";
+        case SUMMARY -> "summary";
       };
     }
   }

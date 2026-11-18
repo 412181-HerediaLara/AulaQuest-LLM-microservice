@@ -45,9 +45,10 @@ class RagStatementMaterialSearchTest {
   private static final UUID COHORT = UUID.randomUUID();
   private static final UUID DOCUMENT = UUID.randomUUID();
   private static final String STATEMENT = "Explicá qué política sigue una pila.";
+  private static final String HEADER = "Apunte de Estructuras de Datos - Pág. ";
   private static final float[] VECTOR = {0.1f, 0.2f};
   private static final OpenAnswerMaterialProperties PROPERTIES =
-      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, null);
+      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, null, false, false);
 
   private final RagActiveDocumentQueryPort documents = mock(RagActiveDocumentQueryPort.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
@@ -141,7 +142,7 @@ class RagStatementMaterialSearchTest {
   @Test
   void withTheSwitchOffTheSearchRequiresEveryTerm() {
     var off = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
-        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false));
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false, false, false));
     when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
         .thenReturn(List.of(chunk("todas las palabras", 0.2)));
 
@@ -154,12 +155,89 @@ class RagStatementMaterialSearchTest {
   @Test
   void withTheSwitchOnTheLexicalFloorStillApplies() {
     var on = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
-        new OpenAnswerMaterialProperties(3, 0.3, 0.25, Duration.ofSeconds(3), true, true));
+        new OpenAnswerMaterialProperties(3, 0.3, 0.25, Duration.ofSeconds(3), true, true, false, false));
     when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
         .thenReturn(List.of(chunk("arriba del piso", 0.4), chunk("debajo del piso", 0.2)));
 
     assertThat(on.searchByStatement(COHORT, STATEMENT, false)).containsExactly("arriba del piso");
     verify(lexical, never()).searchTopK(any(), anyList(), anyString(), anyInt());
+  }
+
+  // Registro 2026-11-14: por defecto la léxica busca sin las palabras vacías del enunciado
+  // ("qué") y el material llega sin el encabezado que se repite en las páginas del documento.
+  @Test
+  void byDefaultTheSearchSkipsStopwordsAndTheMaterialComesWithoutRepeatedLines() {
+    var defaults = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, null, null,
+            null));
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), "Explicá política sigue pila", 3))
+        .thenReturn(List.of(chunk(HEADER + "3\nUna pila sigue la política LIFO.", 0.5)));
+    when(lexical.chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE))
+        .thenReturn(List.of(HEADER + "1\nA uno.", HEADER + "2\nB dos.", HEADER + "3\nC tres.",
+            HEADER + "4\nD cuatro."));
+
+    assertThat(defaults.searchByStatement(COHORT, STATEMENT, false))
+        .containsExactly("Una pila sigue la política LIFO.");
+  }
+
+  // También limpia lo que trae la vectorial, una sola lectura por documento.
+  @Test
+  void theVectorResultsComeWithoutRepeatedLinesReadingEachDocumentOnce() {
+    var cleaning = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, true, true,
+            true));
+    when(vectorStore.searchTopKExcludingSuspects(eq(COHORT), eq(List.of(DOCUMENT)), any(), eq(3)))
+        .thenReturn(List.of(chunk(HEADER + "1\nPrimero.", 0.9), chunk(HEADER + "2\nSegundo.", 0.8)));
+    when(lexical.chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE))
+        .thenReturn(List.of(HEADER + "1", HEADER + "2", HEADER + "3", HEADER + "4"));
+
+    assertThat(cleaning.searchByStatement(COHORT, STATEMENT, true))
+        .containsExactly("Primero.", "Segundo.");
+    verify(lexical).chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE);
+  }
+
+  // Revisión del PR #510: si la vectorial no deja material y la léxica trae el mismo documento,
+  // sus líneas repetidas se leen una sola vez en la corrección.
+  @Test
+  void theVectorAndLexicalSearchesShareTheRepeatedLinesOfADocument() {
+    var cleaning = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, true, true,
+            true));
+    when(vectorStore.searchTopKExcludingSuspects(eq(COHORT), eq(List.of(DOCUMENT)), any(), eq(3)))
+        .thenReturn(List.of(chunk(HEADER + "1", 0.9)));
+    when(lexical.searchAnyTermTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk(HEADER + "2\nUna pila es LIFO.", 0.5)));
+    when(lexical.chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE))
+        .thenReturn(List.of(HEADER + "1", HEADER + "2", HEADER + "3", HEADER + "4"));
+
+    assertThat(cleaning.searchByStatement(COHORT, STATEMENT, true))
+        .containsExactly("Una pila es LIFO.");
+    verify(lexical).chunkTexts(COHORT, DOCUMENT, RagStatementMaterialSearch.REPEATED_LINES_SAMPLE);
+  }
+
+  // Si no se pueden leer los fragmentos del documento, el material sale como está.
+  @Test
+  void aFailureReadingTheDocumentLeavesTheMaterialAsItIs() {
+    var cleaning = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, true, true,
+            true));
+    when(lexical.searchAnyTermTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk(HEADER + "1\nContenido.", 0.5)));
+    when(lexical.chunkTexts(any(), any(), anyInt())).thenThrow(new IllegalStateException("caída"));
+
+    assertThat(cleaning.searchByStatement(COHORT, STATEMENT, false))
+        .containsExactly(HEADER + "1\nContenido.");
+  }
+
+  // Con los dos interruptores apagados, el enunciado tal cual y sin leer el documento.
+  @Test
+  void withBothCleanupsOffTheStatementGoesAsItIsAndNoDocumentIsRead() {
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+        .thenReturn(List.of(chunk(HEADER + "1\nContenido.", 0.5)));
+
+    assertThat(search.searchByStatement(COHORT, STATEMENT, false))
+        .containsExactly(HEADER + "1\nContenido.");
+    verify(lexical, never()).chunkTexts(any(), any(), anyInt());
   }
 
   @Test
@@ -201,7 +279,7 @@ class RagStatementMaterialSearchTest {
     var anyTerm = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
         PROPERTIES);
     var allTerms = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
-        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false));
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false, false, false));
 
     List<String> messages = debugMessages(() -> {
       anyTerm.searchByStatement(COHORT, STATEMENT, false);

@@ -57,12 +57,12 @@ class NotebookSourceServiceTest {
 
   private static NotebookSource saved(NotebookSourcePort.NewSource source) {
     return new NotebookSource(UUID.randomUUID(), source.courseCohortId(), source.learnerId(), source.kind(),
-        source.name(), source.sourceUrl(), NotebookSourceState.QUEUED, null, OffsetDateTime.now());
+        source.name(), source.sourceUrl(), NotebookSourceState.QUEUED, null, OffsetDateTime.now(), false);
   }
 
   private static NotebookSource existing(NotebookSourceState state, String code) {
     return new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "a.pdf", null, state,
-        code, OffsetDateTime.now());
+        code, OffsetDateTime.now(), false);
   }
 
   @Test
