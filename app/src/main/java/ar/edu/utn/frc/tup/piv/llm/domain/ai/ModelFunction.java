@@ -11,6 +11,12 @@ public enum ModelFunction {
   TUTOR,
   /** Evaluación automática de intentos contra rúbrica. */
   EVALUATOR,
+  /** Evaluador B del equipo de evaluación: corre en paralelo a {@link
+   * #EVALUATOR} con la misma rúbrica, sin ver su resultado. Presupuesto propio. */
+  EVALUATOR_B,
+  /** Árbitro del equipo de evaluación: decide cuando A y B difieren de nivel.
+   * Presupuesto propio. */
+  EVALUATOR_ARBITER,
   /** Moderación de contenido en interacciones. */
   MODERATOR,
   /** Generación de material (p.ej. propuestas de golden set). */
