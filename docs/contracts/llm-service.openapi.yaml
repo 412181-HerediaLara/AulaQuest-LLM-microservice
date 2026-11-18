@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.105.0
+  version: 4.106.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.106.0 (evaluador sostenible, ola 1)
+
+    Solo cambios aditivos y compatibles. (1) `ActiveCalibration` y la corrida que rige al curso suman `skills_outdated` (boolean, solo aparece en `true`): las skills activas del curso ya no son las de la foto de la corrida; la evaluación sigue con la foto y no se expira la corrida, hay que lanzar una calibración nueva desde el borrador. (2) El golden set (de curso, institucional y de desafío) admite de 3 a 12 casos (antes 3 a 5) y la generación asistida acepta `count` de 1 a 12; con más de 5 casos se exige al menos uno por nivel. (3) El evento `CALIBRATION_SUSPENDED` suma el `reason_code` `MODEL_IDENTITY_CHANGED` (ver AsyncAPI 9.25.0).
 
     ## Cambios de la 4.105.0 (retiro del flujo viejo de armado)
 

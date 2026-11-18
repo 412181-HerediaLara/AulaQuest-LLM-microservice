@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.24.0
+  version: 9.25.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1945,6 +1945,12 @@ components:
 
 # Historial de versiones
 
+# - **v9.25.0 (2026-11-18):** `CALIBRATION_SUSPENDED.reason_code` suma el valor `MODEL_IDENTITY_CHANGED`
+#   (aditivo): la verificación diaria detectó que cambió la identidad del modelo, o de un miembro del equipo
+#   evaluador, que certificó la calibración. Para la calibración propia de un desafío, `activation_id` es la
+#   corrida y `challenge_id` trae el desafío. Los consumidores deben tolerar valores desconocidos del enum.
+#   Esta versión integra la ola 1 del evaluador sostenible; `SKILLS_CHANGED` sigue en el enum pero la calibración
+#   estándar ya no se expira por ese motivo (el cambio de skills se avisa con `skills_outdated` en el HTTP).
 # - **v9.24.0 (2026-11-13):** `llm.events` suma `INFERENCE_COMPLETED`, `INFERENCE_FAILED` e `INFERENCE_CANCELLED`,
 #   que avisan a quien pidió una inferencia (Desafíos Prácticos) que llegó a un estado terminal, para que deje de
 #   consultar su estado por HTTP. Mensaje `InferenceStatusChanged`, esquema `InferenceStatusEvent` y operación
