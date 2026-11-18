@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Resolves modes and the moderator dependency before dispatch. */
@@ -18,6 +20,15 @@ public class FunctionGateService implements FunctionGate {
   private final FunctionModelAssignmentPort assignments;
   /** Binder of the organization scope. */
   private final OrganizationScopeContext organizations;
+
+  /** Effective course policies, when available. */
+  private FunctionPolicyContext policies;
+
+  /** @param policyContext effective policy resolver */
+  @Autowired(required = false)
+  public void setPolicyContext(FunctionPolicyContext policyContext) {
+    this.policies = policyContext;
+  }
 
   /**
    * Creates the gate.
@@ -75,6 +86,13 @@ public class FunctionGateService implements FunctionGate {
   }
 
   private FunctionMode mode(Request request, ModelFunction function) {
+    if (request.courseCohortId() != null && policies != null) {
+      return switch (policies.policy(request.organizationId(), request.courseCohortId(), function).mode()) {
+        case ORGANIZATION -> FunctionMode.ORGANIZATION;
+        case TEACHER_KEY_ONLY -> FunctionMode.TEACHER_KEY_ONLY;
+        case OFF -> FunctionMode.OFF;
+      };
+    }
     return modes.find(request.organizationId(), function).map(FunctionModePort.Entry::mode)
         .orElse(FunctionMode.ORGANIZATION);
   }

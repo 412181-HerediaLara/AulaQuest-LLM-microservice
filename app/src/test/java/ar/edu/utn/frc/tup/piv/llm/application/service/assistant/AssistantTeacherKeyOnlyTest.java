@@ -24,6 +24,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -55,6 +57,7 @@ class AssistantTeacherKeyOnlyTest {
   private final OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
   private final FunctionModePort modes = mock(FunctionModePort.class);
   private final FunctionModelAssignmentPort assignments = mock(FunctionModelAssignmentPort.class);
+  private FunctionPolicyContext policies;
   private final StudentKeyRouting studentKeys = mock(StudentKeyRouting.class);
   private final AssistantTeacherKeys teacherKeys = mock(AssistantTeacherKeys.class);
   private final UUID org = UUID.randomUUID();
@@ -96,6 +99,9 @@ class AssistantTeacherKeyOnlyTest {
     settings.setSocraticDailySteps(60);
     settings.setMaxOutputTokens(1024);
     var gate = new FunctionGateService(modes, assignments, new OrganizationScopeContext());
+    if (policies != null) {
+      gate.setPolicyContext(policies);
+    }
     var service = new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
         new AssistantStepService.Gates(classifier, null, new AssistantInFlight(), studentKeys, gate), settings,
@@ -143,6 +149,35 @@ class AssistantTeacherKeyOnlyTest {
 
     verify(teacherKeys, never()).activated(any(), any(), any());
     verify(studentKeys).choose(any());
+  }
+
+  private void courseMode(FunctionMode mode) {
+    policies = mock(FunctionPolicyContext.class);
+    var policy = mock(FunctionAvailabilityPolicy.class);
+    var moderator = mock(FunctionAvailabilityPolicy.class);
+    when(policies.policy(org, course, ModelFunction.CODE_AGENT)).thenReturn(policy);
+    when(policies.policy(org, course, ModelFunction.MODERATOR)).thenReturn(moderator);
+    when(policy.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.valueOf(mode.name()));
+    when(moderator.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.ORGANIZATION);
+  }
+
+  @Test
+  void courseTeacherOnlyBypassesStudentKeyWhenOrganizationAllowsIt() {
+    codeAgentMode(FunctionMode.ORGANIZATION);
+    courseMode(FunctionMode.TEACHER_KEY_ONLY);
+    when(teacherKeys.activated(ModelFunction.CODE_AGENT, course, student)).thenReturn(true);
+    assertThat(service().step(command(Assistance.AGENT, "STUDENT_THEN_SYSTEM"), actor)).isNotNull();
+    verify(studentKeys, never()).choose(any());
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void courseOrganizationAllowsStudentWhenOrganizationRequiresTeacherKey() {
+    codeAgentMode(FunctionMode.TEACHER_KEY_ONLY);
+    courseMode(FunctionMode.ORGANIZATION);
+    assertThat(service().step(command(Assistance.AGENT, "STUDENT_THEN_SYSTEM"), actor)).isNotNull();
+    verify(studentKeys).choose(any());
+    verify(teacherKeys, never()).activated(any(), any(), any());
   }
 
   @Test

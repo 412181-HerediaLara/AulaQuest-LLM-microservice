@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -147,6 +149,43 @@ class FunctionGateServiceTest {
         () -> gate.require(request));
     assertEquals("code_agent", thrown.function());
   }
+  @Test
+  void courseModesOverrideOrganizationAndAlsoApplyToModerator() {
+    var context = mock(FunctionPolicyContext.class);
+    var course = UUID.randomUUID();
+    var service = new FunctionGateService(modes, assignments, new OrganizationScopeContext());
+    service.setPolicyContext(context);
+    when(assignments.findConfiguration(any(), any())).thenReturn(
+        Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
+    var policy = mock(FunctionAvailabilityPolicy.class);
+    var moderator = mock(FunctionAvailabilityPolicy.class);
+    when(context.policy(org, course, ModelFunction.CODE_AGENT)).thenReturn(policy);
+    when(context.policy(org, course, ModelFunction.MODERATOR)).thenReturn(moderator);
+    when(moderator.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.ORGANIZATION);
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.ORGANIZATION, org, null)));
+    when(policy.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.TEACHER_KEY_ONLY);
+    for (var source : FunctionGate.Source.values()) {
+      var request = new FunctionGate.Request(ModelFunction.CODE_AGENT, org, course, AiCallDomain.ASSISTANT, source);
+      assertEquals(source == FunctionGate.Source.TEACHER ? FunctionGate.Reason.ALLOWED
+          : FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, service.inspect(request).reason());
+    }
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    when(policy.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.ORGANIZATION);
+    var system = new FunctionGate.Request(ModelFunction.CODE_AGENT, org, course,
+        AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM);
+    assertEquals(FunctionGate.Reason.ALLOWED, service.inspect(system).reason());
+    when(moderator.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.OFF);
+    assertEquals(FunctionGate.Reason.MODERATOR_UNAVAILABLE, service.inspect(system).reason());
+    when(policy.mode()).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.OFF);
+    assertEquals(FunctionGate.Reason.FUNCTION_DISABLED, service.inspect(system).reason());
+    var noCourse = new FunctionGate.Request(ModelFunction.CODE_AGENT, org, null,
+        AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM);
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, service.inspect(noCourse).reason());
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(system).reason());
+  }
+
   private FunctionGate.Reason decision() {
     return gate.inspect(new FunctionGate.Request(ModelFunction.TUTOR, org, null,
         AiCallDomain.ASSISTANT, FunctionGate.Source.STUDENT)).reason();
