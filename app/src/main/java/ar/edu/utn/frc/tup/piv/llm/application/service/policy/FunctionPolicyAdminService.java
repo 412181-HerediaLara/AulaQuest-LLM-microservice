@@ -348,7 +348,9 @@ public class FunctionPolicyAdminService {
     FunctionMode stored = change.mode() != null && immediate ? change.mode() : current.mode();
     try {
       return new FunctionAvailabilityPolicy(current.organizationId(), current.function(), stored,
-          change.fallbackToOrganization(), change.fallbackCapUsd(), change.fallbackCapPeriod(), hold, null,
+          immediate ? change.fallbackToOrganization() : current.fallbackToOrganization(),
+          immediate ? change.fallbackCapUsd() : current.fallbackCapUsd(),
+          immediate ? change.fallbackCapPeriod() : current.fallbackCapPeriod(), hold, null,
           current.version(), actor, null);
     } catch (IllegalArgumentException invalid) {
       throw invalid(invalid.getMessage(), Map.of(), invalid);
