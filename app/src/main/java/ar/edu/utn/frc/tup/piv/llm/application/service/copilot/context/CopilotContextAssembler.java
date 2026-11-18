@@ -224,7 +224,8 @@ public class CopilotContextAssembler {
   }
 
   private List<RubricDimensionView> rubric(UUID courseCohortId, UUID challengeId) {
-    Optional<UUID> version = calibrations.rubricVersionOf(challengeId, courseCohortId);
+    Optional<UUID> version = calibrations.governingOf(challengeId, courseCohortId)
+        .map(CalibratedRubricPort.GoverningCalibration::rubricVersionId);
     if (version.isEmpty()) {
       return List.of();
     }

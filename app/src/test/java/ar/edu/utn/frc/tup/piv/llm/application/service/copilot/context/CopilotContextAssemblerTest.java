@@ -55,7 +55,7 @@ class CopilotContextAssemblerTest {
     catalog = mock(CopilotSkillCatalog.class);
     RagDocument activeDocument = document();
     when(documents.findActiveByCourse(COHORT)).thenReturn(List.of(activeDocument));
-    when(calibrations.rubricVersionOf(null, COHORT)).thenReturn(Optional.empty());
+    when(calibrations.governingOf(null, COHORT)).thenReturn(Optional.empty());
     when(catalog.governing(any(), any())).thenReturn(List.of());
     assembler = new CopilotContextAssembler(retrieval, documents, calibrations, rubrics, catalog,
         CopilotContextLimits.DEFAULT);
@@ -203,7 +203,8 @@ class CopilotContextAssemblerTest {
 
   @Test
   void activeRubricAppearsAsItsOwnBlock() {
-    when(calibrations.rubricVersionOf(null, COHORT)).thenReturn(Optional.of(VERSION));
+    when(calibrations.governingOf(null, COHORT)).thenReturn(Optional.of(
+        new CalibratedRubricPort.GoverningCalibration(VERSION, UUID.randomUUID(), false)));
     when(rubrics.effectiveDimensions(VERSION)).thenReturn(List.of(
         new DimensionCustomInput("claridad", "Claridad", "Explica el error exacto", null, BigDecimal.valueOf(40))));
 
