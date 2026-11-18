@@ -16,7 +16,7 @@ public final class CopilotDelimiter {
   /** Etiquetas del copiloto, incluida la del error de validación. */
   private static final Pattern COPILOT_TAGS = Pattern.compile(
       "<(\\s*/?\\s*(?:contexto_curso|rubrica_vigente|enunciado_desafio|etapa|borrador|historial"
-          + "|mensaje_docente|foco|error_validacion)\\b)",
+          + "|mensaje_docente|foco|error_validacion|catalogo_skills)\\b)",
       Pattern.CASE_INSENSITIVE);
 
   private CopilotDelimiter() {

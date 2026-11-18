@@ -174,10 +174,15 @@ public final class CopilotStageRules {
         : JsonNodeFactory.instance.objectNode();
     root.putArray(DIMENSIONS);
     root.putArray(GOLDEN_CASES);
+    // Un desafío vuelve a heredar las skills del curso (sin skills propias).
+    boolean challenge = "CHALLENGE".equals(root.path("kind").asText(null));
+    if (challenge) {
+      root.putArray(SKILLS);
+    }
     List<CopilotDraftMeta.Edit> kept = draftMeta.edits().stream()
         .filter(edit -> !belongsToResetStages(edit.path()))
         .toList();
-    var reset = new CopilotDraftMeta(List.of(), SkillsDecision.PENDING,
+    var reset = new CopilotDraftMeta(List.of(), challenge ? SkillsDecision.INHERIT : SkillsDecision.PENDING,
         false, draftMeta.ownRubric(), kept);
     return new ScopeReset(root, reset, CopilotStage.SCOPE);
   }
@@ -235,6 +240,7 @@ public final class CopilotStageRules {
   private static Item skillsItem(SkillsDecision decision,
       List<JsonNode> skills) {
     boolean ok = decision == SkillsDecision.SKIP
+        || decision == SkillsDecision.INHERIT
         || (decision == SkillsDecision.USE && !skills.isEmpty());
     return Item.of(Code.SKILLS_DECIDED, ok);
   }

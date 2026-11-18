@@ -19,7 +19,7 @@ class CopilotSystemPromptTest {
     String prompt = CopilotPromptBuilder.systemPrompt();
 
     for (String op : new String[] {"set_scope", "upsert_dimension", "remove_dimension", "set_teacher_prompt",
-        "select_skill", "attach_skill_markdown", "request_cases", "set_skills_decision", "set_levels"}) {
+        "select_skill", "attach_skill_markdown", "remove_skill", "request_cases", "set_skills_decision", "set_levels"}) {
       assertThat(prompt).as(op).contains("{\"op\":\"" + op + "\"");
     }
   }
@@ -55,5 +55,15 @@ class CopilotSystemPromptTest {
         "dimensions[<clave>].levels.high");
     assertThat(prompt).doesNotContain("reference_score");
     assertThat(prompt.toLowerCase(java.util.Locale.ROOT)).doesNotContain("las anclas").doesNotContain("anclas:");
+  }
+
+  @Test
+  void skillsStageTellsTheModelToUseOnlyCatalogKeysWithTheLimitsAndTheInheritanceRule() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("<catalogo_skills>").contains("usá solo las claves de esa lista");
+    assertThat(prompt).contains("4000 caracteres por skill").contains("12000");
+    assertThat(prompt).contains("las skills del curso se heredan").contains("REEMPLAZA");
+    assertThat(prompt).contains("{\"op\":\"set_skills_decision\",\"inherit\":true}");
   }
 }

@@ -92,7 +92,8 @@ final class CopilotTurnSaver {
     }
     var again = CopilotPatchApplier.apply(current.get().bundleDraft(),
         CopilotDraftJson.metaOf(current.get().draftMeta()), proposal.reply().ops(),
-        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, proposal.focus(), turn.turnNo() + 1));
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, proposal.focus(), turn.turnNo() + 1,
+            proposal.skillRules()));
     if (!again.valid()) {
       return CopilotTurnOutcome.failed(CopilotTurnTask.REVISION_CONFLICT);
     }

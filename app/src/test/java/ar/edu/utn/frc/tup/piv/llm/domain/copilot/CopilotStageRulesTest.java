@@ -289,9 +289,30 @@ class CopilotStageRulesTest {
     assertThat(reset.bundleDraft().path("golden_cases").size()).isZero();
     assertThat(reset.bundleDraft().path("teacher_prompt").asText()).isEqualTo("Enfocate en recursión");
     assertThat(reset.draftMeta().caseStatus()).isEmpty();
-    assertThat(reset.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.PENDING);
+    // Un desafío vuelve a heredar las skills del curso y no conserva las propias.
+    assertThat(reset.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.INHERIT);
+    assertThat(reset.bundleDraft().path("skills")).isEmpty();
     assertThat(reset.draftMeta().summaryApproved()).isFalse();
     assertThat(reset.draftMeta().edits()).extracting(Edit::path).containsExactly("teacher_prompt");
+  }
+
+  @Test
+  void aCourseScopeChangeKeepsTheSkillsDecisionPending() {
+    ObjectNode draft = draft(KEYS, WEIGHTS, 3);
+    draft.putArray("skills").addObject().put("key", "rubrica-clara");
+
+    CopilotStageRules.ScopeReset reset = CopilotStageRules.afterScopeChange(draft, completeMeta(3));
+
+    assertThat(reset.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.PENDING);
+    assertThat(reset.bundleDraft().path("skills")).hasSize(1);
+  }
+
+  @Test
+  void inheritingTheCourseSkillsCompletesTheSkillsStageWithoutAnyOwnSkill() {
+    CopilotDraftMeta inherit = withSkills(completeMeta(3), SkillsDecision.INHERIT);
+
+    assertThat(done(evaluate(draft(KEYS, WEIGHTS, 3), inherit, true), CopilotStage.SKILLS, Code.SKILLS_DECIDED))
+        .isTrue();
   }
 
   @Test

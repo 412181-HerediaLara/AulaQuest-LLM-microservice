@@ -10,9 +10,11 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.VersionedSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort.SkillMetadata;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotHandoffService;
@@ -29,6 +31,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStat
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillArtifact;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -62,6 +67,7 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
   @Autowired private CopilotHandoffService handoffs;
   @Autowired private CopilotSessionService sessions;
   @Autowired private CopilotSessionStore store;
+  @Autowired private VersionedSkillRepository skillRepository;
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   @MockitoSpyBean CalibrationBundleDraftService drafts;
 
@@ -147,6 +153,53 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void laEntregaDejaEnElBorradorLasSkillsElegidasYConSkipNinguna() {
+    UUID course = UUID.randomUUID();
+    String key = "it-hand-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    UUID catalogVersion = seedCatalogSkill(key);
+    try {
+      ObjectNode bundle = summaryDraft("COURSE", null);
+      ((ArrayNode) bundle.get("skills")).addObject().put("key", key);
+      ((ArrayNode) bundle.get("skills")).addObject().put("name", "Guía en línea")
+          .put("markdown", "# Guía\n\nPedí ayuda con el error exacto.");
+      CopilotSession used = seed(course, null, bundle, true, SkillsDecision.USE);
+
+      UUID draftId = handoffs.handoff(course, used.id(), used.revision(), ACTOR);
+
+      List<Map<String, Object>> skills = jdbc.queryForList("select skill_version_id, execution_order"
+          + " from llm.calibration_draft_skills where draft_id = ? order by execution_order", draftId);
+      assertThat(skills).hasSize(2);
+      assertThat(skills.get(0).get("skill_version_id")).isEqualTo(catalogVersion);
+      assertThat(skills.get(1).get("skill_version_id")).isNotEqualTo(catalogVersion);
+
+      // Con SKIP el borrador queda sin skills aunque el bundle de la sesión las conserve.
+      UUID other = UUID.randomUUID();
+      ObjectNode withSkills = summaryDraft("COURSE", null);
+      ((ArrayNode) withSkills.get("skills")).addObject().put("key", key);
+      CopilotSession skipped = seed(other, null, withSkills, true, SkillsDecision.SKIP);
+
+      UUID skippedDraft = handoffs.handoff(other, skipped.id(), skipped.revision(), ACTOR);
+
+      assertThat(count("select count(*) from llm.calibration_draft_skills where draft_id = ?", skippedDraft))
+          .isZero();
+    } finally {
+      jdbc.update("delete from llm.calibration_draft_skills where skill_version_id in (select skill_version_id"
+          + " from llm.evaluator_skill_versions v join llm.evaluator_skill_artifacts a on a.artifact_id ="
+          + " v.artifact_id where a.skill_key = ?)", key);
+    }
+  }
+
+  private UUID seedCatalogSkill(String key) {
+    SkillArtifact artifact = skillRepository.saveArtifact(
+        new SkillArtifact(UUID.randomUUID(), key, "MARKDOWN", Instant.now()));
+    SkillVersion version = skillRepository.saveVersion(new SkillVersion(UUID.randomUUID(), artifact.artifactId(), 1,
+        "# Pauta\nPedí ayuda con el error exacto.", "c".repeat(64), SkillState.AVAILABLE, TEACHER, Instant.now(),
+        Instant.now(), null));
+    skillRepository.updateMetadata(key, new SkillMetadata("Pauta", "Descripción", "PUBLIC"));
+    return version.skillVersionId();
+  }
+
+  @Test
   void laEntregaConEtapaIncompletaOConRevisionViejaNoCreaNada() {
     UUID course = UUID.randomUUID();
     CopilotSession notApproved = seed(course, null, summaryDraft("COURSE", null), false);
@@ -195,7 +248,7 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
         json.createObjectNode().put("key", "skill-que-no-existe-en-el-catalogo"))) {
       ObjectNode bundle = summaryDraft("COURSE", null);
       ((ArrayNode) bundle.get("skills")).add(skill);
-      CopilotSession session = seed(course, null, bundle, true);
+      CopilotSession session = seed(course, null, bundle, true, SkillsDecision.USE);
 
       String body = mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/calibration-copilot/sessions/"
               + session.id() + "/handoff"), course).content("{\"revision\":" + session.revision() + "}"))
@@ -245,6 +298,11 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
 
   // Sesión en SUMMARY guardada por el store, con el borrador y el estado de casos dados.
   private CopilotSession seed(UUID course, UUID challenge, ObjectNode bundle, boolean summaryApproved) {
+    return seed(course, challenge, bundle, summaryApproved, SkillsDecision.SKIP);
+  }
+
+  private CopilotSession seed(UUID course, UUID challenge, ObjectNode bundle, boolean summaryApproved,
+      SkillsDecision decision) {
     ownCourse(course);
     CURSOS_DEL_DOCENTE.add(course);
     Instant now = Instant.now();
@@ -252,7 +310,7 @@ class CopilotHandoffIT extends AbstractIntegrationIT {
         new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.DONE, Map.of("claridad", 70, "autonomia", 55)),
         new CaseStatus(1, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, Map.of("claridad", 5, "autonomia", 5)),
         new CaseStatus(2, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, null)),
-        SkillsDecision.SKIP, summaryApproved, false, List.of());
+        decision, summaryApproved, false, List.of());
     CopilotSession fresh = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, course, challenge, TEACHER,
         CopilotStage.SUMMARY, bundle, CopilotDraftJson.toJson(meta, null, List.of()), 12, 3, now, now,
         CopilotPolicy.expiresAfter(now));

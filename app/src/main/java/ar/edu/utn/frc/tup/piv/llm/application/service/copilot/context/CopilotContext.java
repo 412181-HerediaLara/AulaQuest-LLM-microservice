@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 // Contexto del curso que recibe el copiloto en un turno: datos, no texto de
@@ -11,7 +12,8 @@ import java.util.UUID;
 // courseCohortId (clave de partición); materials (fragmentos del RAG,
 // truncados); materialsAvailable (hay material y el RAG respondió);
 // materialsTruncated (se recortó algo); rubric (dimensiones vigentes); skills
-// (solo lectura); statement (enunciado sin solución; null si no es desafío).
+// (solo lectura); statement (enunciado sin solución; null si no es desafío);
+// catalog y catalogTruncated (skills elegibles, sin Markdown; si se recortó).
 public record CopilotContext(
     UUID courseCohortId,
     List<MaterialFragment> materials,
@@ -19,7 +21,9 @@ public record CopilotContext(
     boolean materialsTruncated,
     List<RubricDimensionView> rubric,
     List<SkillView> skills,
-    String statement) {
+    String statement,
+    List<CatalogSkill> catalog,
+    boolean catalogTruncated) {
   /** Tamaño inicial del texto de un bloque. */
   private static final int BODY_SIZE_HINT = 512;
 
@@ -28,6 +32,7 @@ public record CopilotContext(
     materials = List.copyOf(materials);
     rubric = List.copyOf(rubric);
     skills = List.copyOf(skills);
+    catalog = List.copyOf(catalog);
   }
 
   /** @return si hay una calibración activa con dimensiones */
@@ -60,18 +65,36 @@ public record CopilotContext(
   public record SkillView(String key, String name, String markdown) { }
 
   /**
+   * Una skill del catálogo que el docente puede elegir. Sin Markdown.
+   * @param key clave de la skill
+   * @param name nombre visible
+   * @param description descripción corta
+   * @param tags etiquetas
+   */
+  public record CatalogSkill(String key, String name, String description, List<String> tags) {
+
+    /** Copia defensiva de las etiquetas. */
+    public CatalogSkill {
+      tags = List.copyOf(Objects.requireNonNullElse(tags, List.of()));
+    }
+  }
+
+  /**
    * Bloques del prompt, cada uno ya delimitado con las etiquetas de
    * copiloto-prompt-v1.md §2. El bloque de contexto del curso va siempre,
    * aunque diga que no hay materiales. Los de rúbrica y enunciado solo si
    * existen.
-   * @return los bloques en orden: contexto del curso, rúbrica vigente y
-   * enunciado del desafío
+   * @return los bloques en orden: contexto del curso, rúbrica vigente,
+   * catálogo de skills y enunciado del desafío
    */
   public List<String> toPromptBlocks() {
     var blocks = new ArrayList<String>();
     blocks.add(CopilotDelimiter.block("contexto_curso", courseBody()));
     if (rubricAvailable()) {
       blocks.add(CopilotDelimiter.block("rubrica_vigente", rubricBody()));
+    }
+    if (!catalog.isEmpty()) {
+      blocks.add(CopilotDelimiter.block("catalogo_skills", catalogBody()));
     }
     if (statement != null && !statement.isBlank()) {
       blocks.add(CopilotDelimiter.block("enunciado_desafio", statement));
@@ -104,6 +127,20 @@ public record CopilotContext(
         body.append("- ").append(skill.name()).append(" (").append(skill.key()).append("):\n")
             .append(skill.markdown()).append('\n');
       }
+    }
+    return body.toString();
+  }
+
+  private String catalogBody() {
+    var body = new StringBuilder(BODY_SIZE_HINT);
+    body.append("Skills del catálogo que el docente puede elegir (clave | nombre | descripción | etiquetas):\n");
+    for (CatalogSkill skill : catalog) {
+      body.append("- ").append(skill.key()).append(" | ").append(skill.name()).append(" | ")
+          .append(skill.description() == null ? "" : skill.description()).append(" | ")
+          .append(String.join(", ", skill.tags())).append('\n');
+    }
+    if (catalogTruncated) {
+      body.append("(El catálogo tiene más skills; solo se listan las primeras.)\n");
     }
     return body.toString();
   }

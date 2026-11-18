@@ -12,12 +12,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJ
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotBundleSkills;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail.CaseItem;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
@@ -189,11 +191,23 @@ public class CopilotHandoffService {
     }
   }
 
-  // Bundle v2 del borrador. Cada caso lleva la procedencia de todas sus notas:
+  // INHERIT solo existe en desafío, que responde 409 antes de llegar acá: si
+  // llega, es un error de programación y no se entrega nada.
+  private static SkillsDecision skillsDecisionOf(CopilotSession session) {
+    SkillsDecision decision = CopilotDraftJson.metaOf(session.draftMeta()).skillsDecision();
+    if (decision == SkillsDecision.INHERIT) {
+      throw new IllegalStateException("La sesión " + session.id()
+          + " de curso tiene la decisión de skills INHERIT, que solo existe en desafío");
+    }
+    return decision;
+  }
+
+  // Bundle v2 del borrador, con las skills según la decisión (USE: la lista
+  // elegida; SKIP: ninguna). Cada caso lleva la procedencia de todas sus notas:
   // TARGET si es generado y nadie lo tocó, TEACHER si el docente la cambió (el
   // parche set_case_note la deja escrita); la que falte se toma como TEACHER.
   private static JsonNode bundleOf(CopilotSession session) {
-    ObjectNode bundle = session.bundleDraft().deepCopy();
+    ObjectNode bundle = CopilotBundleSkills.forBundle(session.bundleDraft(), skillsDecisionOf(session));
     for (JsonNode golden : bundle.path("golden_cases")) {
       if (golden instanceof ObjectNode item) {
         ObjectNode sources = item.get(SCORE_SOURCE) instanceof ObjectNode existing

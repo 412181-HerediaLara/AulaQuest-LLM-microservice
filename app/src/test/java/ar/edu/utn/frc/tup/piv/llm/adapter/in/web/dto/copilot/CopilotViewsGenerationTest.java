@@ -44,4 +44,18 @@ class CopilotViewsGenerationTest {
         .isEqualTo(new CopilotViews.GenerationView(3, true));
     assertThat(view.caseStatus().get(1).generation()).isNull();
   }
+
+  @Test
+  void theViewExposesTheInheritDecisionOfAChallengeSession() {
+    ObjectNode bundle = new ObjectMapper().createObjectNode();
+    bundle.putArray("golden_cases");
+    var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT, false, false, List.of());
+    var session = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), CopilotStage.SKILLS, bundle, CopilotDraftJson.toJson(meta, null, List.of()), 1, 1, NOW,
+        NOW, NOW.plusSeconds(60));
+
+    var view = CopilotViews.session(new SessionSnapshot(session, List.of(), null));
+
+    assertThat(view.skillsDecision()).isEqualTo("INHERIT");
+  }
 }

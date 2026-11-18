@@ -191,6 +191,11 @@ public final class CopilotDraftJson {
         node.put("name", o.name());
         node.put("markdown", o.markdown());
       }
+      case CopilotPatchOp.RemoveSkill o -> {
+        node.put("op", "remove_skill");
+        putIfPresent(node, KEY, o.key());
+        putIfPresent(node, "name", o.name());
+      }
       case CopilotPatchOp.RequestCases o -> {
         node.put("op", "request_cases");
         ArrayNode cases = node.putArray("cases");
@@ -219,7 +224,11 @@ public final class CopilotDraftJson {
       case CopilotPatchOp.ApproveSummary o -> node.put("op", "approve_summary");
       case CopilotPatchOp.SetSkillsDecision o -> {
         node.put("op", "set_skills_decision");
-        node.put("use_skills", o.useSkills());
+        if (o.decision() == SkillsDecision.INHERIT) {
+          node.put("inherit", true);
+        } else {
+          node.put("use_skills", o.useSkills());
+        }
       }
     }
     return node;

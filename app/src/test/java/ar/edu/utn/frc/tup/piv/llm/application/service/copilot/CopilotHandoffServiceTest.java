@@ -116,6 +116,52 @@ class CopilotHandoffServiceTest {
   }
 
   @Test
+  void conSkillsElegidasElBundleDeB3LlevaLaListaYConSkipVaSinSkills() {
+    ObjectNode draft = CopilotPatchFixtures.completeDraft();
+    var skills = draft.putArray("skills");
+    skills.addObject().put("key", "pauta-de-catalogo");
+    skills.addObject().put("name", "Guía en línea").put("markdown", "# Guía");
+    var meta = new CopilotDraftMeta(doneCases(), SkillsDecision.USE, true, false, List.of());
+    stub(session(CopilotStage.SUMMARY, REVISION, draft, CopilotDraftJson.toJson(meta, null, List.of())));
+    when(drafts.create(any(), any(), any(JsonNode.class), any()))
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+    when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
+    when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(
+        ready(REVISION), null));
+
+    service.handoff(COURSE, SESSION, REVISION, ACTOR);
+
+    var used = ArgumentCaptor.forClass(JsonNode.class);
+    verify(drafts).create(any(), any(), used.capture(), any());
+    assertThat(used.getValue().path("skills")).hasSize(2);
+    assertThat(used.getValue().path("skills").get(0).path("key").asText()).isEqualTo("pauta-de-catalogo");
+    assertThat(used.getValue().path("skills").get(1).path("name").asText()).isEqualTo("Guía en línea");
+
+    // Con SKIP, aunque el borrador conserve skills, B3 recibe la lista vacía.
+    var skip = new CopilotDraftMeta(doneCases(), SkillsDecision.SKIP, true, false, List.of());
+    stub(session(CopilotStage.SUMMARY, REVISION, draft, CopilotDraftJson.toJson(skip, null, List.of())));
+    service.handoff(COURSE, SESSION, REVISION, ACTOR);
+    var skipped = ArgumentCaptor.forClass(JsonNode.class);
+    verify(drafts, times(2)).create(any(), any(), skipped.capture(), any());
+    assertThat(skipped.getAllValues().get(1).path("skills").isArray()).isTrue();
+    assertThat(skipped.getAllValues().get(1).path("skills")).isEmpty();
+    // El borrador de la sesión no se modifica.
+    assertThat(draft.path("skills")).hasSize(2);
+  }
+
+  @Test
+  void laDecisionInheritEnUnaSesionDeCursoEsUnErrorDeProgramacionYNoEntregaNada() {
+    var inherit = new CopilotDraftMeta(doneCases(), SkillsDecision.INHERIT, true, false, List.of());
+    stub(session(CopilotStage.SUMMARY, REVISION, CopilotPatchFixtures.completeDraft(),
+        CopilotDraftJson.toJson(inherit, null, List.of())));
+
+    assertThatThrownBy(() -> service.handoff(COURSE, SESSION, REVISION, ACTOR))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("INHERIT");
+    verify(drafts, never()).create(any(), any(), any(), any());
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
   void sinEnsayoVigenteNoSeLeeNiSeEscribeElGoldenSet() {
     CopilotSession session = withMeta(ready(REVISION), meta(true, List.of(
         new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, null),

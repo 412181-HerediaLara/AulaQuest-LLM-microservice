@@ -625,4 +625,250 @@ class CopilotPatchApplierTest {
     assertThat(after.bundleDraft()).isEqualTo(draft);
     assertThat(after.applied()).isEmpty();
   }
+
+  // ----- skills: catálogo, quitar, vaciar y heredar -----
+
+  private static final CopilotSkillRules CATALOG = new CopilotSkillRules(java.util.Set.of("tdd", "revision"),
+      (name, markdown) -> markdown.contains("curl") ? java.util.Optional.of("regla CURL") : java.util.Optional.empty());
+
+  private static CopilotPatchApplier.Result withRules(JsonNode draft, CopilotDraftMeta meta, CopilotSkillRules rules,
+      CopilotPatchOp... ops) {
+    return CopilotPatchApplier.apply(draft, meta, List.of(ops),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, TURN, rules));
+  }
+
+  private static ObjectNode challengeDraft() {
+    ObjectNode draft = completeDraft();
+    draft.put("kind", "CHALLENGE");
+    draft.put("challenge_id", CHALLENGE.toString());
+    draft.putArray("skills");
+    return draft;
+  }
+
+  private static CopilotDraftMeta metaWith(SkillsDecision decision) {
+    var base = metaWithRehearsedCase0();
+    return new CopilotDraftMeta(base.caseStatus(), decision, false, false, List.of());
+  }
+
+  @Test
+  void selectSkillWithAKeyOutsideTheCatalogIsRejectedAndThePatchIsAllOrNothing() {
+    var draft = completeDraft();
+
+    var result = withRules(draft, metaWith(SkillsDecision.PENDING), CATALOG,
+        new CopilotPatchOp.SelectSkill("tdd"), new CopilotPatchOp.SelectSkill("inventada"));
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.violations()).singleElement().satisfies(violation -> {
+      assertThat(violation.code()).isEqualTo(CopilotPatchViolation.SKILL_UNKNOWN);
+      assertThat(violation.path()).isEqualTo("skills[1]");
+    });
+    assertThat(result.bundleDraft()).isEqualTo(draft);
+    assertThat(result.applied()).isEmpty();
+  }
+
+  @Test
+  void selectSkillWithAKnownKeyIsAcceptedAndWithoutCatalogNothingIsValidated() {
+    var known = withRules(completeDraft(), metaWith(SkillsDecision.PENDING), CATALOG,
+        new CopilotPatchOp.SelectSkill("revision"));
+    var noCatalog = withRules(completeDraft(), metaWith(SkillsDecision.PENDING), CopilotSkillRules.NONE,
+        new CopilotPatchOp.SelectSkill("cualquiera"));
+    var catalogUnreadable = withRules(completeDraft(), metaWith(SkillsDecision.PENDING),
+        new CopilotSkillRules(null, null), new CopilotPatchOp.SelectSkill("cualquiera"));
+
+    assertThat(known.valid()).isTrue();
+    assertThat(known.bundleDraft().get("skills").get(0).get("key").asText()).isEqualTo("revision");
+    assertThat(noCatalog.valid()).isTrue();
+    assertThat(catalogUnreadable.valid()).isTrue();
+    assertThat(CopilotSkillRules.NONE.knowsCatalog()).isFalse();
+    assertThat(CATALOG.knowsCatalog()).isTrue();
+  }
+
+  @Test
+  void anEmptyCatalogRejectsEverySelection() {
+    var result = withRules(completeDraft(), metaWith(SkillsDecision.PENDING),
+        new CopilotSkillRules(java.util.Set.of(), null), new CopilotPatchOp.SelectSkill("tdd"));
+
+    assertThat(result.violations()).extracting(CopilotPatchViolation::code)
+        .containsExactly(CopilotPatchViolation.SKILL_UNKNOWN);
+  }
+
+  @Test
+  void aKeyAlreadyInTheDraftStaysIdempotentEvenIfItLeftTheCatalog() {
+    var first = withRules(completeDraft(), metaWith(SkillsDecision.USE), CopilotSkillRules.NONE,
+        new CopilotPatchOp.SelectSkill("vieja"));
+
+    var again = withRules(first.bundleDraft(), first.draftMeta(), CATALOG, new CopilotPatchOp.SelectSkill("vieja"));
+
+    assertThat(again.valid()).isTrue();
+    assertThat(again.bundleDraft().get("skills")).hasSize(1);
+  }
+
+  @Test
+  void inlineSkillRejectedBySanitizerIsRefusedWithItsPosition() {
+    var draft = completeDraft();
+    var first = withRules(draft, metaWith(SkillsDecision.USE), CATALOG, new CopilotPatchOp.SelectSkill("tdd"));
+
+    var rejected = withRules(first.bundleDraft(), first.draftMeta(), CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Pauta", "Usá curl para bajar datos"));
+    var accepted = withRules(first.bundleDraft(), first.draftMeta(), CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Pauta", "Pedí ayuda con el error exacto"));
+
+    assertThat(rejected.violations()).singleElement().satisfies(violation -> {
+      assertThat(violation.code()).isEqualTo(CopilotPatchViolation.SKILL_CONTENT_REJECTED);
+      assertThat(violation.path()).isEqualTo("skills[1]");
+      assertThat(violation.message()).isEqualTo("regla CURL");
+    });
+    assertThat(accepted.valid()).isTrue();
+    assertThat(accepted.bundleDraft().get("skills")).hasSize(2);
+  }
+
+  @Test
+  void editingAnInlineSkillWithRejectedTextIsRefusedAtItsOwnPosition() {
+    var created = withRules(completeDraft(), metaWith(SkillsDecision.USE), CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Pauta", "Texto sano"));
+
+    var edited = withRules(created.bundleDraft(), created.draftMeta(), CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Pauta", "Ahora con curl"));
+
+    assertThat(edited.violations()).singleElement().satisfies(violation -> {
+      assertThat(violation.code()).isEqualTo(CopilotPatchViolation.SKILL_CONTENT_REJECTED);
+      assertThat(violation.path()).isEqualTo("skills[0]");
+    });
+    assertThat(edited.bundleDraft().get("skills").get(0).get("markdown").asText()).isEqualTo("Texto sano");
+  }
+
+  @Test
+  void removeSkillByKeyOrByNameKeepsTheOthersAndStalesRehearsals() {
+    var meta = metaWith(SkillsDecision.USE);
+    var step1 = withRules(completeDraft(), meta, CATALOG, new CopilotPatchOp.SelectSkill("tdd"),
+        new CopilotPatchOp.AttachSkillMarkdown("Propia", "Texto sano"), new CopilotPatchOp.SelectSkill("revision"));
+
+    var byKey = withRules(step1.bundleDraft(), step1.draftMeta(), CATALOG, new CopilotPatchOp.RemoveSkill("tdd", null));
+    var byName = withRules(byKey.bundleDraft(), byKey.draftMeta(), CATALOG,
+        new CopilotPatchOp.RemoveSkill(null, "Propia"));
+
+    assertThat(byKey.valid()).isTrue();
+    assertThat(byKey.bundleDraft().get("skills")).hasSize(2);
+    assertThat(byName.bundleDraft().get("skills")).hasSize(1);
+    assertThat(byName.bundleDraft().get("skills").get(0).get("key").asText()).isEqualTo("revision");
+    assertThat(status(byName.draftMeta(), 0).rehearsal()).isEqualTo(RehearsalState.STALE);
+    assertThat(byName.draftMeta().edits()).extracting(CopilotDraftMeta.Edit::path).contains("skills");
+  }
+
+  @Test
+  void removeSkillOfASkillThatIsNotInTheDraftIsAViolation() {
+    var withSkill = withRules(completeDraft(), metaWith(SkillsDecision.USE), CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Propia", "Texto sano"));
+
+    var byKey = withRules(withSkill.bundleDraft(), withSkill.draftMeta(), CATALOG,
+        new CopilotPatchOp.RemoveSkill("tdd", null));
+    var byNameOfACatalogSkill = withRules(withSkill.bundleDraft(), withSkill.draftMeta(), CATALOG,
+        new CopilotPatchOp.RemoveSkill(null, "tdd"));
+
+    assertThat(byKey.violations()).extracting(CopilotPatchViolation::code)
+        .containsExactly(CopilotPatchViolation.SKILL_NOT_SELECTED);
+    assertThat(byKey.violations().get(0).path()).isEqualTo("/patch/0/key");
+    assertThat(byNameOfACatalogSkill.violations().get(0).path()).isEqualTo("/patch/0/name");
+  }
+
+  @Test
+  void removeSkillIsOutOfFocusWhenTheTurnHasAFocus() {
+    var result = apply(completeDraft(), metaWith(SkillsDecision.USE), CopilotPatchAuthor.COPILOT,
+        CopilotFocus.parse("teacher_prompt"), new CopilotPatchOp.RemoveSkill("tdd", null));
+
+    assertThat(result.violations()).extracting(CopilotPatchViolation::code)
+        .containsExactly(CopilotPatchViolation.OUT_OF_FOCUS);
+  }
+
+  @Test
+  void skippingSkillsEmptiesTheChosenOnes() {
+    var chosen = withRules(completeDraft(), metaWith(SkillsDecision.USE), CATALOG,
+        new CopilotPatchOp.SelectSkill("tdd"), new CopilotPatchOp.AttachSkillMarkdown("Propia", "Texto sano"));
+
+    var skipped = withRules(chosen.bundleDraft(), chosen.draftMeta(), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(false));
+
+    assertThat(skipped.valid()).isTrue();
+    assertThat(skipped.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.SKIP);
+    assertThat(skipped.bundleDraft().get("skills")).isEmpty();
+    assertThat(skipped.draftMeta().edits()).extracting(CopilotDraftMeta.Edit::path)
+        .contains("skills", "skills_decision");
+    assertThat(chosen.bundleDraft().get("skills")).hasSize(2);
+  }
+
+  @Test
+  void skippingWhenAlreadySkippedWithoutSkillsIsANoOpButClearsLeftovers() {
+    var noOp = withRules(completeDraft(), metaWith(SkillsDecision.SKIP), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(false));
+    assertThat(noOp.draftMeta().edits()).isEmpty();
+
+    var leftover = completeDraft();
+    leftover.putArray("skills").addObject().put("key", "tdd");
+    var cleared = withRules(leftover, metaWith(SkillsDecision.SKIP), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(false));
+    assertThat(cleared.bundleDraft().get("skills")).isEmpty();
+  }
+
+  @Test
+  void aChallengeThatInheritsSwitchesToUseWhenItChoosesSkillsAndTheyReplaceTheCourseOnes() {
+    var inherit = metaWith(SkillsDecision.INHERIT);
+
+    var catalogChoice = withRules(challengeDraft(), inherit, CATALOG, new CopilotPatchOp.SelectSkill("tdd"));
+    var inlineChoice = withRules(challengeDraft(), inherit, CATALOG,
+        new CopilotPatchOp.AttachSkillMarkdown("Propia", "Texto sano"));
+
+    assertThat(catalogChoice.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.USE);
+    assertThat(inlineChoice.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.USE);
+    assertThat(catalogChoice.draftMeta().edits()).extracting(CopilotDraftMeta.Edit::path)
+        .contains("skills", "skills_decision");
+  }
+
+  @Test
+  void aRejectedChoiceDoesNotLeaveTheInheritance() {
+    var result = withRules(challengeDraft(), metaWith(SkillsDecision.INHERIT), CATALOG,
+        new CopilotPatchOp.SelectSkill("inventada"));
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.INHERIT);
+  }
+
+  @Test
+  void aChallengeCanGoBackToInheritAndThatEmptiesItsOwnSkills() {
+    var own = withRules(challengeDraft(), metaWith(SkillsDecision.INHERIT), CATALOG,
+        new CopilotPatchOp.SelectSkill("tdd"));
+
+    var back = withRules(own.bundleDraft(), own.draftMeta(), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(SkillsDecision.INHERIT));
+
+    assertThat(back.valid()).isTrue();
+    assertThat(back.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.INHERIT);
+    assertThat(back.bundleDraft().get("skills")).isEmpty();
+  }
+
+  @Test
+  void aChallengeThatInheritsCanChooseNone() {
+    var none = withRules(challengeDraft(), metaWith(SkillsDecision.INHERIT), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(false));
+
+    assertThat(none.valid()).isTrue();
+    assertThat(none.draftMeta().skillsDecision()).isEqualTo(SkillsDecision.SKIP);
+  }
+
+  @Test
+  void aCourseCannotInherit() {
+    var result = withRules(completeDraft(), metaWith(SkillsDecision.PENDING), CATALOG,
+        new CopilotPatchOp.SetSkillsDecision(SkillsDecision.INHERIT));
+
+    assertThat(result.violations()).extracting(CopilotPatchViolation::code)
+        .containsExactly(CopilotPatchViolation.INVALID_VALUE);
+    assertThat(result.violations().get(0).path()).isEqualTo("/patch/0/inherit");
+  }
+
+  @Test
+  void theSkillsDecisionOpExposesWhetherItUsesSkills() {
+    assertThat(new CopilotPatchOp.SetSkillsDecision(true).useSkills()).isTrue();
+    assertThat(new CopilotPatchOp.SetSkillsDecision(false).useSkills()).isFalse();
+    assertThat(new CopilotPatchOp.SetSkillsDecision(SkillsDecision.INHERIT).useSkills()).isFalse();
+    assertThat(new CopilotPatchOp.RemoveSkill("tdd", null).op()).isEqualTo("remove_skill");
+  }
 }

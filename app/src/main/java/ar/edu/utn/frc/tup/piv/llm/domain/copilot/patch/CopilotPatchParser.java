@@ -188,6 +188,7 @@ public final class CopilotPatchParser {
         case "set_teacher_prompt" -> dims.teacherPromptOp(node);
         case "select_skill" -> dims.selectSkill(node);
         case "attach_skill_markdown" -> dims.attachSkillMarkdown(node);
+        case "remove_skill" -> dims.removeSkill(node);
         case "request_cases" -> cases.requestCases(node, known);
         case "set_case_note" -> cases.caseNoteOp(node, known);
         case "confirm_case_notes" -> cases.caseOnly(node, "confirm_case_notes");
@@ -423,6 +424,17 @@ public final class CopilotPatchParser {
           : new CopilotPatchOp.AttachSkillMarkdown(name, markdown);
     }
 
+    // Exactamente uno de key (catálogo) o name (en línea).
+    CopilotPatchOp removeSkill(JsonNode node) {
+      String key = f.text(node, KEY, MAX_SKILL_KEY, false);
+      String name = f.text(node, "name", MAX_NAME, false);
+      if (r.clean() && (key == null) == (name == null)) {
+        r.add(KEY, CopilotPatchViolation.REQUIRED, "Tiene que venir la clave o el nombre de la skill, solo uno");
+        return null;
+      }
+      return !r.clean() ? null : new CopilotPatchOp.RemoveSkill(key, name);
+    }
+
   }
 
   /** Lee las operaciones de casos, ensayos, resumen y decisión de skills. */
@@ -469,6 +481,15 @@ public final class CopilotPatchParser {
 
     CopilotPatchOp skillsDecisionOp(JsonNode node) {
       JsonNode use = node.get("use_skills");
+      JsonNode inherit = node.get("inherit");
+      if (inherit != null && !inherit.isNull()) {
+        // Desafío: volver a las skills del curso. Excluye a use_skills.
+        if (!inherit.isBoolean() || !inherit.booleanValue() || use != null) {
+          r.add("inherit", CopilotPatchViolation.INVALID_VALUE, "Solo inherit: true, sin use_skills");
+          return null;
+        }
+        return new CopilotPatchOp.SetSkillsDecision(CopilotDraftMeta.SkillsDecision.INHERIT);
+      }
       if (use == null || !use.isBoolean()) {
         r.add("use_skills", CopilotPatchViolation.INVALID_TYPE, "Tiene que ser true o false");
         return null;

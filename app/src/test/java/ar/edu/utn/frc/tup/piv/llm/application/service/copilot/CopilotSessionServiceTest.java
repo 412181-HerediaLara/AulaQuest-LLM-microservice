@@ -16,12 +16,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService.Submission;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Conflict;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Expired;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.NotFound;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.TurnLimit;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Validation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Violation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.DraftCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.Ref;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.TurnCommand;
@@ -74,13 +78,16 @@ class CopilotSessionServiceTest {
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final AuthoringJob job = mock(AuthoringJob.class);
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-  private final CopilotSessionService service = new CopilotSessionService(store, queue, guard, mapper, clock);
+  private final CopilotSkillCatalog skillCatalog = mock(CopilotSkillCatalog.class);
+  private final CopilotSessionService service = new CopilotSessionService(store, queue, guard, mapper, clock,
+      skillCatalog);
 
   private OrganizationScopeContext.Binding binding;
 
   @BeforeEach
   void setUp() {
     binding = new OrganizationScopeContext().bindOrganization(ORG);
+    when(skillCatalog.rulesFor(any())).thenReturn(CopilotSkillRules.NONE);
     when(job.id()).thenReturn(UUID.fromString("00000000-0000-4000-8000-0000000000b0"));
     when(queue.submit(any(Submission.class), any(CallerIdentity.class))).thenReturn(job);
     when(store.hasInFlightTurn(SESSION)).thenReturn(false);
@@ -346,6 +353,60 @@ class CopilotSessionServiceTest {
     assertThat(command.appended().status()).isEqualTo(CopilotTurnStatus.SUCCEEDED);
     assertThat(command.appended().idempotencyKey()).isEqualTo(KEY.toString());
     assertThat(command.bundleDraft().at("/dimensions/0/name").asText()).isEqualTo("Claridad nueva");
+  }
+
+  @Test
+  void unaSesionDeDesafioArrancaHeredandoLasSkillsDelCurso() {
+    UUID challenge = UUID.randomUUID();
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+    service.createOrResume(COURSE, challenge, ACTOR);
+    service.createOrResume(COURSE, null, ACTOR);
+
+    var captor = ArgumentCaptor.forClass(CopilotSession.class);
+    verify(store, org.mockito.Mockito.times(2)).createOrGetActive(captor.capture());
+    assertThat(captor.getAllValues().get(0).draftMeta().path("skills_decision").asText()).isEqualTo("INHERIT");
+    assertThat(captor.getAllValues().get(1).draftMeta().path("skills_decision").asText()).isEqualTo("PENDING");
+  }
+
+  @Test
+  void unaSkillFueraDelCatalogoEnLaEdicionManualEsValidacionConLaPosicionDeLaSkill() {
+    stubSession(session(CopilotStage.SKILLS, 0, 0, bundle(true), meta(false)));
+    when(skillCatalog.rulesFor(TEACHER)).thenReturn(new CopilotSkillRules(java.util.Set.of("tdd"), null));
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "select_skill").put("key", "inventada");
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOfSatisfying(Validation.class,
+            e -> assertThat(e.errors()).containsExactly(new Violation("skills[0]", "SKILL_KEY_UNAVAILABLE")));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void unaSkillEnLineaRechazadaEnLaEdicionManualNoSeAplica() {
+    stubSession(session(CopilotStage.SKILLS, 0, 0, bundle(true), meta(false)));
+    when(skillCatalog.rulesFor(TEACHER)).thenReturn(new CopilotSkillRules(null,
+        (name, markdown) -> java.util.Optional.of("regla")));
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "attach_skill_markdown").put("name", "Pauta").put("markdown", "Usá curl");
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOfSatisfying(Validation.class,
+            e -> assertThat(e.errors()).containsExactly(new Violation("skills[0]", "SKILL_CONTENT_REJECTED")));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void unaSkillDelCatalogoEnLaEdicionManualSeAplica() {
+    stubSession(session(CopilotStage.SKILLS, 0, 0, bundle(true), meta(false)));
+    stubApplied();
+    when(skillCatalog.rulesFor(TEACHER)).thenReturn(new CopilotSkillRules(java.util.Set.of("tdd"), null));
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "select_skill").put("key", "tdd");
+
+    service.patchDraft(ref(), draft(0L, patch, KEY));
+
+    assertThat(applied().bundleDraft().at("/skills/0/key").asText()).isEqualTo("tdd");
   }
 
   @Test
