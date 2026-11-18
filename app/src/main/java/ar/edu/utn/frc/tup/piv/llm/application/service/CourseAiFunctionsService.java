@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilit
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
@@ -51,6 +52,10 @@ public class CourseAiFunctionsService {
   private final CourseAiFunctionsReadPort reads;
   /** Modelo del evaluador activo del curso. */
   private EvaluatorModelEquivalence equivalence;
+  /** Capa de Cursos ({@code ai_enabled}, con caché); o {@code null}. */
+  private CourseAiGuard courseAi;
+  /** Embeddings en proceso, que el guard deja correr en un curso sin IA. */
+  private InProcessEmbeddings inProcessEmbeddings;
 
   /** @param routingParam key personal por curso, con la política y el ledger
    * @param configsParam modelo asignado por función
@@ -76,6 +81,19 @@ public class CourseAiFunctionsService {
     this.equivalence = equivalenceParam;
   }
 
+  /** @param courseAiParam la misma guarda que corta la llamada real cuando
+   *     Cursos tiene la IA apagada */
+  @Autowired(required = false)
+  void setCourseAi(CourseAiGuard courseAiParam) {
+    this.courseAi = courseAiParam;
+  }
+
+  /** @param inProcessEmbeddingsParam detector de embeddings locales del curso */
+  @Autowired(required = false)
+  void setInProcessEmbeddings(InProcessEmbeddings inProcessEmbeddingsParam) {
+    this.inProcessEmbeddings = inProcessEmbeddingsParam;
+  }
+
   /** @param course curso
    * @param viewer docente que mira
    * @return una entrada por función (nunca la moderación social) */
@@ -84,17 +102,34 @@ public class CourseAiFunctionsService {
     Map<PersonalKeyUse, Entry> mine = activations.view(course, viewer).stream().filter(Entry::mine)
         .collect(Collectors.toMap(Entry::use, Function.identity(), (first, second) -> first));
     var terms = reads.termsOf(course, viewer);
+    boolean courseAiOff = courseAiOff(course);
     return Arrays.stream(ModelFunction.values()).filter(function -> !function.name().startsWith("SOCIAL_MODERATION"))
-        .map(function -> state(course, viewer, organization, function, mine, terms)).toList();
+        .map(function -> state(course, viewer, organization, function, mine, terms, courseAiOff)).toList();
+  }
+
+  // Una sola lectura por panel (la de la guarda, con su caché). Solo NO_AI
+  // apaga: si Cursos no responde (UNKNOWN) el panel no inventa un apagado.
+  private boolean courseAiOff(UUID course) {
+    return courseAi != null && courseAi.modeOf(course) == CourseAiMode.NO_AI;
+  }
+
+  // Lo que la guarda corta en un curso sin IA: todo menos los embeddings en
+  // proceso, que no gastan y el RAG sigue usando.
+  private boolean blockedByCourse(UUID course, ModelFunction function) {
+    return function != ModelFunction.EMBEDDING
+        || inProcessEmbeddings == null || !inProcessEmbeddings.forCourse(course);
   }
 
   private FunctionState state(UUID course, UUID viewer, UUID organization, ModelFunction function,
-      Map<PersonalKeyUse, Entry> mine, Map<PersonalKeyUse, CourseAiFunctionsReadPort.Terms> terms) {
+      Map<PersonalKeyUse, Entry> mine, Map<PersonalKeyUse, CourseAiFunctionsReadPort.Terms> terms,
+      boolean courseAiOff) {
     var use = useOf(function);
     var attribution = new AiCallAttribution(use == null ? AiCallDomain.PLATFORM : use.domain(), course, viewer);
     Decision decision = AiCallScope.with(attribution, () -> resolver.decide(query(function, use, course)));
     var pending = decision.pending().map(CourseAiFunctionsService::pending).orElse(null);
-    return new FunctionState(function, decision.status().name(), decision.effectiveMode().name(), pending,
+    var status = courseAiOff && blockedByCourse(course, function)
+        ? FunctionAvailabilityResolver.Status.UNAVAILABLE : decision.status();
+    return new FunctionState(function, status.name(), decision.effectiveMode().name(), pending,
         fallback(course, organization, function), use == null ? null : activation(mine.get(use), terms.get(use)),
         function == ModelFunction.EMBEDDING ? reads.ragIndexModel(course).orElse(null) : null,
         function == ModelFunction.EVALUATOR ? calibrated(course) : null);
