@@ -78,10 +78,11 @@
       ],
       "reference_scores": {
         "precision_conceptual": 40,
-        "aplicacion": 20
+        "aplicacion": 50
       },
       "score_justifications": {
-        "precision_conceptual": "Identifica bien la dependencia de la dirección pero no distingue las formas normales."
+        "precision_conceptual": "Identifica bien la dependencia de la dirección pero no distingue las formas normales.",
+        "aplicacion": "Dice qué sacar y por qué (la dirección depende del cliente, no del pedido), pero no descompone el esquema completo: entre medium y high, no low."
       },
       "score_source": {
         "precision_conceptual": "TEACHER",
@@ -135,10 +136,11 @@
       ],
       "reference_scores": {
         "precision_conceptual": 85,
-        "aplicacion": 45
+        "aplicacion": 90
       },
       "score_justifications": {
-        "precision_conceptual": "Usa dependencia parcial y clave compuesta con precisión."
+        "precision_conceptual": "Usa dependencia parcial y clave compuesta con precisión.",
+        "aplicacion": "Descompone Materia(materia, profesor), lo justifica por la dependencia parcial y verifica que la nota depende de toda la clave: ancla high."
       },
       "score_source": {
         "precision_conceptual": "TARGET",
@@ -146,7 +148,7 @@
       }
     },
     {
-      "level_hint": "MEDIUM",
+      "level_hint": "HIGH",
       "transcript": [
         {
           "role": "STUDENT",
@@ -162,11 +164,12 @@
         }
       ],
       "reference_scores": {
-        "precision_conceptual": 55,
+        "precision_conceptual": 80,
         "aplicacion": 80
       },
       "score_justifications": {
-        "aplicacion": "Propone la descomposición correcta y la justifica por la dependencia transitiva."
+        "aplicacion": "Propone la descomposición correcta y la justifica por la dependencia transitiva.",
+        "precision_conceptual": "Dice que el código postal determina la ciudad y que hay que separarla para llegar a 3FN: equivale al ejemplo high de la dimensión."
       },
       "score_source": {
         "precision_conceptual": "TARGET",

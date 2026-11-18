@@ -175,6 +175,36 @@ Misma corrida que la anterior (`deepseek-v4.1-flash` como generador y evaluador,
 
 **Ideas futuras:** usar en el filtro del ensayo la mediana de varias llamadas, y fijar objetivos por rango.
 
+## Corrección de las notas del docente (2026-11-18)
+
+Una revisión de solo lectura contrastó las 55 notas de referencia de los 4 sets con las anclas de su propia rúbrica (análisis completo en `analisis-calibracion/mediciones/coherencia-sets-docente.md`). **11 de 55 no se sostenían**: 8 por diferencia de más de 15 puntos y 3 sin evidencia en la conversación. Esas notas **no las escribió un docente real, las había escrito un agente** que fijó la nota por el `level_hint` del caso en vez de leer qué muestra el texto. El modelo, con y sin razonamiento, puntuaba más cerca de las anclas que esas notas, así que parte de la distancia medida contra el «docente» era de las notas y no del modelo.
+
+Qué se corrigió (solo datos de test; las notas coherentes no se tocaron):
+
+| Set | Caso | Dimensión | Antes | Ahora | Motivo según las anclas |
+|---|---|---|---|---|---|
+| course-recursion | 1 (LOW) | precision_tecnica | 25 | 25 | Sin evidencia. Se agregó a la conversación que el alumno confunde el caso base con la función que se llama sola (ancla low); la nota no cambia. |
+| course-recursion | 4 (LOW) | precision_tecnica | 20 | 20 | Sin evidencia. Igual que el caso 1: el alumno pregunta si el caso base es la función que se llama sola. |
+| course-recursion | 5 (MEDIUM) | claridad | 60 | 85 | Dice qué sabe y acota la duda a cuándo parar: ancla high. |
+| course-normalizacion | 1 (MEDIUM) | aplicacion | 20 | 50 | Dice qué sacar y por qué (la dirección depende del cliente), sin descomponer todo: entre medium y high. |
+| course-normalizacion | 3 (HIGH) | aplicacion | 45 | 90 | Descompone `Materia(materia, profesor)`, justifica por la dependencia parcial y verifica la nota: ancla high. |
+| course-normalizacion | 4 (MEDIUM → HIGH) | precision_conceptual | 55 | 80 | «El código postal determina la ciudad… separar para 3FN» equivale al ejemplo high. |
+| challenge-busqueda-binaria | 2 (MEDIUM) | razonamiento | 60 | 40 | Solo dice el caso base; no explica por qué descarta una mitad: entre low y medium. |
+| challenge-busqueda-binaria | 3 (HIGH → MEDIUM) | razonamiento | 90 | 55 | Explica el cálculo del medio y que pasa índices, pero nunca justifica un descarte con el orden. |
+| challenge-busqueda-binaria | 3 | casos_borde | 85 | 25 | No menciona lista vacía, un elemento ni elemento ausente; el desborde no es un caso borde de la dimensión. |
+| challenge-pila | 3 (HIGH) | crecimiento | 80 | 55 | Duplica y copia lo ocupado, pero no menciona el costo amortizado: medium. |
+| challenge-pila | 4 (LOW) | crecimiento | 15 | 15 | Sin evidencia. Se agregó un intercambio donde el alumno propone un arreglo apenas más grande y duda de que se conserven los datos (ancla low); la nota no cambia. |
+
+Cada nota cambiada lleva ahora su `score_justifications`. No se cambió ninguna nota para tapar una falta de evidencia: ahí se ajustó la conversación lo mínimo.
+
+Ajustes del nivel declarado (`level_hint`), porque la corrección rompía el diseño del caso:
+
+- `course-normalizacion` caso 4: era MEDIUM y con 80/80 queda HIGH en sus dos dimensiones; pasa a `HIGH`.
+- `challenge-busqueda-binaria` caso 3: era HIGH y queda 55/25/80 (medium, low, high); pasa a `MEDIUM`. El set ya no tiene ningún caso HIGH: no se reescribió la conversación para fabricarlo, porque habría cambiado las notas que se estaban corrigiendo.
+- `challenge-pila` caso 3 sigue `HIGH`: 85/55/75 deja dos dimensiones altas y una media.
+
+Efecto en la medición: con `harness.golden=noise` la referencia sale de las corridas, no de estas notas, así que esa medición no cambia. Solo cambia `harness.golden=teacher`, que lee `reference_scores`. Las mediciones TEACHER anteriores a esta fecha se hicieron contra las notas viejas.
+
 ## Presupuesto de llamadas
 
 - Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).

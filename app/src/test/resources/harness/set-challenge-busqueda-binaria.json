@@ -126,12 +126,12 @@
         }
       ],
       "reference_scores": {
-        "razonamiento": 60,
+        "razonamiento": 40,
         "casos_borde": 55,
         "estilo": 70
       },
       "score_justifications": {
-        "razonamiento": "Identifica el caso base pero no lo justifica del todo."
+        "razonamiento": "Solo dice el caso base (low mayor que high); no explica por qué descarta una mitad: entre low y medium."
       },
       "score_source": {
         "razonamiento": "TARGET",
@@ -140,7 +140,7 @@
       }
     },
     {
-      "level_hint": "HIGH",
+      "level_hint": "MEDIUM",
       "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
       "transcript": [
         {
@@ -157,9 +157,13 @@
         }
       ],
       "reference_scores": {
-        "razonamiento": 90,
-        "casos_borde": 85,
+        "razonamiento": 55,
+        "casos_borde": 25,
         "estilo": 80
+      },
+      "score_justifications": {
+        "razonamiento": "Explica cómo calcula el medio y que pasa índices, pero nunca justifica un descarte con el orden de la lista: medium.",
+        "casos_borde": "No menciona lista vacía, un elemento ni elemento ausente; el desborde del medio no es un caso borde de la dimensión: ancla low."
       },
       "score_source": {
         "razonamiento": "TEACHER",
