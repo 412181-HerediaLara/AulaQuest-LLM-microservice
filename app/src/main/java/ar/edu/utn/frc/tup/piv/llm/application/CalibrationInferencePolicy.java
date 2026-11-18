@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 public class CalibrationInferencePolicy {
   /** Tope de salida aplicado por esta política. */
   private final int maxOutputTokens;
+  /** Esfuerzo de razonamiento de la calibración; {@code null}: no se manda. */
+  private final String reasoningEffort;
 
   /** Crea la política con el tope de salida propio de la calibración
    * ({@code llm.calibration.max-output-tokens}), separado del del evaluador de
@@ -20,6 +22,7 @@ public class CalibrationInferencePolicy {
    * @param repetitionProperties propiedades de calibración con el tope de salida */
   public CalibrationInferencePolicy(CalibrationRepetitionProperties repetitionProperties) {
     this.maxOutputTokens = repetitionProperties.maxOutputTokens();
+    this.reasoningEffort = repetitionProperties.reasoningEffort();
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el
@@ -37,7 +40,8 @@ public class CalibrationInferencePolicy {
             null,
             capabilities.inference().seed() ? seed : null,
             capabilities.features() != null && capabilities.features().structuredJson(),
-            maxOutputTokens);
+            maxOutputTokens,
+            reasoningEffort);
     return new EffectiveSettings(settings, capabilities);
   }
 

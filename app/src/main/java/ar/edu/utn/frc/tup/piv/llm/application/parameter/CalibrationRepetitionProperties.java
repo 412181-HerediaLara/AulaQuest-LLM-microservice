@@ -4,17 +4,20 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Repeticiones por caso de calibración (`llm.calibration`).
- * @param repetitions evaluaciones por caso, entre 1 y 5
- * @param unstableSpread dispersión máxima en puntos antes de marcar inestable
+/** @param repetitions evaluaciones por caso, 1 a 5
+ * @param unstableSpread dispersión máxima en puntos
  * @param parallelRepetitions repeticiones simultáneas por caso, 1 a 5
- * @param maxOutputTokens tope de tokens de salida por llamada, 512 a 16384
- * @param parallelCases casos que se evalúan a la vez, 1 a 10 */
+ * @param maxOutputTokens tope de salida por llamada, 512 a 16384
+ * @param parallelCases casos a la vez, 1 a 10
+ * @param reasoningEffort none, low, medium, high o vacío */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
     @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
     @DefaultValue("5") int parallelRepetitions, @DefaultValue("8192") int maxOutputTokens,
-    @DefaultValue("1") int parallelCases) {
+    @DefaultValue("1") int parallelCases, @DefaultValue("none") String reasoningEffort) {
+
+  /** Valores admitidos para el esfuerzo de razonamiento. */
+  private static final java.util.Set<String> EFFORTS = java.util.Set.of("none", "low", "medium", "high");
 
   /** Cantidad mínima de repeticiones por caso. */
   private static final int MIN_REPETITIONS = 1;
@@ -75,12 +78,22 @@ public record CalibrationRepetitionProperties(
     this(repetitionCount, spread, parallel, outputTokens, DEFAULT_PARALLEL_CASES);
   }
 
-  /** Rechaza valores fuera de rango.
-   * @param repetitions cantidad de evaluaciones por caso
+  /** Sin esfuerzo de razonamiento: no se manda el parámetro.
+   * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5
+   * @param spread dispersión máxima tolerada, entre 1 y 100
+   * @param parallel repeticiones simultáneas por caso, entre 1 y 5
+   * @param outputTokens tope de tokens de salida, entre 512 y 16384
+   * @param cases casos simultáneos de la corrida, entre 1 y 10 */
+  public CalibrationRepetitionProperties(int repetitionCount, int spread, int parallel, int outputTokens, int cases) {
+    this(repetitionCount, spread, parallel, outputTokens, cases, null);
+  }
+
+  /** @param repetitions evaluaciones por caso
    * @param unstableSpread dispersión máxima tolerada
-   * @param parallelRepetitions repeticiones simultáneas por caso
-   * @param maxOutputTokens tope de tokens de salida, entre 512 y 16384
-   * @param parallelCases casos simultáneos de la corrida, entre 1 y 10 */
+   * @param parallelRepetitions repeticiones simultáneas
+   * @param maxOutputTokens tope de tokens de salida
+   * @param parallelCases casos simultáneos
+   * @param reasoningEffort none, low, medium, high o vacío */
   @ConstructorBinding
   public CalibrationRepetitionProperties {
     if (repetitions < MIN_REPETITIONS || repetitions > MAX_REPETITIONS) {
@@ -95,8 +108,21 @@ public record CalibrationRepetitionProperties(
     if (parallelCases < MIN_PARALLEL_CASES || parallelCases > MAX_PARALLEL_CASES) {
       throw new IllegalArgumentException("llm.calibration.parallel-cases debe estar entre 1 y 10");
     }
+    reasoningEffort = normalizedEffort(reasoningEffort);
     if (maxOutputTokens < MIN_OUTPUT_TOKENS || maxOutputTokens > MAX_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.calibration.max-output-tokens debe estar entre 512 y 16384");
     }
+  }
+
+  private static String normalizedEffort(String raw) {
+    String trimmed = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    if (!EFFORTS.contains(trimmed)) {
+      throw new IllegalArgumentException(
+          "llm.calibration.reasoning-effort debe ser none, low, medium, high o vacío");
+    }
+    return trimmed;
   }
 }

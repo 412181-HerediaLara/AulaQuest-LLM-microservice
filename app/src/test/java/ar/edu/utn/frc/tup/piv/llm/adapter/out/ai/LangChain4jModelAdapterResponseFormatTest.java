@@ -90,6 +90,16 @@ class LangChain4jModelAdapterResponseFormatTest {
   }
 
   @Test
+  void theAttemptEvaluatorNeverAsksForReasoningEffort() {
+    var adapter = adapter();
+    adapter.invoke(invocation(ModelFunction.EVALUATOR, null));
+
+    var sent = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), sent.capture());
+    assertThat(sent.getValue().settings().reasoningEffort()).isNull();
+  }
+
+  @Test
   void withoutASchemaNothingIsSent() {
     var adapter = adapter();
     adapter.invoke(invocation(ModelFunction.TUTOR, null));

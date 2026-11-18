@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
@@ -68,6 +69,25 @@ class CalibrationProviderAdapterTest {
 
     assertThat(reply.finishReason()).isEqualTo("LENGTH");
     assertThat(reply.diagnostic()).startsWith("finish_reason=LENGTH, extracto=\"{\"scores\":[\"");
+  }
+
+  @Test
+  void theCalibrationCallCarriesTheReasoningEffortOfItsSettings() {
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+    var none = new ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings(
+        "v2", null, null, null, null, false, 4096, "none");
+    var unset = new ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings(
+        "v2", null, null, null, null, false, 4096);
+
+    adapter.invoke(DEPLOYMENT, copy(),
+        new CalibrationProviderInvocation("deepseek-v4.1-flash", "prompt", none, Duration.ofSeconds(5)));
+    adapter.invoke(DEPLOYMENT, copy(),
+        new CalibrationProviderInvocation("deepseek-v4.1-flash", "prompt", unset, Duration.ofSeconds(5)));
+
+    var sent = org.mockito.ArgumentCaptor.forClass(ProviderInvocation.class);
+    org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(2)).invoke(eq(DEPLOYMENT), any(), sent.capture());
+    assertThat(sent.getAllValues()).extracting(value -> value.settings().reasoningEffort())
+        .containsExactly("none", null);
   }
 
   @Test
