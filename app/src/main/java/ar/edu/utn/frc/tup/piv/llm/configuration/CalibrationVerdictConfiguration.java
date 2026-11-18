@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingPropert
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -17,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
  * regeneraciones de la propuesta asistida (`llm.golden-set-proposal`). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({CalibrationVerdictProperties.class, CalibrationRepetitionProperties.class,
-    CalibrationTimingProperties.class, CalibrationRateLimitProperties.class,
+    CalibrationTimingProperties.class, CalibrationRateLimitProperties.class, StagedScoringProperties.class,
     GoldenSetProposalProperties.class, GeneratorCallProperties.class})
 public class CalibrationVerdictConfiguration {
 }

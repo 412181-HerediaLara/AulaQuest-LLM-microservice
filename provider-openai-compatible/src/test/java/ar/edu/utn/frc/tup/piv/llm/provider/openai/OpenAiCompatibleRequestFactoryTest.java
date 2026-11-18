@@ -115,7 +115,7 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
-  void deepseekGetsTheReasoningEffortNoneAndOtherModelsNothing() throws Exception {
+  void deepseekAndTheOpenCodeGatewayGetTheReasoningEffortAndGroqQwenNothing() throws Exception {
     var factory = new OpenAiCompatibleRequestFactory(json);
     var settings = new InferenceSettings("runtime-v2", null, null, null, null, false, 256, "none");
     var deepseek = new ProviderInvocation("deepseek-v4.1-flash", "prompt", settings, Duration.ofSeconds(1));
@@ -130,7 +130,8 @@ class OpenAiCompatibleRequestFactoryTest {
 
     assertThat(opencode.get("reasoning_effort").asText()).isEqualTo("none");
     assertThat(groqQwen.has("reasoning_effort")).isFalse();
-    assertThat(openCodeQwen.has("reasoning_effort")).isFalse();
+    // El gateway de OpenCode acepta el parámetro para todos sus modelos (el árbitro es qwen).
+    assertThat(openCodeQwen.get("reasoning_effort").asText()).isEqualTo("none");
     assertThat(openCodeQwen.has("reasoning")).isFalse();
   }
 
