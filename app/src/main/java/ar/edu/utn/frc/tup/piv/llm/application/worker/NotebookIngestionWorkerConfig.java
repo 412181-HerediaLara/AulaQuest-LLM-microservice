@@ -8,15 +8,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Builds the grouped readers {@link NotebookIngestionWorker} receives. */
+/** Arma los lectores de {@link NotebookIngestionWorker}: sin este bean la
+ * aplicación no arranca con el cuaderno encendido. Solo existe con el
+ * cuaderno encendido, igual que el worker. */
 @Configuration
 @ConditionalOnProperty(prefix = "llm.agent.notebook", name = "enabled", havingValue = "true")
 public class NotebookIngestionWorkerConfig {
 
-  /** @param pages web page reader, resolved lazily because it can be disabled
-   * @param videos video transcript reader, resolved lazily because it can be disabled
-   * @param html reader of HTML files and notes
-   * @return the readers of pages, videos and HTML documents */
+  /** @param pages lector de páginas web, si está habilitado
+   * @param videos lector de videos, si está habilitado
+   * @param html lector de archivos y notas HTML
+   * @return lectores de páginas, videos y HTML del cuaderno */
   @Bean
   public NotebookIngestionWorker.Extractors notebookIngestionExtractors(
       ObjectProvider<UrlExtractionPort> pages,

@@ -51,7 +51,7 @@ public class RagIngestionJobRepository
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
           + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
-          + " source_ref, source_path, license, next_attempt_at, uploaded_by";
+          + " source_ref, source_path, license, next_attempt_at, uploaded_by, language";
 
   /** Columnas de los SELECT de esta clase: las ligeras más el contenido inline. */
   private static final String COLUMNS = COLUMNS_LIGHT + ", inline_content, inline_format";
@@ -139,8 +139,8 @@ public class RagIngestionJobRepository
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
                 + " media_type, size_bytes, file_name, unit, topic, source_ref, source_path, license,"
-                + " uploaded_by, inline_content, inline_format)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " uploaded_by, inline_content, inline_format, language)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
             id,
@@ -165,6 +165,8 @@ public class RagIngestionJobRepository
             source.uploadedBy(),
             section == null ? null : section.text(),
             section == null ? null : section.format().name(),
+            // Registro 2026-11-17: el idioma declarado ya no se pierde al encolar.
+            source.language(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -717,7 +719,7 @@ public class RagIngestionJobRepository
             rs.getObject("size_bytes", Long.class),
             rs.getString("unit"),
             rs.getString("topic"),
-            null,
+            rs.getString("language"),
             rs.getString("source_ref"),
             rs.getString("source_path"),
             rs.getString("license"),

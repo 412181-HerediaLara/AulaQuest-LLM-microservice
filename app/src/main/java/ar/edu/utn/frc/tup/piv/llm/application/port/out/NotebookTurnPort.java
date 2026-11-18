@@ -22,7 +22,7 @@ public interface NotebookTurnPort {
    * @param courseCohortId cohorte
    * @param learnerId alumno dueño
    * @param key Idempotency-Key del turno
-   * @return {@link Status#CANCELLED} si el alumno ya la canceló; si no, {@link Status#RUNNING} */
+   * @return {@link Status#CANCELLED} si ya la canceló; si no, {@link Status#RUNNING} */
   Status begin(UUID courseCohortId, UUID learnerId, UUID key);
 
   /** @param courseCohortId cohorte

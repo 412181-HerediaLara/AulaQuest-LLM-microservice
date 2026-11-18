@@ -103,9 +103,9 @@ intentos nuevos; ese control corresponde a Cursos y sigue pendiente.
 Es una consulta de servicio a servicio, por el API Gateway:
 
 - `llm.evaluation.pending.trusted-service` (variable `LLM_EVALUATION_PENDING_TRUSTED_SERVICE`):
-  el servicio que puede consultar. **No tiene valor por defecto.** Mientras esté vacío, toda
-  llamada responde `401`, incluido el acceso local de desarrollo. Se completa cuando se cierre el
-  acuerdo con el servicio de cursos.
+  el servicio que puede consultar. Por defecto es `course-service`. Si se configura vacío, toda
+  llamada responde `401`, incluido el acceso local de desarrollo, y cursos no puede archivar
+  cohortes (la consulta es fail-closed).
 - `llm.evaluation.pending.required-scope`: `llm.evaluation.pending.read` por defecto. Lo tiene
   que habilitar el equipo del API Gateway.
 - El usuario delegado (`X-Delegated-User`) es **opcional**. Si viene, queda en el log. Si viene
