@@ -84,9 +84,38 @@ class GatewayPracticalGraderModelRouteTest {
 
     assertThat(bare.route(COURSE)).isEqualTo(Route.ORGANIZATION);
     assertThat(model.route(COURSE)).isEqualTo(Route.ORGANIZATION);
+  }
+
+  @Test
+  void aUsableTeacherKeyRoutesPersonallyWithoutAPolicyRow() {
     key(KeyState.USABLE);
-    assertThat(model.route(COURSE)).as("sin fila de política una key usable no cambia la reserva")
-        .isEqualTo(Route.ORGANIZATION);
+
+    assertThat(model.route(COURSE)).isEqualTo(Route.PERSONAL);
+  }
+
+  @Test
+  void aTeacherKeyRouteNeedsNoOrganizationModelToBeAccepted() {
+    when(configs.find(ModelFunction.PRACTICAL_GRADER, COURSE)).thenReturn(Optional.empty());
+    key(KeyState.USABLE);
+
+    assertThat(model.route(COURSE)).isEqualTo(Route.PERSONAL);
+  }
+
+  @Test
+  void aKeyThatCannotServeWithoutAPolicyRowRoutesToTheOrganization() {
+    for (KeyState state : new KeyState[] {KeyState.SUSPENDED, KeyState.NO_BALANCE}) {
+      key(state);
+
+      assertThat(model.route(COURSE)).as(state.name()).isEqualTo(Route.ORGANIZATION);
+    }
+  }
+
+  @Test
+  void aSavedPolicyKeepsTodaysBehaviour() {
+    policy(FunctionMode.TEACHER_KEY_ONLY, false);
+    key(KeyState.SUSPENDED);
+
+    assertThat(model.route(COURSE)).isEqualTo(Route.held(WaitReason.TEACHER_KEY_UNAVAILABLE, HOLD));
   }
 
   @Test

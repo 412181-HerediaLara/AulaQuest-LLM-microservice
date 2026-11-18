@@ -76,10 +76,8 @@ final class InferenceRequestReader {
     // El contrato promete el menor entre lo pedido y el tope del servicio: se
     // recorta, no se rechaza.
     Integer maxTokens = tokens == null ? null : limits.outputTokens(tokens.intValue());
-    Long timeoutMs = InferenceJsonFields.positive(execution, "timeout_ms");
-    if (!limits.admitsTimeout(timeoutMs)) {
-      throw InferenceRequestException.invalid("timeout_ms exceeds the current policy");
-    }
+    Long requestedTimeoutMs = InferenceJsonFields.positive(execution, "timeout_ms");
+    Long timeoutMs = requestedTimeoutMs == null ? null : limits.timeout(requestedTimeoutMs).toMillis();
     return new InferenceRequest.Bounds(maxTokens, timeoutMs,
         InferenceJsonFields.reference(root.get("external_reference")));
   }

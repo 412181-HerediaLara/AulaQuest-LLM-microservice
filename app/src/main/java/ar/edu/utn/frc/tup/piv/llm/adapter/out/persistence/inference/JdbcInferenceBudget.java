@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -68,11 +69,12 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
     if (!held.isEmpty() && !"RELEASED".equals(held.getFirst())) {
       return true;
     }
+    var rule = ruleOf(key.courseCohortId());
     var spent = jdbc.queryForObject("select coalesce(sum(case when state = 'SETTLED' then settled_usd"
             + " else reserved_usd end), 0) from " + TABLE + " where course_cohort_id = ? and state <> 'RELEASED'"
             + " and created_at > now() - make_interval(secs => ?)",
-        BigDecimal.class, key.courseCohortId(), window.toMillis() / MILLIS_PER_SECOND);
-    if (spent.add(estimatedUsd).compareTo(courseCapUsd) > 0) {
+        BigDecimal.class, key.courseCohortId(), rule.window().toMillis() / MILLIS_PER_SECOND);
+    if (spent.add(estimatedUsd).compareTo(rule.capUsd()) > 0) {
       return false;
     }
     jdbc.update("insert into " + TABLE + " (caller_service, course_cohort_id, inference_id, reserved_usd)"
@@ -83,11 +85,39 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
     return true;
   }
 
+  // An admin can set the cap and the window of one course; without a row
+  // the defaults rule. The row is read within the organization that owns the
+  // course: an override stored under another organization is not this course's.
+  private Rule ruleOf(UUID course) {
+    return jdbc.query("select cap_usd, window_days from llm.course_practical_grader_budget"
+        + " where course_cohort_id = ? and organization_id ="
+        + " (select o.organization_id from llm.course_organizations o where o.course_id = ?)",
+        (rs, row) -> new Rule(rs.getBigDecimal("cap_usd"), Duration.ofDays(rs.getInt("window_days"))), course,
+        course)
+        .stream().findFirst().orElseGet(() -> new Rule(courseCapUsd, window));
+  }
+
+  /** @param capUsd cap of the course in the window
+   * @param window span the spend of the course is summed over */
+  private record Rule(BigDecimal capUsd, Duration window) { }
+
   /** {@inheritDoc}. */
   @Override
   public void release(InferenceKey key) {
     jdbc.update("update " + TABLE + " set state = 'RELEASED', updated_at = now()" + BY_KEY
         + " and state = 'RESERVED'", key.callerService(), key.courseCohortId(), key.inferenceId());
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public void record(InferenceKey key, BigDecimal actualUsd) {
+    // Without the cap check and without the course lock: the spend already
+    // happened, so it only has to be counted. Replaying it keeps one row.
+    jdbc.update("insert into " + TABLE + " (caller_service, course_cohort_id, inference_id, state, reserved_usd,"
+            + " settled_usd) values (?, ?, ?, 'SETTLED', ?, ?) on conflict (caller_service, course_cohort_id,"
+            + " inference_id) do update set state = 'SETTLED', settled_usd = excluded.settled_usd,"
+            + " updated_at = now()",
+        key.callerService(), key.courseCohortId(), key.inferenceId(), actualUsd, actualUsd);
   }
 
   /** {@inheritDoc}. */

@@ -4,7 +4,7 @@
 > **Fecha:** 2026-11-15 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`08-alcance-por-unidad-del-tutor.md`](08-alcance-por-unidad-del-tutor.md) (exclusión por
 > consulta HTTP, PR #450) y [`10-sdd-ingesta-secciones-teoricas.md`](10-sdd-ingesta-secciones-teoricas.md).
-> **Aprobado el 2026-11-15:** migración `V259`, renumerada `V288` (§5), consumo del evento (§4) y las decisiones D1 a D5 de §3.
+> **Aprobado el 2026-11-15:** migración `V259`, renumerada `V292` (§5), consumo del evento (§4) y las decisiones D1 a D5 de §3.
 > **Productor:** Cursos (Tema 02), tópico `courses.events`. No requiere cambios en otros servicios.
 > **Revisado contra:** `tpi-course` `origin/develop` c4cdc79a, `tpi-roadmap` `origin/develop` 93e0f7e9 y
 > `tpi-llm` c09eabc60, los tres al 2026-11-14.
@@ -115,7 +115,7 @@ Cursos ── courses.events ──► CourseMaterialListener
 
 Al evaluarse contra `now()` en cada consulta, el corte es al segundo y no hace falta un job ni caché.
 
-## 5. Modelo de datos (migración `V288`, aprobada como `V259` el 2026-11-15)
+## 5. Modelo de datos (migración `V292`, aprobada como `V259` el 2026-11-15)
 
 Tabla `llm.rag_section_availability`:
 
@@ -130,7 +130,7 @@ Tabla `llm.rag_section_availability`:
 
 Clave primaria `(course_cohort_id, course_section_id)`. Sin fila = sin restricción. `V259` era el
 siguiente número libre al 2026-11-15, pero `develop` la ocupó después (`V259__user_keys_organization.sql`) y
-llegó hasta `V265`; al integrar `develop` la migración pasó a `V266` y, al ocuparla otra migración de `develop`, a `V271`; como `develop` también ocupó `V271` (`V271__notebook_sources.sql`), quedó en `V279`. Luego `develop` ocupó `V279`, `V280`, `V281`, `V282` y `V286`, así que quedó en `V288`, siempre sin cambiar su contenido.
+llegó hasta `V265`; al integrar `develop` la migración pasó a `V266` y, al ocuparla otra migración de `develop`, a `V271`; como `develop` también ocupó `V271` (`V271__notebook_sources.sql`), quedó en `V279`. Luego `develop` ocupó `V279`, `V280`, `V281`, `V282` y `V286`, así que quedó en `V292`, siempre sin cambiar su contenido.
 
 ## 6. Contratos
 
@@ -217,7 +217,7 @@ Rama `fix/disponibilidad-rag-eventos`. El §11 queda como registro del estado pr
 
 | Paso de §7 | Estado | Dónde |
 |---|---|---|
-| 1. Migración | Hecho | `V288__rag_section_availability.sql` (era `V259`, luego `V266` y `V271`, ver §5), con los triggers `fill_organization_id` y `zz_require_organization_id` del resto de las tablas `rag_*` |
+| 1. Migración | Hecho | `V292__rag_section_availability.sql` (era `V259`, luego `V266` y `V271`, ver §5), con los triggers `fill_organization_id` y `zz_require_organization_id` del resto de las tablas `rag_*` |
 | 2. Dominio, puerto y JDBC | Hecho | `SectionAvailabilityWindow`; `MaterialSectionPort.saveAvailability` en `MaterialSectionRepository` |
 | 3. Consumo de eventos | Hecho | `SectionAvailabilityRecorder`, invocado desde `CourseMaterialListener` y `MaterialSectionRecorder` |
 | 4. Filtro SQL central | Hecho | `SectionAvailabilityFilter` en los seis adaptadores, detrás del flag |
@@ -269,7 +269,7 @@ generador (`putWindow`, `closedDocumentsByWindow`, `AvailabilityRecorder`), sin 
 agente y los listados. Sus cuatro casos de `AvailabilityRecorderTest` quedaron cubiertos por
 `CourseMaterialListenerAvailabilityTest`. Se conservó su etiqueta de dead-letter. **Quien haya aplicado esa
 `V259` en una base local tiene que recrearla**: el archivo cambió y Flyway rechaza el checksum. Lo mismo vale
-para la `V259__rag_section_availability.sql` de esta rama, que ahora es `V288`: chocaba con la `V259`, la `V266`, la `V271`, la `V279` y la `V286` de `develop`.
+para la `V259__rag_section_availability.sql` de esta rama, que ahora es `V292`: chocaba con la `V259`, la `V266`, la `V271`, la `V279` y la `V286` de `develop`.
 
 Corregido por [`19-sdd-correcciones-revision-disponibilidad-rag.md`](19-sdd-correcciones-revision-disponibilidad-rag.md) (D3): la baja
 deja una fila sin límites en vez de borrarla, de modo que un reenvío más viejo no la reabre.

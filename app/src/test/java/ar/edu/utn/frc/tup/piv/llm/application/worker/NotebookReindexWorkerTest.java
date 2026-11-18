@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookReindexPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookReindexPort.Stale;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -153,5 +154,25 @@ class NotebookReindexWorkerTest {
     assertThat(worker.processNext()).isTrue();
 
     verify(queue).postponeAfterFailure(eq(SOURCE), eq(TOKEN), any());
+  }
+
+  // Sin traza en el MDC el Gateway rechaza la vectorización antes de despacharla.
+  @Test
+  void reembedsUnderAValidTraceAndRestoresTheMdcAfter() {
+    stale();
+    var seen = new java.util.HashMap<String, String>();
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenAnswer(call -> {
+      seen.putAll(org.slf4j.MDC.getCopyOfContextMap());
+      return List.of(new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1),
+          new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1));
+    });
+    when(queue.replaceVectors(any(), any(), anyList(), anyString())).thenReturn(true);
+
+    assertThat(worker.processNext()).isTrue();
+
+    assertThat(TraceContext.isValidRequestId(seen.get(TraceContext.REQUEST_ID_MDC_KEY))).isTrue();
+    assertThat(TraceContext.isValidTraceparent(seen.get(TraceContext.TRACEPARENT_MDC_KEY))).isTrue();
+    assertThat(seen).containsEntry(TraceContext.COURSE_COHORT_ID_MDC_KEY, COURSE.toString());
+    assertThat(org.slf4j.MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isNull();
   }
 }

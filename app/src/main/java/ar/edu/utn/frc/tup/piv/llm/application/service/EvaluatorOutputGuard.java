@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorSchemaViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.util.ArrayList;
@@ -53,6 +54,10 @@ final class EvaluatorOutputGuard {
     }
     if (cause instanceof TruncatedModelResponseException) {
       return " [respuesta truncada por el tope de salida]";
+    }
+    if (cause instanceof EvaluatorSchemaViolation schema) {
+      return " [violation=" + schema.violation()
+          + (schema.dimension().isEmpty() ? "" : ", dimension='" + schema.dimension() + "'") + "]";
     }
     return "";
   }

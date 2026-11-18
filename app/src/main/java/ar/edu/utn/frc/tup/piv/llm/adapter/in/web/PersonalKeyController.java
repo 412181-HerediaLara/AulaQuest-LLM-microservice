@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyProbeService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -219,7 +220,8 @@ public class PersonalKeyController {
         entry.updatedAt(), suspension == null ? null : suspension.reason(),
         suspension == null ? null : suspension.since(), suspension == null ? null : suspension.until(),
         settings == null ? null : settings.studentCapUsd(), settings == null ? null : settings.studentCapPeriod(),
-        settings == null ? null : settings.termsVersion(), settings == null ? null : settings.termsAcceptedAt());
+        settings == null ? null : settings.termsVersion(), settings == null ? null : settings.termsAcceptedAt(),
+        entry.allowed());
   }
 
   /**
@@ -257,7 +259,8 @@ public class PersonalKeyController {
       @JsonProperty("student_cap_usd") BigDecimal studentCapUsd,
       @JsonProperty("student_cap_period") String studentCapPeriod,
       @JsonProperty("terms_version") String termsVersion,
-      @JsonProperty("terms_accepted_at") Instant termsAcceptedAt) { }
+      @JsonProperty("terms_accepted_at") Instant termsAcceptedAt,
+      @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowed) { }
 
   /** @param chunksToReindex fragmentos de los documentos activos del curso
    * @param currentModel modelo vigente del índice, o {@code null} */
