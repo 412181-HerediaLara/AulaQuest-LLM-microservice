@@ -26,7 +26,8 @@ class RagHeartbeatSchedulerTest {
     scheduler = new RagHeartbeatScheduler(worker, 20);
 
     scheduler.start();
-    verify(worker, timeout(1000)).heartbeatRunningJobs();
+    // Late cada 20 ms: con la máquina cargada, al verificar ya puede haber latido varias veces.
+    verify(worker, timeout(1000).atLeastOnce()).heartbeatRunningJobs();
     assertThat(scheduler.isRunning()).isTrue();
 
     scheduler.stop();

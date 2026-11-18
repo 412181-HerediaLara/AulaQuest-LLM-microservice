@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Integración real (Postgres + Flyway) del corte por ventana de disponibilidad
- * de las secciones (SDD 18, V279): la ventana llega por eventos, se guarda en
+ * de las secciones (SDD 18, V288): la ventana llega por eventos, se guarda en
  * {@code llm.rag_section_availability} y cada lectura del RAG deja fuera el
  * material de secciones que todavía no abrieron o ya cerraron. */
 class SectionAvailabilityIT extends AbstractIntegrationIT {
