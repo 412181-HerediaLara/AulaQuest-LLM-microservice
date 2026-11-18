@@ -1,12 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
-/** Topes de tokens de salida por función.
- * @param evaluator evaluador, con holgura para modelos que razonan
- * @param generator generador, que con 512 llegaba vacío
- * @param authoring AUTHORING: devuelve archivos completos
- * @param agent agente, cuando usa su función propia
- * @param practical corrector de prácticos: el razonamiento se descuenta de acá
- * @param copilot copiloto de calibración, por turno */
+// Tope de tokens de salida de cada función, tal como se configura. `//` y no
+// Javadoc: Checkstyle pide un @param por componente. practical: corrector de
+// prácticos; copilot: copiloto de calibración, por turno.
 public record OutputTokenCaps(int evaluator, int generator, int authoring, int agent, int practical,
     int copilot) {
 
