@@ -1,11 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Resolves modes and the moderator dependency before dispatch. */
@@ -19,6 +24,8 @@ public class FunctionGateService implements FunctionGate {
   private final FunctionModelAssignmentPort assignments;
   /** Binder of the organization scope. */
   private final OrganizationScopeContext organizations;
+  /** Resolver con la key del docente del curso; sin ella no hay ruta del docente. */
+  private FunctionAvailabilityResolver teacherRoute;
 
   /**
    * Creates the gate.
@@ -32,6 +39,16 @@ public class FunctionGateService implements FunctionGate {
     this.modes = modePort;
     this.assignments = assignmentPort;
     this.organizations = organizationScope;
+  }
+
+  /**
+   * Injects the teacher keys, when configured.
+   *
+   * @param personalKeys activations of the teacher key per course
+   */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeys) {
+    this.teacherRoute = new FunctionAvailabilityResolver(personalKeys);
   }
 
   /** {@inheritDoc} */
@@ -50,7 +67,8 @@ public class FunctionGateService implements FunctionGate {
       if (mode == FunctionMode.OFF) {
         return new Decision(Reason.FUNCTION_DISABLED);
       }
-      if (mode == FunctionMode.TEACHER_KEY_ONLY && !teacherKeyOnlyAdmits(request)) {
+      if (mode == FunctionMode.TEACHER_KEY_ONLY
+          && (!teacherKeyOnlyAdmits(request) || !teacherRouteServes(request))) {
         return new Decision(Reason.FUNCTION_TEACHER_KEY_ONLY);
       }
       if (request.function().tutorProfile()
@@ -87,6 +105,23 @@ public class FunctionGateService implements FunctionGate {
       return request.source() != Source.SYSTEM;
     }
     return request.domain() != AiCallDomain.ASSISTANT && request.source() == Source.TEACHER;
+  }
+
+  // La admisión como docente del agente de código exige que la key del docente
+  // del curso o el respaldo de la organización puedan atenderlo hoy; si no,
+  // el paso se cortaría recién después de gastar cuota y moderación.
+  private boolean teacherRouteServes(Request request) {
+    if (request.source() != Source.TEACHER || request.function() != ModelFunction.CODE_AGENT
+        || request.domain() != AiCallDomain.ASSISTANT) {
+      return true;
+    }
+    if (teacherRoute == null) {
+      return false;
+    }
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, request.courseCohortId(), null);
+    return !AiCallScope.with(attribution, () -> teacherRoute.decide(FunctionAvailabilityResolver.query(
+        ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT,
+        () -> assignments.findConfiguration(ModelFunction.CODE_AGENT, request.courseCohortId())))).unavailable();
   }
 
   private boolean configurable(ModelFunction function) {

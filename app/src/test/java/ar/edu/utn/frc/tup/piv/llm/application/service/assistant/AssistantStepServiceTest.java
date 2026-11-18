@@ -711,9 +711,13 @@ class AssistantStepServiceTest {
   // ---- Admission: function gate, token cap, classifier (L12) ----
 
   private AssistantStepService gated(FunctionGate gate, TutorIntentClassifier intent) {
+    return gated(gate, intent, null);
+  }
+
+  private AssistantStepService gated(FunctionGate gate, TutorIntentClassifier intent, StudentKeyRouting routing) {
     return new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
-        new AssistantStepService.Gates(intent, null, inFlight, null, gate), sharedSettings(), organizations,
+        new AssistantStepService.Gates(intent, null, inFlight, routing, gate), sharedSettings(), organizations,
         Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
   }
 
@@ -774,6 +778,50 @@ class AssistantStepServiceTest {
         .containsExactly(FunctionGate.Source.SYSTEM, FunctionGate.Source.TEACHER);
     assertThat(requests.getAllValues()).extracting(FunctionGate.Request::function)
         .containsOnly(ModelFunction.CODE_AGENT);
+  }
+
+  @Test
+  void underTeacherKeyOnlyWithoutTeacherRouteTheStudentOwnKeyAdmitsTheStep() {
+    modelSays(answer("ok"));
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(any());
+    var routing = mock(StudentKeyRouting.class);
+    when(routing.offersStudentKey(any())).thenReturn(true);
+    when(routing.choose(any())).thenReturn(StudentKeyRouting.CredentialChoice.system());
+
+    gated(gate, classifier, routing).step(capped(Assistance.ASSISTED, "hola", null, false), actor);
+
+    verify(routing).offersStudentKey(any());
+    verify(registry).tryConsume(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void underTeacherKeyOnlyWithoutAnyKeyTheStepIsRefusedBeforeSpendingQuota() {
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(any());
+    var routing = mock(StudentKeyRouting.class);
+    when(routing.offersStudentKey(any())).thenReturn(false);
+
+    assertThatThrownBy(() -> gated(gate, classifier, routing)
+        .step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isInstanceOfSatisfying(FunctionGateException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
+    verify(registry, never()).tryConsume(any(), any(), any(), anyInt());
+    verify(models, never()).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void underTeacherKeyOnlyAMissingModeratorStillCutsAsTheModerator() {
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(
+        argThat(request -> request != null && request.source() == FunctionGate.Source.SYSTEM));
+    doThrow(FunctionGateException.moderatorUnavailable("code_agent")).when(gate).require(
+        argThat(request -> request != null && request.source() == FunctionGate.Source.TEACHER));
+
+    assertThatThrownBy(() -> gated(gate, classifier).step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isInstanceOfSatisfying(FunctionGateException.class,
+            e -> assertThat(e.code()).isNotEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
+    verify(registry, never()).tryConsume(any(), any(), any(), anyInt());
   }
 
   @Test

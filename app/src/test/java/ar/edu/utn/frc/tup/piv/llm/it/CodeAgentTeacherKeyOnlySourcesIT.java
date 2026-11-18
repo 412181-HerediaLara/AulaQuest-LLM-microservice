@@ -380,6 +380,11 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     assertThat(calls(STUDENT_SECRET)).isZero();
     assertThat(calls(TEACHER_SECRET)).isZero();
     assertThat(calls(SYSTEM_SECRET)).isZero();
+    // El corte es de admisión: no gastó cuota del día ni llamó al moderador.
+    assertThat(jdbc.queryForObject("select coalesce(sum(steps),0) from llm.assistant_usage_daily"
+        + " where learner_id = ?", Long.class, student)).isZero();
+    assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))
+        .withRequestBody(WireMock.containing("mod-model")))).isEmpty();
   }
 
   // Caso 12: STUDENT_ONLY sin key del alumno que sirva no pasa al docente.

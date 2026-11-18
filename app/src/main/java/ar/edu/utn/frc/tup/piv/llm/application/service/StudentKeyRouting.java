@@ -203,6 +203,18 @@ public class StudentKeyRouting {
         fallback ? null : evaluation.missingReason());
   }
 
+  /** Si un turno nuevo saldría con la key del alumno, sin escribir nada.
+   * @param request datos del turno
+   * @return si el turno es elegible y le toca su key primaria o de respaldo */
+  @Transactional(readOnly = true)
+  public boolean offersStudentKey(ChoiceRequest request) {
+    if (!eligible(request)) {
+      return false;
+    }
+    var source = resolve(request).source();
+    return source == NextTurnSource.STUDENT_PRIMARY || source == NextTurnSource.STUDENT_BACKUP;
+  }
+
   /** La key sirvió: queda activa y con su último uso, salvo que otro paso del
    * mismo turno ya la haya dado por fallida: esa falla manda y es la que el
    * turno siguiente respeta.
