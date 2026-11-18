@@ -57,7 +57,17 @@ public enum ModelFunction {
   /** Copiloto de calibración: conversa con el docente y propone cambios al
    * bundle de calibración del curso. Modelo propio, asignable global y por
    * curso, sin respaldos, sin perfil de ejecución del Tutor y sin BYOK. */
-  CALIBRATION_COPILOT;
+  CALIBRATION_COPILOT,
+  /** Evaluador B del equipo de evaluación: corrige el mismo intento que
+   * {@link #EVALUATOR} (el A), por separado y sin verlo, con la misma rúbrica y
+   * las mismas skills, pero con un modelo de otra familia. Modelo propio,
+   * asignable global y por curso, sin respaldos y con presupuesto propio. */
+  EVALUATOR_B,
+  /** Árbitro del equipo de evaluación: solo interviene en las dimensiones donde
+   * A y B difieren de nivel, y solo puede decidir citando una regla o declarar
+   * duda. Modelo propio, asignable global y por curso, sin respaldos y con
+   * presupuesto propio. */
+  EVALUATOR_ARBITER;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
    * usan el de {@link #SOCIAL_MODERATION}.
@@ -96,7 +106,19 @@ public enum ModelFunction {
    * @return true si la función tiene un breaker aparte de las demás */
   public boolean ownBreaker() {
     return this == PRACTICAL_GRADER || this == AGENT || this == MODERATOR
-        || this == CODE_AGENT || this == CALIBRATION_COPILOT;
+        || this == CODE_AGENT || this == CALIBRATION_COPILOT || this == EVALUATOR_B
+        || this == EVALUATOR_ARBITER;
+  }
+
+  /** @return true si la función responde con un objeto JSON: el evaluador
+   * y los del equipo */
+  public boolean jsonObjectResponse() {
+    return this == EVALUATOR || evaluationTeam();
+  }
+
+  /** @return true si la función es parte del equipo de evaluación (B o árbitro) */
+  public boolean evaluationTeam() {
+    return this == EVALUATOR_B || this == EVALUATOR_ARBITER;
   }
 
   /** @return true si la función corre con el perfil de ejecución del Tutor */

@@ -65,13 +65,15 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Esfuerzo de razonamiento del copiloto de calibración, y de ninguna otra función. */
   private final CopilotReasoningEffort copilotEffort;
 
+  /** Ajustes del evaluador B y del árbitro. */
+  private final EvaluationTeamSettings teamSettings;
+
   /** @param deploymentsParam deployed models and credentials.
    * @param gatewayParam provider invocation gateway.
    * @param capsParam output-token caps per function.
    * @param runtimePropertiesParam runtime properties.
    * @param samplingParam sampling of the practical grader.
    * @param copilotEffortParam reasoning effort of the calibration copilot. */
-  @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
@@ -79,6 +81,27 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       ProviderRuntimeProperties runtimePropertiesParam,
       PracticalGraderSampling samplingParam,
       CopilotReasoningEffort copilotEffortParam) {
+    this(deploymentsParam, gatewayParam, capsParam, runtimePropertiesParam, samplingParam, copilotEffortParam,
+        EvaluationTeamSettings.unset());
+  }
+
+  /** @param deploymentsParam deployed models and credentials.
+   * @param gatewayParam provider invocation gateway.
+   * @param capsParam output-token caps per function.
+   * @param runtimePropertiesParam runtime properties.
+   * @param samplingParam sampling of the practical grader.
+   * @param copilotEffortParam reasoning effort of the calibration copilot.
+   * @param teamSettingsParam reasoning effort and caps of evaluator B and the arbiter. */
+  @org.springframework.beans.factory.annotation.Autowired
+  public LangChain4jModelAdapter(
+      ProviderCredentialRepository deploymentsParam,
+      ProviderInvocationGateway gatewayParam,
+      OutputTokenCaps capsParam,
+      ProviderRuntimeProperties runtimePropertiesParam,
+      PracticalGraderSampling samplingParam,
+      CopilotReasoningEffort copilotEffortParam,
+      EvaluationTeamSettings teamSettingsParam) {
+    this.teamSettings = teamSettingsParam;
     this.copilotEffort = copilotEffortParam;
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
@@ -199,7 +222,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     // El evaluador y el corrector de prácticos esperan un objeto JSON; el
     // resto responde en prosa.
     boolean structuredJson = request.function() == ModelFunction.EVALUATOR
-        || request.function() == ModelFunction.PRACTICAL_GRADER;
+        || request.function() == ModelFunction.PRACTICAL_GRADER
+        || request.function().evaluationTeam();
     // El clasificador de intención tiene 1 s: con el razonamiento por
     // defecto (medium) gpt-oss-20b a veces no llega.
     var sampling = request.function() == ModelFunction.PRACTICAL_GRADER
@@ -225,6 +249,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     return switch (function) {
       case MODERATOR -> modelId != null && modelId.contains("gpt-oss") ? "low" : null;
       case CALIBRATION_COPILOT -> copilotEffort.value();
+      case EVALUATOR_B -> teamSettings.evaluatorBReasoningEffort();
+      case EVALUATOR_ARBITER -> teamSettings.arbiterReasoningEffort();
       default -> sampling.reasoningEffort();
     };
   }
@@ -286,6 +312,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       case AUTHORING -> caps.authoring();
       case AGENT -> caps.agent();
       case CALIBRATION_COPILOT -> caps.copilot();
+      case EVALUATOR_B -> teamSettings.evaluatorBMaxOutputTokens();
+      case EVALUATOR_ARBITER -> teamSettings.arbiterMaxOutputTokens();
       default -> runtimeProperties.defaultMaxOutputTokens();
     };
     return requested == null ? cap : Math.min(requested, cap);

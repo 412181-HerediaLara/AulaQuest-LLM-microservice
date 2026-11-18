@@ -65,7 +65,7 @@ public final class ModelResponseSchema {
    * @param text respuesta cruda del modelo
    * @return el texto a validar y devolver */
   public String normalize(ModelFunction function, String text) {
-    return function == ModelFunction.EVALUATOR ? JsonObjectExtractor.extract(text) : text;
+    return function.jsonObjectResponse() ? JsonObjectExtractor.extract(text) : text;
   }
 
   /** @param function función de IA que generó la respuesta
@@ -78,6 +78,7 @@ public final class ModelResponseSchema {
       case EVALUATOR -> evaluatorValidation.accept(text);
       case AUTHORING -> validateAuthoring(text);
       case CALIBRATION_COPILOT -> validateCopilot(text);
+      case EVALUATOR_B, EVALUATOR_ARBITER -> TeamEnvelopeValidator.validate(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");
