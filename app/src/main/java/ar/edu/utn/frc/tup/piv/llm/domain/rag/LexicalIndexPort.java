@@ -23,4 +23,21 @@ public interface LexicalIndexPort {
   /** @param documentId documento cuyos fragmentos se listan
    * @return los fragmentos indexados de ese documento */
   List<DocumentChunk> getChunks(UUID documentId);
+
+  /** Indexa los fragmentos de un documento con la configuración de su idioma
+   * (registro 2026-11-17). Por defecto no hace nada: sin motor que lo soporte,
+   * todo queda en español.
+   * @param documentId documento cuyos fragmentos se reindexan
+   * @param language idioma del índice léxico */
+  default void setLanguage(UUID documentId, LexicalLanguage language) {
+    // Sin motor que distinga idiomas no hay nada que hacer.
+  }
+
+  /** Pone en el idioma del documento los fragmentos que se le suman después de
+   * indexarlo (por ejemplo, la descripción de un diagrama), que nacen en español.
+   * Por defecto no hace nada.
+   * @param documentId documento cuyos fragmentos se alinean */
+  default void alignLanguage(UUID documentId) {
+    // Sin motor que distinga idiomas no hay nada que hacer.
+  }
 }
