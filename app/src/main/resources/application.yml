@@ -122,10 +122,13 @@ llm:
     # Default 5: con las 5 repeticiones a la vez la mediana de la corrida bajó de 301 s a 181 s (arnés).
     parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:5}
     # Casos de una misma corrida que se evalúan a la vez. Las llamadas simultáneas máximas son
-    # parallel-cases x parallel-repetitions. Medido con el arnés (deepseek-v4.1-flash, 5 casos x 5
-    # repeticiones): con los casos en serie cada uno tarda ~40 s y la corrida p50 = 199 s, p95 = 323 s,
-    # por encima del objetivo de 3 min. 1 = casos en serie (comportamiento anterior). Rango: 1 a 10.
-    parallel-cases: ${LLM_CALIBRATION_PARALLEL_CASES:5}
+    # parallel-cases x parallel-repetitions. Default 1 (casos en serie, repeticiones en paralelo). Medido
+    # con el arnés (deepseek-v4.1-flash, sets de ruido, 5 repeticiones): con 5 casos a la vez la corrida
+    # tarda p50 90 s y p95 134 s, pero los falsos negativos suben a ~3-4 % (6 FAILED_VERDICT en ~150
+    # corridas, todos en un caso bimodal); en serie fueron 0 de 100 (p50 199 s, p95 323 s). Más de 1 baja
+    # el tiempo, pero las repeticiones salen menos independientes con muchos pedidos simultáneos al
+    # proveedor y suben los falsos negativos; se deja configurable para quien priorice el tiempo. Rango: 1 a 10.
+    parallel-cases: ${LLM_CALIBRATION_PARALLEL_CASES:1}
     # Tope de tokens de salida de cada llamada de calibración, propio de la calibración (el evaluador de
     # intentos usa llm.evaluation.max-output-tokens). Medido con deepseek-v4.1-flash: con 2048, 13 de 800
     # llamadas llegaron cortadas por longitud (finish_reason=LENGTH, JSON incompleto o vacío). Rango: 512 a 16384.
@@ -812,6 +815,12 @@ llm:
       # enunciado acepta cualquier término (OR) y ordena por coincidencia, en lugar de exigirlos todos.
       # Encendido: con todos los términos no encontraba material para ninguna pregunta del acervo.
       lexical-any-term: ${LLM_OPEN_ANSWER_MATERIAL_ANY_TERM:true}
+      # Registro 2026-11-14: la búsqueda léxica deja afuera las palabras vacías del enunciado ("qué
+      # hace", "cuáles son"); con ellas, "hace" traía una clase de otro tema que dice "hacer".
+      lexical-without-stopwords: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_WITHOUT_STOPWORDS:true}
+      # Registro 2026-11-14: el material llega sin las líneas que se repiten en muchos fragmentos de
+      # su documento (encabezados y pies de página), cuyas palabras eran los términos más frecuentes.
+      without-repeated-lines: ${LLM_OPEN_ANSWER_MATERIAL_WITHOUT_REPEATED_LINES:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.

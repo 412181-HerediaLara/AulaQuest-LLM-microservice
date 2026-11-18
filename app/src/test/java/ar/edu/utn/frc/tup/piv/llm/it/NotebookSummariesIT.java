@@ -32,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookNoteServi
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSummaryService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -155,7 +156,8 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
       for (int i = 0; i < 2; i++) {
         saves.add(pool.submit(() -> {
           signIn(student);
-          try {
+          // La organización se fija por hilo: el hilo del test no se la presta a los del pool.
+          try (var ignored = organizationScope.bindOrganization(TestOrganization.ID)) {
             start.await();
             return summaries.saveAsNote(course, caller, message, null).id();
           } finally {

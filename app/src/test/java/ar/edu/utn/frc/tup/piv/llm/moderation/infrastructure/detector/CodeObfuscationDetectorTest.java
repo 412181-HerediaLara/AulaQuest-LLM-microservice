@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.DetectionResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -110,11 +112,18 @@ class CodeObfuscationDetectorTest {
       detector.detect(payload);
     }
 
-    long start = System.currentTimeMillis();
-    DetectionResult result = detector.detect(payload);
-    long latency = System.currentTimeMillis() - start;
+    // Revisión del PR #510: una sola muestra en milisegundos fallaba por una pausa del GC o de la
+    // máquina cargada (midió 5 ms justo). El objetivo sigue siendo < 5 ms, sobre la mediana.
+    long[] latencies = new long[51];
+    DetectionResult result = null;
+    for (int i = 0; i < latencies.length; i++) {
+      long start = System.nanoTime();
+      result = detector.detect(payload);
+      latencies[i] = System.nanoTime() - start;
+    }
+    Arrays.sort(latencies);
 
-    assertThat(latency).isLessThan(5L);
+    assertThat(latencies[latencies.length / 2]).isLessThan(TimeUnit.MILLISECONDS.toNanos(5));
     assertThat(result.isFailed()).isTrue();
   }
 

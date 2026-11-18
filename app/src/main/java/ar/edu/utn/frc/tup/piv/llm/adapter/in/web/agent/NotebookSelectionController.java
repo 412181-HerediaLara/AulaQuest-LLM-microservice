@@ -85,7 +85,7 @@ public class NotebookSelectionController {
     try {
       return UUID.fromString(value);
     } catch (IllegalArgumentException notAnId) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND, "Conversación no encontrada");
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND, "Conversación no encontrada", notAnId);
     }
   }
 
