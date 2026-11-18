@@ -89,7 +89,7 @@ public class AuthoringJobRunner {
   }
 
   /** Peor caso de la propuesta: casos x (1 + regeneraciones) x intentos del
-   * Gateway x (generación + ensayo), más margen; por defecto 135 min + 5.
+   * Gateway x (generación + ensayo), más margen; por defecto 324 min + 5 (12 casos).
    * @param proposal regeneraciones por caso
    * @param generator espera por llamada del generador
    * @return reserva de un intento */

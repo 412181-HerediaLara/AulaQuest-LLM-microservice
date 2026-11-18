@@ -35,7 +35,7 @@ public class CourseGoldenSetService {
   /** Cantidad mínima de casos para publicar un golden set. */
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Cantidad máxima de casos permitida en un golden set. */
-  private static final int MAX_CASES = 5;
+  private static final int MAX_CASES = 12;
   /** Plantilla JSON con curso y versión afectados, usada en el detalle de
    * auditoría. */
   private static final String AUDIT_DETAILS_TEMPLATE =
@@ -187,7 +187,7 @@ public class CourseGoldenSetService {
       UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
     ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
     GoldenSetCaseInput sanitized =
         new GoldenSetCaseInput(
@@ -239,7 +239,7 @@ public class CourseGoldenSetService {
     int cases = goldenSets.countCases(versionId);
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
       throw new GoldenSetSizeException(
-          "Para publicar el Golden Set necesitás entre tres y cinco casos");
+          "Para publicar el Golden Set necesitás entre tres y doce casos");
     }
     var version =
         goldenSets

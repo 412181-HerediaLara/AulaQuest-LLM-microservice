@@ -173,14 +173,14 @@ class CourseGoldenSetServiceCoverageTest {
   }
 
   @Test
-  void rejectsMoreThanFiveCases() throws Exception {
+  void rejectsMoreThanTwelveCases() throws Exception {
     var repository = mock(CourseGoldenSetRepository.class);
     var service = new CourseGoldenSetService(repository);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
-    when(repository.countCases(version)).thenReturn(5);
+    when(repository.countCases(version)).thenReturn(12);
     assertThatThrownBy(() -> service.addCase(course, version, validInput(), actor))
         .isInstanceOf(CourseGoldenSetService.GoldenSetSizeException.class)
-        .hasMessage("Un Golden Set admite como máximo cinco casos");
+        .hasMessage("Un Golden Set admite como máximo doce casos");
     verify(repository, never()).addDraftCase(any(), any(), any());
   }
 
@@ -218,8 +218,8 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.countCases(version)).thenReturn(2);
     assertThatThrownBy(() -> service.publish(course, version, actor))
         .isInstanceOf(CourseGoldenSetService.GoldenSetSizeException.class)
-        .hasMessage("Para publicar el Golden Set necesitás entre tres y cinco casos");
-    when(repository.countCases(version)).thenReturn(6);
+        .hasMessage("Para publicar el Golden Set necesitás entre tres y doce casos");
+    when(repository.countCases(version)).thenReturn(13);
     assertThatThrownBy(() -> service.publish(course, version, actor))
         .isInstanceOf(CourseGoldenSetService.GoldenSetSizeException.class);
   }

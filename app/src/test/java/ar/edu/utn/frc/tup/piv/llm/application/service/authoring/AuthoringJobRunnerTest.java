@@ -71,8 +71,8 @@ class AuthoringJobRunnerTest {
     runner.runNext();
 
     verify(store).claimNext(AuthoringJobRunner.LEASE, 3);
-    // 5 casos x 3 intentos x 3 del Gateway x (120 s + 60 s) = 135 min, más 5 min de margen.
-    assertThat(AuthoringJobRunner.LEASE).isEqualTo(Duration.ofMinutes(140));
+    // 12 casos x 3 intentos x 3 del Gateway x (120 s + 60 s) = 324 min, más 5 min de margen.
+    assertThat(AuthoringJobRunner.LEASE).isEqualTo(Duration.ofMinutes(329));
   }
 
   @Test
@@ -191,8 +191,8 @@ class AuthoringJobRunnerTest {
     var generator = new ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties(
         Duration.ofMinutes(10));
 
-    // 5 x 6 x 3 x (10 min + 60 s) = 990 min, más 5 min de margen.
-    assertThat(AuthoringJobRunner.leaseFor(proposal, generator)).isEqualTo(Duration.ofMinutes(995));
+    // 12 x 6 x 3 x (10 min + 60 s) = 2376 min, más 5 min de margen.
+    assertThat(AuthoringJobRunner.leaseFor(proposal, generator)).isEqualTo(Duration.ofMinutes(2381));
   }
 
   @Test
@@ -206,8 +206,8 @@ class AuthoringJobRunnerTest {
 
     custom.runNext();
 
-    // 5 x 1 x 3 x 120 s = 30 min, más 5 min de margen.
-    verify(store).claimNext(Duration.ofMinutes(35), 3);
+    // 12 x 1 x 3 x 120 s = 72 min, más 5 min de margen.
+    verify(store).claimNext(Duration.ofMinutes(77), 3);
   }
 
   @Test

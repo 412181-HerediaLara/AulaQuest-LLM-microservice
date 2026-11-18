@@ -85,7 +85,7 @@ class SyntheticGoldenSetAssistedControllerTest {
     var submission = ArgumentCaptor.forClass(EvaluatorAuthoringService.Submission.class);
     verify(authoring).submit(submission.capture(), any());
     var input = (GoldenSetProposalInput) submission.getValue().input();
-    assertThat(input.count()).isEqualTo(GoldenSetProposalInput.MAX_CASES);
+    assertThat(input.count()).isEqualTo(GoldenSetProposalInput.DEFAULT_CASES);
     assertThat(input.externalChallengeId()).isEqualTo("ch-1");
   }
 

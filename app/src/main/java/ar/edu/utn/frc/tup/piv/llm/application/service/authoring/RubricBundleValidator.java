@@ -4,7 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
@@ -104,9 +106,22 @@ public final class RubricBundleValidator {
     List<String> keys = dimensions.stream().map(RubricDimensionSpec::key).toList();
     List<ProposedGoldenCase> cases = keys.isEmpty() ? List.of()
         : BundleCasesReader.read(reader, bundle.get("golden_cases"), keys);
+    if (reader.clean() && !keys.isEmpty()) {
+      List<String> uncovered = GoldenSetLevelCoverage.missing(
+          cases.stream().map(ProposedGoldenCase::referenceScores).toList(),
+          dimensions.stream().map(spec -> anchorScores(spec.anchors())).toList());
+      if (!uncovered.isEmpty()) {
+        reader.add("golden_cases", GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.message(uncovered));
+      }
+    }
     if (!reader.clean() || keys.isEmpty()) {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, reader.violations());
     }
     return new RubricBundle(dimensions, cases, provenance);
+  }
+
+  private static List<Integer> anchorScores(RubricAnchors anchors) {
+    return List.of(anchors.low().referenceScore(), anchors.medium().referenceScore(),
+        anchors.high().referenceScore());
   }
 }
