@@ -235,13 +235,81 @@ class CalibrationProviderAdapterTest {
     assertThat(waits).containsExactly(2_000L);
   }
 
-  // Transient failures other than 429/503: a 500, a 502, a timeout and a transport cut.
+  // Transient failures other than 429/503: a 500, a 502 and a transport cut (the timeout has its own, longer wait).
   static Stream<ProviderFailure> transientFailures() {
     return Stream.of(
         ProviderFailure.http(500),
         ProviderFailure.http(502),
-        ProviderFailure.of(ProviderFailureCategory.TIMEOUT),
         ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+  }
+
+  private static ProviderException timedOut() {
+    return new ProviderException("PROVIDER_FAILURE", "slow", null, ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+  }
+
+  private static CalibrationProviderInvocation callWithDeadline(Instant deadline) {
+    return new CalibrationProviderInvocation("openai/gpt-oss-120b", "prompt", null, Duration.ofSeconds(5), deadline);
+  }
+
+  @Test
+  void aTimeoutWaitsLongerEachTimeThanARateLimit() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(timedOut(), timedOut(), timedOut())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    assertThat(waits).containsExactly(5_000L, 15_000L, 45_000L);
+  }
+
+  @Test
+  void aTimeoutWaitThatFitsTheRunBudgetIsUsed() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(timedOut())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    adapter.invoke(DEPLOYMENT, copy(), callWithDeadline(Instant.now().plus(Duration.ofMinutes(5))));
+    assertThat(waits).containsExactly(5_000L);
+  }
+
+  @Test
+  void aTimeoutWaitThatDoesNotFitTheRunBudgetFallsBackToTheUsualWait() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(timedOut(), timedOut())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    adapter.invoke(DEPLOYMENT, copy(), callWithDeadline(Instant.now().plus(Duration.ofSeconds(3))));
+    assertThat(waits).containsExactly(2_000L, 4_000L);
+  }
+
+  @Test
+  void aRunWithoutTimeoutsKeepsTheUsualWaits() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(limited())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    adapter.invoke(DEPLOYMENT, copy(), callWithDeadline(Instant.now().plus(Duration.ofMinutes(5))));
+    assertThat(waits).containsExactly(2_000L);
+    waits.clear();
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+    adapter.invoke(DEPLOYMENT, copy(), call());
+    assertThat(waits).isEmpty();
+  }
+
+  @Test
+  void aZeroTimeoutWaitKeepsTheUsualWait() {
+    when(credentials.get(KEY)).thenReturn(Optional.empty());
+    var zero = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
+        new CalibrationProviderAdapter.Retries(3, Duration.ofSeconds(2), Duration.ZERO), waits::add);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(timedOut())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    zero.invoke(DEPLOYMENT, copy(), call());
+    assertThat(waits).containsExactly(2_000L);
   }
 
   @ParameterizedTest

@@ -169,10 +169,15 @@ llm:
   # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas
   # (solicitud inválida, acceso denegado, recurso inexistente, solicitud demasiado grande) no se
   # reintentan. 0 reintentos lo apaga.
+  # Tras un timeout del proveedor (que casi siempre es una ventana de lentitud, no una falla suelta) la
+  # espera es mayor: timeout-first-wait-ms, que se triplica en cada reintento (5 s, 15 s, 45 s como
+  # máximo). Si esa espera no entra en lo que queda de llm.calibration.time-budget-ms, no se usa y rige
+  # la espera de siempre. Una corrida sin timeouts no cambia. 0 usa siempre la espera de first-wait-ms.
   calibrations:
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
       first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:2000}
+      timeout-first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_TIMEOUT_FIRST_WAIT_MS:5000}
     # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
     # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
     # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).

@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private static final int DEFAULT_RETRIES = 3;
   /** Default first wait. */
   private static final Duration DEFAULT_FIRST_WAIT = Duration.ofSeconds(2);
+  /** Default first wait after a provider timeout. */
+  private static final Duration DEFAULT_TIMEOUT_FIRST_WAIT = Duration.ofSeconds(5);
   /** Doublings after which the wait is already capped (keeps the shift small).
    */
   private static final int MAX_DOUBLINGS = 10;
@@ -54,6 +57,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final int maxRetries;
   /** First wait; it doubles on each retry up to ten seconds. */
   private final Duration firstWait;
+  /** Longer wait after a provider timeout. */
+  private final TimeoutWaitPolicy timeoutWait;
   /** How the adapter waits; replaced in tests. */
   private final Pause pause;
   /** Physical observation only; never reserves calibration quota or logical
@@ -109,7 +114,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderCredentialPort credentialsParam, CalibrationRateLimitProperties rateLimitParam,
       GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam, CalibrationCallRecorder recorderParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(rateLimitParam.maxRetries(), Duration.ofMillis(rateLimitParam.firstWaitMs())), Thread::sleep,
+        new Retries(rateLimitParam.maxRetries(), Duration.ofMillis(rateLimitParam.firstWaitMs()),
+            Duration.ofMillis(rateLimitParam.timeoutFirstWaitMs())), Thread::sleep,
         new Collaborators(physicalParam, guardParam, recorderParam));
   }
 
@@ -161,6 +167,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     this.credentials = credentialsParam;
     this.maxRetries = Math.max(0, retries.max());
     this.firstWait = retries.firstWait();
+    this.timeoutWait = new TimeoutWaitPolicy(retries.timeoutFirstWait());
     this.pause = pauseParam;
     this.physical = collaborators.physical();
     this.guard = collaborators.guard();
@@ -180,23 +187,23 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         .orElseGet(() -> rebuilt(credential));
     var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
         invocation.timeout());
+    Tally tally = new Tally(invocation.deadline());
     boolean observed = physical != null && physical.enabled();
     // Sin observación física la llamada lógica se registra como CALIBRATION.
     // Con observación, cada intento ya deja su fila física EVALUATOR.
     if (!observed && recorder != null) {
-      return invokeLogged(deploymentId, credential.identity().providerKey(), persistenceCredential, request);
+      return invokeLogged(deploymentId, credential.identity().providerKey(), persistenceCredential, request, tally);
     }
     return observed
         ? GatewayPhysicalScope.operation(
-            () -> invokeWithRetries(deploymentId, persistenceCredential, request, new Tally()))
-        : invokeWithRetries(deploymentId, persistenceCredential, request, new Tally());
+            () -> invokeWithRetries(deploymentId, persistenceCredential, request, tally))
+        : invokeWithRetries(deploymentId, persistenceCredential, request, tally);
   }
 
   // Registra la llamada lógica completa, con reintentos, también si falla.
   private CalibrationProviderReply invokeLogged(UUID deploymentId, String providerKey,
-      ProviderCredentialPort.Credential credential, ProviderInvocation request) {
+      ProviderCredentialPort.Credential credential, ProviderInvocation request, Tally tally) {
     long started = System.nanoTime();
-    Tally tally = new Tally();
     try {
       var reply = invokeWithRetries(deploymentId, credential, request, tally);
       recordCall(providerKey, request.modelId(), reply.inputTokens(), reply.outputTokens(), started,
@@ -249,12 +256,12 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       try {
         var reply = invokeAttempt(deploymentId, credential, request);
         if (!blank(reply.text()) || attempt >= maxRetries
-            || !waited(request.modelId(), attempt, "respuesta vacía")) {
+            || !waited(tally, request, attempt, "respuesta vacía", false)) {
           return reply;
         }
       } catch (ProviderException failure) {
         if (!ProviderRateLimits.isTransient(failure) || attempt >= maxRetries
-            || !waited(request.modelId(), attempt, reasonOf(failure))) {
+            || !waited(tally, request, attempt, reasonOf(failure), TimeoutWaitPolicy.isTimeout(failure))) {
           throw failure;
         }
       }
@@ -263,8 +270,14 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
 
   /** Intentos hechos por una llamada lógica, incluido el primero. */
   private static final class Tally {
+    /** Vencimiento del tope de tiempo de la corrida, o nulo. */
+    private final Instant deadline;
     /** Intentos hechos hasta ahora. */
     private int attempts;
+
+    Tally(Instant deadlineParam) {
+      this.deadline = deadlineParam;
+    }
   }
 
   private static boolean blank(String text) {
@@ -302,10 +315,11 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   }
 
   // False when the run was stopped while waiting: the original failure goes up.
-  private boolean waited(String modelId, int attempt, String reason) {
-    Duration wait = waitFor(attempt);
-    LOG.warn("Falla pasajera de la calibración de {} ({}): reintento {} de {} en {} s",
-        modelId, reason, attempt + 1, maxRetries, wait.toSeconds());
+  private boolean waited(Tally tally, ProviderInvocation request, int attempt, String reason,
+      boolean timeout) {
+    Duration wait = timeout ? timeoutWait.waitOr(waitFor(attempt), attempt, tally.deadline) : waitFor(attempt);
+    LOG.warn("Falla pasajera de la calibración de {} ({}): reintento {} de {} en {} ms",
+        request.modelId(), reason, attempt + 1, maxRetries, wait.toMillis());
     try {
       pause.sleep(wait.toMillis());
       return true;
@@ -342,8 +356,13 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   }
 
   /** @param max rate limit retries per case
-   * @param firstWait first wait */
-  record Retries(int max, Duration firstWait) { }
+   * @param firstWait first wait
+   * @param timeoutFirstWait first wait after a provider timeout */
+  record Retries(int max, Duration firstWait, Duration timeoutFirstWait) {
+    Retries(int maxParam, Duration firstWaitParam) {
+      this(maxParam, firstWaitParam, DEFAULT_TIMEOUT_FIRST_WAIT);
+    }
+  }
 
   /** Colaboradores opcionales de cada llamada; nulos en pruebas y en
    * compatibilidad.

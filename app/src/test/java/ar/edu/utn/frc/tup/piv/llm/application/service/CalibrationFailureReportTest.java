@@ -37,6 +37,33 @@ class CalibrationFailureReportTest {
   }
 
   @Test
+  void aProviderTimeoutIsDiagnosedAsSuchAlsoWhenWrapped() {
+    var timeout = new ProviderException("PROVIDER_INVOCATION_FAILED", "redactado", null,
+        ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    var diagnostic = CalibrationFailureReport.diagnose(timeout, "m");
+    assertThat(diagnostic.code()).isEqualTo("PROVIDER_TIMEOUT");
+    assertThat(diagnostic.detail()).isEqualTo(
+        "El proveedor tardó demasiado en responder. Reintentá en unos minutos.");
+    assertThat(diagnostic.blamesModel()).isFalse();
+    assertThat(CalibrationFailureReport.diagnose(
+        new IllegalStateException("Falló una repetición de calibración", timeout), "m").code())
+        .isEqualTo("PROVIDER_TIMEOUT");
+  }
+
+  @Test
+  void theRunTimeBudgetAndOtherFailuresKeepTheirDiagnosis() {
+    assertThat(CalibrationFailureReport.diagnose(
+        new ProviderException("CALIBRATION_TIME_BUDGET_EXCEEDED", "tope", null,
+            ProviderFailure.of(ProviderFailureCategory.TIMEOUT)), "m").code())
+        .isEqualTo("CALIBRATION_EXECUTION_FAILED");
+    assertThat(CalibrationFailureReport.diagnose(
+        new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST)), "m")
+        .code()).isEqualTo("CALIBRATION_EXECUTION_FAILED");
+    assertThat(CalibrationFailureReport.diagnose(new IllegalStateException("boom"), "m").code())
+        .isEqualTo("CALIBRATION_EXECUTION_FAILED");
+  }
+
+  @Test
   void diagnosesTheCalibrationPermissionFailures() {
     UUID cohort = UUID.randomUUID();
     assertThat(CalibrationFailureReport.diagnose(

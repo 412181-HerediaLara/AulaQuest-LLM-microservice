@@ -51,6 +51,7 @@ llm:
     # Los ITs que simulan un 429 del proveedor no esperan de verdad entre reintentos.
     rate-limit:
       first-wait-ms: 10
+      timeout-first-wait-ms: 10
   moderation:
     queue:
       # Igual que arriba: el worker de re-moderación de contextos ajenos reclamaría TODA la cola.

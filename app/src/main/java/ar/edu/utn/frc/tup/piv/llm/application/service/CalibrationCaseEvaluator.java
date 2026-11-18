@@ -361,7 +361,7 @@ final class CalibrationCaseEvaluator {
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
-            settings.settings(), callTimeout)));
+            settings.settings(), callTimeout, run.usage().deadline())));
     // C13: la key del docente se admite solo para las llamadas de esta corrida,
     // también desde los hilos de las repeticiones en paralelo.
     return run.teacherRun() == null ? call.get() : TeacherKeyCalibrationScope.with(run.teacherRun(), call);

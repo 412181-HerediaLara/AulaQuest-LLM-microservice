@@ -47,6 +47,11 @@ final class CalibrationUsage {
     return startedAt != null && Duration.between(startedAt, clock.instant()).compareTo(budget) > 0;
   }
 
+  /** @return instante en que vence el tope de tiempo, o nulo si todavía no empezó */
+  synchronized Instant deadline() {
+    return startedAt == null ? null : startedAt.plus(budget);
+  }
+
   /** @return cantidad de llamadas iniciadas al proveedor */
   synchronized int invocationCount() {
     return started;
