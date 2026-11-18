@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties;
+import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Policy is capability-driven; it never branches on a provider name. */
@@ -12,14 +16,36 @@ import org.springframework.stereotype.Component;
 public class CalibrationInferencePolicy {
   /** Tope de salida aplicado por esta política. */
   private final int maxOutputTokens;
+  /** Esfuerzo de razonamiento de la calibración; {@code null}: no se manda. */
+  private final String reasoningEffort;
+  /** Propiedades de la calibración: regla de puntuación y tope de salida. */
+  private final CalibrationRepetitionProperties repetitionProperties;
+  /** Timeout de cada llamada, que forma parte del perfil. */
+  private final java.time.Duration callTimeout;
+  /** Regla escalonada; nula: modo fijo con las repeticiones configuradas. */
+  private final StagedScoringProperties staged;
 
   /** Crea la política con el tope de salida propio de la calibración
    * ({@code llm.calibration.max-output-tokens}), separado del del evaluador de
    * intentos: los modelos de razonamiento gastan parte del tope pensando y con
    * 2048 se cortaron por longitud 13 de 800 llamadas.
-   * @param repetitionProperties propiedades de calibración con el tope de salida */
-  public CalibrationInferencePolicy(CalibrationRepetitionProperties repetitionProperties) {
-    this.maxOutputTokens = repetitionProperties.maxOutputTokens();
+   * @param propertiesParam propiedades de calibración con el tope de salida */
+  public CalibrationInferencePolicy(CalibrationRepetitionProperties propertiesParam) {
+    this(propertiesParam, CalibrationTimingProperties.defaults(), null);
+  }
+
+  /** Con el timeout de llamada y la regla del perfil de evaluación.
+   * @param propertiesParam propiedades con el tope de salida
+   * @param timing tiempos de la corrida
+   * @param stagedParam regla escalonada, o nulo para el modo fijo */
+  @Autowired
+  public CalibrationInferencePolicy(CalibrationRepetitionProperties propertiesParam,
+      CalibrationTimingProperties timing, StagedScoringProperties stagedParam) {
+    this.staged = stagedParam;
+    this.repetitionProperties = propertiesParam;
+    this.maxOutputTokens = propertiesParam.maxOutputTokens();
+    this.reasoningEffort = propertiesParam.reasoningEffort();
+    this.callTimeout = timing.callTimeout();
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el
@@ -37,16 +63,35 @@ public class CalibrationInferencePolicy {
             null,
             capabilities.inference().seed() ? seed : null,
             capabilities.features() != null && capabilities.features().structuredJson(),
-            maxOutputTokens);
-    return new EffectiveSettings(settings, capabilities);
+            maxOutputTokens,
+            reasoningEffort);
+    var profile = new EvaluationProfile(reasoningEffort, maxOutputTokens, callTimeout,
+        capabilities.inference().temperature(), seed, scoringRule());
+    return new EffectiveSettings(settings, capabilities, profile);
+  }
+
+  /** @return la regla escalonada configurada, o el modo fijo con las
+   *     repeticiones de la calibración si no hay */
+  public StagedScoringRule scoringRule() {
+    return staged == null
+        ? StagedScoringRule.fixed(repetitionProperties.repetitions(),
+            repetitionProperties.unstableSpread())
+        : staged.toRule(repetitionProperties.unstableSpread());
+  }
+
+  /** @return true si la regla escalonada está configurada */
+  public boolean isStaged() {
+    return staged != null;
   }
 
   /** Resultado de {@link #resolve}: settings efectivamente aplicados junto
    * con las capacidades del proveedor que los determinaron.
    * @param settings settings de inferencia resueltos
-   * @param capabilities capacidades del proveedor usadas para resolverlos */
+   * @param capabilities capacidades del proveedor usadas para resolverlos
+   * @param profile perfil de evaluación de la corrida (regla, tiempos,
+   *     razonamiento), que se guarda junto con ellos */
   public record EffectiveSettings(
-      InferenceSettings settings, CalibrationModelCapabilities capabilities) {
+      InferenceSettings settings, CalibrationModelCapabilities capabilities, EvaluationProfile profile) {
     /** Vista plana e inmutable de los settings y capacidades, con claves
      * estables para logging/auditoría, independientes de los nombres de
      * campo del record.
@@ -61,6 +106,7 @@ public class CalibrationInferencePolicy {
       values.put("structuredJson", settings.structuredJson());
       values.put("maxOutputTokens", settings.maxOutputTokens());
       values.put("capabilities", capabilities);
+      values.put("profile", profile.toAuditMap());
       return java.util.Collections.unmodifiableMap(values);
     }
   }

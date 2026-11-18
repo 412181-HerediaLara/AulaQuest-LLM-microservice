@@ -25,7 +25,8 @@ class CalibrationInferencePolicyCharacterizationTest {
             "seed",
             "structuredJson",
             "maxOutputTokens",
-            "capabilities");
+            "capabilities",
+            "profile");
     assertThat(auditView)
         .containsEntry("version", "v2")
         .containsEntry("temperature", null)

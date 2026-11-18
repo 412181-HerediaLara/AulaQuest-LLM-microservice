@@ -156,6 +156,20 @@ llm:
     # máximo medido en producción fue 4030 (p99 4030), a 66 del tope. 8192 es el mismo valor que
     # llm.evaluation.max-output-tokens: lo que se certifica es lo que se aplica. Rango: 512 a 16384.
     max-output-tokens: ${LLM_CALIBRATION_MAX_OUTPUT_TOKENS:8192}
+    # Esfuerzo de razonamiento que piden SOLO las llamadas de calibración: none (por defecto), low,
+    # medium, high o vacío (no se manda el parámetro). deepseek-v4.1-flash razona ~40 s por llamada;
+    # con none el copiloto bajó de 11,5 s a 5,1 s por turno. Se mide con -Dllm.calibration.reasoning-effort=none.
+    reasoning-effort: ${LLM_CALIBRATION_REASONING_EFFORT:none}
+    # Regla escalonada (la misma de la calibración y del perfil de evaluación): se hacen initial-calls
+    # llamadas y, solo si el modelo no coincide consigo mismo, hasta max-calls y la mediana. Coinciden si la
+    # nota final difiere en agreement-final puntos o menos y cada dimensión en agreement-dimension o menos.
+    # Dudosa si con max-calls alguna dimensión se dispersa más de unstable-spread. Con initial-calls igual a
+    # max-calls no hay escalón (modo fijo, la regla anterior). Rango: initial-calls 2 a 5, max-calls hasta 5.
+    staged:
+      initial-calls: ${LLM_CALIBRATION_STAGED_INITIAL_CALLS:2}
+      max-calls: ${LLM_CALIBRATION_STAGED_MAX_CALLS:5}
+      agreement-final: ${LLM_CALIBRATION_STAGED_AGREEMENT_FINAL:10}
+      agreement-dimension: ${LLM_CALIBRATION_STAGED_AGREEMENT_DIMENSION:20}
     # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
     # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100.
     unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:15}

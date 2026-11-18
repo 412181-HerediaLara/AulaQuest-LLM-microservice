@@ -74,4 +74,31 @@ class CalibrationInferencePolicyTest {
     var policy = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3, 15, 5, 8192));
     assertThat(policy.resolve(caps, 1L).settings().maxOutputTokens()).isEqualTo(8192);
   }
+
+  @Test
+  void withoutTheReasoningEffortPropertyTheRequestCarriesNone() {
+    var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false),
+        new CalibrationModelCapabilities.Features(false, false, true, false));
+
+    assertThat(new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)).resolve(caps, 1L)
+        .settings().reasoningEffort()).isNull();
+    assertThat(new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3, 15, 5, 4096, 1, "  "))
+        .resolve(caps, 1L).settings().reasoningEffort()).isNull();
+  }
+
+  @Test
+  void theReasoningEffortPropertyReachesTheCalibrationSettings() {
+    var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false),
+        new CalibrationModelCapabilities.Features(false, false, true, false));
+    var policy = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3, 15, 5, 4096, 1, " None "));
+
+    assertThat(policy.resolve(caps, 1L).settings().reasoningEffort()).isEqualTo("none");
+  }
+
+  @Test
+  void anInvalidReasoningEffortFailsAtStartup() {
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 4096, 1, "maximum"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("llm.calibration.reasoning-effort");
+  }
 }
