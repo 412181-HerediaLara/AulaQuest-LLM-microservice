@@ -59,12 +59,13 @@ public class OpenAnswerCorrectionService {
   static final String LEGACY_CORRECTOR_VERSION = "open-answer-no-ai-v1";
 
   /** Versión con el idioma detectado (registros 2026-11-07): las reglas de
-   * v2 con las palabras vacías del idioma de cada texto y su raíz. */
-  static final String LANGUAGE_CORRECTOR_VERSION = "open-answer-no-ai-v3";
+   * v2 con las palabras vacías del idioma de cada texto y su raíz. Desde el
+   * registro 2026-11-16 la raíz del español junta familias: era v3. */
+  static final String LANGUAGE_CORRECTOR_VERSION = "open-answer-no-ai-v5";
 
-  /** Versión con la negación (registro 2026-11-08): v3 y un término negado
-   * no cuenta si la respuesta modelo lo afirma. */
-  static final String NEGATION_CORRECTOR_VERSION = "open-answer-no-ai-v4";
+  /** Versión con la negación (registro 2026-11-08): v5 y un término negado
+   * no cuenta si la respuesta modelo lo afirma. Con la raíz de antes, v4. */
+  static final String NEGATION_CORRECTOR_VERSION = "open-answer-no-ai-v6";
 
   /** Versión del camino con IA: evaluación con la rúbrica del docente
    * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
@@ -117,6 +118,9 @@ public class OpenAnswerCorrectionService {
   /** Si las palabras del enunciado dejan de contar como términos clave. */
   private boolean excludeStatementTerms = true;
 
+  /** Si el enunciado cuenta cuando la respuesta cubre otro término. */
+  private boolean statementTermsWhenCovered = true;
+
   /** Si se detecta el idioma de la pregunta y de la respuesta. */
   private boolean detectLanguage;
 
@@ -162,6 +166,7 @@ public class OpenAnswerCorrectionService {
     if (keyTermsProperties != null) {
       this.materialTermsWithReference = keyTermsProperties.materialTermsOrDefault();
       this.excludeStatementTerms = keyTermsProperties.excludesStatementTerms();
+      this.statementTermsWhenCovered = keyTermsProperties.countsStatementTermsWhenCovered();
     }
   }
 
@@ -232,7 +237,8 @@ public class OpenAnswerCorrectionService {
     List<String> keyTerms = KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
         valid.questionStatement(), rules, questionTerms);
     CoverageRules coverage = CoverageRules.of(negation, termWeights, valid.referenceAnswer(),
-        reference.fragments(), keyTerms, questionTerms);
+        reference.fragments(), keyTerms, questionTerms).withStatementTerms(
+            KeyTerms.statementTermsOf(keyTerms, valid.questionStatement(), rules, questionTerms));
     // Se compara por raíz, pero el docente ve las palabras del material.
     CorrectionVerdict verdict = CoverageCorrector.correct(
         valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms, coverage)
@@ -268,14 +274,16 @@ public class OpenAnswerCorrectionService {
     return texts;
   }
 
-  // El material nunca aporta más con respuesta modelo que sin ella.
+  // El material nunca aporta más con respuesta modelo que sin ella. El
+  // enunciado condicional (registro 2026-11-16) va con el stemmer: sin él,
+  // "normalizar" y "normalización" ya son términos distintos.
   private KeyTermsRules keyTermsRules() {
     int max = properties.maxFragmentTerms();
     return new KeyTermsRules(max, Math.min(materialTermsWithReference, max), statementTermsFirst,
-        excludeStatementTerms);
+        excludeStatementTerms, statementTermsWhenCovered && detectLanguage && excludeStatementTerms);
   }
 
-  // v4 es v3 con la negación; otra combinación suma -neg y -weighted.
+  // v6 es v5 con la negación; otra combinación suma -neg y -weighted.
   private static String correctorVersion(KeyTermsRules rules, boolean detect,
       CoverageRules coverage) {
     String version = keyTermsVersion(rules, detect);
@@ -286,20 +294,22 @@ public class OpenAnswerCorrectionService {
     return coverage.weights().isEmpty() ? version : version + "-weighted";
   }
 
-  // v1, v2 y v3 solo con sus valores; otra combinación lleva los suyos en la
-  // versión, para no mezclar reglas distintas al auditar por versión. v3 es
-  // v2 con el idioma detectado y el stemmer.
+  // v1, v2 y v5 solo con sus valores; otra combinación lleva los suyos en la
+  // versión, para no mezclar reglas distintas al auditar por versión. v5 es
+  // v2 con el idioma detectado, el stemmer y el enunciado condicional; sin
+  // este último suma -nocov.
   private static String keyTermsVersion(KeyTermsRules rules, boolean detect) {
     if (!detect && rules.equals(
         KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))) {
       return LEGACY_CORRECTOR_VERSION;
     }
     String base = detect ? LANGUAGE_CORRECTOR_VERSION : CORRECTOR_VERSION;
-    if (rules.materialTermsWithReference() == 0 && rules.excludeStatementTerms()) {
+    boolean noCoverage = detect && rules.excludeStatementTerms() && !rules.statementTermsWhenCovered();
+    if (rules.materialTermsWithReference() == 0 && rules.excludeStatementTerms() && !noCoverage) {
       return base;
     }
     return base + "-custom-m" + rules.materialTermsWithReference()
-        + (rules.excludeStatementTerms() ? "-nostmt" : "-stmt");
+        + (rules.excludeStatementTerms() ? "-nostmt" : "-stmt") + (noCoverage ? "-nocov" : "");
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido

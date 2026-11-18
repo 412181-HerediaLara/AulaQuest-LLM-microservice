@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Locale;
@@ -36,6 +37,10 @@ class StudentEndpointPolicy implements StudentEndpointCheckPort {
   /** Hosts de salida por defecto: ninguna restricción adicional; cada key sale
    * al host del despliegue que el ADMIN habilitó. */
   static final String DEFAULT_HOSTS = "";
+  /** Protocolo de la cuenta de ChatGPT del alumno. */
+  private static final String CODEX_PROTOCOL = ByokProviderId.CHATGPT_CODEX;
+  /** Único esquema admitido para la URL de Codex. */
+  private static final String HTTPS = "https";
   /** Hosts propios de los adaptadores que no tienen URL configurable. */
   private static final Map<String, String> FIXED_HOSTS = Map.of(ByokProviderId.GEMINI,
       "generativelanguage.googleapis.com", ByokProviderId.ANTHROPIC, "api.anthropic.com");
@@ -101,6 +106,9 @@ class StudentEndpointPolicy implements StudentEndpointCheckPort {
       boolean only = expected && baseUrl != null && StudentEndpointRules.acceptable(baseUrl, insecure);
       return only ? ByokProviderId.host(baseUrl) : null;
     }
+    if (CODEX_PROTOCOL.equals(protocol)) {
+      return codexHost(config);
+    }
     return config.isEmpty() ? FIXED_HOSTS.get(protocol) : null;
   }
 
@@ -116,6 +124,22 @@ class StudentEndpointPolicy implements StudentEndpointCheckPort {
       return Arrays.stream(resolver.resolve(host)).noneMatch(OutboundUrlGuard::isNonPublic);
     } catch (UnknownHostException unresolved) {
       return true;
+    }
+  }
+
+  // La URL de Codex viene de la configuración del servicio; la lista permitida
+  // sigue decidiendo si ese host puede recibir la cuenta del alumno.
+  private static String codexHost(Map<String, String> configuration) {
+    String baseUrl = configuration == null ? null : configuration.get("baseUrl");
+    if (baseUrl == null) {
+      return null;
+    }
+    try {
+      URI uri = URI.create(baseUrl);
+      return HTTPS.equals(uri.getScheme()) && uri.getHost() != null
+          ? uri.getHost().toLowerCase(Locale.ROOT) : null;
+    } catch (IllegalArgumentException invalid) {
+      return null;
     }
   }
 

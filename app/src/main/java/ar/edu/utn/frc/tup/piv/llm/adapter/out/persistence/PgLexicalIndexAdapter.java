@@ -33,22 +33,41 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
+  /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
+  private final SectionAvailabilityFilter availability;
+
   /** Si la consulta se analiza en el idioma de cada fragmento (registro
    * 2026-11-17, {@code llm.rag.index.lexical.by-language}). */
   private final boolean byLanguage;
 
-  /** Búsqueda en español, como antes del índice por idioma.
+  /** Búsqueda en español y sin corte de disponibilidad, como antes de ambas features.
    * @param jdbcParam plantilla JDBC del datasource propio del servicio */
   public PgLexicalIndexAdapter(JdbcTemplate jdbcParam) {
-    this(jdbcParam, false);
+    this(jdbcParam, SectionAvailabilityFilter.disabled(), false);
+  }
+
+  /** Búsqueda en español con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param availabilityParam corte por ventana de disponibilidad */
+  public PgLexicalIndexAdapter(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
+    this(jdbcParam, availabilityParam, false);
   }
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param byLanguageParam si la consulta usa el idioma de cada fragmento */
+  public PgLexicalIndexAdapter(JdbcTemplate jdbcParam, boolean byLanguageParam) {
+    this(jdbcParam, SectionAvailabilityFilter.disabled(), byLanguageParam);
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param availabilityParam corte por ventana de disponibilidad
+   * @param byLanguageParam si la consulta usa el idioma de cada fragmento */
   @Autowired
   public PgLexicalIndexAdapter(JdbcTemplate jdbcParam,
+      SectionAvailabilityFilter availabilityParam,
       @Value("${llm.rag.index.lexical.by-language:false}") boolean byLanguageParam) {
     this.jdbc = jdbcParam;
+    this.availability = availabilityParam;
     this.byLanguage = byLanguageParam;
   }
 
@@ -208,7 +227,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
             + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
             + inSql
-            + ") and " + match
+            + ") and " + match + availability.andOpen()
             + " order by " + orderBy + " limit ?";
 
     params.add(courseCohortId);

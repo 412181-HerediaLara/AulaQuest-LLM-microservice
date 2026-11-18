@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.RowMapper;
 class PgLexicalIndexAdapterTest {
 
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-  private final PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+  private final PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc, SectionAvailabilityFilter.disabled());
 
   // Registro 2026-11-14: los fragmentos de un documento activo de la cohorte, en orden y con tope.
   @Test

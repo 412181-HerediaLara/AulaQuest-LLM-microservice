@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCost;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.Detail;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -30,7 +32,9 @@ import org.slf4j.LoggerFactory;
  */
 // Si la política retiene la función, la operación espera con el motivo y su
 // ai_hold_until (que no se prorroga) y no reserva presupuesto. Con la key del
-// docente sirviendo tampoco reserva el presupuesto de la organización.
+// docente sirviendo tampoco reserva el presupuesto de la organización. Si al
+// ejecutar no queda presupuesto (tope del curso o tope diario), la operación
+// falla con BUDGET_EXHAUSTED: nunca espera sin plazo.
 public class ExecuteInference {
   /** Logger; nunca recibe pedidos ni mensajes del proveedor. */
   private static final Logger LOG = LoggerFactory.getLogger(ExecuteInference.class);
@@ -108,7 +112,10 @@ public class ExecuteInference {
       return held.get();
     }
     if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
-      return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
+      // The practical grader never waits without a deadline for budget: the
+      // caller gets the failure and decides (the provisional grade), instead
+      // of the operation sitting in WAITING.
+      return save(current, budgetExhausted(current));
     }
     var dispatched = current.dispatched();
     if (!operations.replace(current, dispatched)) {
@@ -120,7 +127,7 @@ public class ExecuteInference {
       }
       return actual;
     }
-    return save(dispatched, dispatch(dispatched));
+    return save(dispatched, dispatch(dispatched, route.personal()));
   }
 
   // Sin llamar al proveedor: pausado por un 429 (la ventana de reintento sigue
@@ -186,14 +193,20 @@ public class ExecuteInference {
     return operations.find(current.key()).orElse(current);
   }
 
-  private InferenceOperation dispatch(InferenceOperation dispatched) {
+  private InferenceOperation dispatch(InferenceOperation dispatched, boolean personalRoute) {
     try {
       var callStartedAt = pause.now();
       var reply = model.invoke(dispatched.key(), dispatched.payload());
       pause.recovered(callStartedAt);
+      if (personalRoute) {
+        chargeFallbackToTheCourse(dispatched.key(), reply);
+      }
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
+      if (e.reason() == WaitReason.BUDGET_EXHAUSTED) {
+        return budgetExhausted(dispatched);
+      }
       pauseIfRateLimited(e);
       return e.reason() == WaitReason.MODEL_UNAVAILABLE ? providerWait(dispatched, e.summary())
           : dispatched.waiting(e.reason());
@@ -206,6 +219,28 @@ public class ExecuteInference {
       return failed(dispatched, e.summary() == null ? null : "El proveedor rechazó el pedido: " + e.summary());
     } catch (InferenceOutcomeUnknownException e) {
       return dispatched.outcomeUnknown();
+    } catch (FunctionUnavailableException e) {
+      // Nothing was sent: no key can grade now. It must not stay DISPATCHED,
+      // which would end as OUTCOME_UNKNOWN.
+      budget.release(dispatched.key());
+      return dispatched.failed(new Detail(null, FailureReason.AI_UNAVAILABLE, null, List.of(), null,
+          e.getMessage()), InferenceCost.NONE);
+    }
+  }
+
+  // Una ruta personal no reserva nada. Si la key del docente falló y corrigió la
+  // organización, ese gasto es de la organización: se anota en el curso, sin
+  // reservar y sin que un fallo al anotarlo cambie el resultado de la corrección.
+  private void chargeFallbackToTheCourse(InferenceKey key, InferenceModelPort.Reply reply) {
+    var credential = reply.run() == null ? null : reply.run().credential();
+    if (credential == null || credential.scope() != ModelRun.Scope.ORGANIZATION || reply.costUsd() == null) {
+      return;
+    }
+    try {
+      budget.record(key, reply.costUsd());
+    } catch (RuntimeException e) {
+      LOG.warn("Inferencia {} (curso-cohorte {}): no se pudo anotar el gasto de la organización en el curso",
+          key.inferenceId(), key.courseCohortId(), e);
     }
   }
 
@@ -242,6 +277,10 @@ public class ExecuteInference {
         current.key().inferenceId(), current.key().courseCohortId(), retryWindow.minutes(), summary);
     String reason = "El proveedor no respondió en " + retryWindow.minutes() + " min";
     return failed(current, summary == null ? reason : reason + ": " + summary);
+  }
+
+  private static InferenceOperation budgetExhausted(InferenceOperation current) {
+    return failed(current, FailureReason.BUDGET_EXHAUSTED, FailureReason.BUDGET_EXHAUSTED.detail());
   }
 
   private static InferenceOperation failed(InferenceOperation current, String failureDetail) {

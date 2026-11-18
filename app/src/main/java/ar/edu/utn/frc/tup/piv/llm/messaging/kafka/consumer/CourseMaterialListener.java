@@ -40,11 +40,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado ({@code COURSE_MATERIAL_PUBLISHED}), su baja
- * ({@code COURSE_MATERIAL_RETIRED}) y el archivo de cohorte
- * ({@code COURSE_COHORT_ARCHIVED} y el legado {@code COURSE_ARCHIVED}).
- * Valida y deduplica por {@code eventId}; lo inválido va a
- * {@code event_dead_letter}. Corre en una transacción. (HU #3964, LLM-002) */
+ * publicado o dado de baja, cohorte archivada (también el legado
+ * {@code COURSE_ARCHIVED}) y ventana de una sección (SDD 18). Valida y
+ * deduplica por {@code eventId}; lo inválido va a {@code event_dead_letter}.
+ * Corre en una transacción. (HU #3964, LLM-002) */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
@@ -174,7 +173,7 @@ public class CourseMaterialListener {
     this.sources = sourcesParam;
     this.ownership = gateParam.ownership();
     this.organizationScope = gateParam.organizationScope();
-    this.sections = new MaterialSectionRecorder(sectionsParam);
+    this.sections = new MaterialSectionRecorder(sectionsParam, this::recordIgnoredSectionWindow);
     this.versionGuard =
         (retirementParam != null && retirementParam.versionGuard() != null)
             ? retirementParam.versionGuard()
@@ -273,6 +272,11 @@ public class CourseMaterialListener {
       archive(payload, correlation, key, rawValue);
     } else if (COHORT_ARCHIVED.equals(eventType)) {
       archiveCohort(payload, correlation, key, rawValue);
+    } else if (SectionAvailabilityRecorder.EVENT_TYPE.equals(eventType)) {
+      String rejection = sections.availabilityChanged(payload);
+      if (rejection != null) {
+        deadLetter(key, rawValue, rejection, "invalid_section_availability");
+      }
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -951,6 +955,14 @@ public class CourseMaterialListener {
     this.notebooks = notebooksParam;
   }
 
+  /** Cuenta una ventana inválida en un material publicado, que se ingesta igual
+   * sin restricción (SDD 18): no va a dead-letter porque el material es válido. */
+  private void recordIgnoredSectionWindow() {
+    if (materialIngestion != null) {
+      materialIngestion.recordIgnoredSectionWindow();
+    }
+  }
+
   /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,
    * redactando la URL prefirmada del payload.
    * @param key clave del mensaje Kafka
@@ -993,7 +1005,8 @@ public class CourseMaterialListener {
     return PUBLISHED.equals(eventType)
         || RETIRED.equals(eventType)
         || ARCHIVED.equals(eventType)
-        || COHORT_ARCHIVED.equals(eventType);
+        || COHORT_ARCHIVED.equals(eventType)
+        || SectionAvailabilityRecorder.EVENT_TYPE.equals(eventType);
   }
 
   private static boolean isFinalState(String value) {

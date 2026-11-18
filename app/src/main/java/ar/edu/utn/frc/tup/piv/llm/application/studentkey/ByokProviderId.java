@@ -20,6 +20,10 @@ public final class ByokProviderId {
   public static final String GEMINI = "gemini";
   /** Protocolo de Anthropic. */
   public static final String ANTHROPIC = "anthropic";
+  /** Protocolo y nombre público de la cuenta de ChatGPT del alumno. */
+  public static final String CHATGPT_CODEX = "chatgpt-codex";
+  /** Host único de la cuenta de ChatGPT. */
+  public static final String CHATGPT_HOST = "chatgpt.com";
   /** Largo máximo del identificador (columna VARCHAR(32)). */
   private static final int MAX_LENGTH = 32;
   /** Largo del sufijo con el hash de un host largo. */
@@ -52,7 +56,7 @@ public final class ByokProviderId {
    * @return el identificador, o {@code null} si el despliegue no tiene uno
    *     derivable (protocolo no admitido o URL sin host) */
   public static String of(String providerKey, String baseUrl) {
-    if (GEMINI.equals(providerKey) || ANTHROPIC.equals(providerKey)) {
+    if (GEMINI.equals(providerKey) || ANTHROPIC.equals(providerKey) || CHATGPT_CODEX.equals(providerKey)) {
       return providerKey;
     }
     String host = host(baseUrl);
@@ -79,6 +83,7 @@ public final class ByokProviderId {
     return switch (providerKey) {
       case GEMINI -> "generativelanguage.googleapis.com";
       case ANTHROPIC -> "api.anthropic.com";
+      case CHATGPT_CODEX -> CHATGPT_HOST;
       default -> host(baseUrl);
     };
   }
@@ -92,6 +97,7 @@ public final class ByokProviderId {
       case "openai" -> !OPENAI_COMPATIBLE.equals(providerKey) || !RetentionClass.OPENAI_HOST.equals(host(baseUrl));
       case GEMINI -> !GEMINI.equals(providerKey);
       case ANTHROPIC -> !ANTHROPIC.equals(providerKey);
+      case CHATGPT_CODEX -> !CHATGPT_CODEX.equals(providerKey);
       default -> false;
     };
   }
@@ -103,6 +109,7 @@ public final class ByokProviderId {
     return switch (providerKey == null ? "" : providerKey) {
       case GEMINI -> "Google Gemini";
       case ANTHROPIC -> "Anthropic";
+      case CHATGPT_CODEX -> "ChatGPT (Codex)";
       default -> labelOfHost(host(baseUrl));
     };
   }

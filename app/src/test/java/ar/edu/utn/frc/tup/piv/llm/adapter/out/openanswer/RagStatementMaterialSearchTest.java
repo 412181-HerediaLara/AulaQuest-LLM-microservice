@@ -163,6 +163,8 @@ class RagStatementMaterialSearchTest {
     verify(lexical, never()).searchTopK(any(), anyList(), anyString(), anyInt());
   }
 
+  // El material de una sección fuera de su ventana no llega acá: findActiveByCourse ya lo excluye
+  // (SDD 18/19), así que la corrección sale sin respaldo en vez de leerlo.
   // Registro 2026-11-14: por defecto la léxica busca sin las palabras vacías del enunciado
   // ("qué") y el material llega sin el encabezado que se repite en las páginas del documento.
   @Test

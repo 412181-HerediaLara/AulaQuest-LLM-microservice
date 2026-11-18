@@ -72,4 +72,10 @@ public class RagMaterialIngestionService {
   public void recordEventRejection(String reason) {
     metrics.recordEventRejected(reason);
   }
+
+  /** Registra un {@code COURSE_MATERIAL_PUBLISHED} cuya ventana de disponibilidad
+   * no se pudo leer (SDD 18): el material se ingesta igual, sin restricción. */
+  public void recordIgnoredSectionWindow() {
+    metrics.recordSectionWindowIgnored();
+  }
 }

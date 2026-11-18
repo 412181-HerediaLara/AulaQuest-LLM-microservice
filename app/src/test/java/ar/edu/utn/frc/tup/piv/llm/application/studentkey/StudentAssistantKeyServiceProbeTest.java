@@ -57,7 +57,7 @@ class StudentAssistantKeyServiceProbeTest {
         .with("api-mistral-ai", "openai-compatible", MISTRAL_URL, RetentionClass.UNKNOWN);
     var catalog = new StudentKeyCatalog("", "byok-v1", models, false);
     var dependencies = new StudentAssistantKeyService.Dependencies(catalog, keys, mock(ProviderCredentialPort.class), null, connection, null,
-        null, organizations, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC), endpoints);
+        null, organizations, null, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC), endpoints);
     service = new StudentAssistantKeyService(dependencies, mock(PlatformTransactionManager.class), 10, 5);
     when(connection.testConnection(anyString(), any(), any())).thenReturn(new ConnectionResult(7, List.of()));
     when(connection.testChat(anyString(), any(), any(), anyString())).thenReturn(new ConnectionResult(9, List.of()));

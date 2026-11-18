@@ -6,7 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import java.util.Optional;
 
-/** Cancela una operación no despachada (ACCEPTED o WAITING) y libera su
+/** Cancela una operación no despachada (ACCEPTED o WAITING) o de resultado
+ * incierto (OUTCOME_UNKNOWN: el llamador la regenera con otro id) y libera su
  * reserva; también consulta operaciones aunque el evaluador esté apagado. */
 public class CancelInference {
   /** Operaciones guardadas. */
@@ -23,7 +24,7 @@ public class CancelInference {
 
   /** @param key operación
    * @return la operación cancelada, o vacío si no existe
-   * @throws IllegalStateException si ya se despachó */
+   * @throws IllegalStateException si ya se despachó y no es incierta */
   public Optional<InferenceOperation> cancel(InferenceKey key) {
     return operations.find(key).map(current -> {
       var cancelled = current.cancelled();

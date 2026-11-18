@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -755,6 +757,46 @@ class AssistantStepServiceTest {
     assertThatThrownBy(() -> gated(gate, classifier).step(capped(Assistance.AGENT, "x", null, true), actor))
         .isInstanceOf(FunctionGateException.class).satisfies(e -> assertThat(((FunctionGateException) e).code()).isEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
     verify(models, never()).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void underTeacherKeyOnlyTheCodeAgentStepIsAdmittedAsTheTeacher() {
+    modelSays(answer("ok"));
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(
+        argThat(request -> request != null && request.source() == FunctionGate.Source.SYSTEM));
+
+    gated(gate, classifier).step(capped(Assistance.ASSISTED, "hola", null, false), actor);
+
+    ArgumentCaptor<FunctionGate.Request> requests = ArgumentCaptor.forClass(FunctionGate.Request.class);
+    verify(gate, times(2)).require(requests.capture());
+    assertThat(requests.getAllValues()).extracting(FunctionGate.Request::source)
+        .containsExactly(FunctionGate.Source.SYSTEM, FunctionGate.Source.TEACHER);
+    assertThat(requests.getAllValues()).extracting(FunctionGate.Request::function)
+        .containsOnly(ModelFunction.CODE_AGENT);
+  }
+
+  @Test
+  void underTeacherKeyOnlyTheSocraticStepIsNotAskedAgain() {
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("tutor")).when(gate).require(any());
+
+    assertThatThrownBy(() -> gated(gate, classifier).step(capped(Assistance.SOCRATIC_TUTOR, "hola", null, false), actor))
+        .isInstanceOfSatisfying(FunctionGateException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
+    verify(gate, times(1)).require(any());
+    verify(models, never()).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void aCodeAgentInOffIsNotAskedAgainAsTheTeacher() {
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.disabled("code_agent")).when(gate).require(any());
+
+    assertThatThrownBy(() -> gated(gate, classifier).step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isInstanceOfSatisfying(FunctionGateException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_FUNCTION_DISABLED"));
+    verify(gate, times(1)).require(any());
   }
 
   @Test

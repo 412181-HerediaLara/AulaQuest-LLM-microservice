@@ -268,6 +268,67 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
   }
 
+  private static final String FULL_SCORES =
+      "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}";
+
+  @Test
+  void aSchemaBreakingAnswerIsAskedAgainOnceAndTheSecondOneIsPublished() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException("schema"))
+        .thenReturn(new ModelInvocationResult(withExplanation(FULL_SCORES), "fake", "fake-evaluator-v1"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+    verify(models, org.mockito.Mockito.times(2))
+        .invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any());
+    verify(events)
+        .enqueueForCourse(anyString(), anyString(), eq("SCORE_CALCULATED"), any(), any());
+    verify(events, never())
+        .enqueueForCourse(anyString(), anyString(), eq("SCORE_DEFERRED"), any(), any());
+  }
+
+  @Test
+  void aSchemaBreakingAnswerTwiceInARowIsDeferredAfterExactlyTwoCalls() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException("schema"));
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
+    assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
+    verify(models, org.mockito.Mockito.times(2))
+        .invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void aTruncatedAnswerIsNotAskedAgainBecauseItWouldBeCutAtTheSamePlace() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException());
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
+    verify(models, org.mockito.Mockito.times(1))
+        .invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any());
+  }
+
+  @Test
+  void anUnavailableModelIsNotAskedAgain() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ProviderUnavailableException("down"));
+
+    service.evaluate(attempt);
+
+    assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
+    verify(models, org.mockito.Mockito.times(1))
+        .invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any());
+  }
+
   @Test
   void aResponseThatIsNotJsonIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());

@@ -1,0 +1,40 @@
+# Pares que el stemmer del inglés tiene que dejar en raíces distintas.
+# La tolerancia a typos del corrector es aparte: acá se mira solo la raíz.
+
+general, generate
+important, import
+importance, import
+rational, ration
+experience, experiment
+instance, instant
+intensive, intend
+expensive, expand
+dimension, dime
+tension, tend
+content, contain
+current, cure
+present, press
+parent, pare
+client, cli
+event, eve
+sentence, sent
+native, nation
+positive, position
+apply, app
+number, numb
+order, ordinal
+layer, lay
+buffer, buff
+interval, inter
+feature, feat
+gradient, grade
+component, compose
+represent, repress
+precision, precede
+television, tele
+massive, mass
+passive, pass
+moment, mom
+student, stud
+comment, comma
+table, tab

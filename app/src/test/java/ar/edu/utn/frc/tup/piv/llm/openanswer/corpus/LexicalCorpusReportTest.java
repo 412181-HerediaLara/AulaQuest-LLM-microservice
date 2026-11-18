@@ -105,6 +105,8 @@ class LexicalCorpusReportTest {
         .isEqualTo(rules.materialTermsWithReference());
     assertThat(Boolean.parseBoolean(defaultOf(keyTerms, "exclude-statement-terms")))
         .isEqualTo(rules.excludeStatementTerms());
+    assertThat(Boolean.parseBoolean(defaultOf(keyTerms, "statement-terms-when-covered")))
+        .isEqualTo(rules.statementTermsWhenCovered());
     assertThat(Boolean.parseBoolean(defaultOf(material, "statement-terms-first")))
         .isEqualTo(rules.statementTermsFirst());
     assertThat(Boolean.parseBoolean(defaultOf(section(openAnswer, "language"), "detect")))

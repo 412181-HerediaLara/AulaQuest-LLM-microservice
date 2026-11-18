@@ -76,7 +76,6 @@ class InferenceRequestReaderTest {
     rejects(body(",\"execution\":{\"max_output_tokens\":0}"));
     rejects(body(",\"execution\":{\"max_output_tokens\":1.5}"));
     rejects(body(",\"execution\":{\"max_output_tokens\":3000000000}"));
-    rejects(body(",\"execution\":{\"timeout_ms\":60001}"));
     rejects(body(",\"execution\":{\"timeout_ms\":\"1\"}"));
     assertThat(read(body(",\"execution\":{\"max_output_tokens\":null,\"timeout_ms\":null}")).bounds()
         .maxOutputTokens()).isNull();
@@ -93,6 +92,13 @@ class InferenceRequestReaderTest {
         .isEqualTo(2000);
     assertThat(read(body(",\"execution\":{\"max_output_tokens\":1999}")).bounds().maxOutputTokens())
         .isEqualTo(1999);
+  }
+
+  @Test
+  void aTimeoutAboveTheMaximumIsClampedNotRejected() {
+    var request = read(body(",\"execution\":{\"timeout_ms\":600000}"));
+
+    assertThat(request.bounds().timeoutMs()).isEqualTo(60_000L);
   }
 
   @Test

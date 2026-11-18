@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
@@ -21,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PracticalGraderAllowedModels;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -308,6 +310,43 @@ class PersonalKeyActivationServiceTest {
     assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOf(CodedException.class).hasMessageContaining("dimensiones");
     verify(activations, never()).put(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aModelOutsideTheListCannotBeActivatedForGrading() {
+    var organization = sameOrganization();
+    var organizationId = UUID.randomUUID();
+    when(organization.organizationOfCourse(COURSE)).thenReturn(Optional.of(organizationId));
+    var grading = new PracticalGraderAllowedModels() {
+      @Override
+      public List<PracticalGraderAllowedModels.Model> list(UUID id) {
+        return List.of(new PracticalGraderAllowedModels.Model("fake", "listed-model"));
+      }
+
+      @Override
+      public void replace(UUID id, List<PracticalGraderAllowedModels.Model> models, UUID actor, Instant at) {
+        throw new UnsupportedOperationException();
+      }
+    };
+    var restricted = new PersonalKeyActivationService(activations, models, providers, organization,
+        new PersonalKeyTerms(""), Clock.fixed(NOW, ZoneOffset.UTC));
+    restricted.setGraderModels(grading);
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat", "other-model")));
+
+    assertThatThrownBy(() -> restricted.activate(COURSE, PersonalKeyUse.PRACTICAL_GRADER, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(failure.code()).isEqualTo(CatalogCodes.LLM_MODEL_NOT_ALLOWED_FOR_GRADING);
+          assertThat(failure.params()).containsEntry("reason", "model_not_allowed_for_grading");
+        });
+    verify(activations, never()).put(any(), any(), any(), any(), any());
+
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat", "listed-model")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.PRACTICAL_GRADER), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.PRACTICAL_GRADER)));
+
+    restricted.activate(COURSE, PersonalKeyUse.PRACTICAL_GRADER, DEPLOYMENT, TEACHER, ACCEPT);
+
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.PRACTICAL_GRADER), eq(DEPLOYMENT), any());
   }
 
   private void givenActivations(Activation... activations) {

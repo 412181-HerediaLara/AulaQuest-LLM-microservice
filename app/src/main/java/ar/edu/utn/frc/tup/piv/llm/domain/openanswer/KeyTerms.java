@@ -87,7 +87,30 @@ public final class KeyTerms {
       return of(fragments, referenceAnswer, statement, new KeyTermsRules(rules.maxFragmentTerms(),
           rules.materialTermsWithReference(), rules.statementTermsFirst(), false), analyzer);
     }
+    if (rules.statementTermsWhenCovered() && !excluded.isEmpty() && !fromReference.isEmpty()) {
+      terms.addAll(statementTerms(statement, reference, analyzer));
+    }
     return List.copyOf(terms);
+  }
+
+  // Registro 2026-11-16: el término del tema suele estar en el enunciado
+  // ("normalizar") y en la respuesta modelo ("normalización"). Vuelve, pero
+  // CoverageCorrector solo lo cuenta si la respuesta ya cubre otros términos.
+  // Solo con respuesta modelo: con el material buscado aprobó una incorrecta.
+  /** @param keyTerms términos clave de {@link #of}
+   * @param statement enunciado de la pregunta, posiblemente null
+   * @param rules las mismas reglas con que se armaron
+   * @param analyzer cómo se sacaron los términos
+   * @return los términos clave que son del enunciado; vacío si la regla está
+   *     apagada o si todos son del enunciado */
+  public static Set<String> statementTermsOf(List<String> keyTerms, String statement,
+      KeyTermsRules rules, TermAnalyzer analyzer) {
+    if (!rules.statementTermsWhenCovered() || !rules.excludeStatementTerms()) {
+      return Set.of();
+    }
+    Set<String> words = Set.copyOf(analyzer.contentWords(statement));
+    List<String> fromStatement = keyTerms.stream().filter(words::contains).toList();
+    return fromStatement.size() == keyTerms.size() ? Set.of() : Set.copyOf(fromStatement);
   }
 
   // Un fragmento multi-tema diluye los términos más frecuentes: el enunciado

@@ -1,10 +1,35 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.102.0
+  version: 4.105.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.105.0 (CAMBIA)
+
+    El agente de código (`code_agent`, niveles `ASSISTED` y `AGENT` de `POST /assistant/steps`) en `TEACHER_KEY_ONLY` ya no se corta en la admisión con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`. El turno sale con la key del alumno si la política de keys de alumnos del curso la admite; si no está o no sirve (`STUDENT_THEN_SYSTEM`), con la key del docente activada para el agente de código del curso; si esa key no está o falla, con la organización solo si la política tiene respaldo. Sin ninguna, 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`. Con `STUDENT_ONLY` y sin key del alumno que sirva sigue el 424 `LLM_STUDENT_KEY`, sin pasar al docente. `byok_applicable` de `ASSISTED` y `AGENT` pasa a `true` en ese modo (`GET /assistant/student-key-mode`, la política del curso y `GET /me/assistant-key/courses`). `SOCRATIC_TUTOR` con el tutor en `TEACHER_KEY_ONLY` no cambia. Sin cambios de esquema ni migración.
+
+    ## Cambios de la 4.104.0 (aditivo)
+
+    Integración con Codex. El alumno puede conectar su cuenta de ChatGPT y usar los modelos de Codex como un proveedor BYOK más
+    (`chatgpt-codex`, etiqueta `ChatGPT (Codex)`). La conexión es por autorización de dispositivo iniciada por el
+    servidor (`POST /me/assistant-key/chatgpt-codex/device-authorization` y su `/poll`) y el estado del intento es sellado, sin tabla.
+    Los tokens viven en el Vault con refresh serializado por credencial; toda llamada usa la Responses API con `store: false`
+    (retención `FORCED_NO_STORE`). El ADMIN da de alta y de baja los modelos de Codex en el catálogo de la organización
+    (`POST` y `DELETE /admin/byok-models/catalog`) y los marca por función con `PUT /admin/byok-models`, como cualquier otro modelo.
+    La política del curso admite varios modelos por proveedor y función, en orden de prioridad. El proveedor no entra por defecto:
+    hay que listarlo en `llm.student-keys.admitted-providers`. **Migración V291** (solo agrega: clave primaria de la política del curso
+    por despliegue, índice único de prioridad y restricción del catálogo de Codex).
+    ## Cambios de la 4.103.0 (resiliencia del corrector de prácticos: modelos aptos, presupuestos y key del recibo)
+
+    Additive. Migrations V288, V289 and V290.
+
+    - **Models admitted for grading (V288).** `GET /admin/practical-grader-models` (`llm.catalog.read`) and `PUT /admin/practical-grader-models` (`llm.catalog.write`, ADMIN) read and replace the list of `{provider_key, model_id}` pairs the organization admits for practical grading. An empty list admits any chat model, as before. With a list, `PUT /courses/{courseId}/personal-keys/practical_grader` with a model outside it answers 422 `LLM_MODEL_NOT_ALLOWED_FOR_GRADING` (`params.reason = model_not_allowed_for_grading`); an activation that was left outside is not used (the organization grades instead) and `GET /courses/{courseId}/personal-keys` returns `allowed: false` for it (the field only appears on `practical_grader`).
+    - **Admitted models readable by the teacher.** `GET /courses/{courseId}/practical-grader-models` returns the same `{models: [{provider_key, model_id}]}` for the organization that owns the course, so the teacher drawer offers only admitted models. Same access as `GET /courses/{courseId}/personal-keys` (permission `llm.personal-key.read`, active teacher of the course, or ADMIN of the organization); a course of another organization answers as that route does. An empty list admits any chat model.
+    - **Budgets that never leave an operation waiting (V289).** When the practical grader budget runs out at execution (course cap or daily cap), the operation closes as `FAILED` with `failure.reason = BUDGET_EXHAUSTED`; acceptance still answers 503 `budget_exhausted`. A teacher key route reserves nothing and is never stopped by these caps. `POST /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation` also cancels an `OUTCOME_UNKNOWN` operation and releases its reservation. The daily cap is configured with `llm.gateway.budget.limits.practical-grader` (default 2000 calls and 20 USD a day, as before) and the default cap per course is 5 USD (`llm.inference.practical.budget.course-cap-usd`). A grading that the organization key serves in place of a failed teacher key is charged to the course cap afterwards; recording it never fails or delays the grading, even when it goes over the cap. New `GET`, `PUT` and `DELETE /admin/courses/{courseId}/practical-grader-budget` (`llm.catalog.read` / `llm.budget-admin.write`, ADMIN of the organization of the course) read, override and drop the cap (`cap_usd`) and window (`window_days`) of one course.
+    - **Failure reasons (V290).** `failure.reason` admits `AI_UNAVAILABLE` (no key can grade now) and `BUDGET_EXHAUSTED`.
+    - **Receipt credential (V290).** `InferenceOperation` suma `credential`: `{scope: PERSONAL | ORGANIZATION, fallback_reason?}`. `PERSONAL` is the teacher key; `ORGANIZATION` with `fallback_reason` (`TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED`, `TEACHER_KEY_NOT_ALLOWED`, `NO_TEACHER_KEY`) says why the organization graded instead. `NO_TEACHER_KEY` is not a failure: the course has no teacher key activated for grading, so the organization grades as usual; the other four are real fallbacks (the teacher key was activated but did not grade). Operations older than V290 carry no `credential`.
 
     ## Cambios de la 4.102.0 (cuaderno del alumno: limpiar el chat)
 
@@ -113,6 +138,16 @@ info:
     ## Cambios de la 4.78.1
 
     - **Asistente:** el esquema del 409 usa `anyOf` para permitir las variantes de problema superpuestas.
+
+    ## Integración con Codex (aditivo)
+
+    El alumno puede conectar su cuenta de ChatGPT y usar los modelos de Codex como un proveedor BYOK más
+    (`chatgpt-codex`, etiqueta `ChatGPT (Codex)`). La conexión es por autorización de dispositivo iniciada por el
+    servidor y el estado del intento es sellado, sin tabla. Los tokens viven en el Vault con refresh serializado por
+    credencial; toda llamada usa la Responses API con `store: false`. El ADMIN da de alta y de baja los modelos de
+    Codex en el catálogo de la organización (`POST` y `DELETE /admin/byok-models/catalog/**`) y la política del curso
+    admite varios modelos por proveedor y función, en orden de prioridad. Todo es aditivo: ningún campo existente
+    cambia.
 
     ## Cambios de la 4.78.0 (aditivo, salvo lo marcado)
 
@@ -3151,6 +3186,33 @@ paths:
       parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
       requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestInput'}}}}
       responses: {'200': {description: The provider accepted the key, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestResult'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'Formato o largo de la api_key enviada, igual que en el PUT', content: {application/problem+json: {schema: {type: object}}}}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
+  /me/assistant-key/chatgpt-codex/device-authorization:
+    post:
+      summary: Start the device authorization of my ChatGPT account (Codex BYOK)
+      description: |
+        Solo alumnos (permiso `llm.assistant-key.manage`). Inicia la autorización de dispositivo con la cuenta de
+        ChatGPT del alumno para usar los modelos de Codex como proveedor BYOK. Exige el consentimiento vigente
+        (`consent_version` y `consent_accepted`), igual que `PUT /me/assistant-key/{provider}`; falta, es falso o es
+        de una versión vieja: 422 `STUDENT_KEY_CONSENT_REQUIRED`. Un campo desconocido: 400. Devuelve un
+        `login_handle` opaco de un solo uso y el `user_code` que el alumno ingresa en `verification_uri`; el estado
+        del intento es sellado y no se guarda en la base. Un pedido de autorización por alumno a la vez: 429
+        `LLM_STUDENT_KEY_RATE_LIMITED` con `Retry-After`. Si el proveedor no responde: 502, sin texto del proveedor.
+      operationId: startChatgptCodexDeviceAuthorization
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantKeyDeviceAuthorizationInput'}}}}
+      responses: {'200': {description: The device code, the verification URI and when they expire, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantKeyDeviceAuthorization'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}, '502': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/chatgpt-codex/device-authorization/poll:
+    post:
+      summary: Poll the ChatGPT device authorization and store the key when it is completed
+      description: |
+        Solo alumnos (permiso `llm.assistant-key.manage`). Mientras el alumno no completa la autorización responde
+        200 con `status` `PENDING`; cuando la completa guarda la credencial en el Vault y responde `status`
+        `CONNECTED` con la key enmascarada en `key`. Un `login_handle` vencido, ya usado o de otro alumno responde
+        410, sin distinguir el motivo. Si el proveedor falla: 502, sin texto del proveedor.
+      operationId: pollChatgptCodexDeviceAuthorization
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantKeyDeviceAuthorizationPollInput'}}}}
+      responses: {'200': {description: Whether the authorization is still pending or already connected, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantKeyDeviceAuthorizationPoll'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '410': {description: '`login_handle` vencido, ya usado o de otro alumno', content: {application/problem+json: {schema: {type: object}}}}, '422': {$ref: '#/components/responses/Problem'}, '502': {$ref: '#/components/responses/Problem'}}
   /me/assistant-key/order:
     put:
       summary: Set which of my keys is the primary and which the backup
@@ -3178,11 +3240,13 @@ paths:
     put:
       summary: Replace the student-key policy of a course
       description: |
-        422 si el modo no es `SYSTEM_ONLY` y no hay modelos, si un proveedor se repite o no está admitido, si el
-        despliegue no está entre `available_models` (o no es del proveedor indicado) o si `assessment_mode` es otro
-        que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa función responde 422 con campo `models` y
-        `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva `function` (`tutor` o `code_agent`; ausente
-        equivale a `code_agent`) y no se repite el par (proveedor, función). Un docente de solo lectura no puede cambiarla.
+        `models` admite varios modelos por (proveedor, función), en orden de prioridad: el turno usa el primero
+        utilizable. 422 si el modo no es `SYSTEM_ONLY` y no hay modelos, si un proveedor no está admitido, si el
+        despliegue no está entre `available_models` (o no es del proveedor indicado), si el mismo despliegue se repite
+        en la lista o si `assessment_mode` es otro que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa
+        función responde 422 con campo `models` y `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva
+        `function` (`tutor` o `code_agent`; ausente equivale a `code_agent`). Un docente de solo lectura no puede
+        cambiarla.
       operationId: putCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -3220,7 +3284,7 @@ paths:
   /admin/function-modes/{function}:
     put:
       summary: Change the mode of one function
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Escribe sobre la política de disponibilidad (`/function-policies`, ADR-032): `ORGANIZATION` rige en el acto; `OFF` y `TEACHER_KEY_ONLY` quedan programados con el aviso de la política y la respuesta trae `pending_mode` y `pending_effective_at`. `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Escribe sobre la política de disponibilidad (`/function-policies`, ADR-032): `ORGANIZATION` rige en el acto; `OFF` y `TEACHER_KEY_ONLY` quedan programados con el aviso de la política y la respuesta trae `pending_mode` y `pending_effective_at`. `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el tutor socrático del asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; en `code_agent` el asistente sale con la key del alumno, la del docente o, con respaldo, la de la organización (4.103.0); `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
       operationId: putFunctionMode
       security: [{gatewayUser: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
@@ -3228,18 +3292,77 @@ paths:
       responses: {'200': {description: The mode stored, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models:
     get:
-      summary: System models of the BYOK catalog providers and their BYOK marks
-      description: 'Solo ADMIN (permiso `llm.catalog.read`).'
+      summary: System and Codex models of the BYOK catalog providers and their BYOK marks
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los modelos de Codex dados de alta en el catálogo de la organización (`POST /admin/byok-models/catalog`) junto con los despliegues del sistema de los proveedores BYOK.'
       operationId: listByokModels
       security: [{gatewayUser: []}]
       responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the BYOK marks of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
       operationId: putByokModels
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
       responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/byok-models/catalog:
+    post:
+      summary: Add a Codex model to the BYOK catalog of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
+      operationId: addByokCatalogModel
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
+      responses: {'201': {description: The model added, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/byok-models/catalog/{deploymentId}:
+    delete:
+      summary: Remove a Codex model from the BYOK catalog of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
+      operationId: deleteByokCatalogModel
+      security: [{gatewayUser: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/practical-grader-models:
+    get:
+      summary: Models the organization of the course admits for practical grading
+      description: 'Misma lectura que `GET /courses/{courseId}/personal-keys`: docente activo del curso (permiso `llm.personal-key.read`), o ADMIN de la organización; un curso de otra organización responde igual que esa ruta. Devuelve la misma lista que `GET /admin/practical-grader-models` para la organización dueña del curso: lista vacía admite cualquier modelo de chat. Permite ofrecer solo los modelos aptos al activar la key del corrector de prácticos.'
+      operationId: listCoursePracticalGraderModels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The list, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/practical-grader-models:
+    get:
+      summary: Models the organization admits for practical grading
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Lista vacía: cualquier modelo de chat.'
+      operationId: listPracticalGraderModels
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The list, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace the models the organization admits for practical grading
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza la lista completa; vacía quita la restricción. Una entrada incompleta o repetida (sin distinguir mayúsculas): 422, campo `models`.'
+      operationId: putPracticalGraderModels
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}
+      responses: {'200': {description: The list as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PracticalGraderModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/courses/{courseId}/practical-grader-budget:
+    parameters: [{name: courseId, in: path, required: true, schema: {type: string, format: uuid}}]
+    get:
+      summary: Practical grading budget that rules in a course
+      description: 'Solo ADMIN (permiso `llm.catalog.read`) de la organización del curso; otra organización, el 404 uniforme.'
+      operationId: getCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The budget, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Override the practical grading budget of a course
+      description: 'Solo ADMIN (permiso `llm.budget-admin.write`). `cap_usd` >= 0 y `window_days` entre 1 y 3650; si no, 422.'
+      operationId: putCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [cap_usd, window_days], properties: {cap_usd: {type: number, minimum: 0}, window_days: {type: integer, minimum: 1, maximum: 3650}}}}}}
+      responses: {'200': {description: The budget as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Drop the override of a course (the platform default rules again)
+      description: 'Solo ADMIN (permiso `llm.budget-admin.write`).'
+      operationId: deleteCoursePracticalGraderBudget
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The budget that rules now, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /assistant/student-key-mode:
     get:
       summary: Student-key practice mode of a course (practical-challenge-service only)
@@ -7907,7 +8030,7 @@ components:
     StudentAssistantKeyProvider:
       type: object
       properties:
-        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$', description: 'Identificador estable: openai, gemini, anthropic o el host del servicio compatible con los puntos pasados a guion.'}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$', description: 'Identificador estable: openai, gemini, anthropic, chatgpt-codex (cuenta de ChatGPT) o el host del servicio compatible con los puntos pasados a guion.'}
         label: {type: string}
         provider_label: {type: string, description: Igual que label.}
         retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: La menos favorable de los modelos habilitados del proveedor.}
@@ -7952,6 +8075,32 @@ components:
       required: [providers]
       properties:
         providers: {type: array, minItems: 1, maxItems: 2, items: {type: string}, description: Los proveedores de mis keys guardadas, del principal al respaldo. Tiene que nombrar exactamente las keys guardadas, sin repetir.}
+    AssistantKeyDeviceAuthorizationInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [consent_version, consent_accepted]
+      properties: {consent_version: {type: string}, consent_accepted: {type: boolean}}
+    AssistantKeyDeviceAuthorization:
+      type: object
+      required: [login_handle, user_code, verification_uri, interval_seconds, expires_at]
+      properties:
+        login_handle: {type: string, description: Handle opaco de un solo uso para consultar el estado; su estado es sellado y no se guarda en la base.}
+        user_code: {type: string, description: Código que el alumno ingresa en `verification_uri`.}
+        verification_uri: {type: string}
+        interval_seconds: {type: integer, minimum: 1, description: Segundos sugeridos entre consultas del estado.}
+        expires_at: {type: string, format: date-time}
+    AssistantKeyDeviceAuthorizationPollInput:
+      type: object
+      additionalProperties: false
+      required: [login_handle]
+      properties: {login_handle: {type: string}}
+    AssistantKeyDeviceAuthorizationPoll:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [PENDING, CONNECTED], description: PENDING mientras el alumno no completa la autorización; CONNECTED cuando ya se guardó la credencial.}
+        key: {$ref: '#/components/schemas/StudentAssistantKey'}
     StudentKeyProviderImpact:
       type: object
       required: [course_id, provider, primary_count, backup_count]
@@ -8004,7 +8153,7 @@ components:
                     provider: {type: string, nullable: true, description: Proveedor de la key que se usaría; null si source es SYSTEM o NONE.}
                     skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
                     unavailable_reason: {$ref: '#/components/schemas/EffectiveReason'}
-                    byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: la key del alumno no aplica.'}
+                    byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): la key del alumno no aplica.'}
     StudentKeyRateLimitProblem:
       type: object
       description: ProblemDetail 429 con `Retry-After`.
@@ -8058,6 +8207,28 @@ components:
       required: [models]
       properties:
         models: {type: array, items: {$ref: '#/components/schemas/ByokModel'}}
+    PracticalGraderModels:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          description: 'Empty admits any chat model'
+          items:
+            type: object
+            required: [provider_key, model_id]
+            properties:
+              provider_key: {type: string, example: openai-compatible}
+              model_id: {type: string, example: deepseek-v4.1-flash}
+    CoursePracticalGraderBudget:
+      type: object
+      required: [cap_usd, window_days, overridden, default_cap_usd, default_window_days]
+      properties:
+        cap_usd: {type: number, description: 'Cap of the course in the window, in USD'}
+        window_days: {type: integer, description: 'Days the spend of the course is summed over'}
+        overridden: {type: boolean, description: 'False: the platform default rules'}
+        default_cap_usd: {type: number}
+        default_window_days: {type: integer}
     ByokModelsInput:
       type: object
       required: [models]
@@ -8074,6 +8245,14 @@ components:
               retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Ausente conserva la actual (o la derivada del host).}
               accepted_for_assisted_levels: {type: boolean, description: Ausente conserva la actual. Al pasar a true se registran accepted_by y accepted_at.}
               probe_mode: {type: string, enum: [MODELS, CHAT_1_TOKEN], description: 'Ausente conserva el actual. CHAT_1_TOKEN prueba la key con una inferencia de un token con este modelo.'}
+    ByokCatalogModelInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [provider, model_id]
+      properties:
+        provider: {type: string, enum: [chatgpt-codex]}
+        model_id: {type: string}
     StudentAssistantKeyTestResult:
       type: object
       properties: {ok: {type: boolean}, latency_ms: {type: integer, format: int64}}
@@ -8104,7 +8283,7 @@ components:
       properties:
         practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
         assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
-        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModelInput'}}
+        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModelInput'}, description: 'Varios modelos por (proveedor, función) en orden de prioridad; el turno usa el primero utilizable. El mismo despliegue no se repite.'}
     StudentKeyPolicy:
       type: object
       properties:
@@ -8128,7 +8307,7 @@ components:
               function: {type: string, enum: [tutor, code_agent]}
               available: {type: boolean}
               reason: {$ref: '#/components/schemas/EffectiveReason'}
-              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: aunque el curso fije modelos, la key del alumno no aplica.'}
+              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): aunque el curso fije modelos, la key del alumno no aplica.'}
     StudentKeyStatusItem:
       type: object
       properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
@@ -9488,6 +9667,7 @@ components:
         - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
+        - LLM_MODEL_NOT_ALLOWED_FOR_GRADING
         - LLM_PROVIDER_NOT_INSTALLED
         - LLM_FUNCTION_NOT_CUSTOMIZABLE
         - LLM_CHAIN_SIZE_INVALID
@@ -11855,6 +12035,7 @@ components:
         student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Only for its owner'}
         terms_version: {type: string, nullable: true, description: 'Version of the terms the owner accepted; null in the activations that predate V261. Only for its owner'}
         terms_accepted_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
+        allowed: {type: boolean, description: 'Since 4.103.0. Only on practical_grader and only for its owner: false when the model is outside the list the organization admits for grading (the activation is not used)'}
         updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object
@@ -12925,7 +13106,7 @@ components:
           properties:
             reason:
               type: string
-              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE, AI_UNAVAILABLE_MANUAL]
+              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE, AI_UNAVAILABLE_MANUAL, AI_UNAVAILABLE, BUDGET_EXHAUSTED]
               description: 'REQUEST_TOO_LARGE (4.53.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
             detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries only the token counts (limit and requested) taken from the provider size message, never free provider text. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }
@@ -12950,6 +13131,13 @@ components:
             estimated_usd: { type: number, nullable: true }
             measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
         finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
+        credential:
+          type: object
+          description: 'Since 4.103.0. Which key generated; absent in operations older than V290 or when nothing was generated.'
+          required: [scope]
+          properties:
+            scope: { type: string, enum: [PERSONAL, ORGANIZATION], description: 'PERSONAL: the teacher key. ORGANIZATION: the organization key.' }
+            fallback_reason: { type: string, enum: [TEACHER_KEY_REJECTED, TEACHER_KEY_UNAVAILABLE, TEACHER_KEY_SUSPENDED, TEACHER_KEY_NOT_ALLOWED, NO_TEACHER_KEY], description: 'Only with ORGANIZATION. TEACHER_KEY_REJECTED, TEACHER_KEY_UNAVAILABLE, TEACHER_KEY_SUSPENDED and TEACHER_KEY_NOT_ALLOWED are real fallbacks: the course has a teacher key activated for grading and it did not grade (rejected by the provider, not available now, suspended, or its model is outside the admitted list), so the organization key graded instead. NO_TEACHER_KEY is not a failure: no teacher key is activated for grading in the course and the organization key grades as usual.' }
         created_at: { type: string, format: date-time }
         dispatched_at: { type: string, format: date-time }
         completed_at: { type: string, format: date-time }

@@ -135,6 +135,10 @@ final class InferenceTestDoubles {
     boolean available = true;
     final Map<InferenceKey, BigDecimal> held = new HashMap<>();
     final List<String> events = new ArrayList<>();
+    /** Gasto anotado sin reserva, como el de una organización que corrigió por la key del docente. */
+    final Map<InferenceKey, BigDecimal> recorded = new HashMap<>();
+    /** Si se fija, anotar el gasto falla. */
+    boolean recordFails;
 
     @Override
     public boolean reserve(InferenceKey key, BigDecimal estimatedUsd) {
@@ -159,6 +163,15 @@ final class InferenceTestDoubles {
     public void settle(InferenceKey key, BigDecimal actualUsd) {
       held.remove(key);
       events.add("settle " + actualUsd);
+    }
+
+    @Override
+    public void record(InferenceKey key, BigDecimal actualUsd) {
+      if (recordFails) {
+        throw new IllegalStateException("record failed");
+      }
+      recorded.put(key, actualUsd);
+      events.add("record " + actualUsd);
     }
   }
 

@@ -40,6 +40,8 @@ public final class StudentKeyDtos {
   static final String DEPLOYMENT_ID = "deployment_id";
   /** Nombre JSON del curso. */
   static final String COURSE_ID = "course_id";
+  /** Campo de la versión del consentimiento. */
+  static final String CONSENT_VERSION = "consent_version";
   /** Nombre JSON del nombre del proveedor para mostrar. */
   static final String PROVIDER_LABEL = "provider_label";
   /** Nombre JSON de la clase de retención. */
@@ -81,7 +83,7 @@ public final class StudentKeyDtos {
     @JsonProperty("api_key")
     private String apiKey;
     /** Versión del consentimiento aceptada. */
-    @JsonProperty("consent_version")
+    @JsonProperty(CONSENT_VERSION)
     private String consentVersion;
     /** Si aceptó. */
     @JsonProperty("consent_accepted")
@@ -158,7 +160,7 @@ public final class StudentKeyDtos {
       @JsonProperty("masked_key") String maskedKey, String status, int priority,
       @JsonProperty("last_failure_reason") String lastFailureReason,
       @JsonProperty("last_failure_at") Instant lastFailureAt,
-      @JsonProperty("consent_version") String consentVersion, @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty(CONSENT_VERSION) String consentVersion, @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("rotated_at") Instant rotatedAt, @JsonProperty("last_used_at") Instant lastUsedAt) {
     /** Key recién guardada: el nombre del proveedor es su identificador.
      * @param key key guardada
@@ -179,7 +181,7 @@ public final class StudentKeyDtos {
    * @param consentVersion consentimiento vigente
    * @param keys keys del alumno */
   public record KeyOverview(@JsonProperty("admitted_providers") List<AdmittedProvider> admittedProviders,
-      @JsonProperty("consent_version") String consentVersion, List<KeyItem> keys) {
+      @JsonProperty(CONSENT_VERSION) String consentVersion, List<KeyItem> keys) {
     static KeyOverview from(Overview overview) {
       Map<String, String> offered = new java.util.HashMap<>();
       overview.admitted().forEach(provider -> offered.put(provider.id(), provider.label()));
@@ -267,6 +269,11 @@ public final class StudentKeyDtos {
   /** @param models marcas a dejar; los modelos que no vienen quedan sin marca */
   public record ByokModelsRequest(List<ByokMarkRequest> models) { }
 
+  /** Alta de un modelo de Codex en el catálogo BYOK.
+   * @param provider proveedor del catálogo; solo {@code chatgpt-codex}
+   * @param modelId identificador del modelo en el proveedor */
+  public record CatalogModelRequest(String provider, @JsonProperty("model_id") String modelId) { }
+
   // Un modelo del sistema con sus marcas BYOK.
   // - deploymentId: despliegue del sistema
   // - provider: identificador público del proveedor
@@ -303,6 +310,7 @@ public final class StudentKeyDtos {
       return fromUrl != null ? fromUrl : switch (model.origin().providerKey()) {
         case ByokProviderId.GEMINI -> "generativelanguage.googleapis.com";
         case ByokProviderId.ANTHROPIC -> "api.anthropic.com";
+        case ByokProviderId.CHATGPT_CODEX -> "chatgpt.com";
         default -> null;
       };
     }
@@ -458,6 +466,67 @@ public final class StudentKeyDtos {
   public record SkippedKeyItem(String provider, String reason) {
     static SkippedKeyItem from(SkippedKey skipped) {
       return new SkippedKeyItem(skipped.provider(), skipped.reason());
+    }
+  }
+
+  /** Inicio de la conexión de la cuenta de ChatGPT. */
+  public static final class DeviceAuthorizationRequest extends StrictBody {
+    /** Versión del consentimiento aceptada. */
+    @JsonProperty(CONSENT_VERSION)
+    private String consentVersion;
+    /** Si aceptó. */
+    @JsonProperty("consent_accepted")
+    private Boolean consentAccepted;
+
+    /** @return versión aceptada */
+    String consent() {
+      return consentVersion;
+    }
+
+    /** @return si aceptó el consentimiento */
+    boolean accepted() {
+      return Boolean.TRUE.equals(consentAccepted);
+    }
+  }
+
+  /** Consulta del estado de la conexión de la cuenta de ChatGPT. */
+  public static final class DevicePollRequest extends StrictBody {
+    /** Handle sellado que devolvió el inicio. */
+    @JsonProperty("login_handle")
+    private String loginHandle;
+
+    /** @return el handle sellado */
+    String handle() {
+      return loginHandle;
+    }
+
+    @Override
+    public String toString() {
+      return "DevicePollRequest[loginHandle=***]";
+    }
+  }
+
+  /** @param loginHandle handle sellado del login
+   * @param userCode código que el alumno escribe en la página del proveedor
+   * @param verificationUri página donde se escribe el código
+   * @param intervalSeconds cada cuánto consultar
+   * @param expiresAt vencimiento del login */
+  public record DeviceStartResponse(@JsonProperty("login_handle") String loginHandle,
+      @JsonProperty("user_code") String userCode,
+      @JsonProperty("verification_uri") String verificationUri,
+      @JsonProperty("interval_seconds") long intervalSeconds,
+      @JsonProperty("expires_at") Instant expiresAt) { }
+
+  /** @param status {@code PENDING} o {@code CONNECTED}
+   * @param key la key guardada, solo en {@code CONNECTED} */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record DevicePollResponse(String status, KeyItem key) {
+    static DevicePollResponse pending() {
+      return new DevicePollResponse("PENDING", null);
+    }
+
+    static DevicePollResponse connected(KeyItem key) {
+      return new DevicePollResponse("CONNECTED", key);
     }
   }
 }

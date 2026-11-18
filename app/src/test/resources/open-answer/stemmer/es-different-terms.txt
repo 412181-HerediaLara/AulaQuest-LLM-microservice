@@ -1,0 +1,76 @@
+# Pares que el stemmer del español tiene que dejar en raíces distintas.
+# La tolerancia a typos del corrector es aparte: acá se mira solo la raíz.
+
+comunicación, comunidad
+información, informal
+contrato, contraseña
+general, generar
+material, materia
+caso, casa
+dato, data
+seguro, seguir
+seguridad, seguimiento
+valor, validar
+proceso, procesión
+función, fusión
+proceso, progreso
+ventaja, ventana
+inserción, inversión
+compresión, comprensión
+adaptar, adoptar
+efecto, afecto
+actitud, aptitud
+evento, eventual
+capa, capaz
+pila, pilar
+punto, puntual
+ventana, venta
+pantalla, pantalón
+rama, ramo
+memoria, memorándum
+disco, discoteca
+recurso, recurrir
+instancia, instante
+acceso, accesorio
+método, metro
+sentencia, secuencia
+variable, variante
+relación, relativo
+herencia, hereje
+tiempo, templo
+servidor, servilleta
+programa, pragma
+campo, cambio
+siguiente, sigue
+dirección, directo
+proyección, proyecto
+recurso, recursión
+recurso, recursivo
+excepción, excepto
+probable, probar
+probabilidad, prueba
+internacional, interno
+cree, crea
+correcto, corregir
+crisis, criar
+tesis, tes
+extra, extraer
+sentencia, sentido
+binaria, bin
+escritorio, escribir
+sintaxis, sintáctico
+
+# Revisión: uniones que una regla general junta mal
+ración, racional
+corriente, correr
+comisión, comité
+
+# Revisión del vocabulario: uniones nuevas que no son familia
+marzo, marca
+póliza, policía
+suelto, solver
+tentativo, tentación
+excelente, excel
+tradicional, trade
+contracción, contract
+colectivo, colección

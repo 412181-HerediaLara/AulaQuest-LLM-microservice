@@ -92,6 +92,9 @@ llm:
     # Base64 de una clave AES de 32 bytes — la consume CalibrationFlowE2EIT, que no pasa por
     # AbstractIntegrationIT (que la inyecta vía @SpringBootTest(properties=...)).
     master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  chatgpt-codex:
+    # Clave de test para sellar el estado del login; en producción la define el despliegue.
+    login-state-key: test-only-codex-login-state
 
 app:
   # The shared service token provider of the starter refuses to start without a secret.

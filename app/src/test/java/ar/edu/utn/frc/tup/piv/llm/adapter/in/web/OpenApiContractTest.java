@@ -175,7 +175,9 @@ class OpenApiContractTest {
   }
 
   // Tras la 4.84.0 de develop, el cuaderno publicó la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7);
-  // créditos, la 4.90.0 a la 4.94.0; la 4.95.0 separa al agente del tutor y la 4.96.0 suma la key del docente al agente de código.
+  // créditos, la 4.90.0 a la 4.94.0; la 4.95.0 separa al agente del tutor y la 4.96.0 suma la key del docente al agente de código; el corrector de prácticos publica la 4.103.0
+  // y la 4.104.0 agrega el alta de la cuenta de ChatGPT del alumno y los modelos de Codex por curso;
+  // la 4.105.0 deja responder al agente de código con la key del alumno o del docente en TEACHER_KEY_ONLY.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -183,6 +185,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
+    assertThat(info.get("version")).isEqualTo("4.105.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -190,8 +193,13 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.88.0")
         .contains("## Cambios de la 4.89.0")
         .contains("## Cambios de la 4.95.0 (CAMBIA)")
-        .contains("## Cambios de la 4.96.0 (aditivo)");
+        .contains("## Cambios de la 4.96.0 (aditivo)")
+        .contains("## Cambios de la 4.103.0")
+        .contains("## Cambios de la 4.104.0 (aditivo)")
+        .contains("## Cambios de la 4.105.0 (CAMBIA)");
     assertThat(paths).containsKeys(
+        "/admin/practical-grader-models", "/admin/courses/{courseId}/practical-grader-budget",
+        "/courses/{courseId}/practical-grader-models",
         "/courses/{courseId}/agent/notebook/sources/notes",
         "/courses/{courseId}/agent/notebook/sources/notes/{sourceId}",
         "/courses/{courseId}/agent/notebook/sources/files",
@@ -258,7 +266,7 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0, la vigente.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.105.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -268,7 +276,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.102.0");
+    assertThat(info.get("version")).isEqualTo("4.105.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
@@ -293,7 +301,7 @@ class OpenApiContractTest {
     assertThat(provider.get("pattern")).isEqualTo("^[a-z0-9-]{1,32}$");
   }
 
-  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.94.0 (la vigente es la 4.96.0).
+  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.94.0 (la vigente es la 4.103.0).
   @Test
   @SuppressWarnings("unchecked")
   void marketPoolReplenishmentContractPublished494WithTheTeacherRoutes() throws IOException {

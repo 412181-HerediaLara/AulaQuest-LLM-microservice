@@ -100,16 +100,46 @@ class FunctionGateServiceTest {
   }
 
   @Test
-  void legacyTeacherOnlyGateTreatsBothAssistantFunctionsEqually() {
+  void teacherKeyOnlyStillClosesTheTutorInTheAssistantForEverySource() {
     when(modes.find(any(), any())).thenReturn(Optional.empty());
-    for (ModelFunction function : List.of(ModelFunction.TUTOR, ModelFunction.CODE_AGENT)) {
-      when(modes.find(org, function)).thenReturn(Optional.of(
-          new FunctionModePort.Entry(function, FunctionMode.TEACHER_KEY_ONLY, org, null)));
-      for (FunctionGate.Source source : FunctionGate.Source.values()) {
-        var request = new FunctionGate.Request(function, org, null, AiCallDomain.ASSISTANT, source);
-        assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(request).reason());
-      }
+    when(modes.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    for (FunctionGate.Source source : FunctionGate.Source.values()) {
+      var request = new FunctionGate.Request(ModelFunction.TUTOR, org, null, AiCallDomain.ASSISTANT, source);
+      assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(request).reason());
     }
+  }
+
+  @Test
+  void teacherKeyOnlyLetsTheCodeAgentAnswerWithTheStudentOrTheTeacherKey() {
+    when(modes.find(any(), any())).thenReturn(Optional.empty());
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    when(assignments.findConfiguration(any(), any())).thenReturn(
+        Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
+    assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.STUDENT));
+    assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.TEACHER));
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, inspectCodeAgent(FunctionGate.Source.SYSTEM));
+  }
+
+  @Test
+  void underTeacherKeyOnlyTheCodeAgentStillNeedsItsModeratorAndOffStillCuts() {
+    when(modes.find(any(), any())).thenReturn(Optional.empty());
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    when(assignments.findConfiguration(ModelFunction.MODERATOR, null)).thenReturn(Optional.empty());
+    assertEquals(FunctionGate.Reason.MODERATOR_UNAVAILABLE, inspectCodeAgent(FunctionGate.Source.TEACHER));
+    assertEquals(FunctionGate.Reason.MODERATOR_UNAVAILABLE, inspectCodeAgent(FunctionGate.Source.STUDENT));
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.OFF, org, null)));
+    for (FunctionGate.Source source : FunctionGate.Source.values()) {
+      assertEquals(FunctionGate.Reason.FUNCTION_DISABLED, inspectCodeAgent(source));
+    }
+  }
+
+  private FunctionGate.Reason inspectCodeAgent(FunctionGate.Source source) {
+    return gate.inspect(new FunctionGate.Request(ModelFunction.CODE_AGENT, org, null,
+        AiCallDomain.ASSISTANT, source)).reason();
   }
 
   @Test
