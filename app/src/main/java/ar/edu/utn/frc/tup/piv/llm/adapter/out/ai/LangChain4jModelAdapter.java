@@ -40,9 +40,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
   private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
   /** Tope del corrector de prácticos por defecto: el del evaluador, como en producción sin configurar. */
-  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 2048;
+  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 8192;
   /** Tope del evaluador por defecto, igual al de {@code llm.evaluation.max-output-tokens}. */
-  private static final int DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS = 2048;
+  private static final int DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS = 8192;
   /** Tope del generador por defecto de los constructores de test. */
   private static final int DEFAULT_GENERATOR_MAX_OUTPUT_TOKENS = 2048;
   /** Tope de AUTHORING por defecto, igual al de {@code llm.authoring.max-output-tokens}. */

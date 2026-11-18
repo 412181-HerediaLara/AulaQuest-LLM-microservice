@@ -25,7 +25,7 @@ public class AttemptEvaluationServiceConfig {
   public EvaluationConfig attemptEvaluationConfig(
       @Value("${llm.evaluation.rubric-version-id:10000000-0000-0000-0000-000000000002}")
           UUID rubricVersionIdParam,
-      @Value("${llm.evaluation.timeout-ms:8000}") long timeoutMs,
+      @Value("${llm.evaluation.timeout-ms:90000}") long timeoutMs,
       @Value("${llm.evaluation.retry-after-minutes:30}") long retryAfterMinutes,
       @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars) {
     return new EvaluationConfig(

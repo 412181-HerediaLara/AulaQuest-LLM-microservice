@@ -19,7 +19,7 @@ class EvaluationOutputCapConsistencyTest {
   @Test
   void evaluatorKeepsItsOwnOutputTokenProperty() {
     assertThat(capExpression("llm.evaluation.max-output-tokens"))
-        .contains("llm.evaluation.max-output-tokens:2048");
+        .contains("llm.evaluation.max-output-tokens:8192");
   }
 
   @Test

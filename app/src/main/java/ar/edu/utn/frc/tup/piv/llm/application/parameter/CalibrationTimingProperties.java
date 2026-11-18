@@ -11,8 +11,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     (60000-3600000) */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationTimingProperties(
-    @DefaultValue("30000") int callTimeoutMs,
-    @DefaultValue("600000") long timeBudgetMs) {
+    @DefaultValue("90000") int callTimeoutMs,
+    @DefaultValue("1200000") long timeBudgetMs) {
 
   /** Timeout por llamada mínimo permitido, en milisegundos. */
   private static final int MIN_CALL_TIMEOUT_MS = 1_000;
@@ -22,10 +22,10 @@ public record CalibrationTimingProperties(
   private static final long MIN_TIME_BUDGET_MS = 60_000L;
   /** Tope de la corrida máximo permitido, en milisegundos. */
   private static final long MAX_TIME_BUDGET_MS = 3_600_000L;
-  /** Timeout por llamada por defecto, en milisegundos (30 s). */
-  private static final int DEFAULT_CALL_TIMEOUT_MS = 30_000;
-  /** Tope de la corrida por defecto, en milisegundos (10 min). */
-  private static final long DEFAULT_TIME_BUDGET_MS = 600_000L;
+  /** Timeout por llamada por defecto, en milisegundos (90 s). */
+  private static final int DEFAULT_CALL_TIMEOUT_MS = 90_000;
+  /** Tope de la corrida por defecto, en milisegundos (20 min). */
+  private static final long DEFAULT_TIME_BUDGET_MS = 1_200_000L;
 
   /** Rechaza valores fuera de rango para el timeout por llamada y el tope de la
    * corrida. */
@@ -38,7 +38,7 @@ public record CalibrationTimingProperties(
     }
   }
 
-  /** @return los valores por defecto: 30 s por llamada y 10 min por corrida */
+  /** @return los valores por defecto: 90 s por llamada y 20 min por corrida */
   public static CalibrationTimingProperties defaults() {
     return new CalibrationTimingProperties(DEFAULT_CALL_TIMEOUT_MS, DEFAULT_TIME_BUDGET_MS);
   }

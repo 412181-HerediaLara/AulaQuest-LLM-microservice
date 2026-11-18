@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
     @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
-    @DefaultValue("5") int parallelRepetitions, @DefaultValue("4096") int maxOutputTokens,
+    @DefaultValue("5") int parallelRepetitions, @DefaultValue("8192") int maxOutputTokens,
     @DefaultValue("1") int parallelCases) {
 
   /** Cantidad mínima de repeticiones por caso. */
@@ -43,7 +43,7 @@ public record CalibrationRepetitionProperties(
   /** Tope de tokens de salida máximo permitido. */
   private static final int MAX_OUTPUT_TOKENS = 16_384;
   /** Tope de tokens de salida por defecto. */
-  private static final int DEFAULT_OUTPUT_TOKENS = 4096;
+  private static final int DEFAULT_OUTPUT_TOKENS = 8192;
 
   /** Con la dispersión y el paralelismo por defecto.
    * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5 */
