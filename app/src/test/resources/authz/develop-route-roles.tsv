@@ -9,7 +9,6 @@ AdminCreditController.history	llm.consumption.read	ADMIN
 AdminCreditController.platform	llm.consumption.read	ADMIN
 AdminCreditController.policy	llm.consumption.read	ADMIN
 AdminCreditController.summary	llm.consumption.read	ADMIN
-AdminGoldenSetConfirmationController.confirm	llm.rubric-template.write	ADMIN
 AdminGoldenSetController.addCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 AdminGoldenSetController.create	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 AdminGoldenSetController.createNextVersion	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -117,12 +116,6 @@ CourseEvaluatorNoticeController.pending	llm.calibrations.read	ADMIN,DOCENTE,GEST
 CourseEvaluationStatusController.activeCalibration	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.assignments	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.pendingEvaluations	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetAuthoringController.externalTemplate	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetAuthoringController.externalValidation	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetAuthoringController.promptPreview	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetAuthoringController.proposal	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetAuthoringController.requestProposal	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseGoldenSetConfirmationController.confirm	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.addCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.baseVersions	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.copyFromBase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -168,11 +161,6 @@ CourseStudentKeyPolicyController.get	llm.student-key-policy.manage	ADMIN,DOCENTE
 CourseStudentKeyPolicyController.providerImpact	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.put	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.studentKeys	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
-CourseRubricAssistController.lock	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseRubricAssistController.preflight	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseRubricAssistController.proposal	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseRubricAssistController.requestPreflight	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseRubricAssistController.requestProposal	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAuthoringController.confirm	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAuthoringController.externalTemplate	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAuthoringController.externalValidation	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -455,11 +443,6 @@ HelpManualController.retireManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 HelpFeatureRouteController.list	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpFeatureRouteController.save	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 HelpFeatureRouteController.delete	llm.help-manual.write	PLATFORM_SUPER_ADMIN
-AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
-AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
-AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
-AdminGoldenSetAuthoringController.requestProposal	llm.rubric-template.write	ADMIN
-AdminGoldenSetAuthoringController.proposal	llm.rubric-template.write	ADMIN
 CalibrationModelController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 HelpFeatureRouteController.deleteByTitle	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 ManagedCreditController.activate	llm.budget-admin.write	ADMIN

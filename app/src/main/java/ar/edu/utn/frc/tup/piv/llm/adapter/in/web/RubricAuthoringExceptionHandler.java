@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Bloqueo del armado asistido de rúbrica: 429 RFC 7807 con
  * {@code Retry-After}, {@code retry_after} y {@code blocked_until}. */
-@RestControllerAdvice(assignableTypes = {CourseRubricAssistController.class, CourseRubricAuthoringController.class})
+@RestControllerAdvice(assignableTypes = {CourseRubricAuthoringController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class RubricAuthoringExceptionHandler {
 
