@@ -91,10 +91,9 @@ class AttemptEvaluationTeacherPromptTest {
   }
 
   private void calibratedWith(boolean teacherPrompt) {
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
-        .thenReturn(Optional.of(version));
-    when(calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId()))
-        .thenReturn(teacherPrompt);
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(
+            new CalibratedRubricPort.GoverningCalibration(version, UUID.randomUUID(), teacherPrompt)));
   }
 
   private AttemptEvaluationService service(ApprovedEvaluatorPromptPort port) {
@@ -202,7 +201,7 @@ class AttemptEvaluationTeacherPromptTest {
   @Test
   void withoutAVigentCalibrationTheInstitutionalRubricGetsNoTeacherPrompt() {
     when(teacherPrompts.approvedPromptOf(version)).thenReturn(Optional.of(APPROVED));
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
         .thenReturn(Optional.empty());
     modelAnswers("Buen diseño del alumno");
 
@@ -220,13 +219,13 @@ class AttemptEvaluationTeacherPromptTest {
 
     var fromCalibration = choice.choose(attempt, calibrated, institutional);
     assertThat(fromCalibration.version()).isEqualTo(version);
-    assertThat(choice.usesTeacherPrompt(attempt, calibrated, fromCalibration)).isTrue();
+    assertThat(choice.usesTeacherPrompt(fromCalibration)).isTrue();
 
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
         .thenReturn(Optional.empty());
     var chosen = choice.choose(attempt, calibrated, institutional);
     assertThat(chosen.version()).isEqualTo(institutional);
-    assertThat(choice.usesTeacherPrompt(attempt, calibrated, chosen)).isFalse();
+    assertThat(choice.usesTeacherPrompt(chosen)).isFalse();
   }
 
 

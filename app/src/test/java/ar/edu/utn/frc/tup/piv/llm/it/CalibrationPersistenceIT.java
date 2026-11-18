@@ -427,11 +427,13 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(preview.migrable()).containsExactlyInAnyOrder(challenge, challenge2);
     assertThat(preview.locked()).isEmpty();
 
-    assertThat(assignments.lockOnFirstAttempt(challenge, attempt)).isTrue();
-    assertThat(assignments.lockOnFirstAttempt(challenge, UUID.randomUUID()))
-        .as("ya bloqueado")
+    assertThat(assignments.freezeOnFirstGradedAttempt(course, challenge, attempt, run.id())).isTrue();
+    assertThat(assignments.freezeOnFirstGradedAttempt(course, challenge, UUID.randomUUID(), run.id()))
+        .as("ya congelado")
         .isFalse();
-    assertThat(assignments.lockOnFirstAttempt(UUID.randomUUID(), UUID.randomUUID())).isFalse();
+    assertThat(assignments.freezeOnFirstGradedAttempt(UUID.randomUUID(), challenge, UUID.randomUUID(), run.id()))
+        .as("otro curso")
+        .isFalse();
     preview = assignments.preview(course, next.id());
     assertThat(preview.migrable()).containsExactly(challenge2);
     assertThat(preview.locked()).containsExactly(challenge);
