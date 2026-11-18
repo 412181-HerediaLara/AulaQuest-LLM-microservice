@@ -145,14 +145,46 @@ class NotebookControllerTest {
   }
 
   @Test
+  void aCourseSourceExposesItsContentIdAndAnOwnOrOldOneExposesNull() {
+    signIn();
+    when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
+        new AgentChatSources.Source(UUID.randomUUID(), "Pilas.pdf", "Unidad 1", "file", "content-42"),
+        new AgentChatSources.Source(UUID.randomUUID(), "Vieja.pdf", "Unidad 1", "file", null)));
+    when(own.list(eq(COURSE), any())).thenReturn(List.of(new NotebookSource(UUID.randomUUID(), COURSE, STUDENT,
+        NotebookSourceKind.NOTE, "Mi nota", null, NotebookSourceState.READY, null, AT, false)));
+
+    var items = controller.sources(COURSE).items();
+
+    assertThat(items).extracting(NotebookController.SourceView::contentId).containsExactly("content-42", null, null);
+  }
+
+  @Test
+  void theSourceKeepsItsFlatJsonAndAddsContentIdWithoutExposingStorageData() throws Exception {
+    signIn();
+    when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
+        new AgentChatSources.Source(UUID.randomUUID(), "Pilas.pdf", "Unidad 1", "file", "content-42")));
+    when(own.list(eq(COURSE), any())).thenReturn(List.of());
+
+    var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(controller.sources(COURSE)))
+        .get("items").get(0);
+
+    assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "origin", "kind", "unit",
+        "content_id", "state", "labels", "failure", "generated");
+    assertThat(json.get("content_id").asText()).isEqualTo("content-42");
+    assertThat(json.get("origin").asText()).isEqualTo("course");
+    assertThat(json.get("state").asText()).isEqualTo("ready");
+    assertThat(json.toString()).doesNotContain("object_ref", "source_url", "identity", "placement", "status\"");
+  }
+
+  @Test
   void theOwnSourcesComeAfterTheCourseOnesWithTheirStateAndAPlainFailure() {
     signIn();
     when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
         new AgentChatSources.Source(UUID.randomUUID(), "Pilas.pdf", "Unidad 1", "file")));
     var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.LINK, "example.com/a",
-        "https://example.com/a", NotebookSourceState.READY, null, AT);
+        "https://example.com/a", NotebookSourceState.READY, null, AT, false);
     var failed = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
-        NotebookSourceState.FAILED, "DOCUMENT_PASSWORD_PROTECTED", AT);
+        NotebookSourceState.FAILED, "DOCUMENT_PASSWORD_PROTECTED", AT, false);
     when(own.list(eq(COURSE), any())).thenReturn(List.of(ready, failed));
 
     var items = controller.sources(COURSE).items();
@@ -222,7 +254,7 @@ class NotebookControllerTest {
   void theOwnSourcesCarryTheirLabelsAndTheNotebookListsThem() {
     signIn();
     var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
-        NotebookSourceState.READY, null, AT);
+        NotebookSourceState.READY, null, AT, false);
     var label = new NotebookLabel(UUID.randomUUID(), COURSE, STUDENT, "parcial", "#f00", AT);
     when(own.list(eq(COURSE), any())).thenReturn(List.of(ready));
     when(labels.labelNamesBySources(eq(COURSE), any(), eq(List.of(ready.id()))))

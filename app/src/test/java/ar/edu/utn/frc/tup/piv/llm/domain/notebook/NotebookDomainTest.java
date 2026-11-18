@@ -56,6 +56,6 @@ class NotebookDomainTest {
 
   private static NotebookSource source(NotebookSourceState state, String code) {
     return new NotebookSource(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), NotebookSourceKind.FILE,
-        "a.pdf", null, state, code, OffsetDateTime.now());
+        "a.pdf", null, state, code, OffsetDateTime.now(), false);
   }
 }

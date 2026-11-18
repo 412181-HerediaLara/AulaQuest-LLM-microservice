@@ -52,6 +52,27 @@ public class JdbcNotebookNotes implements NotebookNotePort {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<NotebookSource> findGenerated(UUID courseCohortId, UUID learnerId, UUID messageId) {
+    return jdbc.query("select " + JdbcNotebookSources.COLUMNS + " from llm.notebook_sources" + OWNER
+        + " and generated_from_message_id = ?", (rs, n) -> JdbcNotebookSources.map(rs),
+        organizations.organizationFilter(), courseCohortId, learnerId, messageId).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void lockSummary(UUID messageId) {
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))", messageId.toString());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markGenerated(UUID sourceId, UUID messageId) {
+    jdbc.update("update llm.notebook_sources set generated_from_message_id = ?"
+        + " where id = ? and generated_from_message_id is null", messageId, sourceId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<NotebookNote> find(UUID id, UUID courseCohortId, UUID learnerId) {
     List<NotebookNote> found = jdbc.query("select " + JdbcNotebookSources.COLUMNS + ", format, body"
         + " from llm.notebook_sources join llm.notebook_note_texts on source_id = id" + OWNER

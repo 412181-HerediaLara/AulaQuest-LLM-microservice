@@ -112,4 +112,27 @@ class AgentChatConversationsIT extends AbstractIntegrationIT {
     assertThat(contents(null)).containsExactly("se queda", "re: se queda");
     assertThat(conversations.delete(doomed.id(), course, student)).isFalse();
   }
+
+  @Test
+  void clearingTheChatDeletesOnlyTheMessagesOfThatConversationOfThatStudent() {
+    var parcial = conversations.create(course, student, "Parcial");
+    var other = conversations.create(course, student, "Final");
+    UUID someoneElse = UUID.randomUUID();
+    save("por defecto", 0, null);
+    save("del parcial", 1, parcial.id());
+    save("del final", 2, other.id());
+    chats.save(course, someoneElse, turn("de otro alumno", 3));
+
+    assertThat(chats.deleteMessages(course, student, parcial.id())).isEqualTo(2);
+
+    assertThat(contents(parcial.id())).isEmpty();
+    assertThat(contents(other.id())).containsExactly("del final", "re: del final");
+    assertThat(contents(null)).containsExactly("por defecto", "re: por defecto");
+    assertThat(conversations.exists(parcial.id(), course, student)).isTrue();
+
+    assertThat(chats.deleteMessages(course, student, null)).isEqualTo(2);
+    assertThat(contents(null)).isEmpty();
+    assertThat(chats.recent(course, someoneElse, 10)).hasSize(2);
+    assertThat(chats.deleteMessages(course, student, null)).isZero();
+  }
 }

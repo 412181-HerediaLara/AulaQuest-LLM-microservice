@@ -56,7 +56,7 @@ class NotebookNoteServiceTest {
   }
 
   private static NotebookSource source(UUID id, String name, NotebookSourceState state) {
-    return new NotebookSource(id, COURSE, STUDENT, NotebookSourceKind.NOTE, name, null, state, null, AT);
+    return new NotebookSource(id, COURSE, STUDENT, NotebookSourceKind.NOTE, name, null, state, null, AT, false);
   }
 
   private static NotebookNote note(UUID id, String name, String content, NoteFormat format) {

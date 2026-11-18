@@ -76,7 +76,7 @@ class NotebookSourceControllerTest {
 
   private static NotebookSource source(NotebookSourceState state) {
     return new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "a.pdf", null, state,
-        state == NotebookSourceState.FAILED ? "SOURCE_UNREACHABLE" : null, AT);
+        state == NotebookSourceState.FAILED ? "SOURCE_UNREACHABLE" : null, AT, false);
   }
 
   @Test
