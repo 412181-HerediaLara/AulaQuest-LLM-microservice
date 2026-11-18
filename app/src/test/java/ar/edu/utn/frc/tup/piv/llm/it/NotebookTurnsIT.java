@@ -140,13 +140,18 @@ class NotebookTurnsIT extends AbstractIntegrationIT {
         UUID key = UUID.randomUUID();
         turns.begin(course, student, key);
         CountDownLatch start = new CountDownLatch(1);
+        // La organización se fija por hilo: el hilo del test no se la presta a los del pool.
         Future<Boolean> finish = pool.submit(() -> {
-          start.await();
-          return turns.complete(course, student, key);
+          try (var ignored = organizationScope.bindOrganization(TestOrganization.ID)) {
+            start.await();
+            return turns.complete(course, student, key);
+          }
         });
         Future<Status> cancel = pool.submit(() -> {
-          start.await();
-          return turns.cancel(course, student, key);
+          try (var ignored = organizationScope.bindOrganization(TestOrganization.ID)) {
+            start.await();
+            return turns.cancel(course, student, key);
+          }
         });
         start.countDown();
 
