@@ -45,9 +45,9 @@ public final class FunctionGateException extends CodedException {
    */
   public static FunctionGateException teacherKeyOnly(String function) {
     return new FunctionGateException(CatalogCodes.LLM_FUNCTION_TEACHER_KEY_ONLY, function, "TEACHER_KEY_ONLY",
-        "La función «" + label(function) + "» está configurada para usar solo keys de docentes y en este"
-            + " curso ningún docente activó la suya, así que no está disponible (tu key propia tampoco aplica)."
-            + " El docente puede activar su key o un administrador cambiar el modo de la función.");
+        "La función «" + label(function) + "» está configurada para usar solo keys de docentes, así que el"
+            + " asistente del alumno no está disponible (tu key propia tampoco aplica). Un administrador tiene"
+            + " que cambiar el modo de la función.");
   }
 
   /**

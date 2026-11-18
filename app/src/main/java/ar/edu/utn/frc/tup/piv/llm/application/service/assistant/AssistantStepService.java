@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
@@ -94,14 +93,6 @@ public class AssistantStepService {
   private final FunctionGate functionGate;
   /** Time the classifier may take for the assistant, apart from the course tutor's. */
   private Duration classifierTimeout = DEFAULT_CLASSIFIER_TIMEOUT;
-  /** Teacher keys activated in the course, may be {@code null}. */
-  private AssistantTeacherKeys teacherKeys;
-
-  /** @param teacherKeysParam teacher keys activated in the course */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
-  public void setTeacherKeys(AssistantTeacherKeys teacherKeysParam) {
-    this.teacherKeys = teacherKeysParam;
-  }
 
   /** @param millis time the assistant's classifier may take, in milliseconds */
   @org.springframework.beans.factory.annotation.Value("${llm.assistant.intent-classifier.timeout-ms:2500}")
@@ -366,24 +357,13 @@ public class AssistantStepService {
     }
   }
 
-  // The function must answer for this level. Under TEACHER_KEY_ONLY only a
-  // teacher key activated in the course lets the step in; without one the
-  // check is the one of the platform key, which refuses it.
+  // The function must answer for this level; the key is not known yet, so the
+  // check is the one of the platform key, which also closes TEACHER_KEY_ONLY.
   private void requireFunction(Command command, UUID organization) {
-    if (functionGate == null) {
-      return;
+    if (functionGate != null) {
+      functionGate.require(new FunctionGate.Request(command.assistance().modelFunction(), organization,
+          command.context().courseId(), AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM));
     }
-    ModelFunction function = command.assistance().modelFunction();
-    UUID course = command.context().courseId();
-    FunctionGate.Request system = new FunctionGate.Request(function, organization, course,
-        AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM);
-    if (teacherKeys != null && functionGate.inspect(system).reason() == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY
-        && teacherKeys.activated(function, course, command.context().studentId())) {
-      functionGate.require(new FunctionGate.Request(function, organization, course, AiCallDomain.ASSISTANT,
-          FunctionGate.Source.TEACHER));
-      return;
-    }
-    functionGate.require(system);
   }
 
   // A turn that begins when the attempt already used the cap of the level is
