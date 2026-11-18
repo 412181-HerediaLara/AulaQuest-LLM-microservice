@@ -28,7 +28,7 @@ class FallbackUsageIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     jdbc.update("delete from llm.course_fallback_spend");
-    jdbc.update("delete from llm.ai_call_log");
+    jdbc.update("delete from llm.ai_call_log where provider = 'acme'");
     ledger(TestOrganization.ID, COURSE, "generator", "2026-11", "1.50", "5.00", "2026-11-03T10:00:00Z");
     ledger(TestOrganization.ID, COURSE, "generator", "2026-10", "2.00", "5.00", "2026-10-20T10:00:00Z");
     ledger(TestOrganization.ID, COURSE, "tutor", "COURSE", "0.25", null, "2026-11-04T10:00:00Z");
