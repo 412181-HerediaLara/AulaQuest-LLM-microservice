@@ -33,7 +33,7 @@ class CalibrationInferencePolicyCharacterizationTest {
         .containsEntry("topK", null)
         .containsEntry("seed", null)
         .containsEntry("structuredJson", false)
-        .containsEntry("maxOutputTokens", 4096)
+        .containsEntry("maxOutputTokens", 8192)
         .containsEntry("capabilities", capabilities);
   }
 }

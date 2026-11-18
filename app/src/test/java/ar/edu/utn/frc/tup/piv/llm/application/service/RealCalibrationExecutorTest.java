@@ -1675,7 +1675,7 @@ class RealCalibrationExecutorTest {
     var invocations = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
     verify(gateway, times(2)).invoke(any(UUID.class), any(CalibrationCredential.class), invocations.capture());
     assertThat(invocations.getAllValues())
-        .allSatisfy(invocation -> assertThat(invocation.timeout()).isEqualTo(Duration.ofSeconds(30)));
+        .allSatisfy(invocation -> assertThat(invocation.timeout()).isEqualTo(Duration.ofSeconds(90)));
   }
 
   @Test

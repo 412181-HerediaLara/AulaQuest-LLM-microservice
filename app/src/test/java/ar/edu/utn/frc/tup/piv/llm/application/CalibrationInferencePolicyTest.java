@@ -19,7 +19,7 @@ class CalibrationInferencePolicyTest {
     assertThat(resolved.settings().topK()).isNull();
     assertThat(resolved.settings().seed()).isEqualTo(42L);
     assertThat(resolved.settings().structuredJson()).isTrue();
-    assertThat(resolved.settings().maxOutputTokens()).isEqualTo(4096);
+    assertThat(resolved.settings().maxOutputTokens()).isEqualTo(8192);
   }
 
   @Test

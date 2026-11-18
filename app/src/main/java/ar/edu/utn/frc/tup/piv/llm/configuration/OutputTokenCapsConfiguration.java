@@ -17,11 +17,11 @@ public class OutputTokenCapsConfiguration {
    * @return the caps of every function */
   @Bean
   OutputTokenCaps outputTokenCaps(
-      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluator,
+      @Value("${llm.evaluation.max-output-tokens:8192}") int evaluator,
       @Value("${llm.generator.max-output-tokens:8192}") int generator,
       @Value("${llm.authoring.max-output-tokens:8192}") int authoring,
       @Value("${llm.agent.max-output-tokens:1024}") int agent,
-      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:2048}}") int practical) {
+      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:8192}}") int practical) {
     return new OutputTokenCaps(evaluator, generator, authoring, agent, practical);
   }
 }

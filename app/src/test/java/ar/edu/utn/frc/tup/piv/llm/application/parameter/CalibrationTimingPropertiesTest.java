@@ -12,10 +12,10 @@ class CalibrationTimingPropertiesTest {
   void defaultsAreThirtySecondsPerCallAndTenMinutesPerRun() {
     var defaults = CalibrationTimingProperties.defaults();
 
-    assertThat(defaults.callTimeoutMs()).isEqualTo(30_000);
-    assertThat(defaults.timeBudgetMs()).isEqualTo(600_000L);
-    assertThat(defaults.callTimeout()).isEqualTo(Duration.ofSeconds(30));
-    assertThat(defaults.timeBudget()).isEqualTo(Duration.ofMinutes(10));
+    assertThat(defaults.callTimeoutMs()).isEqualTo(90_000);
+    assertThat(defaults.timeBudgetMs()).isEqualTo(1_200_000L);
+    assertThat(defaults.callTimeout()).isEqualTo(Duration.ofSeconds(90));
+    assertThat(defaults.timeBudget()).isEqualTo(Duration.ofMinutes(20));
   }
 
   @Test
