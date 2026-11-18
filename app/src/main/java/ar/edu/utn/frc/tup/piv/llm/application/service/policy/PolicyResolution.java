@@ -93,9 +93,25 @@ final class PolicyResolution {
 
   private Decision withoutKey(Decision base, FunctionMode mode, Optional<PendingChange> pending) {
     if (mode == FunctionMode.TEACHER_KEY_ONLY) {
-      return shaped(Decision.unavailable(Reason.REQUIRES_TEACHER_KEY), mode, pending, byPolicy(), null);
+      if (!codeAgentFallsBackWithoutKey(base)) {
+        return shaped(Decision.unavailable(Reason.REQUIRES_TEACHER_KEY), mode, pending, byPolicy(), null);
+      }
+      // El agente de código sin key del docente sale por la organización con
+      // el respaldo habilitado y su tope, o se corta si ya no tiene lugar.
+      if (!capHasRoom()) {
+        return shaped(Decision.unavailable(Reason.FALLBACK_CAP), mode, pending,
+            new Detail(null, null, true, cap()), capReopens());
+      }
+      return shaped(base, mode, pending, routed(RoutingReason.ORG_FALLBACK, true), null);
     }
     return shaped(base, mode, pending, base.unavailable() ? Detail.NONE : routed(RoutingReason.ORG, false), null);
+  }
+
+  // El agente de código es el único que, ya sin key del docente, puede salir
+  // por la organización: solo con el respaldo habilitado y si la organización
+  // puede servir la función.
+  private boolean codeAgentFallsBackWithoutKey(Decision base) {
+    return query.function() == ModelFunction.CODE_AGENT && policy.fallbackToOrganization() && !base.unavailable();
   }
 
   private Decision withKey(Decision base, KeyCheck key, FunctionMode mode, Optional<PendingChange> pending) {

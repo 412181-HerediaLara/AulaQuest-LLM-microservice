@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.104.0
+  version: 4.105.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.105.0 (CAMBIA)
+
+    El agente de código (`code_agent`, niveles `ASSISTED` y `AGENT` de `POST /assistant/steps`) en `TEACHER_KEY_ONLY` ya no se corta en la admisión con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`. El turno sale con la key del alumno si la política de keys de alumnos del curso la admite; si no está o no sirve (`STUDENT_THEN_SYSTEM`), con la key del docente activada para el agente de código del curso; si esa key no está o falla, con la organización solo si la política tiene respaldo. Sin ninguna, 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`. Con `STUDENT_ONLY` y sin key del alumno que sirva sigue el 424 `LLM_STUDENT_KEY`, sin pasar al docente. `byok_applicable` de `ASSISTED` y `AGENT` pasa a `true` en ese modo (`GET /assistant/student-key-mode`, la política del curso y `GET /me/assistant-key/courses`). `SOCRATIC_TUTOR` con el tutor en `TEACHER_KEY_ONLY` no cambia. Sin cambios de esquema ni migración.
 
     ## Cambios de la 4.104.0 (aditivo)
 
@@ -3280,7 +3284,7 @@ paths:
   /admin/function-modes/{function}:
     put:
       summary: Change the mode of one function
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Escribe sobre la política de disponibilidad (`/function-policies`, ADR-032): `ORGANIZATION` rige en el acto; `OFF` y `TEACHER_KEY_ONLY` quedan programados con el aviso de la política y la respuesta trae `pending_mode` y `pending_effective_at`. `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Escribe sobre la política de disponibilidad (`/function-policies`, ADR-032): `ORGANIZATION` rige en el acto; `OFF` y `TEACHER_KEY_ONLY` quedan programados con el aviso de la política y la respuesta trae `pending_mode` y `pending_effective_at`. `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el tutor socrático del asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; en `code_agent` el asistente sale con la key del alumno, la del docente o, con respaldo, la de la organización (4.103.0); `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
       operationId: putFunctionMode
       security: [{gatewayUser: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
@@ -8149,7 +8153,7 @@ components:
                     provider: {type: string, nullable: true, description: Proveedor de la key que se usaría; null si source es SYSTEM o NONE.}
                     skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
                     unavailable_reason: {$ref: '#/components/schemas/EffectiveReason'}
-                    byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: la key del alumno no aplica.'}
+                    byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): la key del alumno no aplica.'}
     StudentKeyRateLimitProblem:
       type: object
       description: ProblemDetail 429 con `Retry-After`.
@@ -8303,7 +8307,7 @@ components:
               function: {type: string, enum: [tutor, code_agent]}
               available: {type: boolean}
               reason: {$ref: '#/components/schemas/EffectiveReason'}
-              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o en TEACHER_KEY_ONLY: aunque el curso fije modelos, la key del alumno no aplica.'}
+              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): aunque el curso fije modelos, la key del alumno no aplica.'}
     StudentKeyStatusItem:
       type: object
       properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
