@@ -100,6 +100,43 @@ where v.id = ? and f.course_id = ? and f.scope = 'COURSE' and v.state = 'DRAFT' 
         courseId);
   }
 
+  /** Indica si hay un Golden Set preparado con la referencia de cada clave.
+   * @param rubricVersionId versión de rúbrica de clave libre (bundle, pack).
+   * @param dimensionKeys claves que define la rúbrica.
+   * @return {@code true} si algún Golden Set preparado tiene casos completos. */
+  @Override
+  public boolean hasPreparedReferences(UUID rubricVersionId, List<String> dimensionKeys) {
+    if (dimensionKeys == null || dimensionKeys.isEmpty()) {
+      return false;
+    }
+    Boolean covered = jdbc.queryForObject(
+        """
+select exists (
+  select 1 from llm.golden_set_versions g
+  where g.prepared_for_rubric_version_id = ? and g.deleted_at is null
+    and exists (select 1 from llm.golden_set_cases c where c.golden_set_version_id = g.id)
+    and not exists (
+      select 1 from llm.golden_set_cases c
+      where c.golden_set_version_id = g.id
+        and exists (
+          select 1 from unnest(cast(? as text[])) as required_key(key)
+          where not exists (
+            select 1 from jsonb_object_keys(case
+              when jsonb_typeof(c.reference_scores) = 'object' then c.reference_scores
+              else '{}'::jsonb end) actual_key
+            where lower(actual_key) = lower(required_key.key)
+              and jsonb_typeof(c.reference_scores -> actual_key) = 'number'
+              and case when (c.reference_scores ->> actual_key) ~ '^[0-9]+(\\.[0-9]+)?$'
+                then (c.reference_scores ->> actual_key)::numeric between 0 and 100
+                else false end)))
+)
+""",
+        Boolean.class,
+        rubricVersionId,
+        dimensionKeys.toArray(String[]::new));
+    return Boolean.TRUE.equals(covered);
+  }
+
   /** Publica un borrador de rúbrica del curso.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.

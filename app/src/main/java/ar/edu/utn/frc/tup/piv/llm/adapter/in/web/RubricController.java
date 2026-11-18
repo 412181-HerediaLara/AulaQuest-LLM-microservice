@@ -94,7 +94,7 @@ public class RubricController {
   public RubricPage list(@PathVariable UUID courseId) {
     authorize(courseId);
     return new RubricPage(
-        draftService.list(courseId).stream().map(RubricVersionResponse::from).toList());
+        draftService.listDetails(courseId).stream().map(RubricVersionResponse::from).toList());
   }
 
   /** Obtiene una versión puntual de rúbrica del curso.
@@ -110,7 +110,7 @@ public class RubricController {
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
     authorize(courseId);
-    return RubricVersionResponse.from(draftService.get(courseId, versionId));
+    return RubricVersionResponse.from(draftService.detail(courseId, versionId));
   }
 
   /** Crea un borrador de rúbrica del curso a partir de una plantilla

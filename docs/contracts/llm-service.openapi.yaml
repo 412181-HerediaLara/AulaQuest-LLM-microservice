@@ -9879,6 +9879,7 @@ components:
         dimensions: {type: array, items: {$ref: '#/components/schemas/RubricDimension'}, description: Cinco dimensiones institucionales (flujo estándar).}
         custom_dimensions: {type: array, items: {$ref: '#/components/schemas/RubricCustomDimension'}, description: 'Dimensiones libres del flujo modular (N >= 1).'}
     RubricVersion:
+      description: 'Versión de rúbrica. En una rúbrica creada por bundle v2 o pack (rubric_kind MODULAR_CUSTOM), `dimensions` devuelve sus dimensiones de clave libre (esquema RubricCustomDimension, con anclas) en lugar de las cinco del enum.'
       allOf: [{$ref: '#/components/schemas/RubricInput'}, {type: object, required: [id, family_id, version, state, revision, rubric_kind, user_prompt], properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, revision: {type: integer}, template_origin_version_id: {type: string, format: uuid, nullable: true}}}]
     TranscriptMessage:
       type: object
@@ -12469,6 +12470,7 @@ components:
         stage: {type: string}
         rubric_version_id: {type: string, format: uuid}
         golden_set_version_id: {type: string, format: uuid}
+        model_deployment_id: {type: string, format: uuid, description: "Candidate model deployment that ran this calibration; optional (absent when the run did not record it). The relaunch flow needs it."}
         progress: {type: integer, minimum: 0, maximum: 100}
         mae_final: {type: number}
         max_individual_error: {type: integer}

@@ -282,4 +282,80 @@ class RubricPublicationServiceCoverageTest {
   private DimensionDefinition def(Dimension key, int weight) {
     return new DimensionDefinition(key, BigDecimal.valueOf(weight));
   }
+
+  /** Rúbrica de bundle/pack: dimensiones de clave libre en rubric_custom_dimensions. */
+  private static RubricVersion customDraft(UUID family, UUID id, String state) {
+    return new RubricVersion(id, family, 1, "Bundle", state, 0, null, List.of());
+  }
+
+  private static void withCustomDimension(RubricVersionManagementPort rubrics, UUID version, BigDecimal weight,
+      Anchors anchors) {
+    when(rubrics.challengeCustomDimensions(version)).thenReturn(List.of(
+        new RubricDraftService.DimensionCustomInput("autonomia", "Autonomía", "criterio", anchors, weight)));
+  }
+
+  private static Anchors fullAnchors() {
+    return new Anchors(new Anchor("bajo", 20, "ej"), new Anchor("medio", 55, "ej"), new Anchor("alto", 90, "ej"));
+  }
+
+  @Test
+  void publishesABundleDraftWithFreeKeyDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var expirations = mock(CalibrationExpirationService.class);
+    var service = new RubricPublicationService(rubrics, mock(RubricPublicationAuditPort.class), expirations);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "DRAFT")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    when(rubrics.hasPreparedReferences(version, List.of("autonomia"))).thenReturn(true);
+    when(rubrics.publishDraft(course, version)).thenReturn(true);
+    when(expirations.rubricPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(false));
+    assertThat(service.publish(course, version, actor).required()).isFalse();
+    org.mockito.Mockito.verify(rubrics).publishDraft(course, version);
+  }
+
+  @Test
+  void refusesABundleRubricThatIsNotADraftOrHasNoDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "PUBLISHED")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor)).satisfies(error -> assertCoded(
+        error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "rubric")));
+  }
+
+  @Test
+  void refusesABundleDraftWithIncompleteLevelsOrWeightsOrReferences() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "DRAFT")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), Anchors.none());
+    assertThatThrownBy(() -> service.publish(course, version, actor))
+        .satisfies(error -> assertThat(error).hasMessageContaining("anclas"));
+    withCustomDimension(rubrics, version, BigDecimal.ZERO, fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor)).isNotNull();
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor))
+        .satisfies(error -> assertCoded(error, "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of()));
+  }
+
+  @Test
+  void refusesAVersionWithNeitherStandardNorFreeKeyDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(UUID.randomUUID(), version, "DRAFT")));
+    assertThatThrownBy(() -> service.publish(course, version, actor)).satisfies(error -> assertCoded(
+        error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "rubric")));
+  }
 }

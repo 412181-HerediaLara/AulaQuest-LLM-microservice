@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
@@ -48,23 +49,32 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
   private final ObjectMapper json;
   /** Repositorio de skills del evaluador para activar catálogo en curso demo. */
   private final EvaluatorSkillCatalogRepository skillRepository;
+  /** Contexto donde se fija la organización de lo sembrado (el scope es un
+   * ThreadLocal compartido por todas las instancias). */
+  private final OrganizationScopeContext organizations;
+  /** Organización de lo sembrado: {@code DEV_ORGANIZATION_ID}, sin default. */
+  private final UUID organizationId;
 
-  /** @param rubricsParam servicio de borradores de rúbrica
-   * @param publicationParam servicio de publicación de rúbricas
-   * @param goldenSetsParam servicio de golden sets
-   * @param jsonParam mapper usado
-   * @param skillRepositoryParam repositorio de skills */
+  /** @param rubricsParam borradores
+   * @param publicationParam publicación
+   * @param goldenSetsParam golden sets
+   * @param jsonParam mapper
+   * @param skillRepositoryParam skills
+   * @param organizationIdParam organización sembrada */
   public WorkbenchCalibrationSeed(
       RubricDraftService rubricsParam,
       RubricPublicationService publicationParam,
       CourseGoldenSetService goldenSetsParam,
       ObjectMapper jsonParam,
-      EvaluatorSkillCatalogRepository skillRepositoryParam) {
+      EvaluatorSkillCatalogRepository skillRepositoryParam,
+      @Value("${DEV_ORGANIZATION_ID}") UUID organizationIdParam) {
     this.rubrics = rubricsParam;
     this.publication = publicationParam;
     this.goldenSets = goldenSetsParam;
     this.json = jsonParam;
     this.skillRepository = skillRepositoryParam;
+    this.organizations = new OrganizationScopeContext();
+    this.organizationId = organizationIdParam;
   }
 
   /** Siembra, de forma idempotente, rúbricas publicadas y golden sets demo para
@@ -73,6 +83,12 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
    * @param args argumentos de arranque de la aplicación (no se usan) */
   @Override
   public void run(ApplicationArguments args) {
+    try (var ignored = organizations.bindOrganization(organizationId)) {
+      seed();
+    }
+  }
+
+  private void seed() {
     var actor = new CallerIdentity("llm-service", ACTOR, "workbench-seed", null);
     for (String name : List.of("Exigente", "Normal", "Permisiva")) {
       if (rubrics.list(COURSE).stream().noneMatch(r -> r.name().equals(name))) {

@@ -237,6 +237,84 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
         .as("el ensayo no se persiste junto al caso").isEmpty();
   }
 
+  /** F1 del smoke: la revisión lee la rúbrica del borrador y ve sus dimensiones, con niveles, igual que el pack. */
+  @Test
+  void theRubricDetailOfABundleDraftReturnsItsDimensionsWithLevels() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode root = (ObjectNode) courseV2("Rúbrica con dimensiones");
+    var created = body(create(course, UUID.randomUUID(), root).andExpect(status().isCreated()));
+    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+
+    var detail = body(mvc.perform(asHumanTeacher(get(path(course, "rubrics/" + rubric)), course))
+        .andExpect(status().isOk()));
+    var pack = body(mvc.perform(asHumanTeacher(get(path(course, "rubric-packs/" + rubric)), course))
+        .andExpect(status().isOk()));
+
+    var bundleKeys = new java.util.ArrayList<String>();
+    root.get("dimensions").forEach(d -> bundleKeys.add(d.get("key").asText()));
+    assertThat(detail.path("state").asText()).isEqualTo("DRAFT");
+    assertThat(detail.path("dimensions")).as("la revisión ve las dimensiones del bundle").hasSameSizeAs(bundleKeys);
+    assertThat(detail.path("dimensions").findValuesAsText("key")).containsExactlyInAnyOrderElementsOf(bundleKeys);
+    assertThat(detail.path("dimensions")).isEqualTo(pack.path("dimensions"));
+    for (JsonNode dimension : detail.path("dimensions")) {
+      for (String level : new String[] {"low", "medium", "high"}) {
+        assertThat(dimension.path("anchors").path(level).path("behavior").asText()).isNotBlank();
+        assertThat(dimension.path("anchors").path(level).path("example").asText()).isNotBlank();
+        assertThat(dimension.path("anchors").path(level).path("reference_score").isNumber()).isTrue();
+      }
+    }
+    var listed = body(mvc.perform(asHumanTeacher(get(path(course, "rubrics")), course)).andExpect(status().isOk()));
+    assertThat(listed.path("items").findValuesAsText("id")).contains(rubric.toString());
+    assertThat(listed.path("items").get(0).path("dimensions")).hasSameSizeAs(bundleKeys);
+
+    // Referencia y procedencia por caso: lo que la tarjeta muestra junto a cada dimensión del bundle.
+    var cases = body(mvc.perform(asHumanTeacher(get(path(course, "golden-sets/" + golden)), course))
+        .andExpect(status().isOk())).path("cases");
+    assertThat(cases).isNotEmpty();
+    for (JsonNode item : cases) {
+      assertThat(item.path("reference_scores").fieldNames()).toIterable().containsAll(bundleKeys);
+      assertThat(item.path("score_sources").fieldNames()).toIterable().containsAll(bundleKeys);
+    }
+  }
+
+  /** F1 del smoke: publicar la rúbrica del borrador la ve (antes 409 LLM_RESOURCE_NOT_DRAFT) y no la deja
+   * publicar si el Golden Set preparado no trae la referencia de cada dimensión. */
+  @Test
+  void aBundleDraftRubricCanBePublishedThroughTheRubricRoute() throws Exception {
+    UUID course = UUID.randomUUID();
+    var created = body(create(course, UUID.randomUUID(), courseV2("Rúbrica a publicar"))
+        .andExpect(status().isCreated()));
+    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
+
+    mvc.perform(asHumanTeacher(post(path(course, "rubrics/" + rubric + "/publish")), course)
+        .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-pub"))
+        .andExpect(status().isOk());
+    assertThat(count("select count(*) from llm.rubric_version_v2 where id = ? and state = 'PUBLISHED'", rubric))
+        .isEqualTo(1);
+    // Ya publicada, no es un borrador: sigue siendo el 409 de siempre.
+    mvc.perform(asHumanTeacher(post(path(course, "rubrics/" + rubric + "/publish")), course)
+        .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-pub2"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void aBundleDraftRubricWithoutReferencesInItsGoldenSetIsNotPublished() throws Exception {
+    UUID course = UUID.randomUUID();
+    var created = body(create(course, UUID.randomUUID(), courseV2("Rúbrica sin referencias"))
+        .andExpect(status().isCreated()));
+    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
+    jdbc.update("update llm.golden_set_cases set reference_scores = '{\"otra\": 50}'::jsonb where golden_set_version_id = ?",
+        UUID.fromString(created.path("golden_set_version_id").asText()));
+
+    var problem = body(mvc.perform(asHumanTeacher(post(path(course, "rubrics/" + rubric + "/publish")), course)
+        .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-pub3"))
+        .andExpect(status().isUnprocessableEntity()));
+    assertThat(problem.toString()).contains("LLM_GOLDEN_SET_REFERENCES_INCOMPLETE");
+    assertThat(count("select count(*) from llm.rubric_version_v2 where id = ? and state = 'DRAFT'", rubric))
+        .isEqualTo(1);
+  }
+
   @Test
   void aChallengeBundleCreatesADraftLinkedToTheChallenge() throws Exception {
     UUID course = UUID.randomUUID();

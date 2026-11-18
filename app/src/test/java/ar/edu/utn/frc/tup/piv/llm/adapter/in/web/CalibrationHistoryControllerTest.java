@@ -56,10 +56,12 @@ class CalibrationHistoryControllerTest {
     HumanPrincipalTestSupport.clear();
   }
 
+  private static final UUID MODEL_ID = UUID.randomUUID();
+
   private CalibrationRunSummary createSummary(UUID id, String state) {
     Instant now = Instant.now();
     return new CalibrationRunSummary(
-        id, state, "COURSE", UUID.randomUUID(), UUID.randomUUID(), 100,
+        id, state, "COURSE", UUID.randomUUID(), UUID.randomUUID(), MODEL_ID, 100,
         BigDecimal.valueOf(0.12), 1, null, now, now);
   }
 
@@ -73,6 +75,7 @@ class CalibrationHistoryControllerTest {
 
     assertThat(response.items()).hasSize(1);
     assertThat(response.items().get(0).identity().id()).isEqualTo(runId);
+    assertThat(response.items().get(0).identity().modelDeploymentId()).isEqualTo(MODEL_ID);
     assertThat(response.page()).isEqualTo(0);
     assertThat(response.size()).isEqualTo(20);
     assertThat(response.totalElements()).isEqualTo(1);

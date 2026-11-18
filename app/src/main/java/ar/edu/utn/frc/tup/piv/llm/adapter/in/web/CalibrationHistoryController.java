@@ -183,7 +183,8 @@ public class CalibrationHistoryController {
       @JsonUnwrapped RunTimestamps timestamps) {
     private static HistoryItem from(CalibrationRunSummary run) {
       return new HistoryItem(
-          new RunIdentity(run.id(), run.state(), run.stage(), run.rubricVersionId()),
+          new RunIdentity(run.id(), run.state(), run.stage(), run.rubricVersionId(),
+              run.modelDeploymentId()),
           new RunOutcome(run.goldenSetVersionId(), run.progress(), run.maeFinal(),
               run.maxIndividualError(), run.failureCode()),
           new RunTimestamps(run.createdAt(), run.finishedAt()));
@@ -193,12 +194,14 @@ public class CalibrationHistoryController {
   /** @param id run identifier
    * @param state lifecycle state
    * @param stage run scope stage
-   * @param rubricVersionId rubric source version */
+   * @param rubricVersionId rubric source version
+   * @param modelDeploymentId candidate model deployment that ran (null if unknown) */
   public record RunIdentity(
       @JsonProperty("id") UUID id,
       @JsonProperty("state") String state,
       @JsonProperty("stage") String stage,
-      @JsonProperty("rubric_version_id") UUID rubricVersionId) {
+      @JsonProperty("rubric_version_id") UUID rubricVersionId,
+      @JsonProperty("model_deployment_id") UUID modelDeploymentId) {
   }
 
   /** @param goldenSetVersionId golden set source version

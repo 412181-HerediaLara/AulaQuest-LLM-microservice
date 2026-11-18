@@ -534,7 +534,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
       summary(Run run) {
     return new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary(
         run.id(), run.state(), run.stage(), run.rubricVersionId(), run.goldenSetVersionId(),
-        run.progress(), run.maeFinal(), run.maxIndividualError(), run.failureCode(),
+        run.modelDeploymentId(), run.progress(), run.maeFinal(), run.maxIndividualError(), run.failureCode(),
         run.createdAt(), run.finishedAt());
   }
 

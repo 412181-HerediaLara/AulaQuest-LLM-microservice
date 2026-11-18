@@ -37,7 +37,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
@@ -55,15 +55,15 @@ class CalibrationDraftControllerTest {
   private final UUID userId = UUID.randomUUID();
   private final CallerIdentity actor = new CallerIdentity("gateway", userId, "req-1", "trace-1");
 
-  private static HttpHeaders headers(String idempotencyKey, String requestId, String traceparent) {
-    HttpHeaders headers = new HttpHeaders();
+  private static MockHttpServletRequest headers(String idempotencyKey, String requestId, String traceparent) {
+    MockHttpServletRequest headers = new MockHttpServletRequest();
     if (!idempotencyKey.isEmpty()) {
-      headers.add("Idempotency-Key", idempotencyKey);
+      headers.addHeader("Idempotency-Key", idempotencyKey);
     }
     if (!requestId.isEmpty()) {
-      headers.add("X-Request-Id", requestId);
+      headers.addHeader("X-Request-Id", requestId);
     }
-    headers.add("traceparent", traceparent);
+    headers.addHeader("traceparent", traceparent);
     return headers;
   }
 

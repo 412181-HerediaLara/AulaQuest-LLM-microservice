@@ -86,7 +86,7 @@ public interface CalibrationDraftPort {
 
   record CalibrationRunSummary(
       UUID id, String state, String stage, UUID rubricVersionId, UUID goldenSetVersionId,
-      int progress, java.math.BigDecimal maeFinal, Integer maxIndividualError, String failureCode,
+      UUID modelDeploymentId, int progress, java.math.BigDecimal maeFinal, Integer maxIndividualError, String failureCode,
       java.time.Instant createdAt, java.time.Instant finishedAt) { }
 
   /** Draft resource references.

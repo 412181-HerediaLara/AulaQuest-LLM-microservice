@@ -14,7 +14,7 @@ public record RubricVersionResponse(
     String state,
     long revision,
     @JsonProperty("template_origin_version_id") UUID templateOriginVersionId,
-    List<RubricDimensionDto> dimensions) {
+    List<RubricDimensionView> dimensions) {
 
   /** @param version versión interna a exponer
    * @return el DTO de frontera */
@@ -29,6 +29,18 @@ public record RubricVersionResponse(
         version.templateOriginVersionId(),
         version.dimensions() == null
             ? null
-            : version.dimensions().stream().map(RubricDimensionDto::from).toList());
+            : version.dimensions().stream().<RubricDimensionView>map(RubricDimensionDto::from).toList());
+  }
+
+  /** @param detail versión con sus dimensiones de clave libre, si las tiene
+   * @return el DTO de frontera; bundle o pack exponen sus dimensiones con niveles */
+  public static RubricVersionResponse from(RubricDraftService.RubricDetail detail) {
+    var base = from(detail.version());
+    if (detail.customDimensions().isEmpty()) {
+      return base;
+    }
+    return new RubricVersionResponse(base.id(), base.familyId(), base.version(), base.name(), base.state(),
+        base.revision(), base.templateOriginVersionId(),
+        detail.customDimensions().stream().<RubricDimensionView>map(RubricCustomDimensionDto::from).toList());
   }
 }
