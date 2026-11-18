@@ -225,6 +225,24 @@ class RealCalibrationExecutorTest {
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 
+  /** Ejecutor con la regla escalonada del perfil (2 llamadas, hasta 5), en serie.
+   * @return ejecutor escalonado */
+  private RealCalibrationExecutor executorStaged(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    var properties = new CalibrationRepetitionProperties(5, 15, 1, 4096, 1);
+    var policy = new CalibrationInferencePolicy(properties,
+        ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties.defaults(),
+        new ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties(2, 5, 10, 20));
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, policy, mock(CalibrationEvaluatorSkillsPort.class), budget,
+            configuredThresholds(), properties),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
+  }
+
   private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
     return new CalibrationCredentialPort() {
       @Override
@@ -884,6 +902,64 @@ class RealCalibrationExecutorTest {
     verify(runs).finish(eq(runId), eq(false), any(), anyInt());
     verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void stagedRuleStopsAtTwoCallsWhenTheyAgree() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, scoresJsonWith(80, 85), scoresJsonWith(84, 85),
+        scoresJsonWith(85, 85), scoresJsonWith(85, 85));
+
+    executorStaged(runs, usage, gateway, budget).execute(runId);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Map.class);
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), saved.capture(), any());
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.AUTONOMY, 82);
+    verify(gateway, times(4)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void stagedRuleCompletesFiveCallsAndUsesTheMedianWhenTheyDisagree() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    // Caso 1: 60 y 85 difieren más de 20 en AUTONOMY: escala a 5 (60, 85, 70, 72, 68) y la mediana es 70.
+    scriptReplies(gateway, scoresJsonWith(60, 85), scoresJsonWith(85, 85), scoresJsonWith(70, 85),
+        scoresJsonWith(72, 85), scoresJsonWith(68, 85), scoresJsonWith(85, 85), scoresJsonWith(85, 85));
+
+    executorStaged(runs, usage, gateway, budget).execute(runId);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Map.class);
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), saved.capture(), any());
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.AUTONOMY, 70);
+    verify(gateway, times(7)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void stagedRuleFailsTheCaseWhenFewerThanTwoRepetitionsAreValid() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, scoresJsonWith(60, 85), "no es json");
+
+    executorStaged(runs, usage, gateway, budget).execute(runId);
+
+    verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
+    verify(runs, never()).saveCase(any(), any(CalibrationRunRepository.Case.class), any(), any());
   }
 
   @Test
