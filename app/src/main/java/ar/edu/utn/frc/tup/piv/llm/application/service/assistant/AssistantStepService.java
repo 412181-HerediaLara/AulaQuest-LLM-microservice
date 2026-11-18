@@ -390,12 +390,20 @@ public class AssistantStepService {
   // here, before it spends quota or the classifier.
   private void requireTeacherOrStudentKey(Command command, UUID organization, FunctionGateException rejected) {
     var context = command.context();
-    if (!teacherRouteAdmits(context.courseId(), organization) && !(studentKeys != null
+    if (teacherRouteAdmits(context.courseId(), organization)) {
+      return;
+    }
+    boolean ownKey = studentKeys != null
         && studentKeys.offersStudentKey(new StudentKeyRouting.ChoiceRequest(organization, AiCallDomain.ASSISTANT,
             command.assistance(), ModelFunction.CODE_AGENT, context.studentId(), context.attemptId(),
-            context.courseId(), context.attemptMode(), context.studentKeyMode(), context.turnId())))) {
+            context.courseId(), context.attemptMode(), context.studentKeyMode(), context.turnId()));
+    if (!ownKey) {
       throw rejected;
     }
+    // Without a teacher route the gate answered the mode first: the moderator
+    // and the rest of the function are still checked here, as the student.
+    functionGate.require(new FunctionGate.Request(ModelFunction.CODE_AGENT, organization, context.courseId(),
+        AiCallDomain.ASSISTANT, FunctionGate.Source.STUDENT));
   }
 
   // Any other reason (the moderator, for one) still cuts the step as it is.

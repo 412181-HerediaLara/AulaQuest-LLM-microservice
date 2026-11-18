@@ -784,7 +784,8 @@ class AssistantStepServiceTest {
   void underTeacherKeyOnlyWithoutTeacherRouteTheStudentOwnKeyAdmitsTheStep() {
     modelSays(answer("ok"));
     var gate = mock(FunctionGate.class);
-    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(any());
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(
+        argThat(request -> request != null && request.source() != FunctionGate.Source.STUDENT));
     var routing = mock(StudentKeyRouting.class);
     when(routing.offersStudentKey(any())).thenReturn(true);
     when(routing.choose(any())).thenReturn(StudentKeyRouting.CredentialChoice.system());
@@ -811,14 +812,18 @@ class AssistantStepServiceTest {
   }
 
   @Test
-  void underTeacherKeyOnlyAMissingModeratorStillCutsAsTheModerator() {
+  void underTeacherKeyOnlyAMissingModeratorStillCutsBeforeSpendingQuota() {
     var gate = mock(FunctionGate.class);
+    // The real sequence: SYSTEM and TEACHER answer the mode, only STUDENT reaches the moderator.
     doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(
-        argThat(request -> request != null && request.source() == FunctionGate.Source.SYSTEM));
+        argThat(request -> request != null && request.source() != FunctionGate.Source.STUDENT));
     doThrow(FunctionGateException.moderatorUnavailable("code_agent")).when(gate).require(
-        argThat(request -> request != null && request.source() == FunctionGate.Source.TEACHER));
+        argThat(request -> request != null && request.source() == FunctionGate.Source.STUDENT));
+    var routing = mock(StudentKeyRouting.class);
+    when(routing.offersStudentKey(any())).thenReturn(true);
 
-    assertThatThrownBy(() -> gated(gate, classifier).step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+    assertThatThrownBy(() -> gated(gate, classifier, routing)
+        .step(capped(Assistance.ASSISTED, "hola", null, false), actor))
         .isInstanceOfSatisfying(FunctionGateException.class,
             e -> assertThat(e.code()).isNotEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY"));
     verify(registry, never()).tryConsume(any(), any(), any(), anyInt());
