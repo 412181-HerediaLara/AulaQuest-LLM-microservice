@@ -32,18 +32,19 @@ final class PracticalGraderRoutes {
   /** @param course curso
    * @return la retiene si la política corta la función (OFF, o TEACHER_KEY_ONLY
    *     sin key usable, o la key sin servir y sin respaldo); la key del docente
-   *     si es la que sirve con política guardada; si no, la organización */
+   *     si es la que sirve, con o sin política guardada (sin fila, con el respaldo
+   *     de la organización); si no, la organización */
   Route route(UUID course) {
     var context = availability.policyContext();
-    if (context == null) {
-      return Route.ORGANIZATION;
-    }
-    var policy = context.policy(context.organizationOf(course).orElse(null), course, ModelFunction.PRACTICAL_GRADER);
-    if (policy.version() == 0) {
-      return Route.ORGANIZATION;
-    }
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, course, null);
     var decision = AiCallScope.with(attribution, () -> availability.decide(query.apply(course)));
+    var policy = context == null ? null
+        : context.policy(context.organizationOf(course).orElse(null), course, ModelFunction.PRACTICAL_GRADER);
+    if (policy == null || policy.version() == 0) {
+      // Sin fila de política, una activación del docente usable alcanza: no hace
+      // falta que el admin guarde nada ni que la organización tenga modelo.
+      return decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL ? Route.PERSONAL : Route.ORGANIZATION;
+    }
     if (decision.unavailable() && decision.byPolicy()) {
       return held(decision.reason())
           .map(reason -> Route.held(reason, Duration.ofHours(policy.aiHoldHours()))).orElse(Route.ORGANIZATION);

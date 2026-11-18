@@ -1,0 +1,2 @@
+event: error
+data: {"type":"error","code":"usage_limit_reached","message":"upstream detail"}

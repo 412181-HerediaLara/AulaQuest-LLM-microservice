@@ -71,6 +71,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     enable(groqDeployment, true, true);
     enable(foreignOrganizationDeployment, true, true);
     enable(otherCourseDeployment, true, true);
+    hideCatalogModelsLeftByOtherTests(geminiDeployment, openAiDeployment, groqDeployment,
+        foreignOrganizationDeployment, otherCourseDeployment);
   }
 
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {

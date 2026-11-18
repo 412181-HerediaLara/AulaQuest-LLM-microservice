@@ -35,6 +35,7 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
     groq = deployment("openai-compatible", "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}",
         TestOrganization.ID, "llama-3");
     foreign = deployment("gemini", "{}", otherOrganization, "gemini-other-org");
+    hideCatalogModelsLeftByOtherTests(gemini, openAi, groq, foreign);
   }
 
   private UUID deployment(String providerKey, String config, UUID organization, String model) {
@@ -84,7 +85,8 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
   void theListingOffersTheCatalogModelsOfTheOrganizationWithBothMarksOff() throws Exception {
     JsonNode listing = call(admin(get(ROUTE)), 200);
 
-    assertThat(listing.get("models")).hasSize(2);
+    // Otros ITs siembran el mismo catálogo en la base compartida: se comprueban los despliegues propios, no el total.
+    assertThat(find(listing, openAi)).isNotNull();
     assertThat(find(listing, groq)).isNull();
     assertThat(find(listing, foreign)).isNull();
     JsonNode item = find(listing, gemini);

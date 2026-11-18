@@ -26,7 +26,9 @@ public enum RetentionClass {
    *     resto, {@link #UNKNOWN} */
   public static RetentionClass defaultFor(String providerKey, String baseUrl) {
     boolean openai = "openai-compatible".equals(providerKey) && OPENAI_HOST.equals(ByokProviderId.host(baseUrl));
-    return openai ? FORCED_NO_STORE : UNKNOWN;
+    // La integración con Codex siempre manda store:false.
+    boolean codex = ByokProviderId.CHATGPT_CODEX.equals(providerKey);
+    return openai || codex ? FORCED_NO_STORE : UNKNOWN;
   }
 
   /** @param value nombre recibido, o {@code null}

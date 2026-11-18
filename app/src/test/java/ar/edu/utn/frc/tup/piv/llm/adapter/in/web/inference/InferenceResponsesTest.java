@@ -113,4 +113,54 @@ class InferenceResponsesTest {
     assertThat(expired.has("waiting_reason")).isFalse();
     assertThat(expired.path("failure").path("reason").asText()).isEqualTo("AI_UNAVAILABLE_MANUAL");
   }
+
+  private com.fasterxml.jackson.databind.JsonNode receipt(ModelRun run) throws Exception {
+    var done = accepted.dispatched().completed("{\"score\":1}", InferenceCost.charged(BigDecimal.ONE, true), run);
+    return mapper.readTree(mapper.writeValueAsString(responses.of(new View(done, TIMES))));
+  }
+
+  @Test
+  void aPersonalRunSaysPersonal() throws Exception {
+    var run = new ModelRun(new ModelRun.Model("fake", "m", "v1"), new ModelRun.Usage(3, 2, true),
+        ModelRun.FinishReason.STOP, ModelRun.Credential.personal());
+
+    var json = receipt(run);
+
+    assertThat(json.path("credential").path("scope").asText()).isEqualTo("PERSONAL");
+    assertThat(json.path("credential").has("fallback_reason")).isFalse();
+  }
+
+  @Test
+  void aFallbackRunSaysOrganizationAndWhy() throws Exception {
+    for (ModelRun.FallbackReason reason : ModelRun.FallbackReason.values()) {
+      var run = new ModelRun(new ModelRun.Model("fake", "m", "v1"), new ModelRun.Usage(3, 2, true),
+          ModelRun.FinishReason.STOP, ModelRun.Credential.organization(reason));
+
+      var json = receipt(run);
+
+      assertThat(json.path("credential").path("scope").asText()).isEqualTo("ORGANIZATION");
+      assertThat(json.path("credential").path("fallback_reason").asText()).isEqualTo(reason.name());
+    }
+  }
+
+  @Test
+  void theReceiptWithoutCredentialStaysValidForOldReaders() throws Exception {
+    var run = new ModelRun(new ModelRun.Model("fake", "m", "v1"), new ModelRun.Usage(3, 2, true),
+        ModelRun.FinishReason.STOP);
+
+    var json = receipt(run);
+
+    assertThat(json.has("credential")).isFalse();
+    assertThat(json.path("model").path("model_id").asText()).isEqualTo("m");
+    assertThat(json.path("finish_reason").asText()).isEqualTo("STOP");
+    assertThat(json.path("usage").path("input_tokens").asInt()).isEqualTo(3);
+  }
+
+  @Test
+  void onlyTheOrganizationKeyCanCarryAFallbackReason() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ModelRun.Credential(ModelRun.Scope.PERSONAL,
+        ModelRun.FallbackReason.NO_TEACHER_KEY)).isInstanceOf(IllegalArgumentException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ModelRun.Credential(null, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

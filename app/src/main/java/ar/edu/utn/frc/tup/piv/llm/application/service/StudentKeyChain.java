@@ -196,21 +196,21 @@ class StudentKeyChain {
     // Un proveedor quitado de la lista admitida deja sin uso las keys guardadas
     // aunque el curso lo tenga fijado.
     Set<String> operative = Set.copyOf(catalog.admittedIds(request.organizationId()));
+    List<FunctionPin> functionPins = policy.pins().stream()
+        .filter(candidate -> candidate.function().equals(function)).toList();
     Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).filter(operative::contains)
         .collect(Collectors.toSet());
     Set<UUID> enabled = stored.isEmpty() ? Set.of() : keys.enabledDeployments(request.organizationId(), function,
-        policy.pins().stream().filter(candidate -> candidate.function().equals(function))
-            .map(FunctionPin::deploymentId).toList());
+        functionPins.stream().map(FunctionPin::deploymentId).toList());
     Map<UUID, ModelRetention> retention = stored.isEmpty() || !CourseStudentKeyPolicyPort.CODE_AGENT.equals(function)
-        ? Map.of() : keys.retentionOf(request.organizationId(), policy.pins().stream()
-            .filter(candidate -> candidate.function().equals(function)).map(FunctionPin::deploymentId).toList());
+        ? Map.of() : keys.retentionOf(request.organizationId(),
+            functionPins.stream().map(FunctionPin::deploymentId).toList());
     Instant retryBefore = clock.instant().minus(quotaCooldown);
     List<Skip> skips = new ArrayList<>();
     Evaluation avoided = null;
     for (StoredKey key : stored) {
-      Optional<FunctionPin> pin = policy.pins().stream()
-          .filter(candidate -> candidate.provider().equals(key.provider()) && candidate.function().equals(function))
-          .findFirst();
+      Optional<FunctionPin> pin = StudentKeyModelPicker.pickModel(functionPins, key.provider(), function,
+          enabled, null);
       String reason = skipReason(key, admitted, pin, enabled, retryBefore)
           .orElseGet(() -> retentionReason(function, pin.get(), retention));
       if (reason != null) {

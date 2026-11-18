@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -103,6 +104,84 @@ class GatewayPracticalGraderModelTest {
     assertThat(targets.get(2).credentialId()).isNull();
     assertThat(targets.get(2).model()).isEqualTo("m");
     assertThat(fallback.costUsd()).isEqualByComparingTo("0.01");
+  }
+
+  @Test
+  void aTeacherKeyFailureFallsBackToTheOrganizationAndSaysSo() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    var calls = new AtomicInteger();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      if (calls.incrementAndGet() == 1) {
+        throw new ProviderException("X", "la key falló", null, ProviderFailure.http(401));
+      }
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(
+        ModelRun.Credential.organization(ModelRun.FallbackReason.TEACHER_KEY_REJECTED));
+  }
+
+  @Test
+  void aTeacherKeyThatServesSaysPersonal() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(ModelRun.Credential.personal());
+  }
+
+  @Test
+  void withoutATeacherKeyTheOrganizationGradesAndSaysThereWasNone() {
+    assigned();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().credential()).isEqualTo(
+        ModelRun.Credential.organization(ModelRun.FallbackReason.NO_TEACHER_KEY));
+  }
+
+  @Test
+  void theTeacherKeyRouteSendsTheSessionHeader() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    var sessions = new ArrayList<String>();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      sessions.add(ProviderSessionScope.current());
+      if (sessions.size() == 1) {
+        throw new ProviderException("X", "la key falló", null, ProviderFailure.http(401));
+      }
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    model.invoke(KEY, PAYLOAD);
+
+    assertThat(sessions).hasSize(2).doesNotContainNull();
+    assertThat(sessions.get(1)).as("one stable id per inference, also for the fallback").isEqualTo(sessions.get(0));
+    assertThat(sessions.get(0)).isNotEqualTo(KEY.inferenceId().toString());
+    assertThat(ProviderSessionScope.current()).isNull();
   }
 
   @Test
@@ -351,9 +430,7 @@ class GatewayPracticalGraderModelTest {
     assertThat(limits.timeout(null)).isEqualTo(Duration.ofSeconds(5));
     assertThat(limits.timeout(1000L)).isEqualTo(Duration.ofSeconds(1));
     assertThat(limits.outputTokens(11)).isEqualTo(10);
-    assertThat(limits.admitsTimeout(6000L)).isFalse();
-    assertThat(limits.admitsTimeout(5000L)).isTrue();
-    assertThat(limits.admitsTimeout(null)).isTrue();
+    assertThat(limits.timeout(6000L)).isEqualTo(Duration.ofSeconds(5));
     assertThatThrownBy(() -> new PracticalInferenceLimits(0, Duration.ofSeconds(1)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new PracticalInferenceLimits(1, Duration.ZERO))

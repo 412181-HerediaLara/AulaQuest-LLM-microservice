@@ -76,13 +76,13 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
       "select f.enabled,0 as priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
           + "d.credential_id from llm.function_model_config f join llm.model_deployments d"
           + " on d.id=f.model_deployment_id"
-          + " where f.organization_id=? and f.function=?"
+          + " where f.organization_id=? and f.function=? and d.credential_id is not null"
           + " union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,"
           + "d.model_version,d.state::text,d.credential_id from llm.function_model_config f"
           + " join llm.function_model_backups b on b.organization_id=f.organization_id and b.function=f.function"
           + " join llm.model_deployments d"
           + " on d.id=b.model_deployment_id"
-          + " where f.organization_id=? and f.function=? order by priority";
+          + " where f.organization_id=? and f.function=? and d.credential_id is not null order by priority";
 
   /** Cadena de un curso (ADR-027), solo con la fila activa. */
   private static final String COURSE_CHAIN =
@@ -90,11 +90,13 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
           + "d.credential_id from llm.course_function_model_config f join llm.model_deployments d"
           + " on d.id=f.model_deployment_id"
           + " where f.course_cohort_id=? and f.function=? and f.activation_state='ACTIVE'"
+          + " and d.credential_id is not null"
           + " union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
           + "d.credential_id from llm.course_function_model_config f join llm.course_function_model_backups b"
           + " on b.course_cohort_id=f.course_cohort_id and b.function=f.function"
           + " join llm.model_deployments d on d.id=b.model_deployment_id"
-          + " where f.course_cohort_id=? and f.function=? and f.activation_state='ACTIVE' order by priority";
+          + " where f.course_cohort_id=? and f.function=? and f.activation_state='ACTIVE'"
+          + " and d.credential_id is not null order by priority";
 
   /** @param jdbcParam cliente JDBC
    * @param organizationsParam organización de la llamada */

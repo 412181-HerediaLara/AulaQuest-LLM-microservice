@@ -3,17 +3,22 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,25 +26,36 @@ import org.springframework.transaction.annotation.Transactional;
 /** Marcas BYOK por modelo del sistema, por organización. */
 @Repository
 public class ByokModelRepository implements ByokModelPort {
+  /** Proveedor del catálogo de Codex. */
+  private static final String CODEX = ByokProviderId.CHATGPT_CODEX;
   /** URL base fija con la que se guarda la key de OpenAI de un alumno. */
   private static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
+  /** Estado SQL de una violación de clave foránea. */
+  private static final String FOREIGN_KEY_VIOLATION = "23503";
   /** Columna del despliegue. */
   private static final String DEPLOYMENT_ID = "deployment_id";
   /** Despliegues activos de chat de las keys de la organización, de cualquier
-   * adaptador que el servicio sabe invocar. El proveedor público se deriva en
-   * Java ({@link ByokProviderId}) del adaptador y de la URL del despliegue. */
-  private static final String DEPLOYMENTS_SQL =
-      "select c.provider_key,c.public_configuration->>'baseUrl' base_url,d.id deployment_id,d.model_id,"
+   * adaptador que el servicio sabe invocar, y los del catálogo propio de Codex
+   * (sin credencial del sistema: la llamada usa la del alumno). El proveedor
+   * público se deriva en Java ({@link ByokProviderId}) del adaptador y de la
+   * URL del despliegue. */
+  private static final String DEPLOYMENTS_BASE =
+      "select coalesce(c.provider_key,d.provider_key) provider_key,c.public_configuration->>'baseUrl' base_url,"
+          + "d.id deployment_id,d.model_id,"
           + "coalesce(b.tutor_enabled,false) tutor_enabled,coalesce(b.code_agent_enabled,false) code_agent_enabled,"
           + "b.retention_class,coalesce(b.accepted_for_assisted_levels,false) accepted,b.accepted_by,b.accepted_at,"
           + "coalesce(b.probe_mode,'MODELS') probe_mode from llm.model_deployments d"
-          + " join llm.provider_credentials c on c.id=d.credential_id"
+          + " left join llm.provider_credentials c on c.id=d.credential_id"
           + " left join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
-          + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and c.scope in ('GLOBAL','COURSE') and c.organization_id=?"
-          + " and c.provider_key in ('openai-compatible','gemini','anthropic')"
-          + " order by c.provider_key,base_url,d.model_id,d.id";
+          + " and ((d.credential_id is not null and c.state='ACTIVE'"
+          + "   and c.scope in ('GLOBAL','COURSE') and c.organization_id=?"
+          + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))";
+
+  /** Consulta del catálogo con sus marcas, ordenada. */
+  private static final String DEPLOYMENTS_SQL = DEPLOYMENTS_BASE + " order by 1,2,d.model_id,d.id";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -52,7 +68,7 @@ public class ByokModelRepository implements ByokModelPort {
   /** {@inheritDoc} */
   @Override
   public List<ByokModel> list(UUID organizationId) {
-    return jdbc.query(DEPLOYMENTS_SQL, (rs, row) -> model(rs), organizationId, organizationId).stream()
+    return jdbc.query(DEPLOYMENTS_SQL, (rs, row) -> model(rs), organizationId, organizationId, organizationId).stream()
         .filter(Objects::nonNull).toList();
   }
 
@@ -80,6 +96,77 @@ public class ByokModelRepository implements ByokModelPort {
   public Set<UUID> existing(UUID organizationId, Set<UUID> deploymentIds) {
     return list(organizationId).stream().map(ByokModel::deploymentId).filter(deploymentIds::contains)
         .collect(Collectors.toSet());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public ByokModel addCatalogModel(UUID organizationId, String modelId) {
+    UUID deploymentId = jdbc.queryForObject(
+        "insert into llm.model_deployments(id,provider_key,model_id,model_version,state,capabilities,"
+            + "organization_id) values(gen_random_uuid(),?,?,?,'ENABLED',cast('{\"kind\":\"chat\"}' as jsonb),?)"
+            + " returning id",
+        UUID.class, CODEX, modelId, modelId, organizationId);
+    return new ByokModel(deploymentId, CODEX, modelId, modelId, false, false,
+        new Origin(CODEX, null, ByokProviderId.label(CODEX, null)),
+        Policy.defaults(RetentionClass.defaultFor(CODEX, null)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ByokModel> catalogModel(UUID organizationId, UUID deploymentId) {
+    return jdbc.query(DEPLOYMENTS_BASE + " and d.id=?", (rs, row) -> model(rs),
+        organizationId, organizationId, organizationId, deploymentId).stream()
+        .filter(Objects::nonNull).filter(model -> CODEX.equals(model.provider())).findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean catalogModelExists(UUID organizationId, String modelId) {
+    Integer found = jdbc.queryForObject(
+        "select count(*) from llm.model_deployments where provider_key=? and credential_id is null"
+            + " and organization_id=? and model_id=? and state='ENABLED'",
+        Integer.class, CODEX, organizationId, modelId);
+    return found != null && found > 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public boolean removeCatalogModel(UUID organizationId, UUID deploymentId) {
+    Boolean deleted = jdbc.execute((ConnectionCallback<Boolean>) connection -> deleteUnreferenced(connection,
+        organizationId, deploymentId));
+    if (deleted != null) {
+      return deleted;
+    }
+    // Referenciada por otra tabla: sale del catálogo con una baja lógica.
+    return jdbc.update("update llm.model_deployments set state='DISABLED' where id=? and provider_key=?"
+        + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
+  }
+
+  /** Borra dentro de un savepoint, para no abortar la transacción.
+   * @param connection conexión de la transacción
+   * @param organizationId organización del catálogo
+   * @param deploymentId despliegue a borrar
+   * @return si se borró; {@code null} si está referenciado
+   * @throws SQLException si falla por otro motivo */
+  private static Boolean deleteUnreferenced(Connection connection, UUID organizationId, UUID deploymentId)
+      throws SQLException {
+    Savepoint attempt = connection.setSavepoint();
+    Object[] args = {deploymentId, CODEX, organizationId};
+    try (PreparedStatement delete = connection.prepareStatement("delete from llm.model_deployments where id=?"
+        + " and provider_key=? and credential_id is null and organization_id=?")) {
+      for (int i = 0; i < args.length; i++) {
+        delete.setObject(i + 1, args[i]);
+      }
+      return delete.executeUpdate() > 0;
+    } catch (SQLException failure) {
+      if (!FOREIGN_KEY_VIOLATION.equals(failure.getSQLState())) {
+        throw failure;
+      }
+      connection.rollback(attempt);
+      return null;
+    }
   }
 
   private void insert(UUID organizationId, Mark mark, UUID actor, Instant at, Acceptance previous) {
