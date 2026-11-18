@@ -303,6 +303,9 @@ public final class CatalogCodes {
   public static final String LLM_FUNCTION_POLICY_MODE_UNSUPPORTED = "LLM_FUNCTION_POLICY_MODE_UNSUPPORTED";
   /** Una función del curso intenta usar la key personal de un docente. */
   public static final String LLM_PERSONAL_KEY_NOT_ALLOWED = "LLM_PERSONAL_KEY_NOT_ALLOWED";
+  /** The organization admits only some models for practical grading; the
+   * chosen one is not among them. */
+  public static final String LLM_MODEL_NOT_ALLOWED_FOR_GRADING = "LLM_MODEL_NOT_ALLOWED_FOR_GRADING";
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   public static final String LLM_DEPLOYMENT_KIND_MISMATCH = "LLM_DEPLOYMENT_KIND_MISMATCH";
   /** El proveedor del modelo no está instalado. */

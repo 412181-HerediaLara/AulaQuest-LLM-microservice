@@ -28,7 +28,7 @@ class V294SingleSkillSystemIT {
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
       JdbcTemplate jdbc = jdbc(postgres);
-      flyway(postgres, "289").migrate();
+      flyway(postgres, "290").migrate();
 
       UUID courseA = UUID.randomUUID();
       UUID courseB = UUID.randomUUID();

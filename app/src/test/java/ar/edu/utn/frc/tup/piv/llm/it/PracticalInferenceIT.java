@@ -136,6 +136,12 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(done.path("usage").path("measurement").asText()).isEqualTo("PROVIDER_REPORTED");
     assertThat(done.path("cost").path("state").asText()).isEqualTo("CHARGED");
     assertThat(done.path("finish_reason").asText()).isEqualTo("STOP");
+    // The receipt says which key graded; the course has no teacher key, so the organization did.
+    assertThat(done.path("credential").path("scope").asText()).isEqualTo("ORGANIZATION");
+    assertThat(done.path("credential").path("fallback_reason").asText()).isEqualTo("NO_TEACHER_KEY");
+    assertThat(jdbc.queryForMap("select credential_scope, fallback_reason from llm.inference_operations"
+        + " where course_cohort_id = ? and inference_id = ?", course, id))
+        .containsEntry("credential_scope", "ORGANIZATION").containsEntry("fallback_reason", "NO_TEACHER_KEY");
     assertThat(done.path("dispatched_at").asText()).isNotBlank();
     assertThat(done.path("completed_at").asText()).isNotBlank();
     assertThat(jdbc.queryForObject("select request_payload is null from llm.inference_operations"
@@ -233,7 +239,7 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void anAcceptedOperationWaitsWhileCoursesIsDownOrTheBudgetIsGoneAndResumes() throws Exception {
+  void anAcceptedOperationWaitsWhileCoursesIsDownAndFailsWhenTheBudgetIsGone() throws Exception {
     UUID course = UUID.randomUUID();
     UUID id = UUID.randomUUID();
     String json = body(id, "Compila.");
@@ -250,7 +256,10 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         + " reserved_usd) values ('practical-challenge-service', ?, ?, 6)", course, UUID.randomUUID());
     mvc.perform(create(course, id, json)).andExpect(status().isOk());
     worker.dispatch();
-    assertThat(read(course, id).path("waiting_reason").asText()).isEqualTo("BUDGET_EXHAUSTED");
+    // Running out of budget never leaves the operation waiting: it fails and the caller decides.
+    var exhausted = read(course, id);
+    assertThat(exhausted.path("status").asText()).isEqualTo("FAILED");
+    assertThat(exhausted.path("failure").path("reason").asText()).isEqualTo("BUDGET_EXHAUSTED");
     assertThat(modelCalls(course)).isZero();
 
     UUID other = UUID.randomUUID();
@@ -258,9 +267,10 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.error").value("budget_exhausted"));
     jdbc.update("delete from llm.inference_budget_reservations where course_cohort_id = ? and reserved_usd = 6",
         course);
-    mvc.perform(create(course, id, json)).andExpect(status().isOk());
+    UUID retried = UUID.randomUUID();
+    mvc.perform(create(course, retried, body(retried, "Compila."))).andExpect(status().isAccepted());
     worker.dispatch();
-    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(read(course, retried).path("status").asText()).isEqualTo("COMPLETED");
   }
 
   @Test
@@ -370,8 +380,12 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(unknown.path("cost").path("state").asText()).isEqualTo("UNCERTAIN");
     assertThat(reservation(course, id)).isEqualTo("RESERVED");
     assertThat(modelCalls(course)).isZero();
-    mvc.perform(asPractical(post(base(course) + "/" + id + "/cancellation")))
-        .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("already_dispatched"));
+    // An uncertain operation can be cancelled now, so the caller can send it again under a new identity;
+    // the cancellation releases its reservation and still never calls the model.
+    mvc.perform(asPractical(post(base(course) + "/" + id + "/cancellation"))).andExpect(status().isOk());
+    assertThat(read(course, id).path("status").asText()).isEqualTo("CANCELLED");
+    assertThat(reservation(course, id)).isEqualTo("RELEASED");
+    assertThat(modelCalls(course)).isZero();
   }
 
   @Test
@@ -459,8 +473,13 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .andExpect(status().isBadRequest());
     mvc.perform(create(course, id, body(id, "x").replace("\"minimum\":0,", "\"format\":\"int32\",")))
         .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.error").value("unsupported_response_schema"));
-    mvc.perform(create(course, id, body(id, "x").replace("\"timeout_ms\":30000", "\"timeout_ms\":600000")))
-        .andExpect(status().isBadRequest());
+    // A timeout above the maximum is clamped to it, not rejected (in another course, since this one must
+    // end without operations).
+    UUID clampedCourse = UUID.randomUUID();
+    UUID clamped = UUID.randomUUID();
+    mvc.perform(create(clampedCourse, clamped,
+        body(clamped, "x").replace("\"timeout_ms\":30000", "\"timeout_ms\":600000")))
+        .andExpect(status().isAccepted());
     mvc.perform(create(course, id, "")).andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
     mvc.perform(create(course, id, body(id, "x".repeat(30_000))))
