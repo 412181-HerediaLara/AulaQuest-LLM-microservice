@@ -153,6 +153,43 @@ class ChatGptCodexLoginServiceTest {
         });
   }
 
+  @Test
+  void aHandleAlreadyUsedToConnectIsGoneOnTheNextPoll() {
+    var started = service.start(STUDENT, new ChatGptCodexLoginService.Consent(CONSENT, true));
+    auth.grant = Optional.of(new Grant("auth-code", "verifier"));
+    when(keys.saveConnected(eq(STUDENT), any())).thenReturn(storedKey());
+    service.poll(STUDENT, started.loginHandle());
+
+    assertThatThrownBy(() -> service.poll(STUDENT, started.loginHandle()))
+        .isInstanceOfSatisfying(CodedException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(410));
+    verify(keys).saveConnected(eq(STUDENT), any());
+  }
+
+  @Test
+  void aFailedExchangeLeavesTheHandleUsableForARetry() {
+    var started = service.start(STUDENT, new ChatGptCodexLoginService.Consent(CONSENT, true));
+    auth.grant = Optional.of(new Grant("auth-code", "verifier"));
+    auth.exchangeFailure = new ProviderException("PROVIDER_HTTP_500", "detalle interno", null,
+        ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+    assertThatThrownBy(() -> service.poll(STUDENT, started.loginHandle()))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo(CatalogCodes.BAD_GATEWAY));
+    auth.exchangeFailure = null;
+    when(keys.saveConnected(eq(STUDENT), any())).thenReturn(storedKey());
+
+    assertThat(service.poll(STUDENT, started.loginHandle()).status()).isEqualTo(ChatGptCodexLoginService.CONNECTED);
+  }
+
+  @Test
+  void anAttemptTheProviderReportsAsExpiredIsGone() {
+    var started = service.start(STUDENT, new ChatGptCodexLoginService.Consent(CONSENT, true));
+    auth.failure = new ProviderException(ChatGptCodexAuthPort.AUTHORIZATION_EXPIRED, "venció", null,
+        ProviderFailure.http(404));
+
+    assertThatThrownBy(() -> service.poll(STUDENT, started.loginHandle()))
+        .isInstanceOfSatisfying(CodedException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(410));
+  }
+
   private String handle(Instant expiresAt) {
     return sealer.seal(new CodexLoginStateSealer.LoginState("device", "CODE", STUDENT, ORGANIZATION, CONSENT,
         expiresAt));
@@ -170,6 +207,7 @@ class ChatGptCodexLoginServiceTest {
     private Optional<Grant> grant = Optional.empty();
     private Tokens tokens = new Tokens("access", "refresh", "account", "plus", 600);
     private ProviderException failure;
+    private ProviderException exchangeFailure;
 
     @Override
     public DeviceCode requestDeviceCode() {
@@ -190,6 +228,9 @@ class ChatGptCodexLoginServiceTest {
     public Tokens exchangeAuthorization(String authorizationCode, String codeVerifier) {
       if (failure != null) {
         throw failure;
+      }
+      if (exchangeFailure != null) {
+        throw exchangeFailure;
       }
       return tokens;
     }

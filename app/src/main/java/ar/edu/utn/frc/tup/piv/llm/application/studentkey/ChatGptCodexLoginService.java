@@ -11,10 +11,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CodexLoginStateSealer.L
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
 /** Conecta la cuenta de ChatGPT del alumno con el login por dispositivo: el
@@ -45,6 +47,8 @@ public class ChatGptCodexLoginService {
   private final StudentAssistantKeyService keys;
   /** Reloj del servicio. */
   private final Clock clock;
+  /** Intentos ya reclamados por un {@code poll}, hasta su vencimiento. */
+  private final Map<String, Instant> claimed = new ConcurrentHashMap<>();
 
   /** @param catalogParam proveedores admitidos
    * @param organizationsParam organización del pedido
@@ -97,7 +101,14 @@ public class ChatGptCodexLoginService {
     if (grant.isEmpty()) {
       return PollResult.pending();
     }
-    Tokens tokens = exchange(grant.get());
+    claim(state);
+    Tokens tokens;
+    try {
+      tokens = exchange(grant.get());
+    } catch (RuntimeException failure) {
+      claimed.remove(state.deviceAuthId());
+      throw failure;
+    }
     String accountId = tokens.accountId();
     if (accountId == null || accountId.isBlank()) {
       throw badGateway("La cuenta de ChatGPT no informó su identificador", null);
@@ -113,6 +124,16 @@ public class ChatGptCodexLoginService {
     return PollResult.connected(key);
   }
 
+  /** Marca el intento como usado: otro {@code poll} del mismo handle da 410.
+   * @param state intento de autorización que se reclama */
+  private void claim(LoginState state) {
+    Instant now = clock.instant();
+    claimed.values().removeIf(expiry -> !expiry.isAfter(now));
+    if (claimed.putIfAbsent(state.deviceAuthId(), state.expiresAt()) != null) {
+      throw gone();
+    }
+  }
+
   private DeviceCode requestDeviceCode() {
     try {
       return auth.requestDeviceCode();
@@ -125,6 +146,9 @@ public class ChatGptCodexLoginService {
     try {
       return auth.pollAuthorization(state.deviceAuthId(), state.userCode());
     } catch (ProviderException failure) {
+      if (ChatGptCodexAuthPort.AUTHORIZATION_EXPIRED.equals(failure.code())) {
+        throw gone(failure);
+      }
       throw badGateway("No se pudo consultar la conexión con ChatGPT", failure);
     }
   }

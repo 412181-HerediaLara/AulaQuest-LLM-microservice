@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
@@ -15,7 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,8 @@ public class ByokModelRepository implements ByokModelPort {
   private static final String CODEX = ByokProviderId.CHATGPT_CODEX;
   /** URL base fija con la que se guarda la key de OpenAI de un alumno. */
   private static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
+  /** Estado SQL de una violación de clave foránea. */
+  private static final String FOREIGN_KEY_VIOLATION = "23503";
   /** Columna del despliegue. */
   private static final String DEPLOYMENT_ID = "deployment_id";
   /** Despliegues activos de chat de las keys de la organización, de cualquier
@@ -129,14 +134,39 @@ public class ByokModelRepository implements ByokModelPort {
   @Override
   @Transactional
   public boolean removeCatalogModel(UUID organizationId, UUID deploymentId) {
-    try {
-      return jdbc.update("delete from llm.model_deployments where id=? and provider_key=?"
-              + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
-    } catch (DataIntegrityViolationException referenced) {
-      // Una fila referenciada (p. ej. por una cadena del sistema) no se
-      // borra: sale del catálogo con una baja lógica, igual para el curso.
-      return jdbc.update("update llm.model_deployments set state='DISABLED' where id=? and provider_key=?"
-              + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
+    Boolean deleted = jdbc.execute((ConnectionCallback<Boolean>) connection -> deleteUnreferenced(connection,
+        organizationId, deploymentId));
+    if (deleted != null) {
+      return deleted;
+    }
+    // Referenciada por otra tabla: sale del catálogo con una baja lógica.
+    return jdbc.update("update llm.model_deployments set state='DISABLED' where id=? and provider_key=?"
+        + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
+  }
+
+  /** Borra dentro de un savepoint: si una FK lo impide, la transacción
+   * sigue sana para la baja lógica.
+   * @param connection conexión de la transacción en curso
+   * @param organizationId organización del catálogo
+   * @param deploymentId despliegue a borrar
+   * @return si se borró; {@code null} si la fila está referenciada
+   * @throws SQLException si falla por otro motivo que una FK */
+  private static Boolean deleteUnreferenced(Connection connection, UUID organizationId, UUID deploymentId)
+      throws SQLException {
+    Savepoint attempt = connection.setSavepoint();
+    Object[] args = {deploymentId, CODEX, organizationId};
+    try (PreparedStatement delete = connection.prepareStatement("delete from llm.model_deployments where id=?"
+        + " and provider_key=? and credential_id is null and organization_id=?")) {
+      for (int i = 0; i < args.length; i++) {
+        delete.setObject(i + 1, args[i]);
+      }
+      return delete.executeUpdate() > 0;
+    } catch (SQLException failure) {
+      if (!FOREIGN_KEY_VIOLATION.equals(failure.getSQLState())) {
+        throw failure;
+      }
+      connection.rollback(attempt);
+      return null;
     }
   }
 

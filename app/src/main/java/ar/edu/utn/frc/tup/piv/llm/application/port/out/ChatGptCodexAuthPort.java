@@ -6,6 +6,9 @@ import java.util.Optional;
 /** Intercambio con el servicio de autorización de la cuenta de ChatGPT. No
  * registra ni expone tokens, códigos ni el handle del login. */
 public interface ChatGptCodexAuthPort {
+  /** Código del error cuando el intento de autorización venció. */
+  String AUTHORIZATION_EXPIRED = "CHATGPT_CODEX_AUTH_EXPIRED";
+
   /** @return el código y la página con los que el alumno autoriza la conexión */
   DeviceCode requestDeviceCode();
 

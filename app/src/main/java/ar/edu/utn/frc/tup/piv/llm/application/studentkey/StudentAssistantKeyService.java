@@ -220,11 +220,15 @@ public class StudentAssistantKeyService {
     }
   }
 
+  /** Fuerza un refresco real: una cuenta revocada se ve ahora.
+   * @param credential credencial de la cuenta de ChatGPT
+   * @return latencia del refresco en milisegundos */
   private long testConnected(Credential credential) {
     try {
-      tokenRefresher.refreshIfNeeded(credential);
+      long started = clock.millis();
+      tokenRefresher.refreshAfterUnauthorized(credential);
       keys.markActive(credential.id());
-      return 0L;
+      return Math.max(0L, clock.millis() - started);
     } catch (ProviderException failure) {
       StudentKeyException rejected = StudentKeyException.rejected(StudentKeyFailure.of(failure));
       keys.markFailing(credential.id(), rejected.reason(), clock.instant());

@@ -33,9 +33,14 @@ ordenada y no un único valor.
    devuelve un `login_handle` opaco de un solo uso, un `user_code` y la URL de verificación. El alumno completa la
    autorización fuera de la plataforma y el cliente consulta el estado; mientras no termina, la respuesta es
    `PENDING`, y cuando termina el servidor canjea el código, guarda la credencial y responde `CONNECTED` con la key
-   enmascarada. El estado del intento viaja sellado y no se persiste en ninguna tabla. Un handle vencido, ya usado o
-   de otro alumno responde 410 sin distinguir el motivo. La URL base del proveedor la fija el servidor y el alumno no
-   puede elegir un destino.
+   enmascarada. El estado del intento viaja sellado y no se persiste en ninguna tabla; por eso el uso único se
+   garantiza en memoria de la instancia del servicio, hasta que el intento vence: el primer `poll` que obtiene la
+   autorización del proveedor reclama el intento y un segundo `poll` del mismo handle, concurrente o posterior,
+   responde 410. Si el canje de tokens falla, la reclamación se libera para que el alumno reintente. Con varias
+   instancias, la garantía es por instancia. Un handle vencido, ya usado o de otro alumno responde 410 sin distinguir
+   el motivo; cuando el proveedor informa que el intento expiró (HTTP 404 en el pedido del token de dispositivo), la
+   respuesta es 410 en lugar de dejar al alumno en `PENDING` (HTTP 403 sigue significando pendiente). La URL base del
+   proveedor la fija el servidor y el alumno no puede elegir un destino.
 
 3. **Tokens en el Vault y refresh serializado por credencial.** La credencial `STUDENT` guarda `accessToken`,
    `refreshToken`, `accountId` y `expiresAt` (epoch millis como string) en el Vault; la configuración pública solo
@@ -78,6 +83,16 @@ ordenada y no un único valor.
    decisión 6 (el curso fija un único modelo por proveedor y función). El resto de ADR-034 sigue vigente sin cambios.
    Toda la superficie es aditiva: nuevos endpoints y campos opcionales; ningún campo existente cambia de forma.
 
+### Excepción explícita: el cliente de autorización vive en `app`
+
+Las llamadas al host de autorización (pedido del código de dispositivo, canje del código y refresh del token) viven en
+`app`, en `adapter/out/codex/ChatGptCodexAuthClient`, y no en el módulo `provider-chatgpt-codex`. La razón es que
+administran la credencial OAuth del alumno y no son inferencia de modelos: la inferencia sigue pasando únicamente por
+el AI Gateway y por el módulo `provider-chatgpt-codex`. El cliente acota esa superficie: la URL base la fija el
+servidor y el alumno no puede elegir un destino, nunca sigue redirecciones, usa 20 s de conexión y 20 s de lectura, y
+sus mensajes de error no copian el cuerpo del proveedor ni tokens, códigos ni el handle. Mover el cliente detrás del
+SPI de proveedores queda como trabajo posterior posible.
+
 ## Consecuencias
 
 - El alumno suma un proveedor BYOK sin key de API: conecta su cuenta de ChatGPT y el asistente usa los modelos de
@@ -88,4 +103,7 @@ ordenada y no un único valor.
   vigente por cuenta.
 - La integración queda apagada por defecto: mientras `chatgpt-codex` no esté en `admitted-providers`, no se ofrece ni
   se usa, y el comportamiento actual no cambia.
+- Limitación conocida, en revisión: el refresh rota el refresh token en el proveedor, así que un fallo al persistir el
+  secreto nuevo deja la key necesitando reconexión; además, el refresh corre dentro de la transacción del lock de la
+  credencial, con un timeout HTTP de hasta 40 s.
 - Checklist manual de habilitación: [byok-habilitacion-de-proveedores-y-modelos](../../06-operacion-calidad-y-pruebas/byok-habilitacion-de-proveedores-y-modelos.md).

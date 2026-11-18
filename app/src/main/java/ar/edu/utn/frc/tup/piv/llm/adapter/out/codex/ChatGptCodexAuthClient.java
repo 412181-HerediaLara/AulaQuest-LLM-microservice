@@ -117,8 +117,12 @@ public class ChatGptCodexAuthClient implements ChatGptCodexAuthPort {
           CodexAuthResponses.text(body, "code_verifier")));
     } catch (RestClientResponseException failure) {
       int status = failure.getStatusCode().value();
-      if (status == FORBIDDEN || status == NOT_FOUND) {
+      if (status == FORBIDDEN) {
         return Optional.empty();
+      }
+      if (status == NOT_FOUND) {
+        throw new ProviderException(AUTHORIZATION_EXPIRED, "El intento de conexión con ChatGPT venció", failure,
+            ProviderFailure.http(status));
       }
       throw authFailure(failure);
     } catch (RuntimeException failure) {
