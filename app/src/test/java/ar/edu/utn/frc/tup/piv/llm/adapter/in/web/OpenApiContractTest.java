@@ -261,7 +261,7 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0, la vigente.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0 (la vigente es la 4.103.0).
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -271,7 +271,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.102.0");
+    assertThat(info.get("version")).isEqualTo("4.103.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
