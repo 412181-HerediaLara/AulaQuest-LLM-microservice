@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
@@ -88,6 +89,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   @Autowired CalibrationRunRepository calibrationRuns;
   @Autowired AuthoringJobRunner authoringRunner;
   @Autowired GoldenSetProposalProperties proposalProperties;
+  @Autowired CalibrationRepetitionProperties calibrationProperties;
 
   /** Permiso de calibración de Cursos: no está levantado en tests, así que se resuelve como ALLOWED. */
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
@@ -220,27 +222,25 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   }
 
   /**
-   * Corta si el tope ya se alcanzó o si el paso que sigue, aun sin reintentos ni regeneraciones, no
-   * entraría en lo que queda.
+   * Corta si el tope ya se alcanzó o si el paso que sigue no entra en lo que queda.
    *
-   * @param needed llamadas mínimas del paso que sigue
+   * @param needed llamadas que reserva el paso que sigue: con {@code golden=generated} es su peor caso
+   *     (regeneraciones, ensayos y margen para 429); con las otras tandas, su mínimo
    */
   private static void requireBudget(HarnessSettings settings, HarnessCheckpoint checkpoint, long needed)
       throws StopTanda {
-    if (checkpoint.totalCalls() >= settings.maxCalls() || checkpoint.totalCalls() + needed > settings.maxCalls()) {
+    if (!HarnessBudget.fits(checkpoint.totalCalls(), needed, settings.maxCalls())) {
       throw new StopTanda("Corte por tope de llamadas: " + checkpoint.totalCalls() + " de "
-          + settings.maxCalls() + " (con las de referencia" + (needed > 0 ? "; el paso que sigue necesita al menos "
+          + settings.maxCalls() + " (con las de referencia" + (needed > 0 ? "; el paso que sigue reserva "
           + needed : "") + "). Checkpoint guardado; reanudá con un tope mayor o una tanda nueva.");
     }
   }
 
-  /** Llamadas mínimas de generar un set: por caso, una del generador y los ensayos. */
-  static long minGenerationCalls(HarnessSettings settings) {
-    return (long) HarnessGenerated.CASES_PER_SET * (1 + settings.generator().rehearsalRepetitions());
+  /** Peor caso de un set con las opciones vigentes del servicio (regeneraciones y repeticiones de calibración). */
+  private HarnessBudget budgetOf() {
+    return new HarnessBudget(HarnessGenerated.CASES_PER_SET, proposalProperties.maxRegenerations(),
+        proposalProperties.rehearsalRepetitions(), calibrationProperties.repetitions());
   }
-
-  /** Llamadas mínimas de calibrar un set: 5 casos por las repeticiones por defecto. */
-  static final long MIN_CALIBRATION_CALLS = 25;
 
   // ---------- Corridas de referencia del set de ruido ----------
 
@@ -403,12 +403,13 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         if (checkpoint.isMeasured(key, index)) {
           continue;
         }
+        HarnessBudget budget = budgetOf();
         requireBudget(settings, checkpoint, checkpoint.generatedFor(generationKey(settings), index).isPresent()
-            ? 0 : minGenerationCalls(settings));
+            ? budget.calibrationReserve() : budget.setReserve());
         String setName = settings.sets().get((index - 1) % settings.sets().size());
         ObjectNode set = HarnessGoldenSets.load(setName);
         Generated generated = ensureGenerated(ctx, checkpoint, index, setName, set);
-        requireBudget(settings, checkpoint, MIN_CALIBRATION_CALLS);
+        requireBudget(settings, checkpoint, budget.calibrationReserve());
         RunRecord record = measureGenerated(ctx, checkpoint, variant, key, generated, set);
         LOG.info("Set generado {} de {} [{} · {}]: {} ({} llamadas de calibración, {} ms) {}", index,
             settings.generatedSets(), variant.label(), setName, record.category(), record.calls(),
@@ -438,7 +439,14 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     List<HarnessGenerated.Case> cases = List.of();
     String proposalId = "";
     int attempts = 0;
+    boolean budgetCut = false;
     while (cases.isEmpty() && attempts < MAX_PROPOSAL_ATTEMPTS) {
+      if (attempts > 0 && !HarnessBudget.fits(checkpoint.totalCalls() + callsSince(settings.model(), start).calls(),
+          budgetOf().setReserve(), settings.maxCalls())) {
+        // Otra propuesta repetiría el peor caso del set: con lo ya gastado, el tope no lo cubre.
+        budgetCut = true;
+        break;
+      }
       attempts++;
       try {
         prepareGenerator(ctx);
@@ -464,7 +472,9 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     LOG.info("Set generado {} [{}]: {} casos, {} llamadas de generación", index, setName, cases.size(),
         stats.calls());
     if (cases.isEmpty()) {
-      throw new StopTanda("No se pudo generar el set " + index + " (" + setName + ") en " + attempts
+      throw new StopTanda((budgetCut ? "Corte por tope de llamadas de " + settings.maxCalls()
+          + ": otra propuesta del set " + index + " no entraba. " : "")
+          + "No se pudo generar el set " + index + " (" + setName + ") en " + attempts
           + " propuestas. Checkpoint guardado con las llamadas gastadas; revisá el generador y reanudá.");
     }
     return generated;
@@ -766,6 +776,9 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         .append(referenceCalls).append(" llamadas. Llamadas totales del checkpoint (con referencias): ")
         .append(checkpoint.totalCalls()).append(" de un tope de ").append(settings.maxCalls())
         .append(".\n\n");
+    if (settings.golden() == GoldenKind.GENERATED) {
+      header.append(budgetNote(settings, checkpoint, stop != null));
+    }
     if (stop != null) {
       header.append("Tanda interrumpida. ").append(stop).append("\n\n");
     }
@@ -774,6 +787,29 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       markdown += "\n" + generatedSection(settings, checkpoint, prefix);
     }
     Files.writeString(settings.reportDir().resolve("harness-medicion-" + today + ".md"), markdown);
+  }
+
+  /** Llamadas reales usadas, llamadas reservadas por set y sets medidos, para el reporte. */
+  private String budgetNote(HarnessSettings settings, HarnessCheckpoint checkpoint, boolean interrupted) {
+    HarnessBudget budget = budgetOf();
+    String generationKey = generationKey(settings);
+    long measured = settings.variants().stream()
+        .mapToLong(v -> outcomesOf(checkpoint, keyOf(settings, v), generationKey).stream()
+            .filter(SetOutcome::complete).count()).sum();
+    long total = (long) settings.generatedSets() * settings.variants().size();
+    StringBuilder note = new StringBuilder("Tope duro de llamadas: ").append(settings.maxCalls())
+        .append(". Llamadas reales usadas: ").append(checkpoint.totalCalls())
+        .append(". Reserva por set (no se empieza un set si no entra): ").append(budget.setReserve())
+        .append(" (").append(budget.describe()).append("). Entran seguros ")
+        .append(budget.safeSets(settings.maxCalls())).append(" sets aun con el peor caso en todos.\n\n");
+    if (checkpoint.totalCalls() > settings.maxCalls()) {
+      note.append("**ATENCIÓN: se pasó el tope** (los reintentos por 429 superaron el margen).\n\n");
+    }
+    if (interrupted && measured < total) {
+      note.append("Se midieron ").append(measured).append(" sets de ").append(total)
+          .append(": el siguiente no entraba en el tope o la tanda se cortó (ver abajo).\n\n");
+    }
+    return note.toString();
   }
 
   /** Una sección por variante con los sets generados y medidos bajo ella. */

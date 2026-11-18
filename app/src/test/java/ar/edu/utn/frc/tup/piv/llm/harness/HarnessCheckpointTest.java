@@ -152,4 +152,26 @@ class HarnessCheckpointTest {
   private static RunRecord run(String key, int index, String category, String code, long calls) {
     return new RunRecord(key, index, category, code, 1, calls, 0, "stop", "", false, "2026-11-16T00:00:00Z", "set", "");
   }
+
+  @Test
+  void elCheckpointConLlamadasGastadasCortaAntesDelSetQueNoEntra() throws IOException {
+    HarnessCheckpoint checkpoint = HarnessCheckpoint.load(dir.resolve("tope.json"));
+    checkpoint.add(run("k", 1, "PASSED", null, 40));
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long max = budget.setReserve() + 30;
+
+    assertThat(HarnessBudget.fits(0, budget.setReserve(), max)).isTrue();
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls(), budget.setReserve(), max)).isFalse();
+  }
+
+  @Test
+  void conLasLlamadasDeUnSetYaGeneradoSoloReservaLaCalibracion() throws IOException {
+    HarnessCheckpoint checkpoint = HarnessCheckpoint.load(dir.resolve("tope2.json"));
+    checkpoint.add(run("k", 1, "PASSED", null, 40));
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long max = checkpoint.totalCalls() + budget.calibrationReserve();
+
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls(), budget.calibrationReserve(), max)).isTrue();
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls() + 1, budget.calibrationReserve(), max)).isFalse();
+  }
 }

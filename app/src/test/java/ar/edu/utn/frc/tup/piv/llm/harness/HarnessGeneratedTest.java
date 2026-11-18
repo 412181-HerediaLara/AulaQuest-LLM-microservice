@@ -269,4 +269,45 @@ class HarnessGeneratedTest {
     assertThat(HarnessSettings.GoldenKind.valueOf("GENERATED")).isNotNull();
     assertThat(HarnessSettings.DEFAULT_GENERATED_SETS).isEqualTo(6);
   }
+
+  @Test
+  void elPeorCasoDeUnSetSumaIntentosEnsayosCalibracionYMargenDe429() {
+    var budget = new HarnessBudget(5, 2, 3, 5);
+
+    assertThat(budget.generationWorstCase()).isEqualTo(60);
+    assertThat(budget.calibrationWorstCase()).isEqualTo(25);
+    assertThat(budget.setReserve()).isEqualTo(102);
+    assertThat(budget.safeSets(400)).isEqualTo(3);
+    assertThat(budget.describe()).contains("102").contains("3 intentos").contains("4").contains("20 %");
+  }
+
+  @Test
+  void conMenosRegeneracionesOCalibracionEntranMasSets() {
+    assertThat(new HarnessBudget(5, 1, 3, 5).setReserve()).isEqualTo(78);
+    assertThat(new HarnessBudget(5, 1, 3, 5).safeSets(400)).isEqualTo(5);
+    assertThat(new HarnessBudget(5, 1, 3, 3).setReserve()).isEqualTo(66);
+    assertThat(new HarnessBudget(5, 1, 3, 3).safeSets(400)).isEqualTo(6);
+    assertThat(new HarnessBudget(5, 0, 3, 5).safeSets(400)).isEqualTo(7);
+  }
+
+  @Test
+  void unTopeJustoDebajoDelPeorCasoDeDosSetsNoAlcanzaParaElSegundoSiElPrimeroGastoAlgo() {
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long worstTwoSets = 2 * budget.setReserve();
+
+    assertThat(HarnessBudget.fits(0, budget.setReserve(), worstTwoSets - 1)).isTrue();
+    assertThat(HarnessBudget.fits(budget.setReserve() / 2 + 1, budget.setReserve(), budget.setReserve() + 5))
+        .isFalse();
+  }
+
+  @Test
+  void elReintentoPor429QueHariaPasarElTopeCorta() {
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long max = budget.setReserve() + 10;
+
+    assertThat(HarnessBudget.fits(0, budget.setReserve(), max)).isTrue();
+    assertThat(HarnessBudget.fits(11, budget.setReserve(), max)).isFalse();
+    assertThat(HarnessBudget.fits(max, 0, max)).isFalse();
+    assertThat(HarnessBudget.fits(max - 1, 1, max)).isTrue();
+  }
 }
