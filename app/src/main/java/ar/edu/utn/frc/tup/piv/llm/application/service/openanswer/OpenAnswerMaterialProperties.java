@@ -15,6 +15,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 // - lexicalAnyTerm: la búsqueda léxica acepta fragmentos con cualquier término
 //   del enunciado y ordena por coincidencia, en lugar de exigirlos todos
 //   (paso 6 del plan léxico). Sin valor, encendido.
+// - lexicalWithoutStopwords: la búsqueda léxica no usa las palabras vacías del
+//   enunciado ("qué hace", "cuáles son"), que traían material de otro tema
+//   (registro 2026-11-14). Sin valor, encendido.
+// - withoutRepeatedLines: el material llega sin las líneas que se repiten en
+//   muchos fragmentos de su documento, como encabezados y pies de página
+//   (registro 2026-11-14). Sin valor, encendido.
 @ConfigurationProperties(prefix = "llm.open-answer.material")
 public record OpenAnswerMaterialProperties(
     int topK,
@@ -22,7 +28,9 @@ public record OpenAnswerMaterialProperties(
     double lexicalMinScore,
     Duration embeddingTimeout,
     Boolean statementTermsFirst,
-    Boolean lexicalAnyTerm) {
+    Boolean lexicalAnyTerm,
+    Boolean lexicalWithoutStopwords,
+    Boolean withoutRepeatedLines) {
 
   /** Mínimo de fragmentos que tiene sentido pedir. */
   private static final int MIN_TOP_K = 1;
@@ -45,6 +53,16 @@ public record OpenAnswerMaterialProperties(
   /** @return si la búsqueda léxica acepta cualquier término del enunciado */
   public boolean anyTermLexicalSearch() {
     return !Boolean.FALSE.equals(lexicalAnyTerm);
+  }
+
+  /** @return si la búsqueda léxica deja afuera las palabras vacías del enunciado */
+  public boolean lexicalSearchWithoutStopwords() {
+    return !Boolean.FALSE.equals(lexicalWithoutStopwords);
+  }
+
+  /** @return si el material llega sin las líneas repetidas de su documento */
+  public boolean stripRepeatedLines() {
+    return !Boolean.FALSE.equals(withoutRepeatedLines);
   }
 
   private static boolean inUnitRange(double value) {
