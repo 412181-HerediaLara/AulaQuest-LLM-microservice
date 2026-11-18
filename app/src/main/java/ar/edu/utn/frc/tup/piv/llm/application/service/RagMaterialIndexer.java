@@ -199,15 +199,8 @@ public class RagMaterialIndexer {
     // aplican al RAG: no participan de filtros ni de la cita.
     MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     String contentHash = contentHash(bytes, pages);
-    Indexed reused = transactionTemplate.execute(status -> {
-      Indexed found = reuse.find(job, contentHash, metadata);
-      // La publicación actualiza el idioma al reutilizar contenido, salvo que
-      // un trabajo anterior haya sido superado por una versión activa más nueva.
-      if (found != null && found.reportedVersion() == job.version()) {
-        materialIndex.setLexicalLanguage(found.document().id(), job.source().language());
-      }
-      return found;
-    });
+    Indexed reused = transactionTemplate.execute(
+        status -> reuseWithLanguage(job, contentHash, metadata));
     if (reused != null) {
       return reused;
     }
@@ -298,6 +291,22 @@ public class RagMaterialIndexer {
           return toWrite;
         });
     return writeOrYield(job, write, document, metadata);
+  }
+
+  /** Busca contenido reutilizable y aplica el idioma de la publicación vigente.
+   * @param job trabajo de ingesta
+   * @param contentHash huella del contenido
+   * @param metadata metadata del material
+   * @return documento reutilizado o null si requiere indexación */
+  private Indexed reuseWithLanguage(
+      RagIngestionJob job, String contentHash, MaterialMetadata metadata) {
+    Indexed found = reuse.find(job, contentHash, metadata);
+    // La publicación actualiza el idioma al reutilizar contenido, salvo que
+    // un trabajo anterior haya sido superado por una versión activa más nueva.
+    if (found != null && found.reportedVersion() == job.version()) {
+      materialIndex.setLexicalLanguage(found.document().id(), job.source().language());
+  }
+  return found;
   }
 
   /** Un material que no produjo ningún fragmento no sirve al RAG: se rechaza
