@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
-/** Contrato de las rutas de calibración por desafío: las del mecanismo de overlays se retiraron (4.103.0). */
+/** Contrato de las rutas de calibración por desafío: las del mecanismo de overlays se retiraron (4.104.0). */
 class OpenApiChallengeCalibrationContractTest {
   private static final Path CONTRACT = Path.of("..", "docs", "contracts", "llm-service.openapi.yaml");
 

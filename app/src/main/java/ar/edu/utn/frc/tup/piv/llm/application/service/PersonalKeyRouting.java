@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomic
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PracticalGraderAllowedModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -44,6 +45,8 @@ public class PersonalKeyRouting {
   private EvaluatorModelEquivalence equivalence;
   /** Política de disponibilidad, ledger y reloj, o {@code null}. */
   private FunctionPolicyContext policyContext;
+  /** Models the organization admits for practical grading, or {@code null}. */
+  private PracticalGraderAllowedModels graderModels;
   /** Reloj del período del tope por alumno. */
   private Clock clock = Clock.systemUTC();
 
@@ -58,6 +61,12 @@ public class PersonalKeyRouting {
   @Autowired(required = false)
   void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
     this.equivalence = equivalenceParam;
+  }
+
+  /** @param graderModelsParam models the organization admits for practical grading */
+  @Autowired(required = false)
+  void setGraderModels(PracticalGraderAllowedModels graderModelsParam) {
+    this.graderModels = graderModelsParam;
   }
 
   /** @param clockParam reloj de los períodos del tope por alumno */
@@ -136,12 +145,28 @@ public class PersonalKeyRouting {
     if (!notSuspended(activation)) {
       return suspended(activation, candidate);
     }
+    if (use == PersonalKeyUse.PRACTICAL_GRADER && !gradingAllowed(activation, course)) {
+      LOG.info("Teacher key of the practical grader in course {}: its model is outside the organization list", course);
+      return new KeyCheck(KeyState.NOT_ALLOWED, candidate, null);
+    }
     if (use.visibleToStudents() && capReached(activation, course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
       return new KeyCheck(KeyState.STUDENT_CAP, candidate, null);
     }
     return new KeyCheck(KeyState.USABLE, candidate, null);
+  }
+
+  // With a list of admitted models, an activation outside it is not used;
+  // no list admits any model.
+  private boolean gradingAllowed(Activation activation, UUID course) {
+    if (graderModels == null) {
+      return true;
+    }
+    var organization = organizations.organizationOfCourse(course);
+    var deployment = activation.model().deployment();
+    return organization.isEmpty() || graderModels.admits(organization.get(), deployment.provider(),
+        deployment.modelId());
   }
 
   // Dos motivos de suspensión: saldo agotado en el proveedor o fallas seguidas.
@@ -163,6 +188,9 @@ public class PersonalKeyRouting {
     NO_BALANCE,
     /** Usable, pero el alumno llegó a su tope con ella. */
     STUDENT_CAP,
+    /** Active, but its model is outside the list the organization admits for
+     * practical grading. */
+    NOT_ALLOWED,
     /** Sin activación utilizable en el curso. */
     ABSENT
   }

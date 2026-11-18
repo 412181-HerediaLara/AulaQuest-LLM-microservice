@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorSchemaViolation.Violation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -33,7 +34,7 @@ final class ExplainedScoreSchema {
   void validate(String text) {
     JsonNode node = parse(text);
     if (scoreKeys.isEmpty()) {
-      throw new InvalidModelResponseException("La rúbrica no define dimensiones a evaluar");
+      throw violation(Violation.NO_DIMENSIONS, null, "La rúbrica no define dimensiones a evaluar");
     }
     for (String key : scoreKeys) {
       validateScore(key, node.get(key));
@@ -46,38 +47,39 @@ final class ExplainedScoreSchema {
   private void validateScore(String key, JsonNode value) {
     if (value == null || !value.isIntegralNumber() || value.intValue() < 0
         || value.intValue() > MAX_SCORE) {
-      throw new InvalidModelResponseException(
+      throw violation(Violation.SCORE_INVALID, key,
           "La dimensión '" + key + "' del evaluador debe ser un entero entre 0 y 100");
     }
   }
 
   private void validateJustifications(JsonNode justifications) {
     if (justifications == null || !justifications.isObject()) {
-      throw new InvalidModelResponseException(
+      throw violation(Violation.JUSTIFICATION_OBJECT_MISSING, null,
           "Falta el objeto 'justification' con una justificación por dimensión");
     }
     for (String key : scoreKeys) {
       JsonNode text = justifications.get(key);
       if (text == null || !text.isTextual() || text.asText().isBlank()) {
-        throw new InvalidModelResponseException("Falta la justificación de '" + key + "'");
+        throw violation(Violation.JUSTIFICATION_MISSING, key, "Falta la justificación de '" + key + "'");
       }
       if (text.asText().strip().length() > MAX_JUSTIFICATION_LENGTH) {
-        throw new InvalidModelResponseException(
+        throw violation(Violation.JUSTIFICATION_TOO_LONG, key,
             "La justificación de '" + key + "' supera los 280 caracteres");
       }
     }
     if (justifications.size() != scoreKeys.size()) {
-      throw new InvalidModelResponseException("Hay justificaciones de dimensiones que no existen");
+      throw violation(Violation.JUSTIFICATION_EXTRA_KEYS, null,
+          "Hay justificaciones de dimensiones que no existen");
     }
   }
 
   private void validateConfidence(JsonNode confidence) {
     if (confidence == null || !confidence.isNumber()) {
-      throw new InvalidModelResponseException("Falta 'confidence' entre 0 y 1");
+      throw violation(Violation.CONFIDENCE_INVALID, null, "Falta 'confidence' entre 0 y 1");
     }
     BigDecimal value = confidence.decimalValue();
     if (value.compareTo(BigDecimal.ZERO) < 0 || value.compareTo(BigDecimal.ONE) > 0) {
-      throw new InvalidModelResponseException("'confidence' debe estar entre 0 y 1");
+      throw violation(Violation.CONFIDENCE_INVALID, null, "'confidence' debe estar entre 0 y 1");
     }
   }
 
@@ -89,25 +91,30 @@ final class ExplainedScoreSchema {
           || FIELD_JUSTIFICATION.equals(field)
           || FIELD_CONFIDENCE.equals(field);
       if (!known) {
-        throw new InvalidModelResponseException(
+        throw violation(Violation.UNKNOWN_FIELD, null,
             "Campo desconocido '" + field + "' en la respuesta del evaluador");
       }
     }
   }
 
+  private static EvaluatorSchemaViolation violation(
+      Violation violation, String dimension, String message) {
+    return new EvaluatorSchemaViolation(violation, dimension, message, null);
+  }
+
   private static JsonNode parse(String text) {
     if (text == null || text.isBlank()) {
-      throw new InvalidModelResponseException("La respuesta del evaluador llegó vacía");
+      throw violation(Violation.EMPTY, null, "La respuesta del evaluador llegó vacía");
     }
     JsonNode node;
     try {
       node = MAPPER.readTree(text);
     } catch (Exception exception) {
-      throw new InvalidModelResponseException(
+      throw new EvaluatorSchemaViolation(Violation.NOT_JSON, null,
           "La respuesta del evaluador no es JSON válido", exception);
     }
     if (!node.isObject()) {
-      throw new InvalidModelResponseException("La respuesta del evaluador debe ser un objeto JSON");
+      throw violation(Violation.NOT_OBJECT, null, "La respuesta del evaluador debe ser un objeto JSON");
     }
     return node;
   }

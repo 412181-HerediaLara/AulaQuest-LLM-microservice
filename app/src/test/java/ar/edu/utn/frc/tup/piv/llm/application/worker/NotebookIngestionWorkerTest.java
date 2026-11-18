@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort.Claim;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
@@ -339,5 +340,50 @@ class NotebookIngestionWorkerTest {
     assertThat(worker.processNext()).isTrue();
 
     verify(queue).complete(any(), eq(TOKEN), any(), eq("modelo-1"));
+  }
+
+  // El Gateway arma la traza de cada intento con el MDC: sin requestId ni
+  // traceparent rechaza la vectorización antes de despacharla (prod, 2026-11-17).
+  @Test
+  void theUploadTraceIsInTheMdcWhileVectorizingAndTheMdcIsRestoredAfter() throws IOException {
+    String trace = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    var source = claim(NotebookSourceKind.FILE, 1, new byte[] {1}).source();
+    when(queue.uploadTrace(source.id())).thenReturn(java.util.Optional.of(
+        new NotebookIngestionQueuePort.UploadTrace("req-subida", trace)));
+    when(documents.extractTextWithPages(any())).thenReturn(
+        new ExtractedDocument(1, List.of(new ExtractedPage(1, TEXT)), TEXT));
+    var seen = new java.util.HashMap<String, String>();
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenAnswer(call -> {
+      seen.putAll(org.slf4j.MDC.getCopyOfContextMap());
+      return ((List<?>) call.getArgument(0)).stream()
+          .map(t -> new EmbeddingResult(new float[] {1f}, "p", "modelo-1", 1)).toList();
+    });
+
+    worker.processNext();
+
+    assertThat(seen).containsEntry(TraceContext.REQUEST_ID_MDC_KEY, "req-subida")
+        .containsEntry(TraceContext.TRACEPARENT_MDC_KEY, trace)
+        .containsEntry(TraceContext.COURSE_COHORT_ID_MDC_KEY, COURSE.toString());
+    assertThat(org.slf4j.MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isNull();
+    assertThat(org.slf4j.MDC.get(TraceContext.TRACEPARENT_MDC_KEY)).isNull();
+  }
+
+  @Test
+  void aSourceWithoutAStoredTraceIsVectorizedUnderANewValidOne() throws IOException {
+    claim(NotebookSourceKind.FILE, 1, new byte[] {1});
+    when(documents.extractTextWithPages(any())).thenReturn(
+        new ExtractedDocument(1, List.of(new ExtractedPage(1, TEXT)), TEXT));
+    var seen = new java.util.HashMap<String, String>();
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenAnswer(call -> {
+      seen.putAll(org.slf4j.MDC.getCopyOfContextMap());
+      return ((List<?>) call.getArgument(0)).stream()
+          .map(t -> new EmbeddingResult(new float[] {1f}, "p", "modelo-1", 1)).toList();
+    });
+
+    worker.processNext();
+
+    assertThat(TraceContext.isValidRequestId(seen.get(TraceContext.REQUEST_ID_MDC_KEY))).isTrue();
+    assertThat(TraceContext.isValidTraceparent(seen.get(TraceContext.TRACEPARENT_MDC_KEY))).isTrue();
+    verify(queue).complete(any(), eq(TOKEN), anyList(), eq("modelo-1"));
   }
 }

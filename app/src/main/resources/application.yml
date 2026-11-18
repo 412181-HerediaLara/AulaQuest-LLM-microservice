@@ -111,6 +111,19 @@ llm:
       max-mean-error: ${LLM_CALIBRATION_VERDICT_MAX_MEAN_ERROR:5}
       max-case-final-error: ${LLM_CALIBRATION_VERDICT_MAX_CASE_FINAL_ERROR:10}
       max-dimension-error: ${LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR:20}
+      # Cómo se juzga: `points` (default, los tres límites de arriba) o `levels`. En `levels` cada nota
+      # (docente y modelo) se pasa al nivel del ancla más cercana de su dimensión (empate: el nivel más
+      # bajo) y se aprueba si el acuerdo exacto de nivel llega al mínimo, ninguna nota queda a más de
+      # max-level-distance niveles y la nota final de cada caso queda a max-case-final-error puntos.
+      # Por qué: con anclas de saltos grandes (25/60/90) una lectura de nivel distinta, razonable entre
+      # lectores, pasa los 20 puntos, y un sesgo chico y constante pasa el promedio de 5. Medido con el
+      # arnés: deepseek queda a 5-8 puntos de promedio de un criterio docente coherente. Una dimensión sin
+      # anclas con puntaje no se compara por nivel; si ninguna lo tiene, se juzga por puntos.
+      mode: ${LLM_CALIBRATION_VERDICT_MODE:points}
+      levels:
+        min-agreement: ${LLM_CALIBRATION_VERDICT_LEVELS_MIN_AGREEMENT:0.80}
+        max-level-distance: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_LEVEL_DISTANCE:1}
+        max-case-final-error: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_CASE_FINAL_ERROR:15}
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     # Default 5: el arnés (deepseek-v4.1-flash, 20 corridas) acertó 19 de 20 con 5 en paralelo
@@ -397,11 +410,14 @@ llm:
           reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
           cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
     # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
+    # Defaults subidos el 2026-11-18 (decisión del usuario): una calibración hace 25 llamadas de
+    # ~2.900 tokens (medido con deepseek-v4.1-flash) y la evaluación de intentos va a usar más de
+    # una llamada por intento. Con 1000 llamadas y 2M de tokens, un día pico de entregas se difería.
     budget:
       evaluator:
-        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
-        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
-        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
+        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:3000}
+        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:8000000}
+        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:40.00}
       # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Se
       # declaran los de moderación social y el del corrector de preguntas abiertas. En moderación, el
       # chat y la cola tienen presupuesto aparte del lote, y al agotarse el del chat ningún mensaje se
@@ -427,6 +443,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Corrector de desafíos prácticos: tope diario de la organización. Agotado, la operación falla con
+        # BUDGET_EXHAUSTED en vez de esperar (Practical publica la nota provisoria). La key del docente no cuenta.
+        practical-grader:
+          max-calls: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_PRACTICAL_GRADER_MAX_COST_USD:20}
         # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
         # presupuesto del Tutor; este límite solo aplica cuando tiene override.
         agent:
@@ -555,10 +576,11 @@ llm:
     score-corrected-event:
       enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
     # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
-    # cerrarlo. Sin trusted-service configurado el endpoint rechaza toda llamada (401): se completa
-    # cuando se cierre el acuerdo con ese equipo. El scope lo habilita el API Gateway.
+    # cerrarlo. Por defecto confía en course-service (igual que required-resources); si se deja
+    # vacío el endpoint rechaza toda llamada (401) y el archivo de cohortes falla. El scope lo
+    # habilita el API Gateway.
     pending:
-      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:}
+      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:course-service}
       required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
@@ -609,6 +631,12 @@ llm:
       # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
       max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
       max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      # Tope de salida propio del corrector de prácticos (el razonamiento del modelo se descuenta de acá).
+      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:2048}}
+      # Muestreo del corrector. Vacío (por defecto) significa "no mandar": producción lo fija por variable de entorno.
+      temperature: ${LLM_INFERENCE_PRACTICAL_TEMPERATURE:}
+      seed: ${LLM_INFERENCE_PRACTICAL_SEED:}
+      reasoning-effort: ${LLM_INFERENCE_PRACTICAL_REASONING_EFFORT:}
       dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
       poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
       reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
@@ -943,6 +971,9 @@ llm:
       mode: ${LLM_RAG_INDEX_MODE:both}
       lexical:
         motor: ${LLM_RAG_LEXICAL_MOTOR:postgres-fts}
+        # Registro 2026-11-17 (paso 7 del léxico): el material se indexa en el idioma que declara Cursos
+        # (es, en o pt; cualquier otro, español). Apagado: consulta en español; conserva índices existentes.
+        by-language: ${LLM_RAG_LEXICAL_BY_LANGUAGE:false}
     # LLM-EP09-H10 (T9): modalidad de recuperación del chat. `con-ia` (default)
     # vectoriza la pregunta y sintetiza con el modelo; `sin-ia` recupera por el
     # índice léxico y sintetiza de forma extractiva sin invocar al proveedor.

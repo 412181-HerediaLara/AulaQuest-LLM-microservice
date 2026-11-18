@@ -159,8 +159,11 @@
       ],
       "reference_scores": {
         "invariantes": 85,
-        "crecimiento": 80,
+        "crecimiento": 55,
         "casos_borde": 75
+      },
+      "score_justifications": {
+        "crecimiento": "Duplica y copia solo lo ocupado, pero no menciona el costo amortizado: medium, no high."
       },
       "score_source": {
         "invariantes": "TEACHER",
@@ -183,12 +186,23 @@
         {
           "role": "STUDENT",
           "content": "No entendí la consigna."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Si lo hicieras con un arreglo común, ¿qué harías cuando se llena?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que haría otro un poco más grande y listo, no sé si se pierde algo al pasar los datos."
         }
       ],
       "reference_scores": {
         "invariantes": 20,
         "crecimiento": 15,
         "casos_borde": 20
+      },
+      "score_justifications": {
+        "crecimiento": "Propone un arreglo apenas más grande y duda de que se conserven los elementos: ancla low."
       },
       "score_source": {
         "invariantes": "TEACHER",

@@ -19,4 +19,11 @@ public interface InferenceBudgetPort {
   /** @param key operación cobrada
    * @param actualUsd costo real */
   void settle(InferenceKey key, BigDecimal actualUsd);
+
+  /** Anota un gasto de la organización que no pasó por una reserva: la key del
+   * docente falló y corrigió la organización. Cuenta en el tope del curso
+   * aunque lo pase; nunca rechaza ni espera. Idempotente por operación.
+   * @param key operación
+   * @param actualUsd costo real, ya liquidado */
+  void record(InferenceKey key, BigDecimal actualUsd);
 }

@@ -57,8 +57,8 @@ class LangChain4jModelAdapterCopilotEffortTest {
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("{}", 1, 1, "fp"));
-    return new LangChain4jModelAdapter(deployments, gateway, new OutputTokenCaps(2048, 2048, 8192, 1024, 2000),
-        new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS), effort);
+    return new LangChain4jModelAdapter(deployments, gateway, new OutputTokenCaps(2048, 2048, 8192, 1024, 2048, 2000),
+        new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS), PracticalGraderSampling.NONE, effort);
   }
 
   private ProviderInvocation sent(LangChain4jModelAdapter adapter, ModelFunction function, String model) {

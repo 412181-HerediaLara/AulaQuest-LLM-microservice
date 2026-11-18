@@ -403,7 +403,8 @@ public class RealCalibrationExecutor {
       results.cancel();
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
-    var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
+    var metrics = CalibrationMetrics.assess(
+        all, execution.scoring().weights(), thresholds, execution.scoring().anchorScores());
     runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
         CalibrationDeviations.maxPerDimension(all));
@@ -476,7 +477,8 @@ public class RealCalibrationExecutor {
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
     var metrics = CalibrationMetrics.assessDynamic(
-        allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
+        allHuman, allModel, execution.scoring().dynamicWeights(), thresholds,
+        execution.scoring().anchorScores());
     runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
     boolean outdated = skillsChanged(runId, execution);
     closeModular(runId, execution, metrics, CalibrationDeviations.maxPerDimension(allHuman, allModel), outdated);
@@ -542,8 +544,9 @@ public class RealCalibrationExecutor {
       CalibrationMetrics.Thresholds thresholds,
       List<Map<String, Integer>> human,
       List<Map<String, Integer>> model) {
-    String detail =
-        CalibrationVerdict.explain(
+    String detail = metrics.levels() != null
+        ? CalibrationVerdict.explainLevels(modelId, metrics, thresholds.levels())
+        : CalibrationVerdict.explain(
             modelId,
             metrics.maeFinal(),
             metrics.maxIndividualError(),

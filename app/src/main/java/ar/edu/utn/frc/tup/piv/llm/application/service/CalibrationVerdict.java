@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationLevels;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -97,6 +98,44 @@ final class CalibrationVerdict {
     // fijos y acotados: el largo queda exactamente en MAX_DETAIL_LENGTH.
     int room = MAX_DETAIL_LENGTH - head.length() - 1 - ADVICE.length();
     return head + motivos.substring(0, room) + "…" + ADVICE;
+  }
+
+  /** Explica un rechazo del veredicto por niveles.
+   * @param modelId modelo evaluado
+   * @param metrics resultado de la corrida, con lo medido por nivel
+   * @param rule condiciones por niveles con las que se decidió
+   * @return el mensaje, o {@code null} si la corrida cumple las condiciones */
+  static String explainLevels(String modelId, CalibrationMetrics.Result metrics,
+      CalibrationLevels.Rule rule) {
+    var outcome = metrics.levels();
+    if (metrics.passed()) {
+      return null;
+    }
+    List<String> reasons = new ArrayList<>();
+    if (outcome.agreement().compareTo(rule.minAgreement()) < 0) {
+      reasons.add("coincidió en el nivel del docente en el " + percent(outcome.agreement())
+          + " % de las notas (mínimo " + percent(rule.minAgreement()) + " %)");
+    }
+    if (outcome.maxDistance() > rule.maxLevelDistance()) {
+      reasons.add("en el caso " + outcome.distanceCase() + ", dimensión "
+          + DIMENSION_LABELS.getOrDefault(outcome.distanceDimension(), outcome.distanceDimension())
+          + ", se alejó " + outcome.maxDistance() + " niveles (máximo " + rule.maxLevelDistance() + ")");
+    }
+    if (metrics.maxCaseFinalError().compareTo(BigDecimal.valueOf(rule.maxCaseFinalError())) > 0) {
+      reasons.add("la nota final del caso " + outcome.worstFinalCase() + " se alejó "
+          + decimal(metrics.maxCaseFinalError()) + " puntos (máximo " + rule.maxCaseFinalError() + ")");
+    }
+    String head = model(modelId) + " no alcanzó la precisión requerida: ";
+    String motivos = join(reasons);
+    if (head.length() + motivos.length() + 1 + ADVICE.length() <= MAX_DETAIL_LENGTH) {
+      return head + motivos + "." + ADVICE;
+    }
+    int room = MAX_DETAIL_LENGTH - head.length() - 1 - ADVICE.length();
+    return head + motivos.substring(0, room) + "…" + ADVICE;
+  }
+
+  private static String percent(BigDecimal fraction) {
+    return fraction.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString();
   }
 
   private static String join(List<String> reasons) {

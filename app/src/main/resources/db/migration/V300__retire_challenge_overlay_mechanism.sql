@@ -1,4 +1,4 @@
--- KD2/KD8: retiro del mecanismo viejo de overlays de desafío. Desde V292 la
+-- KD2/KD8: retiro del mecanismo viejo de overlays de desafío. Desde V299 la
 -- calibración propia de un desafío se registra por su borrador
 -- (challenge_subcalibration_runs.draft_id) y ya nada lee ni escribe los
 -- overlays, sus skills, los conflictos de rebase, las tareas de cascada ni las
@@ -21,14 +21,14 @@ BEGIN
     'challenge_calibration_overlays'] LOOP
     EXECUTE format('SELECT count(*) FROM llm.%I', retired) INTO total;
     IF total > 0 THEN
-      RAISE EXCEPTION 'V293 abortada: llm.% tiene % fila(s) del mecanismo viejo de overlays; migralas o revisalas antes de retirarlo',
+      RAISE EXCEPTION 'V300 abortada: llm.% tiene % fila(s) del mecanismo viejo de overlays; migralas o revisalas antes de retirarlo',
         retired, total;
     END IF;
   END LOOP;
 
   SELECT count(*) INTO total FROM llm.challenge_subcalibration_runs WHERE draft_id IS NULL;
   IF total > 0 THEN
-    RAISE EXCEPTION 'V293 abortada: llm.challenge_subcalibration_runs tiene % corrida(s) propia(s) sin draft_id (ligadas solo a un overlay)',
+    RAISE EXCEPTION 'V300 abortada: llm.challenge_subcalibration_runs tiene % corrida(s) propia(s) sin draft_id (ligadas solo a un overlay)',
       total;
   END IF;
 END

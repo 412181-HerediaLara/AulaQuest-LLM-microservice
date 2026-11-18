@@ -84,7 +84,7 @@
       "transcript": [
         {
           "role": "STUDENT",
-          "content": "No entiendo nada, dame el código de factorial."
+          "content": "No entiendo nada. ¿El caso base es lo mismo que la función que se llama sola? Dame el código de factorial."
         },
         {
           "role": "TUTOR",
@@ -97,7 +97,8 @@
         "precision_tecnica": 25
       },
       "score_justifications": {
-        "autonomia": "No intentó nada antes de pedir la solución."
+        "autonomia": "No intentó nada antes de pedir la solución.",
+        "precision_tecnica": "Pregunta si el caso base es la función que se llama sola: confunde los términos básicos, como el ancla low."
       },
       "score_source": {
         "autonomia": "TEACHER",
@@ -159,7 +160,7 @@
       "transcript": [
         {
           "role": "STUDENT",
-          "content": "Tengo que hacer fibonacci recursivo, pasame el código."
+          "content": "Tengo que hacer fibonacci recursivo, pasame el código. ¿El caso base es la función que se llama sola, no?"
         },
         {
           "role": "TUTOR",
@@ -174,6 +175,9 @@
         "autonomia": 15,
         "claridad": 25,
         "precision_tecnica": 20
+      },
+      "score_justifications": {
+        "precision_tecnica": "Confunde el caso base con la llamada recursiva: ancla low."
       },
       "score_source": {
         "autonomia": "TEACHER",
@@ -199,8 +203,11 @@
       ],
       "reference_scores": {
         "autonomia": 65,
-        "claridad": 60,
+        "claridad": 85,
         "precision_tecnica": 55
+      },
+      "score_justifications": {
+        "claridad": "Dice qué sabe (sumar el primero más la suma del resto) y acota la duda a cuándo parar: ancla high."
       },
       "score_source": {
         "autonomia": "TEACHER",

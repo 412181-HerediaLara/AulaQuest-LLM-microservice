@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationLevels.Outcome;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.EnumMap;
@@ -27,6 +28,17 @@ public final class CalibrationMetrics {
    * @throws IllegalArgumentException si no hay casos */
   public static Result assess(List<CaseScores> cases,
       Map<Dimension, Integer> weights, Thresholds limits) {
+    return assess(cases, weights, limits, Map.of());
+  }
+
+  /** Veredicto D, o por niveles si los umbrales lo piden.
+   * @param cases casos con score humano y del modelo
+   * @param weights peso de cada dimensión, suman 100
+   * @param limits umbrales de aprobación
+   * @param anchors puntajes de ancla por dimensión
+   * @return MAE final ponderado, errores máximos y si aprueba */
+  public static Result assess(List<CaseScores> cases,
+      Map<Dimension, Integer> weights, Thresholds limits, Map<String, List<Integer>> anchors) {
     if (cases == null || cases.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -34,8 +46,11 @@ public final class CalibrationMetrics {
     BigDecimal accumulatedFinalError = BigDecimal.ZERO;
     BigDecimal maxCaseFinalError = BigDecimal.ZERO;
     int maxIndividualError = 0;
+    int worstFinalCase = 1;
+    int caseNumber = 0;
 
     for (CaseScores scores : cases) {
+      caseNumber++;
       BigDecimal humanFinal = BigDecimal.ZERO;
       BigDecimal modelFinal = BigDecimal.ZERO;
       for (Dimension dimension : Dimension.values()) {
@@ -49,9 +64,25 @@ public final class CalibrationMetrics {
       }
       BigDecimal caseFinalError = humanFinal.subtract(modelFinal).abs();
       accumulatedFinalError = accumulatedFinalError.add(caseFinalError);
+      if (caseFinalError.compareTo(maxCaseFinalError) > 0) {
+        worstFinalCase = caseNumber;
+      }
       maxCaseFinalError = maxCaseFinalError.max(caseFinalError);
     }
-    return verdict(accumulatedFinalError, cases.size(), maxIndividualError, maxCaseFinalError, limits);
+    Outcome compared = null;
+    if (limits.levels() != null) {
+      compared = CalibrationLevels.measure(
+          cases.stream().map(item -> named(item.humanScores())).toList(),
+          cases.stream().map(item -> named(item.modelScores())).toList(), anchors, worstFinalCase);
+    }
+    return verdict(new Totals(accumulatedFinalError, cases.size(), maxIndividualError, maxCaseFinalError),
+        limits, compared);
+  }
+
+  private static Map<String, Integer> named(Map<Dimension, Integer> scores) {
+    Map<String, Integer> byName = new java.util.LinkedHashMap<>();
+    scores.forEach((dimension, score) -> byName.put(dimension.name(), score));
+    return byName;
   }
 
   private static void validateWeights(Map<Dimension, Integer> weights) {
@@ -126,6 +157,21 @@ public final class CalibrationMetrics {
       List<Map<String, Integer>> modelScoresList,
       Map<String, BigDecimal> weights,
       Thresholds limits) {
+    return assessDynamic(humanScoresList, modelScoresList, weights, limits, Map.of());
+  }
+
+  /** @param humanScoresList scores humanos por caso
+   * @param modelScoresList scores del modelo por caso
+   * @param weights peso de cada dimensión
+   * @param limits umbrales de aprobación
+   * @param anchors puntajes de ancla
+   * @return veredicto */
+  public static Result assessDynamic(
+      List<Map<String, Integer>> humanScoresList,
+      List<Map<String, Integer>> modelScoresList,
+      Map<String, BigDecimal> weights,
+      Thresholds limits,
+      Map<String, List<Integer>> anchors) {
     if (modelScoresList == null || modelScoresList.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -133,6 +179,7 @@ public final class CalibrationMetrics {
     BigDecimal maxCaseFinalError = BigDecimal.ZERO;
     int maxIndividualError = 0;
     int size = modelScoresList.size();
+    int worstFinalCase = 1;
 
     for (int i = 0; i < size; i++) {
       Map<String, Integer> human =
@@ -154,43 +201,78 @@ public final class CalibrationMetrics {
       }
       BigDecimal caseFinalError = humanFinal.subtract(modelFinal).abs();
       accumulatedFinalError = accumulatedFinalError.add(caseFinalError);
+      if (caseFinalError.compareTo(maxCaseFinalError) > 0) {
+        worstFinalCase = i + 1;
+      }
       maxCaseFinalError = maxCaseFinalError.max(caseFinalError);
     }
 
-    return verdict(accumulatedFinalError, size, maxIndividualError, maxCaseFinalError, limits);
+    Outcome compared = limits.levels() == null ? null
+        : CalibrationLevels.measure(humanScoresList, modelScoresList, anchors, worstFinalCase);
+    return verdict(new Totals(accumulatedFinalError, size, maxIndividualError, maxCaseFinalError),
+        limits, compared);
   }
 
-  // Aplica las tres condiciones del veredicto D: MAE, nota final por caso
-  // y error por dimensión. Función pura: no depende del origen de los datos.
-  // accumulatedFinalError es la suma de los desvíos de nota final de todos
-  // los casos; size, la cantidad de casos; maxIndividualError, el mayor
-  // error de una dimensión; maxCaseFinalError, el mayor desvío de la nota
-  // final de un caso.
-  private static Result verdict(BigDecimal accumulatedFinalError, int size, int maxIndividualError,
-      BigDecimal maxCaseFinalError, Thresholds limits) {
-    BigDecimal maeFinal =
-        accumulatedFinalError.divide(BigDecimal.valueOf(size), MAE_SCALE, RoundingMode.HALF_UP);
-    BigDecimal caseFinalError = maxCaseFinalError.setScale(MAE_SCALE, RoundingMode.HALF_UP);
+  /** Acumulados de la corrida.
+   * @param accumulatedFinalError suma de desvíos de nota final
+   * @param size cantidad de casos
+   * @param maxIndividualError mayor error de una dimensión
+   * @param maxCaseFinalError mayor desvío de nota final de un caso */
+  private record Totals(BigDecimal accumulatedFinalError, int size, int maxIndividualError,
+      BigDecimal maxCaseFinalError) { }
+
+  // Con los umbrales por puntos aplica las tres condiciones del veredicto D:
+  // MAE, nota final por caso y error por dimensión. Con los umbrales por
+  // niveles y notas comparables, aplica el acuerdo de nivel, la distancia
+  // máxima de nivel y la nota final por caso; sin anclas comparables vuelve
+  // al veredicto por puntos. Función pura: no depende del origen de los datos.
+  private static Result verdict(Totals totals, Thresholds limits, Outcome compared) {
+    BigDecimal maeFinal = totals.accumulatedFinalError()
+        .divide(BigDecimal.valueOf(totals.size()), MAE_SCALE, RoundingMode.HALF_UP);
+    BigDecimal caseFinalError = totals.maxCaseFinalError().setScale(MAE_SCALE, RoundingMode.HALF_UP);
+    if (compared != null) {
+      return new Result(maeFinal, totals.maxIndividualError(), caseFinalError,
+          limits.levels().met(compared, caseFinalError), compared);
+    }
     boolean passed = maeFinal.compareTo(limits.average()) <= 0
         && caseFinalError.compareTo(BigDecimal.valueOf(limits.caseFinal())) <= 0
-        && maxIndividualError <= limits.dimension();
-    return new Result(maeFinal, maxIndividualError, caseFinalError, passed);
+        && totals.maxIndividualError() <= limits.dimension();
+    return new Result(maeFinal, totals.maxIndividualError(), caseFinalError, passed);
   }
 
   /** Resultado de juzgar una corrida.
    * @param maeFinal error medio ponderado de la nota final por caso
    * @param maxIndividualError mayor error individual de una dimensión
    * @param maxCaseFinalError mayor desvío de la nota final de un caso
-   * @param passed si cumple las tres condiciones del veredicto */
-  public record Result(
-      BigDecimal maeFinal, int maxIndividualError, BigDecimal maxCaseFinalError, boolean passed) { }
+   * @param passed si cumple las tres condiciones del veredicto
+   * @param levels lo medido por nivel, {@code null} si fue por puntos */
+  public record Result(BigDecimal maeFinal, int maxIndividualError, BigDecimal maxCaseFinalError,
+      boolean passed, Outcome levels) {
+    /** Resultado juzgado por puntos.
+     * @param maeParam error medio ponderado de la nota final por caso
+     * @param individualParam mayor error individual de una dimensión
+     * @param caseParam mayor desvío de la nota final de un caso
+     * @param passedParam si cumple las tres condiciones del veredicto */
+    public Result(BigDecimal maeParam, int individualParam, BigDecimal caseParam, boolean passedParam) {
+      this(maeParam, individualParam, caseParam, passedParam, null);
+    }
+  }
 
   /** Umbrales de calibración (`llm.calibration.verdict`): con qué error una
    * corrida aprueba.
    * @param average MAE máximo de la nota final por caso
    * @param caseFinal mayor desvío permitido de la nota final de cada caso
-   * @param dimension mayor error individual permitido por dimensión */
-  public record Thresholds(BigDecimal average, int caseFinal, int dimension) {
+   * @param dimension mayor error individual permitido por dimensión
+   * @param levels condiciones por niveles, {@code null} = por puntos */
+  public record Thresholds(BigDecimal average, int caseFinal, int dimension, CalibrationLevels.Rule levels) {
+    /** Umbrales por puntos.
+     * @param averageParam MAE máximo de la nota final por caso
+     * @param caseParam mayor desvío permitido de la nota final de cada caso
+     * @param dimensionParam mayor error individual permitido por dimensión */
+    public Thresholds(BigDecimal averageParam, int caseParam, int dimensionParam) {
+      this(averageParam, caseParam, dimensionParam, null);
+    }
+
     /** Los umbrales no pueden ser negativos. */
     public Thresholds {
       if (average == null || average.signum() < 0 || caseFinal < 0 || dimension < 0) {

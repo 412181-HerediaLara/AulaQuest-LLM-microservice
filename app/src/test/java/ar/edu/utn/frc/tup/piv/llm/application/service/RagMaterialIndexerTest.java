@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -241,6 +242,30 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void supersededJobDoesNotChangeTheActiveDocumentsLanguage() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    RagDocument activeV2 = new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), job.courseCohortId(), OffsetDateTime.now()),
+        new RagDocument.Metadata("m.pdf", 10, 1, 4, "preview", "LINK", 2, job.contentId()),
+        new RagDocument.Lifecycle(true));
+    when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.of(2));
+    when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
+        .thenReturn(List.of(activeV2));
+
+    RagMaterialIndexer.Indexed result =
+        withIndex.ingestText(job, List.of(new ExtractedPage(1, "material v1")), null);
+
+    assertThat(result.document()).isSameAs(activeV2);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+    verify(materialIndex, never()).setLexicalLanguage(any(), any());
+  }
+
+  @Test
   void asyncIngestionAttributesEmbeddingsToTheRagScopeOfTheJob() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
     List<ExtractedPage> pages =
@@ -345,6 +370,56 @@ class RagMaterialIndexerTest {
         .as("la versión de reemplazo queda pasiva hasta la activación docente")
         .isFalse();
     verify(documents, never()).replaceActiveMaterial(any(), any(), any());
+  }
+
+  // Registro 2026-11-17: después de escribir los fragmentos, el índice léxico recibe el idioma que
+  // declaró Cursos para el material.
+  @Test
+  void theDeclaredLanguageOfTheMaterialReachesTheIndex() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    when(materialIndex.vectorsEnabled()).thenReturn(true);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source("cnt-1", SourceType.LINK, "http://example.com/material", null, 1,
+            null, null, null, null, null, null, null, null, "en", null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    stubFullIngestion(job, false);
+
+    RagDocument result = withIndex.ingestText(job,
+        List.of(new ExtractedPage(1, "content of the material, long enough to be indexed"))).document();
+
+    verify(materialIndex).setLexicalLanguage(result.id(), "en");
+  }
+
+  // Revisión del PR #515: el mismo contenido publicado con otro idioma reutiliza el documento,
+  // que pasa al idioma de esta publicación.
+  @Test
+  void reusingTheSameContentAppliesTheLanguageOfThisPublication() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source("cnt-1", SourceType.LINK, "http://example.com/material", null, 1,
+            null, null, null, null, null, null, null, null, "en", null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    byte[] bytes = "%PDF-1.7 mismo contenido en inglés".getBytes(StandardCharsets.UTF_8);
+    RagDocument alreadyIndexed = existing(job, 2);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), sha256(bytes)))
+        .thenReturn(Optional.of(alreadyIndexed));
+
+    withIndex.ingestText(job, List.of(new ExtractedPage(1, "text")), bytes);
+
+    verify(materialIndex).setLexicalLanguage(alreadyIndexed.id(), "en");
+    verify(materialIndex, never()).indexChunks(any(), anyList(), any());
   }
 
   @Test

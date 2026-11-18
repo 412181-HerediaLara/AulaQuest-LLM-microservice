@@ -246,6 +246,52 @@ Tanda real con las dos mejoras juntas (`rehearsal-repetitions=3`, `target-mode=L
 - Con objetivos mayores a 70 el sesgo es negativo (−5,6) y algo mayor que en v5 (−3,8).
 - n = 30 casos en una sola tanda: la diferencia es clara pero la muestra es chica. Falla técnica 0 en 6 corridas (cota superior de Clopper-Pearson 39,3 % con tan pocas corridas, no es una medición de la meta del 3 %).
 
+## Corrección de las notas del docente (2026-11-18)
+
+Una revisión de solo lectura contrastó las 55 notas de referencia de los 4 sets con las anclas de su propia rúbrica (análisis completo en `analisis-calibracion/mediciones/coherencia-sets-docente.md`). **11 de 55 no se sostenían**: 8 por diferencia de más de 15 puntos y 3 sin evidencia en la conversación. Esas notas **no las escribió un docente real, las había escrito un agente** que fijó la nota por el `level_hint` del caso en vez de leer qué muestra el texto. El modelo, con y sin razonamiento, puntuaba más cerca de las anclas que esas notas, así que parte de la distancia medida contra el «docente» era de las notas y no del modelo.
+
+Qué se corrigió (solo datos de test; las notas coherentes no se tocaron):
+
+| Set | Caso | Dimensión | Antes | Ahora | Motivo según las anclas |
+|---|---|---|---|---|---|
+| course-recursion | 1 (LOW) | precision_tecnica | 25 | 25 | Sin evidencia. Se agregó a la conversación que el alumno confunde el caso base con la función que se llama sola (ancla low); la nota no cambia. |
+| course-recursion | 4 (LOW) | precision_tecnica | 20 | 20 | Sin evidencia. Igual que el caso 1: el alumno pregunta si el caso base es la función que se llama sola. |
+| course-recursion | 5 (MEDIUM) | claridad | 60 | 85 | Dice qué sabe y acota la duda a cuándo parar: ancla high. |
+| course-normalizacion | 1 (MEDIUM) | aplicacion | 20 | 50 | Dice qué sacar y por qué (la dirección depende del cliente), sin descomponer todo: entre medium y high. |
+| course-normalizacion | 3 (HIGH) | aplicacion | 45 | 90 | Descompone `Materia(materia, profesor)`, justifica por la dependencia parcial y verifica la nota: ancla high. |
+| course-normalizacion | 4 (MEDIUM → HIGH) | precision_conceptual | 55 | 80 | «El código postal determina la ciudad… separar para 3FN» equivale al ejemplo high. |
+| challenge-busqueda-binaria | 2 (MEDIUM) | razonamiento | 60 | 40 | Solo dice el caso base; no explica por qué descarta una mitad: entre low y medium. |
+| challenge-busqueda-binaria | 3 (HIGH → MEDIUM) | razonamiento | 90 | 55 | Explica el cálculo del medio y que pasa índices, pero nunca justifica un descarte con el orden. |
+| challenge-busqueda-binaria | 3 | casos_borde | 85 | 25 | No menciona lista vacía, un elemento ni elemento ausente; el desborde no es un caso borde de la dimensión. |
+| challenge-pila | 3 (HIGH) | crecimiento | 80 | 55 | Duplica y copia lo ocupado, pero no menciona el costo amortizado: medium. |
+| challenge-pila | 4 (LOW) | crecimiento | 15 | 15 | Sin evidencia. Se agregó un intercambio donde el alumno propone un arreglo apenas más grande y duda de que se conserven los datos (ancla low); la nota no cambia. |
+
+Cada nota cambiada lleva ahora su `score_justifications`. No se cambió ninguna nota para tapar una falta de evidencia: ahí se ajustó la conversación lo mínimo.
+
+Ajustes del nivel declarado (`level_hint`), porque la corrección rompía el diseño del caso:
+
+- `course-normalizacion` caso 4: era MEDIUM y con 80/80 queda HIGH en sus dos dimensiones; pasa a `HIGH`.
+- `challenge-busqueda-binaria` caso 3: era HIGH y queda 55/25/80 (medium, low, high); pasa a `MEDIUM`. El set ya no tiene ningún caso HIGH: no se reescribió la conversación para fabricarlo, porque habría cambiado las notas que se estaban corrigiendo.
+- `challenge-pila` caso 3 sigue `HIGH`: 85/55/75 deja dos dimensiones altas y una media.
+
+Efecto en la medición: con `harness.golden=noise` la referencia sale de las corridas, no de estas notas, así que esa medición no cambia. Solo cambia `harness.golden=teacher`, que lee `reference_scores`. Las mediciones TEACHER anteriores a esta fecha se hicieron contra las notas viejas.
+
+## Veredicto por acuerdo de nivel (`llm.calibration.verdict.mode`)
+
+Con anclas de saltos grandes (25/60/90) el veredicto por puntos (error promedio ≤ 5, nota final de cada caso ≤ 10, cada dimensión ≤ 20) es demasiado estricto: una lectura de nivel distinta en una dimensión, razonable entre lectores, supera los 20 puntos, y un sesgo chico y constante supera el promedio de 5. Con el arnés, `deepseek-v4.1-flash` queda a 5–8 puntos de promedio de un criterio docente coherente, y los falsos negativos de estabilidad vienen de un caso que el modelo puntúa a veces 25 y a veces 50.
+
+- **`points`** (default): el veredicto de siempre, sin cambios.
+- **`levels`**: cada nota (del docente y del modelo, por caso y dimensión) se convierte al nivel del ancla más cercana de su dimensión en la rúbrica calibrada (los `referenceScore` de `rubric_dimension_v2`/`rubric_custom_dimensions`; en un empate gana el nivel más bajo). Aprueba si se cumplen las tres: acuerdo exacto de nivel ≥ `llm.calibration.verdict.levels.min-agreement` (0.80), ninguna nota a más de `levels.max-level-distance` niveles (1) y la nota final de cada caso a ≤ `levels.max-case-final-error` puntos (15) del docente. Una dimensión sin anclas con puntaje no entra en el acuerdo; si ninguna las tiene, se juzga por puntos.
+- `mae_final` y `max_individual_error` se siguen informando igual; el motivo de rechazo (`failure_detail`) agrega el acuerdo de nivel en %, la mayor distancia de nivel con su caso y dimensión, y el caso con la peor nota final.
+
+En el arnés alcanza con pasar la propiedad de Spring a la tanda (el IT forkeado la lee como propiedad de sistema; un valor inválido hace fallar el arranque, lo que confirma que llega):
+
+```bash
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=deepseek-v4.1-flash -Dharness.variant='skills=no' -Dharness.runs=20 -Dllm.calibration.verdict.mode=levels -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Los umbrales de `levels` se ajustan igual (`-Dllm.calibration.verdict.levels.min-agreement=0.7`, etc.). Conviene usar un checkpoint propio para la tanda en `levels`: la clave del checkpoint no incluye el modo, y mezclarlo con corridas medidas en `points` falsearía la comparación. El modo `points` sigue siendo el de producción hasta que se mida y se decida el cambio.
+
 ## Presupuesto de llamadas
 
 - Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).

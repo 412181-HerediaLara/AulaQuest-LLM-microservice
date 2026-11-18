@@ -22,6 +22,10 @@ final class OpenAiCompatibleRequestFactory {
   private static final String OPENAI_HOST = "api.openai.com";
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
+  /** Host de OpenCode (acepta esfuerzo de razonamiento). */
+  private static final String OPENCODE_HOST = "opencode.ai";
+  /** Identificación del cliente ante el proveedor. */
+  private static final String USER_AGENT = "tpi-llm/1.0";
   /** Familia de modelos que acepta el esfuerzo de razonamiento. */
   private static final String GPT_OSS = "gpt-oss";
   /** Familia de modelos que acepta el esfuerzo de razonamiento, incluido "none". */
@@ -95,8 +99,10 @@ final class OpenAiCompatibleRequestFactory {
       payload.putObject("provider").put("sort", "latency");
     }
     // Solo gpt-oss y deepseek aceptan el parámetro: Groq rechaza el pedido
-    // entero si otro modelo (por ejemplo qwen) lo recibe.
-    if (settings.reasoningEffort() != null && acceptsReasoningEffort(invocation.modelId())) {
+    // entero si otro modelo (por ejemplo qwen) lo recibe. El gateway de
+    // OpenCode sí lo acepta para todos sus modelos.
+    if (settings.reasoningEffort() != null
+        && (acceptsReasoningEffort(invocation.modelId()) || OPENCODE_HOST.equals(host))) {
       if (openRouter) {
         payload.putObject("reasoning").put("effort", settings.reasoningEffort());
       } else {
@@ -117,6 +123,7 @@ final class OpenAiCompatibleRequestFactory {
         .timeout(invocation.effectiveTimeout())
         .header("Authorization", "Bearer " + apiKey)
         .header("Content-Type", "application/json")
+        .header("User-Agent", USER_AGENT)
         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
         .build();
   }

@@ -3,7 +3,7 @@
 -- metadatos del copiloto que no son parte del bundle (draft_meta). Los turnos registran la
 -- conversación; el texto del docente y del copiloto se guarda tal cual.
 -- Sigue la convención de organización del servicio (V221/V223): organization_id obligatorio.
--- Número provisional: se renumera al integrar.
+-- Número definitivo V298 (reparto acordado con el camino 1).
 
 -- 1. Sesiones. Una sesión activa por docente, curso y desafío (challenge_id nulo = curso).
 CREATE TABLE llm.calibration_copilot_sessions (

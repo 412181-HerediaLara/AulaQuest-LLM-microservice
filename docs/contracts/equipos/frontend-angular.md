@@ -260,9 +260,9 @@ End (Programación IV) — nginx como gateway, rolling update, etc. **No define 
 requisitos nuestros**, es contenido pedagógico compartido que además nutre el glosario de
 infraestructura (`11-glosario-y-metadata.md`).
 
-### Calibración propia de un desafío (OpenAPI 4.103.0)
+### Calibración propia de un desafío (OpenAPI 4.104.0)
 
-Es opcional: un desafío sin calibración propia **hereda la activa del curso**. Desde la 4.103.0 se
+Es opcional: un desafío sin calibración propia **hereda la activa del curso**. Desde la 4.104.0 se
 calibra por el borrador del copiloto o del bundle (`POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs`)
 y la corrida aprobada rige sola para ese desafío. **Se retiraron** las rutas `challenge-calibrations/*`
 (`POST` raíz, `PUT .../draft`, `POST .../rebase`, `GET .../reviews`, `POST .../runs`, `POST` y `DELETE .../activation`

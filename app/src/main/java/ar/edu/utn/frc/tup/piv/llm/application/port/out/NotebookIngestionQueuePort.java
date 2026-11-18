@@ -36,6 +36,15 @@ public interface NotebookIngestionQueuePort {
    * @param vector su vector */
   record ChunkRow(int pageNumber, int chunkIndex, String content, float[] vector) { }
 
+  /** Correlación de la subida de una fuente.
+   * @param requestId request de la subida
+   * @param traceparent traza W3C de la subida */
+  record UploadTrace(String requestId, String traceparent) { }
+
+  /** @param sourceId fuente
+   * @return la correlación guardada al subirla, si quedó */
+  Optional<UploadTrace> uploadTrace(UUID sourceId);
+
   /** @param lease cuánto vale el reclamo antes de que otro worker pueda tomarla
    * @return la próxima fuente lista, marcada en lectura */
   Optional<Claim> claimNext(Duration lease);

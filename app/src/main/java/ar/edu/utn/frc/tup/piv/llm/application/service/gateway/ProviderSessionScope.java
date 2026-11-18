@@ -19,6 +19,16 @@ public final class ProviderSessionScope {
     return run(conversationId == null ? null : derive(conversationId), body);
   }
 
+  /** @param <T> resultado
+   * @param inferenceId inferencia del evaluador de prácticos; null corre sin sesión
+   * @param body trabajo que llama al modelo
+   * @return resultado; todas las llamadas de esa inferencia (key del docente y
+   *     respaldo) comparten el mismo id de sesión, derivado y no el interno */
+  public static <T> T withInference(UUID inferenceId, Supplier<T> body) {
+    return run(inferenceId == null ? null : UUID.nameUUIDFromBytes(("practical-inference:" + inferenceId)
+        .getBytes(StandardCharsets.UTF_8)).toString(), body);
+  }
+
   /** @return id derivado para el proveedor (nunca el id interno), o null sin sesión */
   public static String current() {
     return ACTIVE.get();

@@ -43,6 +43,14 @@ public interface MaterialIndexPort {
    * @param embedding embedding del fragmento, o {@code null} */
   void addChunk(DocumentChunk chunk, EmbeddingResult embedding);
 
+  /** Fija el idioma del índice léxico de los fragmentos de un documento, según
+   * el que declara el material (registro 2026-11-17). Por defecto no hace nada.
+   * @param documentId documento ya indexado
+   * @param isoLanguage idioma ISO 639-1 declarado, posiblemente null */
+  default void setLexicalLanguage(UUID documentId, String isoLanguage) {
+    // Sin índice léxico configurable, el material queda en español.
+  }
+
   /** @param documentId documento cuyos fragmentos se eliminan */
   void deleteChunks(UUID documentId);
 
