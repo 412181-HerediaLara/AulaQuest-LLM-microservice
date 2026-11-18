@@ -174,7 +174,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
 
     // Ejecutar verificación con el worker
     Clock clock = Clock.fixed(now, ZoneOffset.UTC);
-    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, clock);
+    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, ignoredRun -> false, clock);
     boolean ran = worker.runOne();
     assertThat(ran).isTrue();
 
@@ -351,7 +351,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     repository.saveWindow(window);
 
     Clock clock = Clock.fixed(now, ZoneOffset.UTC);
-    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, clock);
+    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, ignoredRun -> false, clock);
     boolean ran = worker.runOne();
     assertThat(ran).isTrue();
 

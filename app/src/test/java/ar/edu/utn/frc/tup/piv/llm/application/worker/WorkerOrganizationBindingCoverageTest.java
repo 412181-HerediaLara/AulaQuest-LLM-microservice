@@ -48,6 +48,7 @@ class WorkerOrganizationBindingCoverageTest {
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
       entry("ActivePolicyRefreshJob", "recarga en memoria la política de moderación activa de cada organización: " + NO_MODEL),
       entry("AgentMentionRetentionWorker", "borra menciones vencidas: " + NO_MODEL),
+      entry("CalibrationVerificationScheduler", "crea ventanas de verificación diarias: " + NO_MODEL),
       entry("CalibrationVerificationWorker", "registra ventanas de verificación: " + NO_MODEL),
       entry("CourseAiToggledListener", "invalida la caché del modo de IA del curso: " + NO_MODEL),
       entry("DeploymentCapabilityRefreshWorker",

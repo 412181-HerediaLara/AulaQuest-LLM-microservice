@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.eventId;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.in.ModelIdentitySuspensionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.Correlation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.RecalibrationRequired;
@@ -19,16 +20,26 @@ import org.springframework.transaction.annotation.Transactional;
  * skills del curso, y registra el hecho de
  * suspensión en el outbox de la misma transacción (D-165). */
 @Service
-public class CalibrationExpirationService {
-  /** Mensaje cuando una publicación deja la calibración detrás de la rúbrica. */
+public class CalibrationExpirationService implements ModelIdentitySuspensionUseCase {
+  /**
+   * Mensaje cuando una publicación deja la calibración detrás de la rúbrica.
+   */
   public static final String RECALIBRATION_MESSAGE =
       "La rúbrica publicada cambió lo que usa la calibración vigente. La evaluación sigue con la calibración "
           + "actual hasta recalibrar; lanzá una calibración desde el borrador para que use lo nuevo.";
 
-  /** Mensaje cuando una publicación deja la calibración detrás del golden set. */
+  /**
+   * Mensaje cuando una publicación deja la calibración detrás del golden set.
+   */
   public static final String GOLDEN_SET_RECALIBRATION_MESSAGE =
       "El Golden Set publicado cambió lo que usa la calibración vigente. La evaluación sigue con la calibración "
           + "actual hasta recalibrar; lanzá una calibración desde el borrador para que use lo nuevo.";
+
+  /**
+   * Razón de suspensión cuando cambió la identidad del modelo que certificó
+   * la calibración.
+   */
+  public static final String MODEL_IDENTITY_CHANGED = "MODEL_IDENTITY_CHANGED";
 
   /** Razón de expiración/suspensión por nueva versión de rúbrica. */
   private static final String NEW_RUBRIC_VERSION = "NEW_RUBRIC_VERSION";
@@ -98,21 +109,27 @@ public class CalibrationExpirationService {
     return !expirations.activeByCourse(courseId).isEmpty();
   }
 
-  /** Publicar una versión nueva de la familia de rúbrica NO expira la
+  /**
+   * Publicar una versión nueva de la familia de rúbrica NO expira la
    * calibración vigente: la deja gobernando la evaluación hasta que una
    * recalibración la reemplace. Solo informa si hace falta recalibrar.
    * @param rubricFamilyId familia de la rúbrica publicada
-   * @return aviso; {@code required} si una calibración vigente usa esa familia */
+   * @return aviso; {@code required} si una calibración vigente usa esa
+   *   familia
+   */
   @Transactional(readOnly = true)
   public RecalibrationNotice rubricPublished(UUID rubricFamilyId) {
     return new RecalibrationNotice(!expirations.byRubricFamily(rubricFamilyId).isEmpty());
   }
 
-  /** Publicar una versión nueva de golden set NO expira la calibración
-   * vigente: la deja gobernando la evaluación hasta que una recalibración
-   * la reemplace. Solo informa si hace falta recalibrar.
+  /**
+   * Publicar una versión nueva de golden set NO expira la calibración
+   * vigente: la deja gobernando la evaluación hasta que una recalibración la
+   * reemplace. Solo informa si hace falta recalibrar.
    * @param goldenSetFamilyId familia del golden set publicado
-   * @return aviso; {@code required} si una calibración vigente usa esa familia */
+   * @return aviso; {@code required} si una calibración vigente usa esa
+   *   familia
+   */
   @Transactional(readOnly = true)
   public RecalibrationNotice goldenSetPublished(UUID goldenSetFamilyId) {
     boolean required = !expirations.byGoldenSetFamily(goldenSetFamilyId).isEmpty();
@@ -126,6 +143,43 @@ public class CalibrationExpirationService {
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void expireRunBySkills(UUID runId) {
     expirations.expire(runId, "SKILLS_CHANGED");
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public boolean suspendForModelChange(UUID runId) {
+    if (!expirations.isPassed(runId)) {
+      return false;
+    }
+    var challenge = expirations.challengeRun(runId);
+    if (challenge.isPresent()) {
+      suspendChallengeRun(runId, challenge.get());
+    } else {
+      suspend(runId, MODEL_IDENTITY_CHANGED);
+    }
+    return true;
+  }
+
+  /**
+   * Suspende la calibración propia de un desafío. Sin fila en las activas del
+   * curso, su activación es la corrida y el hecho lleva el desafío.
+   * @param runId corrida del desafío
+   * @param target curso y desafío de la corrida
+   */
+  private void suspendChallengeRun(UUID runId, CalibrationExpirationPort.ChallengeRun target) {
+    expirations.expire(runId, MODEL_IDENTITY_CHANGED);
+    expirations.releaseChallengeSlot(runId);
+    if (events == null) {
+      return;
+    }
+    expirations.stage(runId).ifPresent(stage -> {
+      UUID eventId = eventId(runId, "CALIBRATION_SUSPENDED");
+      events.suspended(
+          new Suspension(eventId, runId, target.courseId(), stage, target.challengeId(),
+              MODEL_IDENTITY_CHANGED, OffsetDateTime.now()),
+          correlation(eventId));
+    });
   }
 
   /** Marca la corrida como expirada y, si es la calibración activa de un curso,

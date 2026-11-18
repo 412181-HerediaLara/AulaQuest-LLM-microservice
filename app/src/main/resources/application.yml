@@ -200,6 +200,11 @@ llm:
   # máximo). Si esa espera no entra en lo que queda de llm.calibration.time-budget-ms, no se usa y rige
   # la espera de siempre. Una corrida sin timeouts no cambia. 0 usa siempre la espera de first-wait-ms.
   calibrations:
+    # Verificación diaria de las calibraciones vigentes (curso y desafío): crea una ventana por día y
+    # corrida, que procesa CalibrationVerificationWorker. Si el modelo cambió, la calibración se suspende.
+    verification:
+      enabled: ${LLM_CALIBRATIONS_VERIFICATION_ENABLED:true}
+      schedule: ${LLM_CALIBRATIONS_VERIFICATION_SCHEDULE:0 0 4 * * *}
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
       first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:2000}
