@@ -1,4 +1,4 @@
--- V286: un solo sistema de skills. El versionado (artefactos, versiones y adjuntos) pasa a
+-- V294: un solo sistema de skills. El versionado (artefactos, versiones y adjuntos) pasa a
 -- ser la única fuente. Se migran los metadatos del catálogo legacy y las filas
 -- course_evaluator_skills a adjuntos versionados, y después se eliminan las tablas legacy.
 --
