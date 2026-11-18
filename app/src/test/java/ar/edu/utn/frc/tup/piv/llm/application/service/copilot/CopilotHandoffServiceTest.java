@@ -79,7 +79,7 @@ class CopilotHandoffServiceTest {
     CopilotSession session = ready(REVISION);
     stub(session);
     when(drafts.create(eq(COURSE), any(), any(JsonNode.class), eq(ACTOR)))
-        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), null));
     when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
     when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(session, null));
 
@@ -124,7 +124,7 @@ class CopilotHandoffServiceTest {
     var meta = new CopilotDraftMeta(doneCases(), SkillsDecision.USE, true, false, List.of());
     stub(session(CopilotStage.SUMMARY, REVISION, draft, CopilotDraftJson.toJson(meta, null, List.of())));
     when(drafts.create(any(), any(), any(JsonNode.class), any()))
-        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), null));
     when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
     when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(
         ready(REVISION), null));
@@ -169,7 +169,7 @@ class CopilotHandoffServiceTest {
         new CaseStatus(2, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, null))));
     stub(session);
     when(drafts.create(any(), any(), any(JsonNode.class), any()))
-        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), null));
     when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(session, null));
 
     assertThat(service.handoff(COURSE, SESSION, REVISION, ACTOR)).isEqualTo(DRAFT);
@@ -187,7 +187,7 @@ class CopilotHandoffServiceTest {
         new CaseStatus(9, ReviewStatus.CONFIRMED, RehearsalState.DONE, Map.of("claridad", 10)))));
     stub(session);
     when(drafts.create(any(), any(), any(JsonNode.class), any()))
-        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), null));
     when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
     when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.Applied(session, null));
 
@@ -376,7 +376,7 @@ class CopilotHandoffServiceTest {
     CopilotSession session = ready(REVISION);
     stub(session);
     when(drafts.create(any(), any(), any(JsonNode.class), any()))
-        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of()));
+        .thenReturn(new Created(DRAFT, UUID.randomUUID(), GOLDEN_SET, List.of(), List.of(), null));
     when(goldenSets.get(COURSE, GOLDEN_SET)).thenReturn(stored());
     when(store.applyTurnResult(any()))
         .thenReturn(new CopilotSessionStore.ApplyOutcome.RevisionConflict(REVISION + 1))
