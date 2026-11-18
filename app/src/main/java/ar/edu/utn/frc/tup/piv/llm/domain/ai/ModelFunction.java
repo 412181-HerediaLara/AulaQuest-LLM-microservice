@@ -11,12 +11,6 @@ public enum ModelFunction {
   TUTOR,
   /** Evaluación automática de intentos contra rúbrica. */
   EVALUATOR,
-  /** Evaluador B del equipo de evaluación: corre en paralelo a {@link
-   * #EVALUATOR} con la misma rúbrica, sin ver su resultado. Presupuesto propio. */
-  EVALUATOR_B,
-  /** Árbitro del equipo de evaluación: decide cuando A y B difieren de nivel.
-   * Presupuesto propio. */
-  EVALUATOR_ARBITER,
   /** Moderación de contenido en interacciones. */
   MODERATOR,
   /** Generación de material (p.ej. propuestas de golden set). */
@@ -63,7 +57,17 @@ public enum ModelFunction {
   /** Copiloto de calibración: conversa con el docente y propone cambios al
    * bundle de calibración del curso. Modelo propio, asignable global y por
    * curso, sin respaldos, sin perfil de ejecución del Tutor y sin BYOK. */
-  CALIBRATION_COPILOT;
+  CALIBRATION_COPILOT,
+  /** Evaluador B del equipo de evaluación: corrige el mismo intento que
+   * {@link #EVALUATOR} (el A), por separado y sin verlo, con la misma rúbrica y
+   * las mismas skills, pero con un modelo de otra familia. Modelo propio,
+   * asignable global y por curso, sin respaldos y con presupuesto propio. */
+  EVALUATOR_B,
+  /** Árbitro del equipo de evaluación: solo interviene en las dimensiones donde
+   * A y B difieren de nivel, y solo puede decidir citando una regla o declarar
+   * duda. Modelo propio, asignable global y por curso, sin respaldos y con
+   * presupuesto propio. */
+  EVALUATOR_ARBITER;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
    * usan el de {@link #SOCIAL_MODERATION}.

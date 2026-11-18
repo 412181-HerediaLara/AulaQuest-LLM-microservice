@@ -49,8 +49,8 @@ class EvaluationTeamConfigurationTest {
   void theShippedConfigurationDeclaresTheBudgetsOfBAndTheArbiterApartFromTheEvaluator() {
     runner.run(context -> {
       var overrides = context.getBean(GatewayBudgetProperties.class).overrides();
-      assertThat(overrides.get(ModelFunction.EVALUATOR_B).maxCalls()).isEqualTo(2000);
-      assertThat(overrides.get(ModelFunction.EVALUATOR_ARBITER).maxCalls()).isEqualTo(1000);
+      assertThat(overrides.get(ModelFunction.EVALUATOR_B).maxCalls()).isEqualTo(3000);
+      assertThat(overrides.get(ModelFunction.EVALUATOR_ARBITER).maxCalls()).isEqualTo(1500);
       assertThat(overrides.get(ModelFunction.EVALUATOR_ARBITER).maxCostUsd()).isEqualByComparingTo("5");
       assertThat(overrides).doesNotContainKey(ModelFunction.EVALUATOR);
     });
