@@ -67,7 +67,9 @@ public class NotebookReindexWorker {
       return false;
     }
     var stale = claimed.get();
-    try (var ignored = organizations.bindOrganization(stale.organizationId())) {
+    // Lo dispara el sistema: traza nueva, que el Gateway exige para vectorizar.
+    try (var ignored = organizations.bindOrganization(stale.organizationId());
+        var unused = WorkerCorrelation.bind(null, null, stale.courseCohortId())) {
       var attribution = new AiCallAttribution(AiCallDomain.RAG, stale.courseCohortId(), null);
       List<EmbeddingResult> vectors = AiCallScope.with(attribution,
           () -> embeddings.embedBatch(stale.contents(), EMBEDDING_TIMEOUT, attribution));
