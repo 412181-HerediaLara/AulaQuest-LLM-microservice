@@ -78,6 +78,6 @@ class OpenAiCompatibleStableSessionIdTest {
     var names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     names.addAll(invoke(false, SESSION).headers().map().keySet());
 
-    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type");
+    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type", "User-Agent");
   }
 }
