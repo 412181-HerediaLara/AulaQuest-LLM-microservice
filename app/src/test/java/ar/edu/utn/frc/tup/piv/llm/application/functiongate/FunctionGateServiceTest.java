@@ -83,7 +83,7 @@ class FunctionGateServiceTest {
   }
 
   @Test
-  void teacherKeyOnlyAdmitsOnlyTeacherCallsOutsideTheAssistant() {
+  void teacherKeyOnlyAdmitsOnlyTeacherCallsInEveryDomain() {
     when(modes.find(any(), any())).thenReturn(Optional.empty());
     when(modes.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(
         new FunctionModePort.Entry(ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, org, null)));
@@ -91,7 +91,7 @@ class FunctionGateServiceTest {
         Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
     assertEquals(FunctionGate.Reason.ALLOWED, gate.inspect(new FunctionGate.Request(ModelFunction.TUTOR, org, null,
         AiCallDomain.TUTOR, FunctionGate.Source.TEACHER)).reason());
-    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(new FunctionGate.Request(
+    assertEquals(FunctionGate.Reason.ALLOWED, gate.inspect(new FunctionGate.Request(
         ModelFunction.TUTOR, org, null, AiCallDomain.ASSISTANT, FunctionGate.Source.TEACHER)).reason());
     var student = new FunctionGate.Request(ModelFunction.TUTOR, org, null,
         AiCallDomain.TUTOR, FunctionGate.Source.STUDENT);
@@ -100,14 +100,17 @@ class FunctionGateServiceTest {
   }
 
   @Test
-  void legacyTeacherOnlyGateTreatsBothAssistantFunctionsEqually() {
+  void teacherOnlyGateLetsOnlyTheTeacherKeyIntoBothAssistantFunctions() {
     when(modes.find(any(), any())).thenReturn(Optional.empty());
+    when(assignments.findConfiguration(any(), any())).thenReturn(
+        Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
     for (ModelFunction function : List.of(ModelFunction.TUTOR, ModelFunction.CODE_AGENT)) {
       when(modes.find(org, function)).thenReturn(Optional.of(
           new FunctionModePort.Entry(function, FunctionMode.TEACHER_KEY_ONLY, org, null)));
       for (FunctionGate.Source source : FunctionGate.Source.values()) {
         var request = new FunctionGate.Request(function, org, null, AiCallDomain.ASSISTANT, source);
-        assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(request).reason());
+        assertEquals(source == FunctionGate.Source.TEACHER ? FunctionGate.Reason.ALLOWED
+            : FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(request).reason());
       }
     }
   }

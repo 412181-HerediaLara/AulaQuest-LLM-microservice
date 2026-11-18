@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import org.springframework.stereotype.Service;
@@ -50,8 +49,9 @@ public class FunctionGateService implements FunctionGate {
       if (mode == FunctionMode.OFF) {
         return new Decision(Reason.FUNCTION_DISABLED);
       }
-      if (mode == FunctionMode.TEACHER_KEY_ONLY
-          && (request.domain() == AiCallDomain.ASSISTANT || request.source() != Source.TEACHER)) {
+      // El asistente también entra con la key del docente: quien llama dice si
+      // el curso la tiene activada (AssistantTeacherKeys).
+      if (mode == FunctionMode.TEACHER_KEY_ONLY && request.source() != Source.TEACHER) {
         return new Decision(Reason.FUNCTION_TEACHER_KEY_ONLY);
       }
       if (request.function().tutorProfile()

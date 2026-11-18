@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.K
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTeacherKeys;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.ProviderImpact;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -27,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Política del curso para la key del alumno: cuándo el asistente la usa, qué
@@ -67,6 +69,8 @@ public class CourseStudentKeyPolicyService {
   private final CourseRosterPort roster;
   /** Estado efectivo de cada función. */
   private final FunctionGate gate;
+  /** Keys del docente activadas en el curso, o {@code null}. */
+  private AssistantTeacherKeys teacherKeys;
 
   // Dependencies injected by Spring; package-private because only the
   // container builds it.
@@ -81,6 +85,12 @@ public class CourseStudentKeyPolicyService {
     this.choices = new PolicyChoiceValidator(catalogParam);
     this.organizations = organizationsParam;
     this.clock = clockParam;
+  }
+
+  /** @param teacherKeysParam keys del docente activadas en el curso */
+  @Autowired(required = false)
+  void setTeacherKeys(AssistantTeacherKeys teacherKeysParam) {
+    this.teacherKeys = teacherKeysParam;
   }
 
   /** @param course curso (cohorte)
@@ -205,6 +215,13 @@ public class CourseStudentKeyPolicyService {
     if (reason == FunctionGate.Reason.ALLOWED) {
       reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
           FunctionGate.Source.SYSTEM)).reason();
+    }
+    // Solo key del docente: el nivel responde si el curso la tiene activada,
+    // y la key del alumno no aplica.
+    if (reason == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY && domain == AiCallDomain.ASSISTANT
+        && teacherKeys != null && teacherKeys.activated(function, course, null)) {
+      reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+          FunctionGate.Source.TEACHER)).reason();
     }
     boolean available = reason == FunctionGate.Reason.ALLOWED;
     boolean byok = student == FunctionGate.Reason.ALLOWED;

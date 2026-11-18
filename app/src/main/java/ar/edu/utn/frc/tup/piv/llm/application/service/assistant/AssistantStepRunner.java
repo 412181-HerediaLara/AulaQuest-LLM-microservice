@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AssistancePromptCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -224,13 +225,24 @@ final class AssistantStepRunner {
   private StudentKeyRouting.CredentialChoice choose(Admission admission, ModelFunction function) {
     Command command = admission.command();
     var context = command.context();
-    if (gates.studentKeys() == null) {
+    if (gates.studentKeys() == null || teacherKeyOnly(admission, function)) {
       return StudentKeyRouting.CredentialChoice.system();
     }
     return gates.studentKeys().choose(new StudentKeyRouting.ChoiceRequest(admission.organization(),
         AiCallDomain.ASSISTANT, command.assistance(), function, context.studentId(), context.attemptId(),
         context.courseId(),
         context.attemptMode(), context.studentKeyMode(), context.turnId()));
+  }
+
+  // Under TEACHER_KEY_ONLY the step was admitted by the teacher key of the
+  // course: neither the student key nor a system credential pinned for the
+  // turn may answer it, so the call goes through the policy, which uses the
+  // teacher key and falls back to the organization only when it allows it.
+  private boolean teacherKeyOnly(Admission admission, ModelFunction function) {
+    var gate = gates.functionGate();
+    var decision = gate == null ? null : gate.inspect(new FunctionGate.Request(function, admission.organization(),
+        admission.command().context().courseId(), AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM));
+    return decision != null && decision.reason() == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY;
   }
 
   // The student key pays for its own call: no platform credits, no fallback to
