@@ -27,6 +27,9 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   /** Configuración de texto de siempre: la del español. */
   private static final String SPANISH = "'" + LexicalLanguage.ES.textSearchConfig() + "'";
 
+  /** Initial capacity for the language-specific ranking expression. */
+  private static final int RANK_CASE_INITIAL_CAPACITY = 256;
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -182,7 +185,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
     String rankQuery;
     if (byLanguage) {
       List<String> branches = new ArrayList<>();
-      StringBuilder rankCase = new StringBuilder(256).append("case c.lexical_language");
+      StringBuilder rankCase = new StringBuilder(RANK_CASE_INITIAL_CAPACITY).append("case c.lexical_language");
       for (LexicalLanguage language : LexicalLanguage.values()) {
         String config = tsQueryFunction + "('" + language.textSearchConfig() + "', ?)";
         branches.add("(c.lexical_language = '" + language.code() + "' and c.content_tsv @@ "
