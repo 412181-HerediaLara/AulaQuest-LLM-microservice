@@ -43,11 +43,11 @@ class OpenAiCompatibleSessionHeaderTest {
   }
 
   @Test
-  void withoutSessionHeaderInvokeSendsOnlyAuthorizationAndContentType() {
+  void withoutSessionHeaderInvokeSendsOnlyTheFixedHeaders() {
     var names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     names.addAll(invoke(credential(false)).headers().map().keySet());
 
-    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type");
+    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type", "User-Agent");
   }
 
   @Test
