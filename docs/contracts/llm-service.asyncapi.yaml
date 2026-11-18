@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.24.0
+  version: 9.25.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -109,6 +109,8 @@ channels:
       prefirmada autorizada para la ingesta asíncrona. También entra COURSE_COHORT_ARCHIVED, el evento
       que publica Cursos al archivar una cohorte (payload CourseCohortArchived): retira su material.
       COURSE_ARCHIVED (adenda de Tema 02 §6.1) se sigue aceptando como legado.
+      COURSE_SECTION_AVAILABILITY_CHANGED trae la ventana de disponibilidad de una sección; fuera de ella
+      llm-service no lee el material de esa sección (ni antes de abrir ni después de cerrar).
       En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
       resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
       24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
@@ -120,6 +122,7 @@ channels:
       courseCohortAiToggled: { $ref: '#/components/messages/CourseCohortAiToggled' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
       materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+      sectionAvailabilityChanged: { $ref: '#/components/messages/CourseSectionAvailabilityChanged' }
   chat.events:
     address: chat.events
     x-topic-status: available
@@ -231,6 +234,11 @@ operations:
     x-implementation-status: implemented
     x-message-key: course_cohort_id
   consumeCourseMaterialRetired:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+  consumeCourseSectionAvailabilityChanged:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
@@ -536,6 +544,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    CourseSectionAvailabilityChanged:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseSectionAvailabilityChangedEvent' }
     VerificationResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/VerificationResultEvent' }
@@ -1690,6 +1701,52 @@ components:
                 language: { type: string, pattern: '^[a-z]{2}$', default: es }
                 ownership: { $ref: '#/components/schemas/CourseMaterialOwnership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
+                available_from:
+                  type: string
+                  format: date-time
+                  pattern: 'Z$'
+                  description: "Opcional. Apertura (inclusiva) de la ventana de disponibilidad de la sección del material (`course_section_id`), en UTC. llm-service la guarda con `published_at` como marca de tiempo; si es inválida se ignora sin rechazar el material."
+                available_until:
+                  type: string
+                  format: date-time
+                  pattern: 'Z$'
+                  description: "Opcional. Cierre (exclusivo) de esa ventana, en UTC. Sin ninguno de los dos campos llm-service no toca la ventana guardada: la baja llega solo por COURSE_SECTION_AVAILABILITY_CHANGED."
+    CourseSectionAvailabilityChangedEvent:
+      description: >
+        IMPLEMENTADO (2026-11-15, SDD 18). Evento real de courses-service
+        (CourseEventPayloads.CourseSectionAvailabilityChanged): alta, cambio o baja de la ventana de disponibilidad de
+        una sección. llm-service la guarda por (course_cohort_id, section_id) y deja fuera de las lecturas del RAG el
+        material de una sección, o de su unidad, que todavía no abrió o ya cerró. Un evento con `changed_at` menor o
+        igual al guardado se descarta. Sin los campos obligatorios, con fechas inválidas o con la apertura no anterior
+        al cierre va a event_dead_letter con la etiqueta `invalid_section_availability`. El corte se aplica detrás de
+        `llm.rag.section-availability.enabled` (apagado por defecto); la ventana se guarda siempre.
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          required: [organization_id]
+          properties:
+            event_type: { const: COURSE_SECTION_AVAILABILITY_CHANGED }
+            payload:
+              type: object
+              required: [course_cohort_id, section_id, changed_at]
+              properties:
+                course_cohort_id: { type: string, format: uuid, description: "Clave de partición e id de cohorte." }
+                section_id: { type: string, format: uuid, description: "Sección de Cursos." }
+                available_from:
+                  type: [string, "null"]
+                  format: date-time
+                  pattern: 'Z$'
+                  description: "Apertura inclusiva en UTC. Null o ausente: sin inicio."
+                available_until:
+                  type: [string, "null"]
+                  format: date-time
+                  pattern: 'Z$'
+                  description: "Cierre exclusivo en UTC. Null o ausente: sin cierre. Ambos nulos: la sección queda sin ventana."
+                changed_at:
+                  type: string
+                  format: date-time
+                  pattern: 'Z$'
+                  description: "Instante del cambio en UTC; ordena los eventos de una misma sección."
     CourseMaterialRetiredEvent:
       description: "Baja lógica de un material publicado; el archivo no debe eliminarse antes del evento."
       allOf:
@@ -1945,6 +2002,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.25.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
+#   consumo de `COURSE_SECTION_AVAILABILITY_CHANGED` (`CourseSectionAvailabilityChangedEvent`, operación
+#   `consumeCourseSectionAvailabilityChanged`), que Cursos ya publicaba, y `CourseMaterialPublishedEvent` declara
+#   los opcionales `available_from` y `available_until`. Cambio aditivo y compatible hacia atrás: no se pide nada
+#   a Cursos y ningún evento existente cambia.
 # - **v9.24.0 (2026-11-13):** `llm.events` suma `INFERENCE_COMPLETED`, `INFERENCE_FAILED` e `INFERENCE_CANCELLED`,
 #   que avisan a quien pidió una inferencia (Desafíos Prácticos) que llegó a un estado terminal, para que deje de
 #   consultar su estado por HTTP. Mensaje `InferenceStatusChanged`, esquema `InferenceStatusEvent` y operación

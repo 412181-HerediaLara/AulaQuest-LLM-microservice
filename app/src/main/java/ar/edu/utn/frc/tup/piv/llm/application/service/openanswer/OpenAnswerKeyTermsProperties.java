@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 // Reglas de los términos clave del camino sin IA (llm.open-answer.key-terms.*,
 // registro 2026-11-06). `//` y no Javadoc, como OpenAnswerMaterialProperties.
@@ -8,20 +9,31 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 //   respuesta modelo; sin valor, 0.
 // - excludeStatementTerms: si las palabras del enunciado dejan de contar;
 //   sin valor, true.
+// - statementTermsWhenCovered: si el enunciado cuenta cuando la respuesta
+//   cubre otro término (registro 2026-11-16); sin valor, true.
 @ConfigurationProperties(prefix = "llm.open-answer.key-terms")
 public record OpenAnswerKeyTermsProperties(
     Integer materialTermsWithReference,
-    Boolean excludeStatementTerms) {
+    Boolean excludeStatementTerms,
+    Boolean statementTermsWhenCovered) {
 
   /** Términos del material con respuesta modelo cuando no se configura. */
   public static final int DEFAULT_MATERIAL_TERMS_WITH_REFERENCE = 0;
 
   /** No acepta un tope negativo: el servicio no arranca. */
+  @ConstructorBinding
   public OpenAnswerKeyTermsProperties {
     if (materialTermsWithReference != null && materialTermsWithReference < 0) {
       throw new IllegalArgumentException(
           "llm.open-answer.key-terms.material-terms-with-reference no puede ser negativo");
     }
+  }
+
+  /** Sin el enunciado condicional configurado: vale el de defecto.
+   * @param termsWithReference términos del material con respuesta modelo
+   * @param excludeStatement si el enunciado deja de contar */
+  public OpenAnswerKeyTermsProperties(Integer termsWithReference, Boolean excludeStatement) {
+    this(termsWithReference, excludeStatement, null);
   }
 
   /** @return el tope del material con respuesta modelo, o el de defecto */
@@ -33,5 +45,10 @@ public record OpenAnswerKeyTermsProperties(
   /** @return si se excluye el enunciado; sin valor, sí */
   public boolean excludesStatementTerms() {
     return !Boolean.FALSE.equals(excludeStatementTerms);
+  }
+
+  /** @return si el enunciado cuenta junto a otro término; sin valor, sí */
+  public boolean countsStatementTermsWhenCovered() {
+    return !Boolean.FALSE.equals(statementTermsWhenCovered);
   }
 }

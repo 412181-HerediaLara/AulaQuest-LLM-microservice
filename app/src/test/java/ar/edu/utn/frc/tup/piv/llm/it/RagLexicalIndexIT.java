@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgLexicalIndexAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -70,7 +71,7 @@ class RagLexicalIndexIT {
           new JdbcTemplate(
               new DriverManagerDataSource(
                   postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
-      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc, SectionAvailabilityFilter.disabled());
 
       List<DocumentChunk> hits =
           adapter.searchTopK(cohortA, List.of(docA), "microservicios", 5);
@@ -124,7 +125,7 @@ class RagLexicalIndexIT {
           new JdbcTemplate(
               new DriverManagerDataSource(
                   postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
-      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc, SectionAvailabilityFilter.disabled());
 
       // El fragmento existe físicamente, pero el aislamiento por documento activo
       // lo deja fuera de la búsqueda léxica.
@@ -165,7 +166,7 @@ class RagLexicalIndexIT {
           new JdbcTemplate(
               new DriverManagerDataSource(
                   postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
-      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc, SectionAvailabilityFilter.disabled());
 
       List<DocumentChunk> hits =
           adapter.searchTopK(cohort, List.of(document), "microservicios", 5);

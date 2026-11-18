@@ -50,6 +50,16 @@ class RagMetricsTest {
   }
 
   @Test
+  void countsPublishedMaterialsWhoseSectionWindowWasIgnored() {
+    metrics.recordSectionWindowIgnored();
+    metrics.recordSectionWindowIgnored();
+    new RagMetrics().recordSectionWindowIgnored();
+
+    assertThat(registry.find("llm.rag.section.availability.ignored").counter().count())
+        .isEqualTo(2.0);
+  }
+
+  @Test
   void skipsVideoTranscriptBlockedWithoutARegistry() {
     new RagMetrics().recordVideoTranscriptBlocked();
     new RagMetrics().recordVideoTranscriptBlocked();

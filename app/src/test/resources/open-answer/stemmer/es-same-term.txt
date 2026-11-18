@@ -1,0 +1,473 @@
+# Familias que el stemmer del español tiene que llevar a una sola raíz.
+# Una familia por línea, separadas por coma; se normalizan como las respuestas.
+
+# Verbos: presente, con voseo
+validar, valido, validás, valida, validamos, validan
+compilar, compilo, compilás, compila, compilamos, compilan
+ejecutar, ejecuto, ejecutás, ejecuta, ejecutamos, ejecutan
+guardar, guardo, guarda, guardamos, guardan
+enviar, envío, envía, enviamos, envían
+asignar, asigno, asigna, asignamos, asignan
+procesar, proceso, procesa, procesamos, procesan
+almacenar, almaceno, almacena, almacenamos, almacenan
+retornar, retorna, retornamos, retornan
+declarar, declara, declaramos, declaran
+calcular, calcula, calculamos, calculan
+comparar, compara, comparamos, comparan
+ordenar, ordena, ordenamos, ordenan
+consultar, consulta, consultamos, consultan
+inicializar, inicializa, inicializamos, inicializan
+recorrer, recorre, recorrés, recorremos, recorren
+aprender, aprende, aprendés, aprendemos, aprenden
+depender, depende, dependemos, dependen
+definir, define, definís, definimos, definen
+escribir, escribe, escribís, escribimos, escriben
+recibir, recibe, recibimos, reciben
+transmitir, transmite, transmitimos, transmiten
+permitir, permite, permitimos, permiten
+dividir, divide, dividimos, dividen
+crear, crea, creás, creamos, crean
+leer, lee, leés, leemos, leen
+
+# Verbos: pasado
+validar, validé, validaste, validó, validamos, validaron, validaba, validábamos, validaban
+compilar, compilé, compiló, compilaron, compilaba, compilaban
+ejecutar, ejecutó, ejecutaron, ejecutaba, ejecutábamos
+procesar, procesó, procesaron, procesaba
+guardar, guardé, guardó, guardaron, guardaba
+definir, definí, definió, definieron, definía, definíamos
+escribir, escribió, escribieron, escribía
+recibir, recibió, recibieron, recibía
+aprender, aprendió, aprendieron, aprendía, aprendimos
+correr, corrió, corrieron, corría
+leer, leyó, leyeron, leía
+
+# Verbos: futuro y condicional
+definir, definirá, definiremos, definiría
+crear, creará, crearemos, crearía
+
+# Verbos: subjuntivo
+ejecutar, ejecute, ejecutemos, ejecuten, ejecutara
+procesar, procese, procesemos, procesen
+guardar, guarde, guardemos, guarden, guardara
+
+# Verbos: gerundio y participio
+validar, validando, validado, validada, validados, validadas
+ejecutar, ejecutando, ejecutado, ejecutada
+compilar, compilando, compilado, compilada
+procesar, procesando, procesado
+definir, definiendo, definido, definida, definidos
+aprender, aprendiendo, aprendido
+crear, creando, creado, creada
+leer, leyendo, leído, leída
+escribir, escribiendo, escrito, escrita
+resolver, resolviendo, resuelto
+
+# Sustantivos en -ción tras vocal
+validación, validar, valida, validaciones
+optimización, optimizar, optimiza
+normalización, normalizar, normaliza
+compilación, compilar, compila
+implementación, implementar, implementa
+configuración, configurar, configura
+iteración, iterar, itera
+instanciación, instanciar, instancia
+declaración, declarar, declara
+asignación, asignar, asigna
+operación, operar, opera
+creación, crear, crea
+modificación, modificar, modifica
+verificación, verificar, verifica
+autenticación, autenticar, autentica
+autorización, autorizar, autoriza
+serialización, serializar, serializa
+inicialización, inicializar, inicializa
+comunicación, comunicar, comunica
+especificación, especificar, especifica
+encriptación, encriptar, encripta
+navegación, navegar, navega
+integración, integrar, integra
+migración, migrar, migra
+evolución, evolucionar, evoluciona
+solución, solucionar, soluciona
+ejecución, ejecutar, ejecuta
+distribución, distribuir, distribuye
+contribución, contribuir, contribuye
+construcción, construir, construye
+definición, definir, define
+posición, posicionar, posiciona
+condición, condicionar, condiciona
+función, funcionar, funciona
+composición, componer, compone
+
+# Sustantivos en -cción, -sión y -xión
+protección, proteger, protege
+reducción, reducir, reduce
+producción, producir, produce
+introducción, introducir, introduce
+corrección, corregir, corrige
+dirección, dirigir, dirige
+selección, seleccionar, selecciona
+colección, coleccionar
+detección, detectar, detecta
+abstracción, abstraer, abstracto
+extracción, extraer, extrae
+inserción, insertar, inserta
+conexión, conectar, conecta
+reflexión, reflexionar
+transmisión, transmitir, transmite
+compresión, comprimir, comprime
+expresión, expresar, expresa
+impresión, imprimir, imprime
+conversión, convertir, convierte
+inversión, invertir, invierte
+división, dividir, divide
+decisión, decidir, decide
+revisión, revisar, revisa
+extensión, extender, extiende
+admisión, admitir, admite
+emisión, emitir, emite
+gestión, gestionar, gestiona
+
+# Sustantivos en -miento
+procesamiento, procesar, procesa
+almacenamiento, almacenar, almacena
+funcionamiento, funcionar, funciona
+comportamiento, comportar, comporta
+crecimiento, crecer, crece
+conocimiento, conocer, conoce
+ordenamiento, ordenar, ordena
+razonamiento, razonar, razona
+tratamiento, tratar, trata
+encapsulamiento, encapsular, encapsula
+acoplamiento, acoplar, acopla
+agrupamiento, agrupar, agrupa
+seguimiento, seguir, sigue
+movimiento, mover, mueve
+
+# -encia, -ancia, -ente, -ante
+eficiencia, eficiente, eficientes
+dependencia, depender, dependiente
+herencia, heredar, hereda
+persistencia, persistir, persistente
+consistencia, consistente
+existencia, existir, existente
+transferencia, transferir, transfiere
+concurrencia, concurrente
+coherencia, coherente
+referencia, referenciar, referencia
+resistencia, resistir, resistente
+competencia, competir, competente
+convergencia, converger, convergente
+instancia, instanciar
+
+# -dad, -idad, -bilidad
+seguridad, seguro, segura
+escalabilidad, escalable, escalar
+disponibilidad, disponible
+mantenibilidad, mantenible
+portabilidad, portable
+confiabilidad, confiable
+flexibilidad, flexible
+compatibilidad, compatible
+funcionalidad, funcional, función
+complejidad, complejo, compleja
+velocidad, veloz
+capacidad, capaz
+integridad, íntegro
+utilidad, útil
+facilidad, fácil
+claridad, claro
+
+# -isis, -esis
+análisis, analizar, analiza, analizado
+síntesis, sintetizar, sintetiza
+hipótesis, hipotetizar
+parálisis, paralizar, paraliza
+catálisis, catalizar, cataliza
+diálisis, dializar
+énfasis, enfatizar, enfatiza
+
+# -dor, -tor, -ura, -ismo, -ista
+programador, programar, programa
+compilador, compilar
+contador, contar
+iterador, iterar
+controlador, controlar
+generador, generar
+desarrollador, desarrollar, desarrollo
+diseñador, diseñar, diseño
+lector, leer, lectura
+captura, capturar
+paralelismo, paralelo
+analista, análisis, analizar
+
+# -izar, -ificar
+especificar, específico
+sincronizar, sincronización, sincrónico
+
+# Adverbios en -mente
+rápido, rápidamente, rápida
+fácil, fácilmente
+eficiente, eficientemente
+correcto, correctamente
+directo, directamente
+automático, automáticamente
+simple, simplemente
+lógico, lógicamente
+dinámico, dinámicamente
+secuencial, secuencialmente
+independiente, independientemente
+manual, manualmente
+explícito, explícitamente
+completo, completamente
+seguro, seguramente
+constante, constantemente
+
+# Género y número
+pequeño, pequeña, pequeños, pequeñas
+nuevo, nueva, nuevos, nuevas
+público, pública, públicos, públicas
+privado, privada, privados
+estático, estática, estáticos
+abstracto, abstracta, abstractos
+grande, grandes
+global, globales
+local, locales
+método, métodos
+objeto, objetos
+clase, clases
+servidor, servidores
+función, funciones
+condición, condiciones
+algoritmo, algoritmos
+lista, listas
+árbol, árboles
+puntero, punteros
+proceso, procesos
+usuario, usuarios
+archivo, archivos
+consulta, consultas
+variable, variables
+tabla, tablas
+error, errores
+índice, índices
+base, bases
+red, redes
+país, países
+
+# Plurales z -> c
+luz, luces
+vez, veces
+lápiz, lápices
+raíz, raíces
+matriz, matrices
+interfaz, interfaces
+capaz, capaces
+eficaz, eficaces
+voz, voces
+actriz, actrices
+
+# Adjetivos derivados
+funcional, función
+relacional, relación
+transaccional, transacción
+condicional, condición
+opcional, opción
+reutilizable, reutilizar, reutilización
+configurable, configurar, configuración
+ejecutable, ejecutar
+iterativo, iterar, iteración
+recursivo, recursión, recursividad
+aritmético, aritmética
+lógico, lógica
+
+# Palabras cortas
+usar, usa, uso, usamos, usado
+leer, lee, leo, leído
+pila, pilas
+cola, colas
+nodo, nodos
+dato, datos
+caso, casos
+tipo, tipos
+hilo, hilos
+modo, modos
+
+# Raíces irregulares
+probar, prueba, pruebas, probamos
+poder, puede, pueden, podemos
+mover, mueve, movemos
+volver, vuelve, volvemos
+resolver, resuelve, resolvemos, resuelto
+devolver, devuelve, devolvemos, devuelto
+encontrar, encuentra, encontramos
+mostrar, muestra, mostramos
+servir, sirve, servimos
+seguir, sigue, seguimos
+elegir, elige, elegimos
+requerir, requiere, requerimos
+sentir, siente, sentimos
+cerrar, cierra, cerramos
+
+# Vocabulario de programación
+depurar, depuración, depurador, depura
+heredar, herencia, heredado, hereda
+encapsular, encapsulamiento, encapsulado
+instanciar, instancia, instanciado
+sobrescribir, sobrescritura, sobrescrito
+sobrecargar, sobrecarga, sobrecargado
+paginar, paginación, paginado
+filtrar, filtro, filtrado
+mapear, mapeo, mapeado
+parsear, parseo, parseado
+desplegar, despliegue, desplegado
+interpretar, intérprete, interpretación
+iterar, iteración, iterativo, iterador
+replicar, replicación, réplica
+particionar, partición, particionado
+persistir, persistencia, persistente
+consultar, consulta, consultado
+concurrencia, concurrente, concurrentemente
+recursión, recursivo, recursividad, recursivamente
+autenticar, autenticación, autenticado
+testear, testeo, testeado
+escalar, escalabilidad, escalable, escalado
+cachear, caché, cacheado
+
+# Una familia por regla, alias o excepción del 2026-11-16
+validar, validarlo, validarla, validarlos, validándolo, validarse
+transacción, transaccional, transaccionales, transacciones
+relación, relacional, relaciones, relacionar
+opción, opcional, opcionalmente, opciones
+excepción, excepcional, excepciones
+operación, operacional, operar, opera
+prueba, pruebas, probar, probamos, probado
+puede, pueden, poder, podemos, podría
+corregir, corrige, corrección, correcciones, corrector, corregido
+proteger, protege, protección, protegido
+dirigir, dirige, dirección, direcciones, direccionar
+elegir, elige, elección, elegimos, elegido
+interrumpir, interrumpe, interrupción, interrupciones
+restringir, restringe, restricción, restricciones
+abstracción, abstraer, abstrae, abstracto, abstracta
+componer, compone, componente, componentes, composición, compuesto
+resolver, resuelve, resuelven, resuelto, resolución, resolvemos
+devolver, devuelve, devuelto, devolución, devolvemos
+pensar, piensa, pensamos
+seguir, sigue, siguen, seguimos, seguimiento
+herencia, heredar, hereda, heredado
+expresión, expresiones, expresar, expresa
+análisis, analista, analítico, analizar, analice
+usar, uso, usa, usamos, usado, usando
+crear, crea, creamos, creado, creación, creando
+leer, lee, leemos, leído, lectura, lector
+extraer, extrae, extracción, extraído
+referencia, referenciar, referenciado, referencias
+diferencia, diferenciar, diferente, diferentes
+capaz, capaces, capacidad
+veloz, velocidad
+utilizar, utilice, utiliza
+optimizar, optimice, optimización
+incluir, incluye, incluyen, inclusión, incluido
+concluir, concluye, conclusión
+excluir, excluye, exclusión
+influir, influye, influencia
+emitir, emite, emisión
+omitir, omite, omisión
+revisar, revisa, revisión, revisiones
+supervisar, supervisión
+precisión, preciso, precisa
+convertir, convierte, conversión, conversiones
+invertir, invierte, inversión
+extender, extiende, extensión, extensiones
+entender, entiende, entienden
+comprender, comprende, comprensión
+expandir, expande, expansión
+imprimir, imprime, impresión
+comprimir, comprime, compresión
+reducir, reduce, reducción
+producir, produce, producción
+traducir, traduce, traducción
+construir, construye, construcción, construido
+instruir, instrucción, instrucciones
+inyectar, inyecta, inyección, inyecciones
+detectar, detecta, detección
+seleccionar, selecciona, selección, seleccionado
+adoptar, adopta, adopción
+describir, describe, descripción, descrito
+suscribir, suscripción
+insertar, inserta, inserción, inserciones
+conectar, conecta, conexión, conexiones, conectividad
+condición, condiciones, condicionar, condiciona, condicional
+solución, solucionar, soluciona, soluciones
+función, funcionar, funciona, funcional, funcionalidad
+ejecución, ejecutar, ejecuta, ejecutable
+iterativo, iterar, iteración, iterativamente
+declarativo, declarar, declaración
+productividad, producto
+recursión, recursivo, recursiva, recursividad, recursivamente
+requerir, requiere, requieren
+transferir, transfiere, transferencia
+requerimos, requerir
+mantenibilidad, mantenible, mantener, mantenimiento
+dependencia, dependiente, depender, depende, dependemos
+eficiencia, eficiente, eficientemente
+frecuencia, frecuente, frecuentemente
+síntesis, sintetizar
+hipótesis, hipotético
+énfasis, enfatizar
+
+# Formas que tienen que seguir juntas
+binario, binaria, binarios, binarias
+primario, primaria
+unitario, unitaria, unitarias
+necesario, necesaria, necesarios
+financiero, financiera
+ingeniero, ingeniera
+abierto, abierta
+subclase, subclases
+superclase, superclases
+considera, considerar, consideración, considerado
+compara, comparar, comparación
+declara, declarar
+recupera, recuperar, recuperación
+extremo, extremos
+próximo, próxima
+versión, versiones, versionado
+presión, presiones, presionar
+dimensión, dimensiones, dimensional
+sesión, sesiones
+misión, misiones
+visión, visiones
+tensión, tensiones
+sección, secciones
+acción, acciones
+opción, opciones
+contraste, contrastes, contrastar
+enlace, enlaces
+vértice, vértices
+cliente, clientes
+siguiente, siguientes
+dirección, direcciones
+
+# Revisión: plurales en "-amos" e "-imos" que no son verbos
+reclamo, reclamos
+préstamo, préstamos
+kilogramo, kilogramos
+sinónimo, sinónimos
+acrónimo, acrónimos
+legítimo, legítimos
+penúltimo, penúltimos
+marítimo, marítimos
+
+# Revisión: palabras en inglés terminadas en "-erse"
+reverse, reverso
+universe, universo
+inverse, inverso
+antropónimo, antropónimos
+epónimo, epónimos
+centésimo, centésimos
+miligramo, miligramos
+lograr, logramos, logra
+integrar, integramos, integra

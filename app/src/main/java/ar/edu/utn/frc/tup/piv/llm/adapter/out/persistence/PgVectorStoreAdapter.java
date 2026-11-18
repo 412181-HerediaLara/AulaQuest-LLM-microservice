@@ -55,12 +55,20 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   /** Diagnóstico de una búsqueda vacía por modelo de embeddings (T6). */
   private final RagEmbeddingDiagnostics diagnostics;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param diagnosticsParam diagnóstico de búsquedas vacías */
+  /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
+  private final SectionAvailabilityFilter availability;
+
+  /** Crea el almacén vectorial con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param diagnosticsParam diagnóstico de búsquedas vacías
+   * @param availabilityParam corte por ventana de disponibilidad */
   public PgVectorStoreAdapter(
-      JdbcTemplate jdbcParam, RagEmbeddingDiagnostics diagnosticsParam) {
+      JdbcTemplate jdbcParam,
+      RagEmbeddingDiagnostics diagnosticsParam,
+      SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;
     this.diagnostics = diagnosticsParam;
+    this.availability = availabilityParam;
   }
 
   /** Reemplaza todos los fragmentos indexados de un documento por los dados
@@ -210,7 +218,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
             + inSql
-            + ") and c.embedding is not null "
+            + ") and c.embedding is not null" + availability.andOpen() + " "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "

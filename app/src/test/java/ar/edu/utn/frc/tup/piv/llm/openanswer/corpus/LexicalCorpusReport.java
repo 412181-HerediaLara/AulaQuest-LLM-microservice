@@ -36,9 +36,10 @@ final class LexicalCorpusReport {
   static final int MAX_FRAGMENT_TERMS = OpenAnswerCorpusReport.MAX_FRAGMENT_TERMS;
 
   /** Reglas de los términos clave de producción, las de {@code llm.open-answer.*}: con respuesta
-   * modelo el material no suma y el enunciado no cuenta (registro 2026-11-06).
-   * {@code LexicalCorpusReportTest} controla que coincidan con {@code application.yml}. */
-  static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true);
+   * modelo el material no suma y el enunciado no cuenta (registro 2026-11-06), salvo junto a otro
+   * término (registro 2026-11-16). {@code LexicalCorpusReportTest} controla que coincidan con
+   * {@code application.yml}. */
+  static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true, true);
 
   /** Si se detecta el idioma, {@code llm.open-answer.language.detect}: encendido por defecto junto con el
    * stemmer propio (registro 2026-11-07, paso 3). */
@@ -178,10 +179,15 @@ final class LexicalCorpusReport {
       questionTerms = new TermAnalyzer(language, stemmer);
       answerTerms = new TermAnalyzer(LanguageDetector.forAnswer(answer, language), stemmer);
     }
-    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules,
+    // Como producción, el enunciado condicional va con el stemmer.
+    KeyTermsRules active = detectLanguage && stemmer != TermStemmer.IDENTITY ? rules
+        : new KeyTermsRules(rules.maxFragmentTerms(), rules.materialTermsWithReference(),
+            rules.statementTermsFirst(), rules.excludeStatementTerms());
+    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), active,
         questionTerms);
     CoverageRules coverage = CoverageRules.of(negation, termWeights, reference, question.references(), terms,
-        questionTerms);
+        questionTerms).withStatementTerms(KeyTerms.statementTermsOf(terms, question.statement(), active,
+            questionTerms));
     CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE, answerTerms, coverage);
     return switch (verdict.reason()) {
       case FULL_COVERAGE -> Suggested.CORRECT;

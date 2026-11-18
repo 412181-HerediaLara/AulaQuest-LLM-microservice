@@ -18,16 +18,22 @@ public class RagPageRepository implements RagPageStore {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagPageRepository(JdbcTemplate jdbcParam) {
+  /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
+  private final SectionAvailabilityFilter availability;
+
+  /** Crea el repositorio con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param availabilityParam corte por ventana de disponibilidad */
+  public RagPageRepository(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;
+    this.availability = availabilityParam;
   }
 
   /** Repositorio nulo para contextos que clasifican sin persistir (pruebas
    * unitarias de la heurística). No toca la base.
    * @return un repositorio que ignora las escrituras y no devuelve páginas */
   public static RagPageRepository noop() {
-    return new RagPageRepository(null) {
+    return new RagPageRepository(null, SectionAvailabilityFilter.disabled()) {
       @Override
       public void replaceAll(UUID documentId, List<RagPage> pages) {
         // Intencionalmente vacío: no hay base en este contexto.
@@ -73,11 +79,18 @@ public class RagPageRepository implements RagPageStore {
   }
 
   /** @param documentId documento a consultar
-   * @return las páginas clasificadas del documento, en orden de página */
+   * @return las páginas clasificadas del documento, en orden de página; vacío
+   *     si su sección está fuera de la ventana de disponibilidad; hoy sin
+   *     llamadores productivos, queda como defensa */
   public List<RagPage> findByDocument(UUID documentId) {
+    String open = availability.andOpen();
+    String openDocument = open.isEmpty()
+        ? ""
+        : " and exists (select 1 from llm.rag_documents d where d.id = p.document_id" + open + ")";
     return jdbc.query(
-        "select page_number, page_type, extraction_route, character_count, image_area_ratio"
-            + " from llm.rag_pages where document_id = ? order by page_number asc",
+        "select p.page_number, p.page_type, p.extraction_route, p.character_count,"
+            + " p.image_area_ratio from llm.rag_pages p where p.document_id = ?"
+            + openDocument + " order by p.page_number asc",
         (rs, row) ->
             new RagPage(
                 rs.getInt("page_number"),

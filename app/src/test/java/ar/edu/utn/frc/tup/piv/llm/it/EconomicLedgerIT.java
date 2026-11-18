@@ -1681,7 +1681,7 @@ class EconomicLedgerIT {
         + " values (?,?,0.5,'ADMIN_POOL',?,?)", otherCourse, otherStudent, UUID.randomUUID(), TEACHER);
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,input_tokens,output_tokens,"
         + "cost_usd,latency_ms,outcome,attempts,organization_id) values "
-        + "(clock_timestamp(),'MODERATION','fake','fixture','moderation',20,1,0.02,1,'OK',1,?)", organization);
+        + "(clock_timestamp(),'SOCIAL_MODERATION','fake','fixture','moderation',20,1,0.02,1,'OK',1,?)", organization);
     var query = courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100);
     var otherQuery = new CourseCreditQuery(otherCourse, null, creditPeriod(), Granularity.DAY,
         CreditHistoryQuery.View.MOVEMENTS, new CreditHistoryQuery.Page(null, 100));
