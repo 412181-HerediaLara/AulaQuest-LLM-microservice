@@ -245,7 +245,8 @@ public class RagBenchmarkService {
     List<RagDocument> activeDocs = documents.findActiveByCourse(courseCohortId);
     if (activeDocs.isEmpty()) {
       throw new NoActiveDocumentsException(
-          "La cohorte no tiene documentos activos para ejecutar el benchmark");
+          "La cohorte no tiene documentos activos disponibles para ejecutar el benchmark"
+              + " (revisar la ventana de disponibilidad de sus secciones)");
     }
     SupportPolicy effective = policy != null ? policy : supportPolicies.current();
 

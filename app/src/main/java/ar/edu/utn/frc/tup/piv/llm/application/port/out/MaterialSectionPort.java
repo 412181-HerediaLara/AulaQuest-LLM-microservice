@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionAvailabilityWindow;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,19 @@ public interface MaterialSectionPort {
    * @param contentId material de Cursos
    * @param placement sección, unidad y orden de la unidad */
   void putPlacement(UUID courseCohortId, String contentId, MaterialPlacement placement);
+
+  /** Guarda la ventana de disponibilidad de una sección (SDD 18) si el cambio
+   * es más nuevo que el guardado. Sin ningún extremo la sección queda abierta
+   * y conserva el instante, para descartar eventos más viejos.
+   * @param window ventana que informó Cursos
+   * @return si cambió lo guardado; {@code false} si el evento llegó viejo */
+  boolean saveAvailability(SectionAvailabilityWindow window);
+
+  /** Siembra la ventana de un material publicado (SDD 18) solo si la sección
+   * no tiene ninguna, más vieja que cualquier cambio; ignora {@code changedAt}.
+   * @param window ventana que trajo el material
+   * @return si se guardó; {@code false} si la sección ya tenía ventana */
+  boolean seedAvailability(SectionAvailabilityWindow window);
 
   /** Documentos activos de la cohorte que se pueden citar en público: los
    * subidos directo a llm y los de un material sin sección o con su sección

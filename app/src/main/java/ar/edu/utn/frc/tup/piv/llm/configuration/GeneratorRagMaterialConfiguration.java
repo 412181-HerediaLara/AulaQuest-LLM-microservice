@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcGeneratorMaterialAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorSectionAvailability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.PublicMaterialService;
@@ -24,8 +25,8 @@ public class GeneratorRagMaterialConfiguration {
 
   /**
    * Lectura del material desde las tablas del RAG, sin escribir en ellas.
-   *
    * @param jdbc acceso JDBC
+   * @param windows corte por ventana de disponibilidad que llega por eventos
    * @param availability disponibilidad de las secciones en Cursos
    * @param sectionAvailability si se excluye material de secciones cerradas
    * @return puerto de lectura del material del curso
@@ -37,9 +38,10 @@ public class GeneratorRagMaterialConfiguration {
       havingValue = "rag")
   GeneratorMaterialPort generatorRagMaterial(
       JdbcTemplate jdbc,
+      SectionAvailabilityFilter windows,
       ObjectProvider<PublicMaterialService> availability,
       @Value("${" + TutorSectionAvailability.PROPERTY + ":false}") boolean sectionAvailability) {
-    GeneratorMaterialPort material = new JdbcGeneratorMaterialAdapter(jdbc);
+    GeneratorMaterialPort material = new JdbcGeneratorMaterialAdapter(jdbc, windows);
     return sectionAvailability
         ? new SectionAvailabilityGeneratorMaterial(material, availability.getObject())
         : material;

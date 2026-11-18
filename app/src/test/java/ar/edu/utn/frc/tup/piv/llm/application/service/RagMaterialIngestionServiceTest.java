@@ -46,6 +46,13 @@ class RagMaterialIngestionServiceTest {
   }
 
   @Test
+  void countsAnIgnoredSectionWindowOnTheMetrics() {
+    service.recordIgnoredSectionWindow();
+
+    verify(metrics).recordSectionWindowIgnored();
+  }
+
+  @Test
   void anEnqueuedMaterialIsPrefetchedWhileItsUrlIsValid() {
     UUID courseId = UUID.randomUUID();
     var source = new RagIngestionJob.Source(

@@ -860,10 +860,15 @@ llm:
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Todas las lecturas del RAG (tutor, bienvenida, agente, generador y listados): dejan fuera el material
+    #   de una sección, o de su unidad, fuera de la ventana que Cursos informó por courses.events
+    #   (llm.rag_section_availability, SDD 18). Se compara contra now() en cada consulta y no depende de que
+    #   Cursos responda. La ventana se guarda siempre, con el flag encendido o apagado.
     # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
     #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
-    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
-    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    # - Generador del docente: misma regla de ventana que el resto (cerrado antes de abrir y después de
+    #   cerrar, SDD 18 D3). Por HTTP suma solo las ventanas vencidas que Cursos informe; una sección con
+    #   condiciones de grupo sigue disponible, y si Cursos no responde queda el corte por eventos.
     section-availability:
       enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
