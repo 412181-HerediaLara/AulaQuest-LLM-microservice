@@ -91,6 +91,10 @@ public final class CatalogCodes {
   public static final String LLM_NOTEBOOK_UNSUPPORTED_SOURCE = "LLM_NOTEBOOK_UNSUPPORTED_SOURCE";
   /** El archivo pesa más que el máximo del cuaderno. */
   public static final String LLM_NOTEBOOK_FILE_TOO_LARGE = "LLM_NOTEBOOK_FILE_TOO_LARGE";
+  /** La pregunta del cuaderno se canceló: no se procesa. */
+  public static final String LLM_NOTEBOOK_TURN_CANCELLED = "LLM_NOTEBOOK_TURN_CANCELLED";
+  /** La pregunta del cuaderno ya terminó: no se puede cancelar. */
+  public static final String LLM_NOTEBOOK_TURN_ALREADY_COMPLETED = "LLM_NOTEBOOK_TURN_ALREADY_COMPLETED";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */

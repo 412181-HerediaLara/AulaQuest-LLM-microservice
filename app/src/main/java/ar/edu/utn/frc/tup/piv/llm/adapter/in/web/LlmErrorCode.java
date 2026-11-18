@@ -246,6 +246,10 @@ public enum LlmErrorCode {
   LLM_NOTEBOOK_UNSUPPORTED_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El archivo pesa más que el máximo del cuaderno. */
   LLM_NOTEBOOK_FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** La pregunta se canceló: reintentar con la misma clave no la procesa. */
+  LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
+  /** La pregunta ya terminó, así que no se puede cancelar. */
+  LLM_NOTEBOOK_TURN_ALREADY_COMPLETED(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 

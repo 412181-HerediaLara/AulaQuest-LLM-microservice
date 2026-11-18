@@ -133,7 +133,15 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // /admin/courses/{courseId}/practical-grader-budget (practical grading admin).
   // 424: 423 plus GET /courses/{courseId}/practical-grader-models (the teacher reads the admitted models).
   // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
-  private static final int INVENTARIO_ESPERADO = 424;
+  // 426: con las 6 operaciones del perfil del profesor (SDD 19, F9: GET, PUT y DELETE de /profile y
+  // de /conversations/{id}/profile) el descubrimiento real da 426. Revisadas: llevan
+  // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
+  // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
+  // alfiler), revisada igual que las anteriores.
+  // 438: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
+  // la 4.98.0 a la 4.102.0 todavía no estaban en su 427) y el corrector de prácticos suma 6 (las 5 de
+  // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
+  private static final int INVENTARIO_ESPERADO = 438;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

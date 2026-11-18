@@ -82,7 +82,7 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
 
 ## Corrector resiliente de prácticos (2026-11-17, tpi-llm#513)
 
-Complementa las reglas de arriba; no las reemplaza. Contrato: `llm-service.openapi.yaml` 4.97.0. Migraciones V283,
+Complementa las reglas de arriba; no las reemplaza. Contrato: `llm-service.openapi.yaml` 4.103.0. Migraciones V283,
 V284 y V285. **Todo lo nuevo se configura con propiedades cuyo valor por defecto es el comportamiento de antes**: un
 despliegue sin variables nuevas no cambia nada, y los valores de producción se fijan en el entorno del servicio.
 

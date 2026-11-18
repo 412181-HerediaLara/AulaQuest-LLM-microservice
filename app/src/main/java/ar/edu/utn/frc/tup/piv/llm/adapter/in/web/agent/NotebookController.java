@@ -6,6 +6,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STU
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatConversationPort.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceSer
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -98,8 +100,7 @@ public class NotebookController {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var items = new java.util.ArrayList<SourceView>(chat.sources(courseId, student).stream()
-        .map(source -> new SourceView(source.id(), source.name(), "course", source.kind(), source.unit(),
-            "ready", List.of(), null))
+        .map(SourceView::ofCourse)
         .toList());
     var ownList = own.list(courseId, student);
     var sourceIds = ownList.stream().map(NotebookSource::id).toList();
@@ -313,9 +314,86 @@ public class NotebookController {
   public record SourcesView(List<SourceView> items, List<LabelView> labels) { }
 
   // Una fuente del cuaderno. origin: course u own; kind: file, link, video, note u
-  // other; state: queued, running, ready o failed; unit y failure, nullables.
-  public record SourceView(UUID id, String name, String origin, String kind, String unit, String state,
-      List<String> labels, FailureView failure) {
+  // other; state: queued, running, ready o failed; unit y failure, nullables;
+  // generated: nota guardada desde un resumen del agente.
+  // content_id: identidad del material en Cursos, solo en una fuente del curso
+  // que viene de Cursos; null en una fuente propia. El JSON queda plano.
+  public record SourceView(@JsonUnwrapped Identity identity, @JsonUnwrapped Placement placement,
+      @JsonUnwrapped Status status) {
+    /** @param id fuente
+     * @param name nombre visible
+     * @param origin course u own
+     * @param kind file, link, video, note u other */
+    public record Identity(UUID id, String name, String origin, String kind) { }
+
+    /** @param unit título de la unidad de una fuente del curso, o {@code null}
+     * @param contentId identidad del material en Cursos, o {@code null} */
+    public record Placement(String unit, @JsonProperty("content_id") String contentId) { }
+
+    /** @param state queued, running, ready o failed
+     * @param labels etiquetas puestas en la fuente
+     * @param failure por qué falló una fuente propia, o {@code null}
+     * @param generated nota guardada desde un resumen del agente */
+    public record Status(String state, List<String> labels, FailureView failure, boolean generated) { }
+
+    /** @return fuente */
+    public UUID id() {
+      return identity.id();
+    }
+
+    /** @return nombre visible */
+    public String name() {
+      return identity.name();
+    }
+
+    /** @return course u own */
+    public String origin() {
+      return identity.origin();
+    }
+
+    /** @return file, link, video, note u other */
+    public String kind() {
+      return identity.kind();
+    }
+
+    /** @return unidad de una fuente del curso, o {@code null} */
+    public String unit() {
+      return placement.unit();
+    }
+
+    /** @return identidad del material en Cursos, o {@code null} */
+    public String contentId() {
+      return placement.contentId();
+    }
+
+    /** @return queued, running, ready o failed */
+    public String state() {
+      return status.state();
+    }
+
+    /** @return etiquetas puestas en la fuente */
+    public List<String> labels() {
+      return status.labels();
+    }
+
+    /** @return por qué falló, o {@code null} */
+    public FailureView failure() {
+      return status.failure();
+    }
+
+    /** @return si es una nota guardada desde un resumen */
+    public boolean generated() {
+      return status.generated();
+    }
+
+    /** @param source fuente del material del curso
+     * @return cómo se ve en el listado: lista siempre y sin etiquetas */
+    static SourceView ofCourse(AgentChatSources.Source source) {
+      return new SourceView(new Identity(source.id(), source.name(), "course", source.kind()),
+          new Placement(source.unit(), source.contentId()),
+          new Status("ready", List.of(), null, false));
+    }
+
     /** @param source fuente propia del alumno
      * @return cómo se ve en el listado */
     static SourceView ofOwn(NotebookSource source) {
@@ -327,9 +405,12 @@ public class NotebookController {
      * @return cómo se ve en el listado */
     static SourceView ofOwn(NotebookSource source, List<String> labels) {
       var failure = source.failure();
-      return new SourceView(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT),
-          null, source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
-          failure == null ? null : new FailureView(failure.message(), failure.retryable()));
+      return new SourceView(
+          new Identity(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT)),
+          new Placement(null, null),
+          new Status(source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
+              failure == null ? null : new FailureView(failure.message(), failure.retryable()),
+              source.generated()));
     }
   }
 
