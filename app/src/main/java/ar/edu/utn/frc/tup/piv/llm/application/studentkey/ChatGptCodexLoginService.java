@@ -201,7 +201,7 @@ public class ChatGptCodexLoginService {
    * @param intervalSeconds cada cuánto consultar
    * @param expiresAt vencimiento del intento */
   public record StartResult(String loginHandle, String userCode, String verificationUri, long intervalSeconds,
-      java.time.Instant expiresAt) {
+      Instant expiresAt) {
     @Override
     public String toString() {
       return "StartResult[loginHandle=***, expiresAt=" + expiresAt + "]";
