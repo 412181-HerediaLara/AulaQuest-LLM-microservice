@@ -29,4 +29,14 @@ public interface LexicalSearchPort {
     // deja al puerto como interfaz funcional para los respaldos sin índice.
     return searchTopK(courseCohortId, documentIds, query, topK);
   }
+
+  /** Primeros fragmentos de un documento, para {@link RepeatedLines}.
+   * @param courseCohortId cohorte propietaria (aislamiento obligatorio)
+   * @param documentId documento
+   * @param limit cantidad máxima de fragmentos
+   * @return los textos, en el orden del documento */
+  default List<String> chunkTexts(UUID courseCohortId, UUID documentId, int limit) {
+    // Por defecto ninguno: sin índice no se limpia nada.
+    return List.of();
+  }
 }

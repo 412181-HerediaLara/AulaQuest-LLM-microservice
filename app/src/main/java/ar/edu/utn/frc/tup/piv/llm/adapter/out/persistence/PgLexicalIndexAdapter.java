@@ -151,6 +151,20 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
         terms, courseCohortId, documentIds, topK);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public List<String> chunkTexts(UUID courseCohortId, UUID documentId, int limit) {
+    if (courseCohortId == null || documentId == null || limit <= 0) {
+      return Collections.emptyList();
+    }
+    // Mismo aislamiento que la búsqueda: solo un documento activo de la cohorte.
+    return jdbc.queryForList(
+        "select c.content from llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id"
+            + " and d.active = true and d.course_cohort_id = ? where c.document_id = ?"
+            + " order by c.chunk_index limit ?",
+        String.class, courseCohortId, documentId, limit);
+  }
+
   // Consulta común a las dos búsquedas: cambian la función que arma el tsquery
   // y el orden. Ambos llegan como constantes de esta clase, nunca del usuario;
   // los valores van siempre como parámetros.

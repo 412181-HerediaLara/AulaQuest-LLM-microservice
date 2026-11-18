@@ -20,6 +20,29 @@ class PgLexicalIndexAdapterTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
 
+  // Registro 2026-11-14: los fragmentos de un documento activo de la cohorte, en orden y con tope.
+  @Test
+  void chunkTextsReadsTheDocumentOfTheCohortInOrderWithALimit() {
+    UUID cohort = UUID.randomUUID();
+    UUID doc = UUID.randomUUID();
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    when(jdbc.queryForList(sql.capture(), ArgumentMatchers.eq(String.class),
+        ArgumentMatchers.eq(cohort), ArgumentMatchers.eq(doc), ArgumentMatchers.eq(50)))
+        .thenReturn(List.of("uno", "dos"));
+
+    assertThat(adapter.chunkTexts(cohort, doc, 50)).containsExactly("uno", "dos");
+    assertThat(sql.getValue())
+        .contains("d.active = true", "d.course_cohort_id = ?", "order by c.chunk_index", "limit ?");
+  }
+
+  @Test
+  void chunkTextsReturnsEmptyWhenTheInputsAreIncomplete() {
+    assertThat(adapter.chunkTexts(null, UUID.randomUUID(), 5)).isEmpty();
+    assertThat(adapter.chunkTexts(UUID.randomUUID(), null, 5)).isEmpty();
+    assertThat(adapter.chunkTexts(UUID.randomUUID(), UUID.randomUUID(), 0)).isEmpty();
+    verifyNoInteractions(jdbc);
+  }
+
   @Test
   void searchReturnsEmptyWhenTheInputsAreIncomplete() {
     assertThat(adapter.searchTopK(null, List.of(UUID.randomUUID()), "consulta", 5)).isEmpty();
