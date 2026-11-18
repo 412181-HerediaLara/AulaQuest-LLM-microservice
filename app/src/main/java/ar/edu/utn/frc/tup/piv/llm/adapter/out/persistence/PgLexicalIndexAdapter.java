@@ -27,7 +27,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   /** Configuración de texto de siempre: la del español. */
   private static final String SPANISH = "'" + LexicalLanguage.ES.textSearchConfig() + "'";
 
-  /** Initial capacity for the language-specific ranking expression. */
+  /** Capacidad inicial de la expresión de ranking por idioma. */
   private static final int RANK_CASE_INITIAL_CAPACITY = 256;
 
   /** Acceso JDBC a la base propia del servicio. */
