@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2.GoldenCase;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -78,11 +79,30 @@ final class RubricBundleV2Reader {
     }
     List<GoldenCase> cases = RubricBundleV2CasesReader.read(issues, bundle.get("golden_cases"),
         dimensions.inherited() ? null : dimensions.keys());
+    if (issues.errorCount() == 0 && !dimensions.inherited()) {
+      checkLevelCoverage(issues, dimensions.valid(), cases);
+    }
     if (kind == null || issues.errorCount() > 0) {
       return issues.result(null);
     }
     return issues.result(new RubricBundleV2(new RubricBundleV2.Scope(kind, challengeId,
         BundleSkillsReader.given(bundle.get("skills"))), context, teacherPrompt, skills, dimensions.valid(), cases));
+  }
+
+  // D5: con más de cinco casos, uno por nivel de ancla; sin las tres anclas en
+  // cada dimensión no hay nivel que medir y no se exige.
+  private static void checkLevelCoverage(BundleIssues issues, List<RubricBundleV2.Dimension> dimensions,
+      List<GoldenCase> cases) {
+    if (dimensions.stream().anyMatch(dimension -> dimension.anchors() == null)) {
+      return;
+    }
+    List<String> uncovered = GoldenSetLevelCoverage.missing(
+        cases.stream().map(GoldenCase::referenceScores).toList(),
+        dimensions.stream().map(dimension -> List.of(dimension.anchors().low().referenceScore(),
+            dimension.anchors().medium().referenceScore(), dimension.anchors().high().referenceScore())).toList());
+    if (!uncovered.isEmpty()) {
+      issues.error("/golden_cases", GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.message(uncovered));
+    }
   }
 
   private static BundleKind kind(BundleIssues issues, JsonNode node) {

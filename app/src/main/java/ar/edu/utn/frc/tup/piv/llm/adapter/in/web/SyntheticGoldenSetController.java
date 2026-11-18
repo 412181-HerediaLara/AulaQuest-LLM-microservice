@@ -161,7 +161,7 @@ public class SyntheticGoldenSetController {
       }
       return new GoldenSetProposalInput(teacherPrompt, challengeContext.statement(),
           challengeContext.externalChallengeId(), dimensions.stream().map(RubricDimensionRequest::toDomain).toList(),
-          count == null ? GoldenSetProposalInput.MAX_CASES : count);
+          count == null ? GoldenSetProposalInput.DEFAULT_CASES : count);
     }
   }
 

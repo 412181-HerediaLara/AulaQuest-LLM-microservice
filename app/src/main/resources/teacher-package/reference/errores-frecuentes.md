@@ -15,13 +15,14 @@ y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 | `REQUIRED` | Falta un campo obligatorio, por ejemplo `kind`, `dimensions`, `golden_cases`, `name`, `weight` o `reference_scores`. También si a una dimensión le faltan los niveles: cada dimensión necesita `levels` con bajo, medio y alto, y cada nivel, `behavior` y `example`. | Agregá el campo con su valor. En la ruta, `levels` indica la dimensión que lo necesita. |
 | `INVALID_TYPE` | El valor es del tipo equivocado: un texto donde va un número, o una lista donde va un objeto. | Revisá las comillas: los números van sin comillas y los textos entre comillas. |
 | `INVALID_VALUE` | El valor no está entre las opciones permitidas. Por ejemplo, `kind` distinto de `COURSE` o `CHALLENGE`, un rol distinto de `STUDENT` o `TUTOR`, o una clave con mayúsculas o espacios. | Usá exactamente uno de los valores admitidos y escribí las claves en minúsculas, con guion bajo. |
-| `OUT_OF_RANGE` | Una cantidad o un número está fuera de rango. Por ejemplo, hay menos de 3 casos, más de 5, más de 10 dimensiones, o una nota mayor que 100. | Ajustá la cantidad o el número al rango indicado en el mensaje. |
+| `OUT_OF_RANGE` | Una cantidad o un número está fuera de rango. Por ejemplo, hay menos de 3 casos, más de 12, más de 10 dimensiones, o una nota mayor que 100. | Ajustá la cantidad o el número al rango indicado en el mensaje. |
 | `TOO_LONG` | Un texto supera el largo máximo. | Acortá el texto (los turnos de la conversación admiten 2000 caracteres). |
 | `CHALLENGE_ID_REQUIRED` | Con `"kind": "CHALLENGE"` falta el `challenge_id`. | Agregá el identificador del desafío (un UUID). |
 | `CHALLENGE_ID_NOT_ALLOWED` | Con `"kind": "COURSE"` sobra el `challenge_id`. | Quitá `challenge_id` o cambiá `kind` a `CHALLENGE`. |
 | `KEYS_DUPLICATED` | Dos dimensiones tienen la misma `key`. | Cambiá una de las claves para que sea única. |
 | `KEYS_MISMATCH` | En un caso, las claves de `reference_scores` no son exactamente las claves de las dimensiones: faltan o sobran. | Poné una nota por cada dimensión, con el mismo nombre de clave. |
 | `ROLES_MISSING` | Una conversación no tiene turnos de `STUDENT` y de `TUTOR` a la vez. | Agregá al menos un turno de cada rol. |
+| `LEVELS_MISSING` | Con más de 5 casos, ninguno tiene la nota de referencia de un nivel (bajo, medio o alto). | Agregá o ajustá casos hasta cubrir los tres niveles; el mensaje dice cuáles faltan. |
 | `LEVELS_NOT_ORDERED` | En los niveles de una dimensión, las notas no van en orden creciente. | Hacé que se cumpla `low` < `medium` < `high`. |
 | `SKILL_SHAPE` | Una skill tiene las dos formas a la vez (`key` y `name`/`markdown`) o ninguna. | Usá `{"key": "..."}` para una skill del catálogo, o `{"name": "...", "markdown": "..."}` para una propia, nunca las dos. |
 

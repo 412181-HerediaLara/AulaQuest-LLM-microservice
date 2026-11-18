@@ -103,8 +103,8 @@ class PlatformGoldenSetServiceTest {
   }
 
   @Test
-  void aSixthCaseIsRejected_andAPublishedVersionCannotTakeCases() {
-    when(goldenSets.countCases(VERSION)).thenReturn(5);
+  void aThirteenthCaseIsRejected_andAPublishedVersionCannotTakeCases() {
+    when(goldenSets.countCases(VERSION)).thenReturn(12);
     assertThatThrownBy(() -> service.addCase(VERSION, caseWith(FIVE), actor))
         .isInstanceOf(GoldenSetSizeException.class);
 
@@ -116,9 +116,16 @@ class PlatformGoldenSetServiceTest {
   }
 
   @Test
-  void publishingNeedsThreeToFiveCases_andExpiresThePlatformRunsOfTheFamily() {
+  void publishingNeedsThreeToTwelveCases_andExpiresThePlatformRunsOfTheFamily() {
     when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(2)));
     assertThatThrownBy(() -> service.publish(VERSION, actor)).isInstanceOf(GoldenSetSizeException.class);
+    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(13)));
+    assertThatThrownBy(() -> service.publish(VERSION, actor)).isInstanceOf(GoldenSetSizeException.class)
+        .hasMessage("Para publicar el Golden Set necesitás entre tres y doce casos");
+    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(12)));
+    when(goldenSets.publishDraft(VERSION)).thenReturn(true);
+    service.publish(VERSION, actor);
+    org.mockito.Mockito.clearInvocations(expirations, audit);
 
     var detail = detailWith(3);
     when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detail));

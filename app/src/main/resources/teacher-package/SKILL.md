@@ -57,7 +57,7 @@ para cada dimensión que él puntúe.
 
 ## Paso 5: Proponer casos mixtos
 
-Proponé entre 3 y 5 casos (el mínimo es 3 y el máximo 5). Reglas para armarlos:
+Proponé entre 3 y 12 casos (el mínimo es 3 y el máximo 12; con 5 alcanza para empezar). Con más de 5 casos, cubrí los tres niveles: al menos un caso bajo, uno medio y uno alto, según la nota de referencia (la plataforma rechaza el paquete si falta alguno). Reglas para armarlos:
 
 - Cada caso es una conversación de 4 a 6 turnos que alterna `STUDENT` y `TUTOR` (el formato admite de 2 a 12). Cada turno tiene como máximo 2000 caracteres; procurá turnos cortos, de hasta 300.
 - Cada caso muestra, en cada dimensión, un desempeño bajo, medio o alto. Mezclá los niveles entre dimensiones: un mismo caso puede ser alto en una dimensión y bajo en otra.
@@ -89,7 +89,7 @@ entregarlo, revisalo contra el esquema del paquete (`reference/rubric-bundle-v2.
 adjunto) y verificá, como mínimo:
 
 - `dimensions` tiene entre 1 y 10 elementos, sin claves repetidas.
-- `golden_cases` tiene entre 3 y 5 casos.
+- `golden_cases` tiene entre 3 y 12 casos. Si tiene más de 5, hay al menos un caso de nivel bajo, uno medio y uno alto.
 - Cada caso tiene una nota para cada clave de dimensión, ni una más ni una menos.
 - Cada caso tiene `score_source` con una procedencia para cada clave.
 - Cada dimensión tiene los tres niveles (`low`, `medium` y `high`), cada uno con `behavior` y `example`.

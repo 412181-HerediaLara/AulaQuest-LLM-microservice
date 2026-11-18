@@ -32,7 +32,7 @@ class ExternalBundleServiceTest {
 
   @Test
   void theTemplateRejectsABadCaseCountOrPrompt() {
-    assertThatThrownBy(() -> service.template(drafts(), "x", 6)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.template(drafts(), "x", 13)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> service.template(drafts(), " ", 3)).isInstanceOf(IllegalArgumentException.class);
   }
 

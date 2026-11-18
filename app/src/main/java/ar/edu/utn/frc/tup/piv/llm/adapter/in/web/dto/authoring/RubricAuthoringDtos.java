@@ -60,7 +60,7 @@ public final class RubricAuthoringDtos {
   }
 
   /** @param dimensions dimensiones
-   * @param caseCount casos de golden set, de 3 a 5 (por defecto, el configurado) */
+   * @param caseCount casos de golden set, de 3 a 12 (por defecto, el configurado) */
   public record PromptPreviewRequest(List<DimensionRequest> dimensions,
       @JsonProperty("case_count") Integer caseCount) { }
 
@@ -73,7 +73,7 @@ public final class RubricAuthoringDtos {
 
   /** @param dimensions dimensiones
    * @param userPrompt user prompt aceptado
-   * @param caseCount casos de golden set, de 3 a 5 */
+   * @param caseCount casos de golden set, de 3 a 12 */
   public record ExternalTemplateRequest(List<DimensionRequest> dimensions,
       @JsonProperty("user_prompt") String userPrompt,
       @JsonProperty("case_count") Integer caseCount) { }

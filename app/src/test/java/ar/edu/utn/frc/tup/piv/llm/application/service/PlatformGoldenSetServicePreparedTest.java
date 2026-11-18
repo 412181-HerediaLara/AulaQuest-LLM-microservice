@@ -90,12 +90,12 @@ class PlatformGoldenSetServicePreparedTest {
   }
 
   @Test
-  void aPreparedCaseWithAnInvalidScoreOrASixthCaseOrAPublishedVersionIsRejected() {
+  void aPreparedCaseWithAnInvalidScoreOrAThirteenthCaseOrAPublishedVersionIsRejected() {
     when(goldenSets.countCases(VERSION)).thenReturn(2);
     assertThatThrownBy(() -> service.addPreparedCase(VERSION, KEYS, caseWith("{\"autonomia\":101,\"claridad\":70}"), actor))
         .isInstanceOf(InvalidReferenceScoresException.class);
 
-    when(goldenSets.countCases(VERSION)).thenReturn(5);
+    when(goldenSets.countCases(VERSION)).thenReturn(12);
     assertThatThrownBy(() -> service.addPreparedCase(VERSION, KEYS,
         caseWith("{\"autonomia\":80,\"claridad\":70}"), actor)).isInstanceOf(GoldenSetSizeException.class);
 

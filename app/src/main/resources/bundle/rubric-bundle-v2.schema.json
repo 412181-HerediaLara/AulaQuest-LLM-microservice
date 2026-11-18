@@ -50,7 +50,7 @@
     "golden_cases": {
       "type": "array",
       "minItems": 3,
-      "maxItems": 5,
+      "maxItems": 12,
       "items": {
         "$ref": "#/$defs/goldenCase"
       }

@@ -23,7 +23,7 @@ public final class UserPromptBuilder {
   }
 
   /** @param dimensions dimensiones ya validadas
-   * @param caseCount casos a pedir, de 3 a 5
+   * @param caseCount casos a pedir, de 3 a 12
    * @return el user prompt sugerido */
   public static String build(List<DimensionDraft> dimensions, int caseCount) {
     requireCaseCount(caseCount);

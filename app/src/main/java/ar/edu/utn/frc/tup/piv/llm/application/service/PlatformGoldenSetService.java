@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Golden set institucional del admin (2026-10-24): el que calibra el perfil
  * institucional y el que los cursos copian como base. Mismas reglas que el de
- * curso (3 a 5 casos, puntajes de 0 a 100), más una: los puntajes son de las
+ * curso (3 a 12 casos, puntajes de 0 a 100), más una: los puntajes son de las
  * cinco dimensiones institucionales, porque la rúbrica de plataforma es fija. */
 @Service
 public class PlatformGoldenSetService {
@@ -37,7 +37,7 @@ public class PlatformGoldenSetService {
   /** Casos mínimos para publicar. */
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Casos máximos de una versión. */
-  private static final int MAX_CASES = 5;
+  private static final int MAX_CASES = 12;
   /** Dimensiones de la rúbrica institucional, que todo caso puntúa. */
   private static final Set<String> INSTITUTIONAL_DIMENSIONS =
       Stream.of(Dimension.values()).map(Dimension::name).collect(Collectors.toUnmodifiableSet());
@@ -130,7 +130,7 @@ public class PlatformGoldenSetService {
       CallerIdentity actor) {
     ReferenceScoreRules.validate(input.referenceScores(), dimensionKeys);
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
@@ -152,13 +152,13 @@ public class PlatformGoldenSetService {
    * @param actor admin
    * @return el caso agregado
    * @throws ResourceNotFoundException si la versión no existe
-   * @throws GoldenSetSizeException si ya tiene cinco casos */
+   * @throws GoldenSetSizeException si ya tiene doce casos */
   @Transactional
   public GoldenSetCaseSummary addCase(UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
     validateScores(input.referenceScores());
     requireVersion(versionId);
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
@@ -200,13 +200,13 @@ public class PlatformGoldenSetService {
   /** Publica el borrador; las corridas institucionales de la familia vencen.
    * @param versionId borrador institucional
    * @param actor admin
-   * @throws GoldenSetSizeException si no tiene entre tres y cinco casos */
+   * @throws GoldenSetSizeException si no tiene entre tres y doce casos */
   @Transactional
   public void publish(UUID versionId, CallerIdentity actor) {
     GoldenSetDetail version = get(versionId);
     int cases = version.cases().size();
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
-      throw new GoldenSetSizeException("Para publicar el Golden Set necesitás entre tres y cinco casos");
+      throw new GoldenSetSizeException("Para publicar el Golden Set necesitás entre tres y doce casos");
     }
     if (!goldenSets.publishDraft(versionId)) {
       throw notDraft("El Golden Set institucional ya no es un borrador");

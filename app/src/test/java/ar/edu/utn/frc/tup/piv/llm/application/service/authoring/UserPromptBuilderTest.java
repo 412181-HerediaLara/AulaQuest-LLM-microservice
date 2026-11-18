@@ -34,7 +34,7 @@ class UserPromptBuilderTest {
   @Test
   void rejectsACaseCountOutOfRange() {
     assertThatThrownBy(() -> UserPromptBuilder.build(drafts(), 2)).isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> UserPromptBuilder.build(drafts(), 6)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> UserPromptBuilder.build(drafts(), 13)).isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

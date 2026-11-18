@@ -40,7 +40,7 @@ public class ExternalBundleService {
 
   /** @param dimensions dimensiones ya validadas
    * @param userPrompt user prompt aceptado
-   * @param caseCount casos a pedir, de 3 a 5
+   * @param caseCount casos a pedir, de 3 a 12
    * @return instrucciones y plantilla para copiar */
   public ExternalTemplate template(List<DimensionDraft> dimensions, String userPrompt, int caseCount) {
     UserPromptBuilder.requireCaseCount(caseCount);

@@ -381,13 +381,43 @@ class RubricBundleV2ValidatorTest {
         .containsExactly("/golden_cases/1/reference_scores/autonomia|INVALID_TYPE");
   }
 
+  // Doce casos: notas que caen en el nivel bajo, medio o alto de las anclas de la rúbrica del curso.
+  private static ObjectNode twelve(int... levelScores) {
+    ObjectNode root = course();
+    ArrayNode cases = (ArrayNode) root.get("golden_cases");
+    while (cases.size() < 12) {
+      cases.add(caseAt(course(), 0));
+    }
+    for (int i = 0; i < 12; i++) {
+      int score = levelScores[i % levelScores.length];
+      ObjectNode target = scores(root, i);
+      for (String key : fieldNames(target)) {
+        target.put(key, score);
+      }
+    }
+    return root;
+  }
+
+  private static List<String> fieldNames(ObjectNode node) {
+    List<String> names = new java.util.ArrayList<>();
+    node.fieldNames().forEachRemaining(names::add);
+    return names;
+  }
+
   @Test
-  void theCaseCountIsBetweenThreeAndFive() {
+  void twelveCasesPassOnlyWithOneCasePerLevel() {
+    assertThat(keys(RubricBundleValidator.validateAny(twelve(20, 60, 90)).errors())).isEmpty();
+    assertThat(keys(RubricBundleValidator.validateAny(twelve(20, 60)).errors()))
+        .containsExactly("/golden_cases|LEVELS_MISSING");
+  }
+
+  @Test
+  void theCaseCountIsBetweenThreeAndTwelve() {
     ObjectNode few = course();
     ((ArrayNode) few.get("golden_cases")).remove(2);
     ObjectNode many = course();
     ArrayNode cases = (ArrayNode) many.get("golden_cases");
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 10; i++) {
       cases.add(caseAt(course(), 0));
     }
 
