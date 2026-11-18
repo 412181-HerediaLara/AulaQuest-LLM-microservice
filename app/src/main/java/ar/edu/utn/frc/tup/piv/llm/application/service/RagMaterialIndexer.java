@@ -201,9 +201,9 @@ public class RagMaterialIndexer {
     String contentHash = contentHash(bytes, pages);
     Indexed reused = transactionTemplate.execute(status -> {
       Indexed found = reuse.find(job, contentHash, metadata);
-      // Registro 2026-11-17: el mismo contenido publicado con otro idioma
-      // reutiliza el documento, que pasa al idioma de esta publicación.
-      if (found != null) {
+      // La publicación actualiza el idioma al reutilizar contenido, salvo que
+      // un trabajo anterior haya sido superado por una versión activa más nueva.
+      if (found != null && found.reportedVersion() == job.version()) {
         materialIndex.setLexicalLanguage(found.document().id(), job.source().language());
       }
       return found;

@@ -242,6 +242,30 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void supersededJobDoesNotChangeTheActiveDocumentsLanguage() {
+    MaterialIndexPort materialIndex = mock(MaterialIndexPort.class);
+    RagMaterialIndexer withIndex = new RagMaterialIndexer(
+        new RagMaterialIndexer.Stores(materialIndex, documents, jobs,
+            new RagMaterialIndexer.Writers(pageClassification, quality, null)),
+        embeddings, new TextChunker(1000, 200, 1), visualIndexer, transactionManager, 8000L);
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    RagDocument activeV2 = new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), job.courseCohortId(), OffsetDateTime.now()),
+        new RagDocument.Metadata("m.pdf", 10, 1, 4, "preview", "LINK", 2, job.contentId()),
+        new RagDocument.Lifecycle(true));
+    when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.of(2));
+    when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
+        .thenReturn(List.of(activeV2));
+
+    RagMaterialIndexer.Indexed result =
+        withIndex.ingestText(job, List.of(new ExtractedPage(1, "material v1")), null);
+
+    assertThat(result.document()).isSameAs(activeV2);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+    verify(materialIndex, never()).setLexicalLanguage(any(), any());
+  }
+
+  @Test
   void asyncIngestionAttributesEmbeddingsToTheRagScopeOfTheJob() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
     List<ExtractedPage> pages =
