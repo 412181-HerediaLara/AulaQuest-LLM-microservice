@@ -713,6 +713,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     Map<Dimension, Integer> weights = new EnumMap<>(Dimension.class);
     Map<String, BigDecimal> dynamicWeights = new java.util.LinkedHashMap<>();
     List<String> dimensionKeys = new java.util.ArrayList<>();
+    Map<String, List<Integer>> anchorScores = new java.util.LinkedHashMap<>();
     StringBuilder rubric = new StringBuilder(RUBRIC_TEXT_INITIAL_CAPACITY);
     if (MODULAR_CUSTOM.equalsIgnoreCase(rubricKind)) {
       jdbc.query(
@@ -721,9 +722,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
               + " dimension_key",
           rs -> {
             String key = rs.getString("dimension_key");
+            String anchorsText = rs.getString("anchors");
             BigDecimal weight = rs.getBigDecimal(WEIGHT);
             dynamicWeights.put(key, weight);
             dimensionKeys.add(key);
+            anchorScores.put(key, AnchorScores.of(json, anchorsText));
             rubric
                 .append(key)
                 .append(" (")
@@ -732,7 +735,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 .append(rs.getBigDecimal(WEIGHT))
                 .append("): ")
                 .append(rs.getString("criterion"))
-                .append(anchorsClause(rs.getString("anchors")))
+                .append(anchorsClause(anchorsText))
                 .append('\n');
           },
           run.rubricVersionId());
@@ -742,16 +745,18 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
               + " where rubric_version_id=? order by dimension_key",
           rs -> {
             var dimension = Dimension.valueOf(rs.getString("dimension_key"));
+            String anchorsText = rs.getString("anchors");
             weights.put(dimension, rs.getBigDecimal(WEIGHT).intValueExact());
             dynamicWeights.put(dimension.name(), rs.getBigDecimal(WEIGHT));
             dimensionKeys.add(dimension.name());
+            anchorScores.put(dimension.name(), AnchorScores.of(json, anchorsText));
             rubric
                 .append(dimension)
                 .append(" (peso ")
                 .append(rs.getBigDecimal(WEIGHT))
                 .append("): ")
                 .append(rs.getString("criterion"))
-                .append(anchorsClause(rs.getString("anchors")))
+                .append(anchorsClause(anchorsText))
                 .append('\n');
           },
           run.rubricVersionId());
@@ -793,7 +798,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         new ExecutionSubject(run, deployment),
         new ExecutionRubric(
             rubric.toString(), rubricKind, userPrompt, List.copyOf(dimensionKeys)),
-        new ExecutionScoring(Map.copyOf(weights), Map.copyOf(dynamicWeights)),
+        new ExecutionScoring(Map.copyOf(weights), Map.copyOf(dynamicWeights), Map.copyOf(anchorScores)),
         new ExecutionSample(List.copyOf(cases), seed));
   }
 
@@ -816,7 +821,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                     item.id(), item.transcript(), item.challengeContext(), item.humanScores(),
                     item.dynamicHumanScores())).toList()),
         new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Scoring(
-            execution.weights(), execution.dynamicWeights()),
+            execution.weights(), execution.dynamicWeights(), execution.scoring().anchorScores()),
         new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Inference(execution.seed()));
   }
 
@@ -1486,8 +1491,17 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
       String rubric, String rubricKind, String userPrompt, List<String> dimensionKeys) { }
 
   /** @param weights pesos por dimensión estándar (vacío si es modular)
-   * @param dynamicWeights pesos por clave de dimensión (estándar o modular) */
-  public record ExecutionScoring(Map<Dimension, Integer> weights, Map<String, BigDecimal> dynamicWeights) { }
+   * @param dynamicWeights pesos por clave de dimensión (estándar o modular)
+   * @param anchorScores puntajes de ancla por dimensión, ascendentes */
+  public record ExecutionScoring(Map<Dimension, Integer> weights, Map<String, BigDecimal> dynamicWeights,
+      Map<String, List<Integer>> anchorScores) {
+    /** Sin puntajes de ancla (la rúbrica no los aporta).
+     * @param weightsParam pesos por dimensión estándar
+     * @param dynamicParam pesos por clave de dimensión */
+    public ExecutionScoring(Map<Dimension, Integer> weightsParam, Map<String, BigDecimal> dynamicParam) {
+      this(weightsParam, dynamicParam, Map.of());
+    }
+  }
 
   /** @param cases casos del golden set a evaluar
    * @param seed semilla de calibración de la corrida, o {@code null} */

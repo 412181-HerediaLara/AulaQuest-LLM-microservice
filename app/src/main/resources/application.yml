@@ -111,6 +111,19 @@ llm:
       max-mean-error: ${LLM_CALIBRATION_VERDICT_MAX_MEAN_ERROR:5}
       max-case-final-error: ${LLM_CALIBRATION_VERDICT_MAX_CASE_FINAL_ERROR:10}
       max-dimension-error: ${LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR:20}
+      # Cómo se juzga: `points` (default, los tres límites de arriba) o `levels`. En `levels` cada nota
+      # (docente y modelo) se pasa al nivel del ancla más cercana de su dimensión (empate: el nivel más
+      # bajo) y se aprueba si el acuerdo exacto de nivel llega al mínimo, ninguna nota queda a más de
+      # max-level-distance niveles y la nota final de cada caso queda a max-case-final-error puntos.
+      # Por qué: con anclas de saltos grandes (25/60/90) una lectura de nivel distinta, razonable entre
+      # lectores, pasa los 20 puntos, y un sesgo chico y constante pasa el promedio de 5. Medido con el
+      # arnés: deepseek queda a 5-8 puntos de promedio de un criterio docente coherente. Una dimensión sin
+      # anclas con puntaje no se compara por nivel; si ninguna lo tiene, se juzga por puntos.
+      mode: ${LLM_CALIBRATION_VERDICT_MODE:points}
+      levels:
+        min-agreement: ${LLM_CALIBRATION_VERDICT_LEVELS_MIN_AGREEMENT:0.80}
+        max-level-distance: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_LEVEL_DISTANCE:1}
+        max-case-final-error: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_CASE_FINAL_ERROR:15}
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     # Default 5: el arnés (deepseek-v4.1-flash, 20 corridas) acertó 19 de 20 con 5 en paralelo
