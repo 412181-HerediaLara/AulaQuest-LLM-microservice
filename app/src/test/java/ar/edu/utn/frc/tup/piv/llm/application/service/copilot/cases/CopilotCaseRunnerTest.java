@@ -30,6 +30,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -184,6 +185,66 @@ class CopilotCaseRunnerTest {
     assertThat(golden.path("reference_scores").path("claridad").asInt()).isEqualTo(80);
     assertThat(golden.path("score_source").path("claridad").asText()).isEqualTo("TARGET");
     assertThat(meta(saved).caseStatus().get(0).rehearsal()).isEqualTo(RehearsalState.NONE);
+  }
+
+  @Test
+  void enModoLevelsElCasoSeEscribeConLaPlantillaV6YLaReferenciaEsLaNotaDelAncla() {
+    CopilotCaseRunner levels = new CopilotCaseRunner(
+        new GoldenCaseDrafter(model, scorer, mapper,
+            new GoldenCaseDrafter.Options(2, 10, 20, 1, TargetMode.LEVELS)), scorer, store, mapper,
+        Clock.fixed(NOW, ZoneOffset.UTC));
+    when(scorer.score(any(), any(), any(), any())).thenReturn(Map.of("claridad", 90, "autonomia", 25));
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = levels.run(session, turn);
+
+    assertThat(outcome.succeeded()).isTrue();
+    var system = ArgumentCaptor.forClass(String.class);
+    var user = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(system.capture(), user.capture());
+    assertThat(system.getValue()).startsWith("TAREA: CASO_GOLDEN_SET_V6");
+    assertThat(user.getValue()).contains("NIVELES: {\"claridad\":\"HIGH\",\"autonomia\":\"LOW\"}");
+    // La rúbrica va entera entre sus etiquetas; el bloque del nivel pedido trae solo la conducta de ese nivel.
+    String requested = user.getValue().substring(user.getValue().indexOf("<nivel_pedido>"));
+    assertThat(requested).contains("claridad conducta alta").contains("autonomia conducta baja")
+        .doesNotContain("claridad conducta baja").doesNotContain("autonomia conducta alta")
+        .doesNotContain("conducta media");
+    JsonNode golden = applied().bundleDraft().get("golden_cases").get(0);
+    assertThat(golden.path("reference_scores").path("claridad").asInt()).isEqualTo(90);
+    assertThat(golden.path("reference_scores").path("autonomia").asInt()).isEqualTo(25);
+    assertThat(golden.path("score_source").path("claridad").asText()).isEqualTo("TARGET");
+  }
+
+  @Test
+  void conVariosEnsayosElFiltroUsaLaMedianaYUnEnsayoCaidoNoInvalidaElCaso() {
+    CopilotCaseRunner repeated = new CopilotCaseRunner(
+        new GoldenCaseDrafter(model, scorer, mapper,
+            new GoldenCaseDrafter.Options(2, 10, 20, 3, TargetMode.EXACT)), scorer, store, mapper,
+        Clock.fixed(NOW, ZoneOffset.UTC));
+    var turnCount = new java.util.concurrent.atomic.AtomicInteger();
+    when(scorer.score(any(), any(), any(), any())).thenAnswer(call -> {
+      switch (turnCount.getAndIncrement()) {
+        case 0:
+          throw new ModelUnavailableException("timeout");
+        case 1:
+          return Map.of("claridad", 0, "autonomia", 100);
+        default:
+          return Map.of("claridad", 80, "autonomia", 30);
+      }
+    });
+    CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(Map.of("claridad", 80, "autonomia", 30)));
+
+    var outcome = repeated.run(session, turn);
+
+    // Dos ensayos válidos de tres: la mediana de un par promedia 0 y 80 (40) y 100 y 30 (65): fuera de
+    // tolerancia, se regenera una vez; en la segunda vuelta los tres ensayos dan lo pedido.
+    assertThat(outcome.succeeded()).isTrue();
+    verify(scorer, times(6)).score(any(), any(), any(), any());
+    verify(model, times(2)).ask(anyString(), anyString());
+    var generation = meta(applied()).caseStatus().get(0).generation();
+    assertThat(generation.attempts()).isEqualTo(2);
   }
 
   @Test

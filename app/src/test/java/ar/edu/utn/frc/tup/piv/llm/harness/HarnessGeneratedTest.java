@@ -128,9 +128,11 @@ class HarnessGeneratedTest {
     var medians = List.of(Map.of("a", 40, "b", 50), Map.of("a", 58, "b", 64));
 
     String report = HarnessGeneratedReport.render(
-        List.of(outcome(cases, medians), outcome(cases, List.of())), 33, 70, 9000);
+        List.of(outcome(cases, medians), outcome(cases, List.of())),
+        new HarnessGeneratedReport.GenerationCalls(11, 22), 70, 9000, "rehearsal-repetitions=2, target-mode=EXACT");
 
-    assertThat(report).contains("Llamadas de generación (propuesta y ensayo): 33. Llamadas de calibración: 70."
+    assertThat(report).contains("Configuración del generador: rehearsal-repetitions=2, target-mode=EXACT.");
+    assertThat(report).contains("Llamadas de generación: 11. Llamadas de ensayo: 22. Llamadas de calibración: 70."
         + " Total: 103 de un tope de 9000.");
     assertThat(report).contains("Veredicto: FAILED_VERDICT (mae=12)");
     assertThat(report).contains("| 1 | LOW | a | 20 | 40 | +20.0 | 30 | +10.0 |");
@@ -141,11 +143,50 @@ class HarnessGeneratedTest {
     assertThat(report).contains("MAE contra el objetivo: 11.5 puntos");
     assertThat(report).contains("Casos sobre el error final de 10: 1 de 2");
     assertThat(report).contains("Sesgo medio del ensayo (ensayo − objetivo): +5.0 puntos, en 1 casos");
+    assertThat(report).contains("MAE por caso: 20.0, 3.0.");
+    assertThat(report).contains("- Sets aprobados (calibración PASSED): 0 de 2.");
+    assertThat(report).contains("- Casos regenerados: 0 de 4.");
+    assertThat(report).contains("course-normalizacion/a=11.0").contains("course-normalizacion/b=12.0");
+  }
+
+  @Test
+  void elSesgoSeAbreEnRangosDeObjetivoYSeCuentanSetsAprobadosYCasosRegenerados() {
+    // Objetivos: a=20 (< 40), b=30 (< 40); a=60 (40 a 70), b=60 (40 a 70); a=90 y b=80 (> 70).
+    var low = new Case("LOW", transcript(), Map.of("a", 20, "b", 30), Map.of("a", "e"), Map.of(), 2);
+    var middle = new Case("MEDIUM", transcript(), Map.of("a", 60, "b", 60), Map.of("a", "e"), Map.of(), 1);
+    var high = new Case("HIGH", transcript(), Map.of("a", 90, "b", 80), Map.of("a", "e"), Map.of(), 3);
+    var medians = List.of(Map.of("a", 30, "b", 40), Map.of("a", 58, "b", 62), Map.of("a", 85, "b", 82));
+    var passed = new SetOutcome("course-normalizacion", WEIGHTS, List.of(low, middle, high), medians, "PASSED", "");
+    var failed = new SetOutcome("course-normalizacion", WEIGHTS, List.of(low), List.of(), "FAILED_VERDICT", "");
+
+    HarnessGenerated.Summary summary = HarnessGenerated.summarize(List.of(passed, failed));
+
+    assertThat(summary.approvedSets()).isEqualTo(1);
+    assertThat(summary.generatedCases()).isEqualTo(4);
+    assertThat(summary.regeneratedCases()).isEqualTo(3);
+    var ranges = summary.ranges();
+    assertThat(ranges).extracting(HarnessGenerated.RangeStat::label).containsExactly("< 40", "40 a 70", "> 70");
+    assertThat(ranges.get(0).points()).isEqualTo(2);
+    assertThat(ranges.get(0).bias()).isCloseTo(10.0, within(0.001));
+    assertThat(ranges.get(1).bias()).isCloseTo(0.0, within(0.001));
+    assertThat(ranges.get(1).mae()).isCloseTo(2.0, within(0.001));
+    assertThat(ranges.get(2).bias()).isCloseTo(-1.5, within(0.001));
+    assertThat(ranges.get(2).mae()).isCloseTo(3.5, within(0.001));
+    assertThat(summary.maeByDimension().get("course-normalizacion/a")).isCloseTo((10 + 2 + 5) / 3.0, within(0.001));
+  }
+
+  @Test
+  void elRangoDelObjetivoUsaLosMismosCortesQueElReporteDeV5() {
+    assertThat(HarnessGenerated.rangeOf(39)).isZero();
+    assertThat(HarnessGenerated.rangeOf(40)).isEqualTo(1);
+    assertThat(HarnessGenerated.rangeOf(70)).isEqualTo(1);
+    assertThat(HarnessGenerated.rangeOf(71)).isEqualTo(2);
   }
 
   @Test
   void sinEnsayoNiDatosElReporteLoDice() {
-    String report = HarnessGeneratedReport.render(List.of(), 0, 0, 10);
+    String report = HarnessGeneratedReport.render(List.of(),
+        new HarnessGeneratedReport.GenerationCalls(0, 0), 0, 10, "rehearsal-repetitions=1, target-mode=EXACT");
 
     assertThat(report).contains("Sesgo medio con signo (evaluador − objetivo): sin datos puntos");
     assertThat(report).contains("Ensayo: no vino en las propuestas.");
@@ -172,6 +213,17 @@ class HarnessGeneratedTest {
     assertThat(cases.get(0).rehearsal()).containsEntry("a", 70).containsEntry("b", 95);
     assertThat(snake.get(0).rehearsal()).containsEntry("a", 71);
     assertThat(withoutStored.get(0).rehearsal()).isEmpty();
+    assertThat(withoutStored.get(0).attempts()).isEqualTo(1);
+    List<Case> regenerated = HarnessGenerated.casesOf(response,
+        JSON.readTree("{\"cases\":[{\"rehearsalScores\":{\"a\":70},\"generation\":{\"attempts\":3}}]}"));
+    assertThat(regenerated.get(0).attempts()).isEqualTo(3);
+    assertThat(regenerated.get(0).regenerated()).isTrue();
+  }
+
+  @Test
+  void elProveedorFalsoReconoceLasDosPlantillasDelGenerador() {
+    assertThat("TAREA: CASO_GOLDEN_SET_V5").startsWith(HarnessFakeProvider.GENERATOR_TASK);
+    assertThat("TAREA: CASO_GOLDEN_SET_V6").startsWith(HarnessFakeProvider.GENERATOR_TASK);
   }
 
   @Test
@@ -181,7 +233,9 @@ class HarnessGeneratedTest {
     var cases = List.of(generatedCase("LOW", 20, 30, Map.of("a", 25)));
     first.addGenerated(new Generated("g", 1, "s", "p1", 2, 30, 900, List.of(), "t0"));
     assertThat(first.generatedFor("g", 1)).isEmpty();
-    first.addGenerated(new Generated("g", 1, "s", "p2", 1, 12, 400, cases, "t1"));
+    var regenerated = List.of(new Case("LOW", transcript(), Map.of("a", 20, "b", 30), Map.of("a", "evidencia"),
+        Map.of("a", 25), 3));
+    first.addGenerated(new Generated("g", 1, "s", "p2", 1, 12, 400, regenerated, "t1", 5));
     first.addMeasured(new Measured("k", 1, "s", "PASSED", "mae=1", List.of(Map.of("a", 21)), "t2"));
 
     HarnessCheckpoint reopened = HarnessCheckpoint.load(file);
@@ -190,6 +244,10 @@ class HarnessGeneratedTest {
       assertThat(g.proposalId()).isEqualTo("p2");
       assertThat(g.cases().get(0).target()).containsEntry("b", 30);
       assertThat(g.cases().get(0).transcript().get(1).get("content").asText()).isEqualTo("contame");
+      assertThat(g.cases().get(0).attempts()).isEqualTo(3);
+      assertThat(g.cases().get(0).regenerated()).isTrue();
+      assertThat(g.generatorCalls()).isEqualTo(5);
+      assertThat(g.rehearsalCalls()).isEqualTo(7);
     });
     assertThat(reopened.generatedFor("g", 2)).isEmpty();
     assertThat(reopened.isMeasured("k", 1)).isTrue();

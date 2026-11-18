@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,25 +15,36 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// Genera la conversación de UN caso para un puntaje objetivo (plantilla v5).
+// Genera la conversación de UN caso para un puntaje objetivo (plantilla v5) o
+// para un nivel por dimensión (plantilla v6, modo LEVELS).
 // Lo usan el golden set asistido (GoldenSetProposalTask, con el modelo
 // GENERATOR) y la generación de casos del copiloto (con el modelo
 // CALIBRATION_COPILOT): misma plantilla, mismos datos y misma regeneración.
 // La referencia del caso es el objetivo (ProposedGoldenCase.TARGET_SOURCE),
 // nunca el modelo ni el ensayo; el ensayo solo filtra: fuera de la tolerancia
-// del veredicto D se regenera el caso.
+// del veredicto D se regenera el caso. Con varias repeticiones el ensayo de un
+// caso se hace en paralelo y el desvío se mide con la mediana por dimensión.
 /** Genera la conversación de un caso para un puntaje objetivo. */
 public final class GoldenCaseDrafter {
-  /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v5.txt");
+  /** Versión de la plantilla con un puntaje objetivo exacto. */
+  public static final String VERSION_EXACT = "golden-case-v5";
+  /** Versión de la plantilla con un nivel por dimensión. */
+  public static final String VERSION_LEVELS = "golden-case-v6";
+
+  /** Plantilla de sistema del modo EXACT. */
+  private static final String SYSTEM_EXACT = AuthoringPrompts.load("golden-case-system-v5.txt");
+  /** Plantilla de sistema del modo LEVELS. */
+  private static final String SYSTEM_LEVELS = AuthoringPrompts.load("golden-case-system-v6.txt");
 
   /** Inicio de la nota de regeneración. */
   private static final String FEEDBACK_HEAD = "REINTENTO: la conversación anterior se leyó distinta del OBJETIVO. ";
+  /** Inicio de la nota de regeneración en modo LEVELS. */
+  private static final String FEEDBACK_HEAD_LEVELS = "REINTENTO: la conversación anterior se leyó distinta del NIVEL pedido. ";
 
   /** Modelo que escribe el caso, por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;
-  /** Evaluador del curso, que pone el ensayo de cada caso. */
-  private final ProposedCaseScorer scorer;
+  /** Ensayo de cada caso: una repetición o varias con su mediana. */
+  private final ParallelRehearsal rehearsals;
   /** JSON de la salida del modelo. */
   private final AuthoringJson json;
   /** Regeneraciones por caso fuera de tolerancia. */
@@ -41,8 +53,10 @@ public final class GoldenCaseDrafter {
   private final int caseFinalTolerance;
   /** Tolerancia del veredicto D: error por dimensión. */
   private final int dimensionTolerance;
+  /** Cómo se fija el objetivo de cada dimensión. */
+  private final TargetMode targetMode;
 
-  /** @param modelParam modelo que escribe el caso
+  /** @param modelParam modelo que escribe el caso (un ensayo por caso, plantilla v5)
    * @param scorerParam evaluador que hace el ensayo de cada caso
    * @param mapperParam serializador JSON
    * @param maxRegenerationsParam regeneraciones por caso
@@ -51,12 +65,28 @@ public final class GoldenCaseDrafter {
   public GoldenCaseDrafter(EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam,
       ObjectMapper mapperParam, int maxRegenerationsParam, int caseFinalToleranceParam,
       int dimensionToleranceParam) {
+    this(modelParam, scorerParam, mapperParam, new Options(maxRegenerationsParam, caseFinalToleranceParam,
+        dimensionToleranceParam, 1, TargetMode.EXACT));
+  }
+
+  /** @param modelParam modelo que escribe el caso
+   * @param scorerParam evaluador que hace el ensayo de cada caso
+   * @param mapperParam serializador JSON
+   * @param optionsParam regeneración, tolerancias, ensayos y modo del objetivo */
+  public GoldenCaseDrafter(EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam,
+      ObjectMapper mapperParam, Options optionsParam) {
     this.model = modelParam;
-    this.scorer = scorerParam;
+    this.rehearsals = new ParallelRehearsal(scorerParam, optionsParam.rehearsalRepetitions());
     this.json = new AuthoringJson(mapperParam);
-    this.maxRegenerations = maxRegenerationsParam;
-    this.caseFinalTolerance = caseFinalToleranceParam;
-    this.dimensionTolerance = dimensionToleranceParam;
+    this.maxRegenerations = optionsParam.maxRegenerations();
+    this.caseFinalTolerance = optionsParam.caseFinalTolerance();
+    this.dimensionTolerance = optionsParam.dimensionTolerance();
+    this.targetMode = optionsParam.targetMode();
+  }
+
+  /** @return versión de la plantilla con la que se escriben los casos */
+  public String generatorVersion() {
+    return targetMode == TargetMode.LEVELS ? VERSION_LEVELS : VERSION_EXACT;
   }
 
   // Arma el bloque de datos del usuario, igual para todos los casos de una
@@ -73,6 +103,16 @@ public final class GoldenCaseDrafter {
         + AuthoringPrompts.delimit("prompt_docente", teacherPrompt)
         + AuthoringPrompts.delimit("rubrica", rubricJson)
         + "CLAVES: " + String.join(",", keys) + "\n";
+  }
+
+  /** Regeneración, tolerancias, ensayos y modo del objetivo de cada caso.
+   * @param maxRegenerations regeneraciones por caso fuera de tolerancia
+   * @param caseFinalTolerance tolerancia de la nota final del caso
+   * @param dimensionTolerance tolerancia del error por dimensión
+   * @param rehearsalRepetitions ensayos en paralelo por caso, de 1 a 5
+   * @param targetMode EXACT (plantilla v5) o LEVELS (plantilla v6) */
+  public record Options(int maxRegenerations, int caseFinalTolerance, int dimensionTolerance,
+      int rehearsalRepetitions, TargetMode targetMode) {
   }
 
   /**
@@ -97,14 +137,17 @@ public final class GoldenCaseDrafter {
   // Cada intento es una llamada más al modelo, por el AI Gateway.
   /**
    * @param data bloque de datos de {@link #data}
-   * @param target puntaje objetivo por clave
+   * @param requested puntaje objetivo por clave (con LEVELS, la nota del ancla)
    * @param keys claves de la rúbrica, que el caso debe cubrir exactamente
    * @param scoring con qué se ensaya el caso para decidir si se regenera
    * @return el caso elegido y el modelo que respondió
    * @throws InvalidAuthoringOutputException si la primera respuesta no sirve
    */
-  public Drafted draft(String data, Map<String, Integer> target, List<String> keys, Scoring scoring) {
-    String base = data + "OBJETIVO: " + json.write(target) + "\n";
+  public Drafted draft(String data, Map<String, Integer> requested, List<String> keys, Scoring scoring) {
+    boolean levels = targetMode == TargetMode.LEVELS;
+    Map<String, Integer> target = levels ? LevelTargets.anchorsOf(requested, keys) : requested;
+    String base = levels ? LevelTargets.text(json, data, target, scoring.dimensions())
+        : data + "OBJETIVO: " + json.write(target) + "\n";
     Attempt best = attempt(target, keys, scoring, base);
     int attempts = 1;
     while (attempts <= maxRegenerations && best.deviation().outside()) {
@@ -131,7 +174,7 @@ public final class GoldenCaseDrafter {
   }
 
   private Attempt attempt(Map<String, Integer> target, List<String> keys, Scoring scoring, String user) {
-    var reply = model.ask(SYSTEM, user);
+    var reply = model.ask(targetMode == TargetMode.LEVELS ? SYSTEM_LEVELS : SYSTEM_EXACT, user);
     ProposedGoldenCase proposed = withRehearsal(parse(target, json.modelObject(reply.text())), keys, scoring);
     return new Attempt(proposed, deviation(scoring.dimensions(), target, proposed.rehearsalScores()),
         reply.model());
@@ -139,8 +182,7 @@ public final class GoldenCaseDrafter {
 
   // El ensayo del evaluador va aparte: no reemplaza ni completa la referencia.
   private ProposedGoldenCase withRehearsal(ProposedGoldenCase drafted, List<String> keys, Scoring scoring) {
-    Map<String, Integer> rehearsal = scorer.score(scoring.dimensions(), scoring.challengeStatement(),
-        drafted.transcript(), scoring.teacherPrompt());
+    Map<String, Integer> rehearsal = rehearsals.run(drafted.transcript(), scoring);
     return new ProposedGoldenCase(drafted.targetLevel(), drafted.transcript(), drafted.referenceScores(),
         drafted.scoreJustifications(), rehearsal, drafted.referenceSource(), null).requireKeys(keys);
   }
@@ -166,9 +208,9 @@ public final class GoldenCaseDrafter {
 
   // Nota para el modelo: en qué dimensiones el ensayo quedó por encima o por
   // debajo del objetivo, y por cuánto.
-  private static String feedback(Map<String, Integer> target, Attempt previous) {
+  private String feedback(Map<String, Integer> target, Attempt previous) {
     List<String> parts = new ArrayList<>();
-    parts.add(FEEDBACK_HEAD);
+    parts.add(targetMode == TargetMode.LEVELS ? FEEDBACK_HEAD_LEVELS : FEEDBACK_HEAD);
     Map<String, Integer> rehearsal = previous.proposed().rehearsalScores();
     for (var entry : target.entrySet()) {
       int gap = rehearsal.get(entry.getKey()) - entry.getValue();
@@ -177,7 +219,9 @@ public final class GoldenCaseDrafter {
             + Math.abs(gap) + "; ");
       }
     }
-    parts.add("escribí una conversación nueva que muestre el OBJETIVO en cada dimensión.\n");
+    parts.add(targetMode == TargetMode.LEVELS
+        ? "escribí una conversación nueva que muestre el NIVEL pedido en cada dimensión.\n"
+        : "escribí una conversación nueva que muestre el OBJETIVO en cada dimensión.\n");
     return String.join("", parts);
   }
 

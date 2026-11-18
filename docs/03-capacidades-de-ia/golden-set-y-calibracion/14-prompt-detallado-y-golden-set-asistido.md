@@ -41,6 +41,18 @@ Fecha: 2026-10-22. Siempre disponible: el interruptor `llm.evaluation.detailed-p
      Gateway, y entra en su presupuesto (como máximo `casos × (1 + max-regenerations)` llamadas de
      generación, más un ensayo por cada una).
 
+   Dos propiedades más afinan el filtro (valen también para los casos del copiloto; los defaults reproducen
+   v5; ver el runbook del arnés, «Mejoras del generador de casos»):
+
+   - `llm.golden-set-proposal.rehearsal-repetitions` (1 a 5, default 1, `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS`):
+     el ensayo de cada caso se hace N veces en paralelo y el desvío se mide con la mediana por dimensión;
+     `rehearsal_scores` guarda esa mediana. Una repetición caída no invalida las otras; con menos de la mitad
+     válida el ensayo falla como siempre.
+   - `llm.golden-set-proposal.target-mode` (`EXACT` o `LEVELS`, default `EXACT`, `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE`):
+     con `LEVELS` cada dimensión recibe un nivel (bajo, medio o alto), el objetivo guardado es la nota del
+     ancla (25, 60 o 90) y la plantilla `golden-case-system-v6.txt` (`golden-case-v6`) le muestra al generador
+     la conducta y el ejemplo de ese nivel en lugar de un número.
+
    El resultado guarda por caso `generation` (opcional): `attempts` (intentos que llevó) y
    `outsideTolerance` (si el elegido quedó fuera de tolerancia). Es informativo; los campos existentes no
    cambian.

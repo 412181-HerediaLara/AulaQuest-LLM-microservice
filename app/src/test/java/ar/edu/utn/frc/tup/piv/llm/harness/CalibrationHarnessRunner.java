@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
@@ -45,6 +46,8 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -84,6 +87,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository calibrationRuns;
   @Autowired AuthoringJobRunner authoringRunner;
+  @Autowired GoldenSetProposalProperties proposalProperties;
 
   /** Permiso de calibración de Cursos: no está levantado en tests, así que se resuelve como ALLOWED. */
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
@@ -100,6 +104,20 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     }
   }
 
+  /**
+   * Las opciones del generador que se escriben en {@code harness.variant} (por ejemplo
+   * {@code rehearsal=3,targets=levels}) llegan al servicio como propiedades; las pasadas por
+   * {@code -Dllm.golden-set-proposal.*} llegan solas.
+   */
+  @DynamicPropertySource
+  static void generatorOptions(DynamicPropertyRegistry registry) {
+    String raw = System.getProperty("harness.variant", "all");
+    HarnessSettings.GeneratorOptions options = HarnessSettings.GeneratorOptions.fromSystemProperties(raw);
+    registry.add(HarnessSettings.GeneratorOptions.REHEARSAL_PROPERTY,
+        () -> Integer.toString(options.rehearsalRepetitions()));
+    registry.add(HarnessSettings.GeneratorOptions.MODE_PROPERTY, () -> options.targetMode().name());
+  }
+
   @BeforeEach
   void permitirCalibracion() {
     lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
@@ -108,6 +126,9 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   @Test
   void correrTanda() throws Exception {
     HarnessSettings settings = HarnessSettings.fromSystemProperties();
+    if (settings.golden() == GoldenKind.GENERATED) {
+      requireEffectiveGeneratorOptions(settings);
+    }
     Files.createDirectories(settings.reportDir());
     HarnessCheckpoint checkpoint = HarnessCheckpoint.load(settings.checkpoint());
 
@@ -178,17 +199,48 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     }
   }
 
+  /** El servicio tiene que estar corriendo con las opciones del generador que dice la tanda: si una
+   * variable de entorno o un perfil las cambiara, la medición y su clave del checkpoint mentirían. */
+  private void requireEffectiveGeneratorOptions(HarnessSettings settings) {
+    var wanted = settings.generator();
+    if (proposalProperties.rehearsalRepetitions() != wanted.rehearsalRepetitions()
+        || proposalProperties.targetMode() != wanted.targetMode()) {
+      throw new IllegalStateException("El servicio corre con rehearsal-repetitions="
+          + proposalProperties.rehearsalRepetitions() + " y target-mode=" + proposalProperties.targetMode()
+          + ", pero la tanda pide " + wanted.label());
+    }
+  }
+
   /** Datos fijos de una tanda. */
   private record Context(HarnessSettings settings, String secrets, String baseUrl, HarnessFakeProvider fake) { }
 
   /** Corta si el tope de llamadas (medidas y de referencia) ya se alcanzó. */
   private static void requireBudget(HarnessSettings settings, HarnessCheckpoint checkpoint) throws StopTanda {
-    if (checkpoint.totalCalls() >= settings.maxCalls()) {
+    requireBudget(settings, checkpoint, 0);
+  }
+
+  /**
+   * Corta si el tope ya se alcanzó o si el paso que sigue, aun sin reintentos ni regeneraciones, no
+   * entraría en lo que queda.
+   *
+   * @param needed llamadas mínimas del paso que sigue
+   */
+  private static void requireBudget(HarnessSettings settings, HarnessCheckpoint checkpoint, long needed)
+      throws StopTanda {
+    if (checkpoint.totalCalls() >= settings.maxCalls() || checkpoint.totalCalls() + needed > settings.maxCalls()) {
       throw new StopTanda("Corte por tope de llamadas: " + checkpoint.totalCalls() + " de "
-          + settings.maxCalls() + " (con las de referencia). Checkpoint guardado; reanudá con un tope "
-          + "mayor o una tanda nueva.");
+          + settings.maxCalls() + " (con las de referencia" + (needed > 0 ? "; el paso que sigue necesita al menos "
+          + needed : "") + "). Checkpoint guardado; reanudá con un tope mayor o una tanda nueva.");
     }
   }
+
+  /** Llamadas mínimas de generar un set: por caso, una del generador y los ensayos. */
+  static long minGenerationCalls(HarnessSettings settings) {
+    return (long) HarnessGenerated.CASES_PER_SET * (1 + settings.generator().rehearsalRepetitions());
+  }
+
+  /** Llamadas mínimas de calibrar un set: 5 casos por las repeticiones por defecto. */
+  static final long MIN_CALIBRATION_CALLS = 25;
 
   // ---------- Corridas de referencia del set de ruido ----------
 
@@ -351,11 +403,12 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         if (checkpoint.isMeasured(key, index)) {
           continue;
         }
-        requireBudget(settings, checkpoint);
+        requireBudget(settings, checkpoint, checkpoint.generatedFor(generationKey(settings), index).isPresent()
+            ? 0 : minGenerationCalls(settings));
         String setName = settings.sets().get((index - 1) % settings.sets().size());
         ObjectNode set = HarnessGoldenSets.load(setName);
         Generated generated = ensureGenerated(ctx, checkpoint, index, setName, set);
-        requireBudget(settings, checkpoint);
+        requireBudget(settings, checkpoint, MIN_CALIBRATION_CALLS);
         RunRecord record = measureGenerated(ctx, checkpoint, variant, key, generated, set);
         LOG.info("Set generado {} de {} [{} · {}]: {} ({} llamadas de calibración, {} ms) {}", index,
             settings.generatedSets(), variant.label(), setName, record.category(), record.calls(),
@@ -369,7 +422,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   }
 
   private static String generationKey(HarnessSettings settings) {
-    return settings.provider() + "#" + settings.model();
+    return settings.provider() + "#" + settings.model() + generatorTag(settings);
   }
 
   /** Devuelve el set ya generado o lo pide a la propuesta asistida y lo guarda. */
@@ -404,8 +457,9 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       }
     }
     CallStats stats = callsSince(settings.model(), start);
+    long generatorCalls = generatorCallsSince(settings.model(), start);
     Generated generated = new Generated(key, index, setName, proposalId, attempts, stats.calls(),
-        stats.tokens(), cases, Instant.now().toString());
+        stats.tokens(), cases, Instant.now().toString(), generatorCalls);
     checkpoint.addGenerated(generated);
     LOG.info("Set generado {} [{}]: {} casos, {} llamadas de generación", index, setName, cases.size(),
         stats.calls());
@@ -559,6 +613,15 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         modelId, Timestamp.from(start));
   }
 
+  /** Llamadas de la función GENERATOR del modelo desde {@code start}: las del generador de casos; el resto
+   * de las de la generación son del ensayo del evaluador. */
+  private long generatorCallsSince(String modelId, Instant start) {
+    Long calls = jdbc.queryForObject(
+        "select count(*) from llm.ai_call_log where model = ? and occurred_at >= ? and upper(function_key) = 'GENERATOR'",
+        Long.class, modelId, Timestamp.from(start));
+    return calls == null ? 0 : calls;
+  }
+
   /** Conteo de llamadas de una corrida. */
   private record CallStats(long calls, long tokens, String outcomes) { }
 
@@ -658,7 +721,13 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   // ---------- Tanda, checkpoint y reporte ----------
 
   private static String keyOf(HarnessSettings settings, Variant variant) {
-    return prefixOf(settings) + variant.label();
+    return prefixOf(settings) + variant.label() + generatorTag(settings);
+  }
+
+  /** Las opciones del generador distintas de las de por defecto forman parte de la clave: así una
+   * tanda con otra configuración no reanuda ni mezcla las mediciones de otra. Solo en golden=generated. */
+  private static String generatorTag(HarnessSettings settings) {
+    return settings.golden() == GoldenKind.GENERATED ? settings.generator().tag() : "";
   }
 
   private static String referenceKey(HarnessSettings settings, Variant variant, String setName) {
@@ -710,8 +779,11 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   /** Una sección por variante con los sets generados y medidos bajo ella. */
   private static String generatedSection(HarnessSettings settings, HarnessCheckpoint checkpoint, String prefix) {
     String generationKey = generationKey(settings);
-    long generationCalls = checkpoint.generated().stream().filter(g -> g.key().equals(generationKey))
-        .mapToLong(Generated::calls).sum();
+    var generationCalls = new HarnessGeneratedReport.GenerationCalls(
+        checkpoint.generated().stream().filter(g -> g.key().equals(generationKey))
+            .mapToLong(Generated::generatorCalls).sum(),
+        checkpoint.generated().stream().filter(g -> g.key().equals(generationKey))
+            .mapToLong(Generated::rehearsalCalls).sum());
     StringBuilder out = new StringBuilder();
     for (Variant variant : settings.variants()) {
       String key = keyOf(settings, variant);
@@ -719,7 +791,8 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       long calibrationCalls = checkpoint.runs().stream().filter(r -> r.key().equals(key))
           .mapToLong(RunRecord::calls).sum();
       out.append("### Variante ").append(variant.label()).append("\n\n")
-          .append(HarnessGeneratedReport.render(outcomes, generationCalls, calibrationCalls, settings.maxCalls()))
+          .append(HarnessGeneratedReport.render(outcomes, generationCalls, calibrationCalls, settings.maxCalls(),
+              settings.generator().label()))
           .append('\n');
     }
     return out.toString();
@@ -755,12 +828,17 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       }
       double expected = 0;
       int points = 0;
+      verifyFakeCalls(settings, checkpoint, generationKey);
       for (SetOutcome outcome : complete) {
         if (outcome.cases().size() != HarnessGenerated.CASES_PER_SET) {
           throw new AssertionError("Cada set debía traer " + HarnessGenerated.CASES_PER_SET + " casos");
         }
         for (HarnessGenerated.Case generated : outcome.cases()) {
           for (int target : generated.target().values()) {
+            if (settings.generator().targetMode() == ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.LEVELS
+                && target != 25 && target != 60 && target != 90) {
+              throw new AssertionError("Con target-mode=LEVELS el objetivo debía ser 25, 60 o 90: " + target);
+            }
             expected += HarnessFakeProvider.biasedScore(target) - target;
             points++;
           }
@@ -771,6 +849,33 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       if (summary.points() != points || Math.abs(summary.meanBias() - expected / points) > tolerance) {
         throw new AssertionError("Sesgo medio " + summary.meanBias() + " lejos del esperado " + expected / points
             + " (±" + tolerance + ") [" + variant.label() + "]");
+      }
+    }
+  }
+
+  /**
+   * Con el proveedor falso sin fallas forzadas las llamadas tienen valor conocido: el generador hace una
+   * por intento de cada caso y el ensayo, {@code rehearsal-repetitions} por intento. Si el conteo del
+   * arnés no coincide, el reporte de llamadas mentiría. Con fallas forzadas solo se exige lo mínimo.
+   */
+  private static void verifyFakeCalls(HarnessSettings settings, HarnessCheckpoint checkpoint,
+      String generationKey) {
+    boolean clean = settings.fake().rateLimitPercent() == 0 && settings.fake().emptyPercent() == 0
+        && settings.fake().lengthPercent() == 0;
+    int repetitions = settings.generator().rehearsalRepetitions();
+    for (Generated generated : checkpoint.generated()) {
+      if (!generated.key().equals(generationKey) || generated.cases().isEmpty()) {
+        continue;
+      }
+      long attempts = generated.cases().stream().mapToLong(HarnessGenerated.Case::attempts).sum();
+      boolean ok = clean
+          ? generated.generatorCalls() == attempts && generated.rehearsalCalls() == attempts * repetitions
+          : generated.generatorCalls() >= generated.cases().size()
+              && generated.rehearsalCalls() >= generated.cases().size();
+      if (!ok) {
+        throw new AssertionError("Conteo de llamadas del set " + generated.index() + ": generador "
+            + generated.generatorCalls() + " y ensayo " + generated.rehearsalCalls() + ", con " + attempts
+            + " intentos de generación y " + repetitions + " ensayos por intento");
       }
     }
   }

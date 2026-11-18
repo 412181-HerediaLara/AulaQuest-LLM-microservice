@@ -102,4 +102,61 @@ class TargetScorePlanTest {
     assertThat(TargetScorePlan.levelOf(Map.of("a", 80, "b", 90))).isEqualTo("HIGH");
     assertThatThrownBy(() -> TargetScorePlan.levelOf(Map.of())).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void levelsPlanUsesOnlyTheAnchorScoresOfTheThreeLevels() {
+    var plan = TargetScorePlan.planLevels(KEYS, 5, 7L);
+
+    assertThat(plan).hasSize(5);
+    for (Map<String, Integer> vector : plan) {
+      assertThat(vector.keySet()).containsExactlyElementsOf(KEYS);
+      assertThat(vector.values()).allSatisfy(score -> assertThat(score).isIn(25, 60, 90));
+    }
+  }
+
+  @Test
+  void levelsPlanMixesTheLevelsOfEachDimensionAcrossCasesAndNeverRepeatsAVector() {
+    var plan = TargetScorePlan.planLevels(KEYS, 3, 11L);
+
+    for (String key : KEYS) {
+      assertThat(plan.stream().map(vector -> vector.get(key)).collect(java.util.stream.Collectors.toSet()))
+          .containsExactlyInAnyOrder(25, 60, 90);
+    }
+    assertThat(new HashSet<>(plan)).hasSize(3);
+    assertThat(new HashSet<>(TargetScorePlan.planLevels(KEYS, 5, 3L))).hasSize(5);
+  }
+
+  @Test
+  void levelsPlanIsDeterministicForTheSameSeed() {
+    assertThat(TargetScorePlan.planLevels(KEYS, 5, 99L)).isEqualTo(TargetScorePlan.planLevels(KEYS, 5, 99L));
+    assertThat(TargetScorePlan.planLevels(KEYS, 5, 1L)).isNotEqualTo(TargetScorePlan.planLevels(KEYS, 5, 2L));
+  }
+
+  @Test
+  void levelsPlanRepeatsVectorsOnlyWhenThereAreMoreCasesThanPossibleVectors() {
+    var single = TargetScorePlan.planLevels(List.of("unica"), 5, 5L);
+
+    assertThat(single).hasSize(5);
+    assertThat(single.stream().map(vector -> vector.get("unica")).distinct()).containsExactlyInAnyOrder(25, 60, 90);
+  }
+
+  @Test
+  void levelsPlanRejectsBadKeysAndCounts() {
+    assertThatThrownBy(() -> TargetScorePlan.planLevels(List.of(), 3, 1L)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.planLevels(KEYS, 0, 1L)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.planLevels(List.of("a", "a"), 2, 1L))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aScoreMapsToItsLevelAndItsAnchorScore() {
+    assertThat(TargetScorePlan.levelOfScore(0)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(39)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(40)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(70)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(71)).isEqualTo("HIGH");
+    assertThat(TargetScorePlan.anchorScoreOf(15)).isEqualTo(25);
+    assertThat(TargetScorePlan.anchorScoreOf(65)).isEqualTo(60);
+    assertThat(TargetScorePlan.anchorScoreOf(95)).isEqualTo(90);
+  }
 }
