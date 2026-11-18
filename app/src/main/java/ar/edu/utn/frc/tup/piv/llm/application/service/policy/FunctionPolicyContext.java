@@ -225,13 +225,19 @@ public class FunctionPolicyContext {
    * @param function función cuya política manda
    * @return excepción activa, política de organización o default */
   public FunctionAvailabilityPolicy policy(UUID organization, UUID course, ModelFunction function) {
+    return selectedPolicy(organization, course, function).policy();
+  }
+
+  record SelectedPolicy(FunctionAvailabilityPolicy policy, boolean course) { }
+
+  final SelectedPolicy selectedPolicy(UUID organization, UUID course, ModelFunction function) {
     if (organization != null && course != null) {
       var coursePolicy = policies.findCourseAt(organization, course, function, now());
       if (coursePolicy.isPresent()) {
-        return coursePolicy.get();
+        return new SelectedPolicy(coursePolicy.get(), true);
       }
     }
-    return policy(organization, function);
+    return new SelectedPolicy(policy(organization, function), false);
   }
 
   /** @param deploymentId despliegue
