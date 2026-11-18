@@ -624,7 +624,7 @@ public class ProviderCredentialController {
         summary.createdAt(),
         summary.rotatedAt(),
         adminService.models(summary.id()).stream()
-            .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+            .map(m -> CredentialSummaryResponse.Model.withLimits(m.id(), m.modelId(), m.kind(), m.limitsSource())).toList(),
         adminService.usages(summary.id()).stream()
             .map(u -> new CredentialSummaryResponse.Usage(
                 u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
@@ -644,7 +644,9 @@ public class ProviderCredentialController {
         deployment.createdAt(),
         deployment.candidateSlot(),
         deployment.chatVerifiedAt(),
-        deployment.capabilities());
+        deployment.capabilities(),
+        false,
+        null);
   }
 
   private static UsageResponse toUsage(ProviderCredentialRepository.Usage usage) {

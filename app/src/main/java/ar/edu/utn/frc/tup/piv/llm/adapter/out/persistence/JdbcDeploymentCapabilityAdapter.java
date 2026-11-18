@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -23,7 +25,8 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
   private static final int MIN_LIMIT = 1;
   /** Selects chat deployments whose certified snapshot is missing, unusable or stale. */
   private static final String SELECT_UNCERTIFIED =
-      "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id"
+      "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id,"
+          + "d.capabilities->>'source' as limits_source"
           + " from llm.model_deployments d"
           + " join llm.provider_credentials c on c.id=d.credential_id"
           + " where d.candidate_archived_at is null"
@@ -47,14 +50,27 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
   private static final String ORDER_AND_LIMIT = " order by d.created_at limit ?";
   /** JSONB merge that preserves keys the snapshot does not declare. */
   private static final String MERGE_SNAPSHOT =
-      "update llm.model_deployments set capabilities=capabilities||cast(? as jsonb) where id=?";
+      "update llm.model_deployments set capabilities=(capabilities-'declared_by_user_id'-'reason')"
+          + "||cast(? as jsonb) where id=?";
+  /** Looks up a live deployment of a credential with its capabilities. */
+  private static final String SELECT_ONE =
+      "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id,"
+          + "d.capabilities->>'source' as limits_source,d.capabilities::text as capabilities_json"
+          + " from llm.model_deployments d"
+          + " where d.id=? and d.credential_id=? and d.candidate_archived_at is null";
+  /** Drops every snapshot key and keeps the rest of the capabilities. */
+  private static final String CLEAR_SNAPSHOT =
+      "update llm.model_deployments set capabilities=capabilities-'context_window_tokens'"
+          + "-'tokenizer_id'-'snapshot_version'-'signature'-'observed_at'-'source'"
+          + "-'declared_by_user_id'-'reason' where id=?";
   /** Maps one deployment row to its certification reference. */
   private static final RowMapper<DeploymentRef> ROW_MAPPER = (rs, rowNum) -> new DeploymentRef(
       rs.getObject("id", UUID.class),
       rs.getString("provider_key"),
       rs.getString("model_id"),
       rs.getString("model_version"),
-      rs.getObject("credential_id", UUID.class));
+      rs.getObject("credential_id", UUID.class),
+      rs.getString("limits_source"));
 
   /** JDBC access to the service-owned database. */
   private final JdbcTemplate jdbc;
@@ -96,6 +112,29 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
   @Override
   public void mergeSnapshot(UUID deploymentId, Map<String, Object> snapshot) {
     jdbc.update(MERGE_SNAPSHOT, write(snapshot), deploymentId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<StoredDeployment> find(UUID credentialId, UUID deploymentId) {
+    return jdbc.query(SELECT_ONE, (rs, rowNum) -> new StoredDeployment(
+        ROW_MAPPER.mapRow(rs, rowNum), read(rs.getString("capabilities_json"))),
+        deploymentId, credentialId).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void clearSnapshot(UUID deploymentId) {
+    jdbc.update(CLEAR_SNAPSHOT, deploymentId);
+  }
+
+  private Map<String, Object> read(String capabilities) {
+    try {
+      return json.readValue(capabilities == null ? "{}" : capabilities,
+          new TypeReference<>() { });
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("No se pudo leer capabilities del deployment", exception);
+    }
   }
 
   private String write(Map<String, Object> snapshot) {

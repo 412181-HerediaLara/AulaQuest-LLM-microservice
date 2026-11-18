@@ -143,7 +143,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 442: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
   // la 4.98.0 a la 4.102.0 todavía no estaban en su 427) y el corrector de prácticos suma 6 (las 5 de
   // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
-  private static final int INVENTARIO_ESPERADO = 442;
+  // 444: suma PUT y DELETE /admin/provider-credentials/{credentialId}/deployments/{deploymentId}/capability-limits
+  // (alta manual auditada de los límites de un modelo), revisadas: llevan @RequirePermission ADMIN, figuran en
+  // develop-route-roles.tsv y el contrato las documenta.
+  private static final int INVENTARIO_ESPERADO = 444;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -195,6 +198,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("POST /api/llm/admin/provider-credentials",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/deployments",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/admin/provider-credentials/{credentialId}/deployments/{deploymentId}/capability-limits",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/test-model",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
