@@ -53,6 +53,16 @@ class RubricBundleV2SchemaTest {
   }
 
   @Test
+  void dimensionsAreRequiredOnlyForACourseInTheSchemaToo() {
+    JsonNode all = schema().get("allOf");
+
+    assertThat(all.get(1).at("/if/properties/kind/const").asText()).isEqualTo("COURSE");
+    assertThat(texts(all.get(1).at("/then/required"))).containsExactlyElementsOf(
+        RubricBundleV2Reader.REQUIRED_COURSE_ROOT);
+    assertThat(schema().get("required").toString()).doesNotContain("dimensions");
+  }
+
+  @Test
   void theRootPropertiesCoverEveryFieldTheValidatorAdmits() {
     assertThat(names(schema().get("properties"))).containsExactlyInAnyOrderElementsOf(
         RubricBundleV2Reader.ROOT_FIELDS);
@@ -120,5 +130,18 @@ class RubricBundleV2SchemaTest {
       assertThat(result.v2().goldenCases()).as(name).hasSize(3);
       assertThat(names((ObjectNode) example)).as(name).allMatch(RubricBundleV2Reader.ROOT_FIELDS::contains);
     }
+  }
+
+  @Test
+  void theInheritingChallengeExamplePassesTheValidatorWithoutWarnings() {
+    JsonNode example = resource("/bundle/rubric-bundle-v2-challenge-inherit.json");
+
+    BundleValidation result = RubricBundleValidator.validateAny(example);
+
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.warnings()).isEmpty();
+    assertThat(result.v2().inheritsRubric()).isTrue();
+    assertThat(result.v2().inheritsSkills()).isTrue();
+    assertThat(names((ObjectNode) example)).allMatch(RubricBundleV2Reader.ROOT_FIELDS::contains);
   }
 }

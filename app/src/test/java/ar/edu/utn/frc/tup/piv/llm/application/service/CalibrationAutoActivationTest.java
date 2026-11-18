@@ -80,4 +80,28 @@ class CalibrationAutoActivationTest {
     verify(workflow, never()).activate(any(), any(), any());
     verify(hierarchy, never()).saveBaseline(any(), any());
   }
+
+  @Test
+  void aChallengeRunIsNeverActivatedAsTheCourseCalibration() {
+    when(runs.isChallengeRun(course, run)).thenReturn(true);
+
+    assertThat(service().activateIfCurrent(course, run)).isFalse();
+
+    verify(workflow, never()).activate(any(), any(), any());
+    verify(hierarchy, never()).saveBaseline(any(), any());
+    verify(skillsVersions, never()).alignToRun(any(), any());
+  }
+
+  @Test
+  void theManualActivationOfAChallengeRunIsRejectedAsConflict() {
+    when(runs.isChallengeRun(course, run)).thenReturn(true);
+    var actor = new CallerIdentity("bff", creator, null, null, true);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> service().activateAndMigrate(course, run, actor, "token", java.util.Set.of()))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException.class)
+        .hasMessageContaining("calibración propia de un desafío");
+
+    verify(workflow, never()).activate(any(), any(), any());
+  }
 }

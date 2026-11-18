@@ -97,6 +97,11 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   }
 
   @Override
+  public void registerChallengeRun(UUID runId, UUID courseId, UUID challengeId, UUID draftId, UUID actorId) {
+    runs.registerChallengeRun(runId, courseId, challengeId, draftId, actorId);
+  }
+
+  @Override
   public void bindEffectiveProfile(UUID runId, UUID snapshotId) {
     runs.bindEffectiveProfile(runId, snapshotId);
   }

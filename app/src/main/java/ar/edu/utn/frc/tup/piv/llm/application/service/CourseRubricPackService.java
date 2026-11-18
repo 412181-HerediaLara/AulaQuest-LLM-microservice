@@ -100,6 +100,19 @@ public class CourseRubricPackService {
   }
 
   /**
+   * Deja el pack como la rúbrica propia de un desafío: no aparece en la lista de
+   * rúbricas del curso.
+   * @param courseId curso propietario
+   * @param versionId versión del pack recién creado
+   * @param challengeId desafío dueño de la rúbrica
+   */
+  public void ownByChallenge(UUID courseId, UUID versionId, UUID challengeId) {
+    if (!rubrics.ownByChallenge(courseId, versionId, challengeId)) {
+      throw new ResourceNotFoundException(PACK_NOT_FOUND);
+    }
+  }
+
+  /**
    * Crea el primer borrador de una familia de pack.
    * @param courseId curso propietario
    * @param input nombre y dimensiones iniciales

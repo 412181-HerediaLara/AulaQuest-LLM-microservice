@@ -46,7 +46,7 @@ class CourseCalibrationBundleControllerTest {
   /** Sin colaboradores: validar no los usa. */
   private final CourseCalibrationBundleController validating = new CourseCalibrationBundleController(auth,
       courses, permissions, new CalibrationBundleDraftService(null, null, null, null, null,
-          new BundleSkillSupport(null, null)));
+          new BundleSkillSupport(null, null, null, null, null)));
 
   CourseCalibrationBundleControllerTest() {
     when(auth.requirePermittedUser()).thenReturn(ACTOR);
@@ -99,7 +99,7 @@ class CourseCalibrationBundleControllerTest {
     UUID rubric = UUID.randomUUID();
     UUID golden = UUID.randomUUID();
     var created = new CalibrationBundleDraftService.Created(draftId, rubric, golden, List.of(),
-        List.of(new BundleViolation("/teacher_prompt", "TRUNCATED", "Se recortó")));
+        List.of(new BundleViolation("/teacher_prompt", "TRUNCATED", "Se recortó")), null);
     when(drafts.create(any(), any(), any(), any())).thenReturn(created);
 
     var response = controller.create(COURSE, KEY, "req-3", "00-trace", bundle(3));

@@ -91,6 +91,9 @@ public class RealCalibrationExecutor {
   /** Activa sola la calibración de curso aprobada; nulo cuando no hay
    * activación automática. */
   private final CalibrationAutoActivationPort activation;
+  /** Activa la corrida propia de un desafío aprobada, para ese desafío; nulo
+   * cuando no hay activación automática. */
+  private final ChallengeRunActivationService challengeActivation;
   /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide
    * si la corrida aprueba. */
   private final CalibrationThresholds limits;
@@ -142,6 +145,7 @@ public class RealCalibrationExecutor {
     this.prompts = new CalibrationEvaluationPrompts(json);
     this.guard = guardParam;
     this.activation = handlers.activation();
+    this.challengeActivation = handlers.challengeActivation();
   }
 
   RealCalibrationExecutor(
@@ -153,7 +157,7 @@ public class RealCalibrationExecutor {
       CalibratedEvaluatorPromotion promotionParam,
       CourseAiGuard guardParam) {
     this(runsParam, usageParam, providerParam, dependenciesParam,
-        new CalibrationOutcomeHandlers(publisherParam, promotionParam, null), guardParam);
+        new CalibrationOutcomeHandlers(publisherParam, promotionParam, null, null), guardParam);
   }
 
   RealCalibrationExecutor(
@@ -604,8 +608,9 @@ public class RealCalibrationExecutor {
     }
   }
 
-  /** Activa sola la corrida de curso aprobada; si falla queda aprobada y el
-   * docente puede activarla a mano.
+  /** Activa sola la corrida aprobada: la de curso, para el curso; la de un
+   * desafío, solo para ese desafío (nunca reemplaza la del curso). Si falla
+   * queda aprobada y el docente puede activarla a mano.
    * @param runId corrida que terminó
    * @param execution datos de la corrida
    * @param passed true si aprobó (descontada la desactualización por skills) */
@@ -615,6 +620,10 @@ public class RealCalibrationExecutor {
       return;
     }
     try {
+      if (challengeActivation != null && challengeActivation.handles(execution.courseId(), runId)) {
+        challengeActivation.activateApproved(execution.courseId(), runId);
+        return;
+      }
       activation.activateIfCurrent(execution.courseId(), runId);
     } catch (RuntimeException failure) {
       LOG.error("No se pudo activar sola la calibración aprobada {} [tipo={}]",

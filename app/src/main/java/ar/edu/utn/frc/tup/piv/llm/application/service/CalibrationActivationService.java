@@ -80,6 +80,10 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
       CallerIdentity actor,
       String confirmationToken,
       Set<UUID> selectedChallenges) {
+    if (runs.isChallengeRun(courseId, runId)) {
+      throw new CalibrationConflictException("CALIBRATION_RUN_IS_CHALLENGE",
+          "La corrida es la calibración propia de un desafío: no se activa como del curso");
+    }
     // Con el lock del curso, un PUT de skills no puede colarse entre este
     // chequeo y la activación: o espera, o ya cambió las skills y se ve acá.
     skillsVersions.lockCourse(courseId);
@@ -118,6 +122,10 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
   @Override
   @Transactional
   public boolean activateIfCurrent(UUID courseId, UUID runId) {
+    if (runs.isChallengeRun(courseId, runId)) {
+      // Una corrida de desafío rige a su desafío, nunca al curso.
+      return false;
+    }
     skillsVersions.lockCourse(courseId);
     if (skillsVersions.isOutdated(runId, courseId)) {
       return false;

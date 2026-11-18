@@ -32,7 +32,9 @@ final class RubricBundleV2CasesReader {
 
   /** @param issues colector de errores y avisos
    * @param node lista de casos
-   * @param keys claves de las dimensiones del bundle
+   * @param keys claves de las dimensiones del bundle; {@code null} si el desafío
+   *     hereda la rúbrica del curso: cada caso trae sus claves y el servicio las
+   *     compara con las de la rúbrica heredada
    * @return los casos válidos, en orden; los inválidos ya quedaron como errores
    */
   static List<GoldenCase> read(BundleIssues issues, JsonNode node, List<String> keys) {
@@ -52,12 +54,14 @@ final class RubricBundleV2CasesReader {
   }
 
   private static GoldenCase goldenCase(BundleIssues issues, JsonNode node, String path, int number,
-      List<String> keys) {
+      List<String> declared) {
     JsonNode item = issues.object(path, node, RubricBundleV2Reader.CASE_FIELDS);
     if (item == null) {
       return null;
     }
     int before = issues.errorCount();
+    List<String> keys = declared != null ? declared : BundleDimensionsReader.inheritedKeys(issues, item.get("reference_scores"),
+        path + "/reference_scores");
     String level = level(issues, item.get("level_hint"), path + "/level_hint");
     List<ProposedGoldenCase.Turn> transcript = transcript(issues, item.get("transcript"), path + "/transcript");
     Map<String, Integer> scores = scores(issues, item.get("reference_scores"), path + "/reference_scores", keys,

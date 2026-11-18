@@ -2296,8 +2296,73 @@ class RealCalibrationExecutorTest {
             mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
             new CalibrationRepetitionProperties(1, 15, 5, 4096, 1)),
         new CalibrationOutcomeHandlers(new CalibrationResultPublisher(port, events, new CorrelationFactory()),
-            promotion, activation),
+            promotion, activation, null),
         null);
+  }
+
+  /** Como {@link #executorWithActivation} pero con la activación de las corridas propias de un desafío. */
+  private RealCalibrationExecutor executorWithChallengeActivation(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget,
+      CalibrationAutoActivationPort activation,
+      ChallengeRunActivationService challengeActivation) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
+            mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
+            new CalibrationRepetitionProperties(1, 15, 5, 4096, 1)),
+        new CalibrationOutcomeHandlers(new CalibrationResultPublisher(port, events, new CorrelationFactory()),
+            promotion, activation, challengeActivation),
+        null);
+  }
+
+  @Test
+  void aPassedChallengeRunIsActivatedForItsChallengeAndNeverAsTheCourseCalibration() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var activation = mock(CalibrationAutoActivationPort.class);
+    var challengeActivation = mock(ChallengeRunActivationService.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+    when(challengeActivation.handles(execution.courseId(), runId)).thenReturn(true);
+
+    executorWithChallengeActivation(runs, usage, gateway, budgetFor(execution.courseId()), activation,
+        challengeActivation).execute(runId);
+
+    verify(challengeActivation, times(1)).activateApproved(execution.courseId(), runId);
+    verify(activation, never()).activateIfCurrent(any(), any());
+  }
+
+  @Test
+  void aPassedCourseRunStillGoesThroughTheCourseActivationWhenChallengeActivationIsPresent() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var activation = mock(CalibrationAutoActivationPort.class);
+    var challengeActivation = mock(ChallengeRunActivationService.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+
+    executorWithChallengeActivation(runs, usage, gateway, budgetFor(execution.courseId()), activation,
+        challengeActivation).execute(runId);
+
+    verify(activation, times(1)).activateIfCurrent(execution.courseId(), runId);
+    verify(challengeActivation, never()).activateApproved(any(), any());
   }
 
   @Test

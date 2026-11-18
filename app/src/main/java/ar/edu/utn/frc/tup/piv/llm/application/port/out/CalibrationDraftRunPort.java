@@ -51,6 +51,14 @@ public interface CalibrationDraftRunPort {
   CalibrationDraftRun create(UUID courseId, UUID draftId, RunTarget target,
       UUID idempotencyKey, UUID actorId);
 
+  /** Liga la corrida de un borrador de desafío a ese desafío (alcance CHALLENGE).
+   * @param runId corrida
+   * @param courseId curso
+   * @param challengeId desafío
+   * @param draftId borrador
+   * @param actorId docente */
+  void registerChallengeRun(UUID runId, UUID courseId, UUID challengeId, UUID draftId, UUID actorId);
+
   /** @param runId run to update
    * @param snapshotId effective profile snapshot */
   void bindEffectiveProfile(UUID runId, UUID snapshotId);

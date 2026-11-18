@@ -17,4 +17,12 @@ public interface CalibrationRunTargetsPort {
    * @return the delegated user who queued the run, when the run belongs to the
    *     course */
   Optional<UUID> createdBy(UUID courseId, UUID runId);
+
+  /** @param courseId owning course
+   * @param runId calibration run
+   * @return true if the run calibrates a single challenge (KD1): it never
+   *     replaces the course calibration */
+  default boolean isChallengeRun(UUID courseId, UUID runId) {
+    return false;
+  }
 }

@@ -44,7 +44,15 @@ public class InstitutionalBundleDraftService {
    * @return errores y avisos con su ruta
    */
   public BundleValidation validate(JsonNode bundle) {
-    return RubricBundleValidator.validateAny(bundle);
+    BundleValidation base = RubricBundleValidator.validateAny(bundle);
+    if (base.valid() && base.v2() != null && base.v2().inheritsRubric()) {
+      // Heredar la rúbrica del curso no tiene sentido para una plantilla institucional.
+      var errors = new java.util.ArrayList<>(base.errors());
+      errors.add(new BundleViolation("/dimensions",
+          BundleReader.REQUIRED, "Una plantilla institucional necesita sus dimensiones"));
+      return new BundleValidation(errors, base.warnings(), null, null);
+    }
+    return base;
   }
 
   /**

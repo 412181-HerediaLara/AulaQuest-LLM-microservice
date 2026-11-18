@@ -50,6 +50,21 @@ class CourseRubricPackServiceTest {
   }
 
   @Test
+  void ownsAPackByAChallengeSoItLeavesTheCourseListAndFailsIfThePackIsNotTheCourses() {
+    var repository = mock(CourseRubricPackPort.class);
+    UUID challenge = UUID.randomUUID();
+    when(repository.ownByChallenge(courseId, versionId, challenge)).thenReturn(true);
+    when(repository.ownByChallenge(courseId, goldenSetId, challenge)).thenReturn(false);
+    var service = service(repository, mock(GoldenSetRubricPackPort.class));
+
+    service.ownByChallenge(courseId, versionId, challenge);
+
+    org.mockito.Mockito.verify(repository).ownByChallenge(courseId, versionId, challenge);
+    assertThrows(ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException.class,
+        () -> service.ownByChallenge(courseId, goldenSetId, challenge));
+  }
+
+  @Test
   void rejectsDuplicateKeysAndIncompleteAnchorsInDrafts() {
     var service = service(mock(CourseRubricPackPort.class), mock(GoldenSetRubricPackPort.class));
     var duplicate = dimension("argumentacion", BigDecimal.valueOf(50));

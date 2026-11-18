@@ -35,6 +35,12 @@ final class BundleSkillsReader {
   private BundleSkillsReader() {
   }
 
+  /** @param node valor de {@code skills}, o null si la clave no vino
+   * @return si el bundle trajo la clave (una lista vacía cuenta como traída) */
+  static boolean given(JsonNode node) {
+    return node != null && !node.isNull();
+  }
+
   /** @param issues acumulador de errores y avisos del bundle
    * @param node lista de skills del bundle, o null
    * @return las skills válidas, en orden */

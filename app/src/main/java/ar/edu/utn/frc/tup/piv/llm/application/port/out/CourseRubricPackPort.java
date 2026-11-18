@@ -18,6 +18,15 @@ public interface CourseRubricPackPort {
    */
   boolean nameTaken(UUID courseId, String name);
 
+  /** Marks the pack family as the own rubric of a challenge: it stays a course
+   * family but is left out of {@link #list(UUID)}.
+   * @param courseId course owner
+   * @param versionId version of the newly created pack
+   * @param challengeId challenge that owns the rubric
+   * @return whether the family was marked
+   */
+  boolean ownByChallenge(UUID courseId, UUID versionId, UUID challengeId);
+
   /** @param courseId course owner
    * @param versionId requested version
    * @return course pack if found
