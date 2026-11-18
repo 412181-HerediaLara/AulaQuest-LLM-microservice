@@ -43,6 +43,56 @@ class TutorInteractionServiceCoverageTest {
       new CallerIdentity("practice-service", UUID.randomUUID(), "req-1", "trace-1");
 
   @Test
+  void policyCutPrecedesClassifierAndRetrieval() {
+    var models = mock(ModelInvocationService.class);
+    var classifier = mock(TutorIntentClassifier.class);
+    var material = mock(TutorMaterialLookup.class);
+    var idempotency = mock(IdempotencyRepository.class);
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.save(any())).thenReturn(
+        Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Desafío"));
+    org.mockito.Mockito.doThrow(new ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException(
+        "LLM_FUNCTION_OFF", "apagada")).when(models).requireTutorPolicy();
+    var service = new TutorInteractionService(models,
+        new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
+        new TutorInteractionService.ConversationStore(conversations, mock(MessageRepository.class)),
+        new TutorMetrics(), 1000, new TutorInteractionService.Guards(null, classifier, material));
+    org.mockito.Mockito.clearInvocations(classifier, material);
+
+    assertThatThrownBy(() -> service.respond(request("¿me ayudás?", "low"), UUID.randomUUID(), actor))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
+    org.mockito.Mockito.verifyNoInteractions(classifier);
+    verify(material, never()).start(any(), nullable(UUID.class), any(), any(), nullable(java.util.Set.class));
+  }
+
+  @Test
+  void allowedPolicyStillRunsClassifierAndRetrieval() {
+    var models = mock(ModelInvocationService.class);
+    var classifier = mock(TutorIntentClassifier.class);
+    var material = mock(TutorMaterialLookup.class);
+    var conversations = mock(ConversationRepository.class);
+    var messages = mock(MessageRepository.class);
+    when(conversations.save(any())).thenReturn(
+        Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Challenge"));
+    when(messages.findByConversationId(any())).thenReturn(List.of());
+    when(classifier.classify(anyString(), any())).thenReturn(new TutorIntentClassifier.Classification(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent.LEGITIMATE, "model", 0L, null));
+    when(material.start(any(), nullable(UUID.class), any(), any(), nullable(java.util.Set.class))).thenAnswer(call ->
+        TutorMaterialLookup.disabled().start(call.getArgument(0), call.getArgument(1), call.getArgument(2),
+            call.getArgument(3), call.getArgument(4)));
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("Hint", "fake", "model"));
+    var service = new TutorInteractionService(models,
+        new TutorInteractionService.Bookkeeping(mock(IdempotencyRepository.class), mock(AuditRepository.class), mapper),
+        new TutorInteractionService.ConversationStore(conversations, messages),
+        new TutorMetrics(), 1000, new TutorInteractionService.Guards(null, classifier, material));
+
+    service.respond(request("Help me", "low"), UUID.randomUUID(), actor);
+    verify(classifier).classify(anyString(), any());
+    verify(material).start(any(), nullable(UUID.class), any(), any(), nullable(java.util.Set.class));
+  }
+
+  @Test
   void timesOutAndAnswersUnavailableWithoutThrowing() {
     var models = mock(ModelInvocationService.class);
     when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
