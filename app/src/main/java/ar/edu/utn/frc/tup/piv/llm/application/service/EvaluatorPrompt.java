@@ -112,7 +112,20 @@ public final class EvaluatorPrompt {
 
     for (var dimension : dimensions) {
       weights.put(dimension.key(), dimension.weight());
-      prompt
+    }
+    prompt.append(dimensionLines(dimensions));
+
+    return new Rendered(prompt.toString(), weights);
+  }
+
+  /** Una línea por dimensión con su clave, peso, criterio y anclas: el bloque de
+   * la rúbrica que comparten el evaluador de siempre y los del equipo.
+   * @param dimensions dimensiones efectivas de la rúbrica
+   * @return las líneas, cada una terminada en salto de línea */
+  public static String dimensionLines(List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
+    StringBuilder lines = new StringBuilder(PROMPT_INITIAL_CAPACITY);
+    for (var dimension : dimensions) {
+      lines
           .append("- ")
           .append(dimension.key().toLowerCase(Locale.ROOT))
           .append(" (peso ")
@@ -120,12 +133,11 @@ public final class EvaluatorPrompt {
           .append("): ")
           .append(dimension.criterion());
       if (dimension.anchors() != null && !dimension.anchors().absent()) {
-        prompt.append(" Anclas: ").append(dimension.anchors());
+        lines.append(" Anclas: ").append(dimension.anchors());
       }
-      prompt.append('\n');
+      lines.append('\n');
     }
-
-    return new Rendered(prompt.toString(), weights);
+    return lines.toString();
   }
 
   /**
