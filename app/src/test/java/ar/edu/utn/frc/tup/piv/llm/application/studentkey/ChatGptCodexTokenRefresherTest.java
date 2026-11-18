@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -41,9 +44,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 
 /** Refresco del token de la cuenta de ChatGPT: vigencia, rotación, falla de
  * credencial y serialización entre dos hilos. */
@@ -138,11 +141,7 @@ class ChatGptCodexTokenRefresherTest {
       return new VaultSecret("codex/credential", 2);
     });
     when(keys.find(any(), any(), any())).thenReturn(Optional.empty());
-    ReentrantLock realLock = new ReentrantLock();
-    ChatGptCodexTokenRefresher refresher = new ChatGptCodexTokenRefresher(
-        new ChatGptCodexTokenRefresher.Ports(credentials, admin, secrets, keys, auth, id -> {
-          realLock.lock();
-        }), mock(PlatformTransactionManager.class), CLOCK, SKEW);
+    ChatGptCodexTokenRefresher refresher = refresher();
     Credential initial = currentCredential.get();
     ExecutorService pool = Executors.newFixedThreadPool(2);
     CountDownLatch start = new CountDownLatch(1);
@@ -155,7 +154,6 @@ class ChatGptCodexTokenRefresherTest {
         } catch (InterruptedException interrupted) {
           Thread.currentThread().interrupt();
         } finally {
-          realLock.unlock();
           done.countDown();
         }
       });
@@ -165,6 +163,105 @@ class ChatGptCodexTokenRefresherTest {
     pool.shutdownNow();
 
     assertThat(refreshes.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aFailedPersistenceIsRetriedAndReturnsTheNewSecrets() {
+    Credential credential = credential(1);
+    when(secrets.resolve(credential.secretHandle()))
+        .thenReturn(secretsFor("old-access", "old-refresh", CLOCK.instant().plusSeconds(60)));
+    when(credentials.get(CREDENTIAL_ID)).thenReturn(Optional.of(credential));
+    when(auth.refresh("old-refresh"))
+        .thenReturn(new Tokens("new-access", "new-refresh", "account-2", "pro", 600));
+    SecretHandle rotated = new VaultSecret("codex/credential", 2);
+    when(secrets.store(any(), anyMap())).thenReturn(rotated);
+    doThrow(new IllegalStateException("base no disponible")).doNothing()
+        .when(admin).rotate(any(), any(), any(), any());
+
+    Map<String, String> result = refresher().refreshIfNeeded(credential);
+
+    assertThat(result)
+        .containsEntry(ChatGptCodexTokenRefresher.ACCESS_TOKEN, "new-access")
+        .containsEntry(ChatGptCodexTokenRefresher.REFRESH_TOKEN, "new-refresh");
+    verify(admin, times(2)).rotate(eq(CREDENTIAL_ID), eq(rotated), eq("ChatGPT · pro"), eq(OWNER));
+    verify(secrets, times(1)).store(any(), anyMap());
+  }
+
+  @Test
+  void aPersistenceThatAlwaysFailsRejectsTheAccountAfterStoringTheSecret() {
+    Credential credential = credential(1);
+    when(secrets.resolve(credential.secretHandle()))
+        .thenReturn(secretsFor("old-access", "old-refresh", CLOCK.instant().plusSeconds(60)));
+    when(credentials.get(CREDENTIAL_ID)).thenReturn(Optional.of(credential));
+    when(auth.refresh("old-refresh"))
+        .thenReturn(new Tokens("new-access", "new-refresh", "account-2", "pro", 600));
+    when(secrets.store(any(), anyMap())).thenReturn(new VaultSecret("codex/credential", 2));
+    doThrow(new IllegalStateException("base no disponible"))
+        .when(admin).rotate(any(), any(), any(), any());
+
+    assertThatThrownBy(() -> refresher().refreshIfNeeded(credential))
+        .isInstanceOfSatisfying(ProviderException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("CHATGPT_CODEX_REFRESH_REJECTED");
+          assertThat(failure.category()).isEqualTo(ProviderFailureCategory.ACCESS_DENIED);
+        });
+    verify(secrets, times(1)).store(any(), anyMap());
+    verify(admin, times(3)).rotate(any(), any(), any(), any());
+  }
+
+  @Test
+  void aFailedRefreshReturnsTheSecretsAnotherInstanceAlreadyRotated() {
+    Credential credential = credential(1);
+    Map<String, String> current = secretsFor("old-access", "old-refresh", CLOCK.instant().plusSeconds(60));
+    Map<String, String> rotated = secretsFor("new-access", "new-refresh", CLOCK.instant().plusSeconds(3600));
+    when(secrets.resolve(any())).thenReturn(current, current, rotated);
+    when(credentials.get(CREDENTIAL_ID)).thenReturn(Optional.of(credential));
+    when(auth.refresh("old-refresh")).thenThrow(new ProviderException("CHATGPT_CODEX_REFRESH_REJECTED", "rechazado",
+        null, ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED)));
+
+    Map<String, String> result = refresher().refreshIfNeeded(credential);
+
+    assertThat(result).isEqualTo(rotated);
+    verify(secrets, never()).store(any(), anyMap());
+  }
+
+  @Test
+  void noTransactionIsOpenWhileTheProviderRefreshes() {
+    Credential credential = credential(1);
+    when(secrets.resolve(credential.secretHandle()))
+        .thenReturn(secretsFor("old-access", "old-refresh", CLOCK.instant().plusSeconds(60)));
+    when(credentials.get(CREDENTIAL_ID)).thenReturn(Optional.of(credential));
+    when(secrets.store(any(), anyMap())).thenReturn(new VaultSecret("codex/credential", 2));
+    AtomicInteger openTransactions = new AtomicInteger();
+    AtomicInteger begunTransactions = new AtomicInteger();
+    when(auth.refresh("old-refresh")).thenAnswer(invocation -> {
+      assertThat(openTransactions.get()).isZero();
+      return new Tokens("new-access", "new-refresh", "account-2", "pro", 600);
+    });
+    ChatGptCodexTokenRefresher refresher = new ChatGptCodexTokenRefresher(
+        new ChatGptCodexTokenRefresher.Ports(credentials, admin, secrets, keys, auth, lock),
+        countingTransactions(openTransactions, begunTransactions), CLOCK, SKEW);
+
+    refresher.refreshIfNeeded(credential);
+
+    assertThat(begunTransactions.get()).isEqualTo(2);
+  }
+
+  private static PlatformTransactionManager countingTransactions(AtomicInteger open, AtomicInteger begun) {
+    PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenAnswer(invocation -> {
+      open.incrementAndGet();
+      begun.incrementAndGet();
+      return mock(TransactionStatus.class);
+    });
+    doAnswer(invocation -> {
+      open.decrementAndGet();
+      return null;
+    }).when(manager).commit(any());
+    doAnswer(invocation -> {
+      open.decrementAndGet();
+      return null;
+    }).when(manager).rollback(any());
+    return manager;
   }
 
   private static Credential credential(int version) {

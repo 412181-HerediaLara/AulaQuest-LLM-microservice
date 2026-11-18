@@ -21,6 +21,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +35,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * secreto del Vault una sola vez aunque dos hilos lo intenten a la vez. */
 @Service
 public class ChatGptCodexTokenRefresher {
+  /** Registro de fallas al persistir la rotación, sin datos de la cuenta. */
+  private static final Logger LOG = LoggerFactory.getLogger(ChatGptCodexTokenRefresher.class);
   /** Proveedor de la cuenta de ChatGPT. */
   public static final String PROVIDER_KEY = StudentKeyCatalog.CHATGPT_CODEX;
   /** Secreto con el token de acceso. */
@@ -49,6 +55,8 @@ public class ChatGptCodexTokenRefresher {
   private static final long MILLIS_PER_SECOND = 1000L;
   /** Código de token rechazado. */
   private static final int HTTP_UNAUTHORIZED = 401;
+  /** Intentos totales para persistir la rotación en la base. */
+  private static final int PERSIST_ATTEMPTS = 3;
 
   /** Credenciales del alumno. */
   private final ProviderCredentialPort credentials;
@@ -62,6 +70,8 @@ public class ChatGptCodexTokenRefresher {
   private final ChatGptCodexAuthPort auth;
   /** Bloqueo por credencial. */
   private final CredentialRefreshLockPort lock;
+  /** Bloqueos en memoria que serializan el refresco de cada credencial. */
+  private final Map<UUID, ReentrantLock> localLocks = new ConcurrentHashMap<>();
   /** Transacción corta con el bloqueo y la rotación. */
   private final TransactionTemplate transactions;
   /** Reloj del servicio. */
@@ -113,27 +123,68 @@ public class ChatGptCodexTokenRefresher {
     if (!forced && !expiring(current)) {
       return current;
     }
-    Map<String, String> refreshed = transactions.execute(status -> refreshLocked(credential, current, forced));
-    return refreshed == null ? current : refreshed;
+    ReentrantLock local = localLock(credential.id());
+    local.lock();
+    try {
+      return refreshSerially(credential, current, forced);
+    } finally {
+      local.unlock();
+    }
   }
 
-  private Map<String, String> refreshLocked(Credential credential, Map<String, String> before, boolean forced) {
-    lock.lockCredential(credential.id());
-    Credential fresh = credentials.get(credential.id()).orElse(credential);
+  private ReentrantLock localLock(UUID credentialId) {
+    return localLocks.computeIfAbsent(credentialId, ignored -> new ReentrantLock());
+  }
+
+  private Map<String, String> refreshSerially(Credential credential, Map<String, String> before, boolean forced) {
+    RefreshPlan plan = planRefresh(credential, before, forced);
+    if (plan.refreshToken() == null) {
+      return plan.secrets();
+    }
+    Tokens tokens;
+    try {
+      tokens = auth.refresh(plan.refreshToken());
+    } catch (ProviderException failure) {
+      Optional<Map<String, String>> latest = latestIfRotated(plan);
+      if (latest.isPresent()) {
+        return latest.get();
+      }
+      throw failure;
+    }
+    Map<String, String> updated = rotatedMaterial(plan.secrets(), tokens);
+    SecretHandle rotated = secrets.store(new SecretSlot(plan.credential().id(),
+        plan.credential().courseCohortId(), plan.credential().ownerUserId(),
+        plan.credential().organizationId(), plan.credential().secretHandle()), updated);
+    persist(plan.credential(), rotated, mask(tokens.planType()));
+    return updated;
+  }
+
+  private RefreshPlan planRefresh(Credential credential, Map<String, String> before, boolean forced) {
+    RefreshPlan plan = transactions.execute(status -> {
+      lock.lockCredential(credential.id());
+      Credential fresh = credentials.get(credential.id()).orElse(credential);
+      Map<String, String> latest = secrets.resolve(fresh.secretHandle());
+      boolean otherThreadWon = !Objects.equals(latest.get(ACCESS_TOKEN), before.get(ACCESS_TOKEN));
+      if (otherThreadWon || (!forced && !expiring(latest))) {
+        return new RefreshPlan(fresh, latest, null);
+      }
+      String refreshToken = latest.get(REFRESH_TOKEN);
+      if (refreshToken == null || refreshToken.isBlank()) {
+        throw rejected("La cuenta de ChatGPT no tiene un token de refresco");
+      }
+      return new RefreshPlan(fresh, latest, refreshToken);
+    });
+    return plan == null ? new RefreshPlan(credential, before, null) : plan;
+  }
+
+  private Optional<Map<String, String>> latestIfRotated(RefreshPlan plan) {
+    Credential fresh = credentials.get(plan.credential().id()).orElse(plan.credential());
     Map<String, String> latest = secrets.resolve(fresh.secretHandle());
-    boolean otherThreadWon = !Objects.equals(latest.get(ACCESS_TOKEN), before.get(ACCESS_TOKEN));
-    if (otherThreadWon || (!forced && !expiring(latest))) {
-      return latest;
-    }
-    return rotate(fresh, latest);
+    boolean rotated = !Objects.equals(latest.get(ACCESS_TOKEN), plan.secrets().get(ACCESS_TOKEN));
+    return rotated ? Optional.of(latest) : Optional.empty();
   }
 
-  private Map<String, String> rotate(Credential credential, Map<String, String> current) {
-    String refreshToken = current.get(REFRESH_TOKEN);
-    if (refreshToken == null || refreshToken.isBlank()) {
-      throw rejected("La cuenta de ChatGPT no tiene un token de refresco");
-    }
-    Tokens tokens = auth.refresh(refreshToken);
+  private Map<String, String> rotatedMaterial(Map<String, String> current, Tokens tokens) {
     Map<String, String> updated = new LinkedHashMap<>(current);
     updated.put(ACCESS_TOKEN, tokens.accessToken());
     updated.put(REFRESH_TOKEN, tokens.refreshToken());
@@ -142,13 +193,30 @@ public class ChatGptCodexTokenRefresher {
     }
     updated.put(EXPIRES_AT, String.valueOf(clock.millis()
         + Math.max(0L, tokens.expiresInSeconds()) * MILLIS_PER_SECOND));
-    SecretHandle rotated = secrets.store(new SecretSlot(credential.id(), credential.courseCohortId(),
-        credential.ownerUserId(), credential.organizationId(), credential.secretHandle()), updated);
-    String mask = mask(tokens.planType());
-    // Vault conserva la versión anterior; el rollback descarta el secreto local.
-    credentialAdmin.rotate(credential.id(), rotated, mask, credential.ownerUserId());
-    bumpSecretVersion(credential);
     return updated;
+  }
+
+  private void persist(Credential credential, SecretHandle rotated, String mask) {
+    for (int attempt = 0; attempt < PERSIST_ATTEMPTS; attempt++) {
+      if (persistOnce(credential, rotated, mask)) {
+        return;
+      }
+    }
+    LOG.error("No se pudo registrar la rotación del token de la credencial {}", credential.id());
+    throw rejected("La cuenta de ChatGPT debe reconectarse");
+  }
+
+  private boolean persistOnce(Credential credential, SecretHandle rotated, String mask) {
+    try {
+      transactions.executeWithoutResult(status -> {
+        lock.lockCredential(credential.id());
+        credentialAdmin.rotate(credential.id(), rotated, mask, credential.ownerUserId());
+        bumpSecretVersion(credential);
+      });
+      return true;
+    } catch (RuntimeException failure) {
+      return false;
+    }
   }
 
   private void bumpSecretVersion(Credential credential) {
@@ -185,6 +253,10 @@ public class ChatGptCodexTokenRefresher {
     Integer status = failure.metadata().httpStatus();
     return status != null && status == HTTP_UNAUTHORIZED;
   }
+
+  // Decisión corta de la transacción: credencial, secretos leídos y token de
+  // refresco a usar, o {@code null} si no hace falta refrescar.
+  private record RefreshPlan(Credential credential, Map<String, String> secrets, String refreshToken) { }
 
   // Puertos que usa el refresco: credenciales, rotación, Vault, fila de la
   // key, servicio de autorización y bloqueo por credencial.
