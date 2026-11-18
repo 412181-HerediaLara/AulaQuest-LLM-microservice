@@ -52,7 +52,8 @@ class EvaluationTeamConfigurationTest {
       assertThat(overrides.get(ModelFunction.EVALUATOR_B).maxCalls()).isEqualTo(3000);
       assertThat(overrides.get(ModelFunction.EVALUATOR_ARBITER).maxCalls()).isEqualTo(1500);
       assertThat(overrides.get(ModelFunction.EVALUATOR_ARBITER).maxCostUsd()).isEqualByComparingTo("5");
-      assertThat(overrides).doesNotContainKey(ModelFunction.EVALUATOR);
+      // El evaluador A tiene su propio tope (es-k6): B y el árbitro no comparten el suyo.
+      assertThat(overrides.get(ModelFunction.EVALUATOR).maxCalls()).isEqualTo(7500);
     });
   }
 
