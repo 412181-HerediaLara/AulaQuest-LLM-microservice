@@ -49,8 +49,10 @@ preferencia de subtítulos de los videos.
      índice léxico, también el español, para que un documento pueda volver a él si Cursos corrige el idioma.
    - Un fragmento que se suma después a un documento (la descripción de un diagrama, `addChunk`) toma el idioma
      de los que ya tenía (`LexicalIndexPort.alignLanguage`).
-   - Apagarlo después de indexar material en otro idioma vuelve a la consulta en español: ese material se sigue
-     encontrando, con la calidad de antes.
+   - Al apagarlo, la consulta usa raíces españolas, pero los fragmentos ya indexados en inglés o portugués
+     conservan su índice en ese idioma y pueden no coincidir; republicarlos con el interruptor apagado no los
+     vuelve a español. Para una reversión completa, una persona debe decidir la operación de establecer
+     `lexical_language` en `es` para esos fragmentos.
 5. **Aplica a lo nuevo**: un documento existente cambia de idioma cuando Cursos vuelve a publicar el material.
 6. **Un solo mapeo** idioma → configuración en Java (`LexicalLanguage.textSearchConfig`); el `CASE` de la migración
    lo repite y `LexicalIndexByLanguageCorpusIT` comprueba que los dos generan el mismo `tsvector`.
