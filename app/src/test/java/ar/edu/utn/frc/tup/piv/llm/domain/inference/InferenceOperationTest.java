@@ -26,14 +26,15 @@ class InferenceOperationTest {
 
   @ParameterizedTest
   @EnumSource(InferenceStatus.class)
-  void terminalStatesGoNowhereAndOnlyUndispatchedOnesCancel(InferenceStatus from) {
+  void terminalStatesGoNowhereAndOnlyUndispatchedOrUnknownOnesCancel(InferenceStatus from) {
     for (InferenceStatus to : InferenceStatus.values()) {
       boolean allowed = InferenceStateMachine.allows(from, to);
       if (from.terminal()) {
         assertThat(allowed).as(from + "->" + to).isFalse();
       }
       if (to == InferenceStatus.CANCELLED) {
-        assertThat(allowed).isEqualTo(from == InferenceStatus.ACCEPTED || from == InferenceStatus.WAITING);
+        assertThat(allowed).isEqualTo(from == InferenceStatus.ACCEPTED || from == InferenceStatus.WAITING
+            || from == InferenceStatus.OUTCOME_UNKNOWN);
       }
       if (to == InferenceStatus.DISPATCHED && from == InferenceStatus.OUTCOME_UNKNOWN) {
         assertThat(allowed).as("lo incierto nunca se redespacha").isFalse();

@@ -173,13 +173,18 @@ class ProviderRetryWindowTest {
   }
 
   @Test
-  void waitingForBudgetOrWithoutAModelHasNoDeadline() {
+  void waitingWithoutAModelHasNoDeadlineAndNoBudgetFailsInsteadOfWaiting() {
     start();
     budget.held.clear();
     budget.available = false;
     var late = ACCEPTED.plus(Duration.ofHours(5));
 
-    assertThat(run(late).detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+    var exhausted = run(late);
+    assertThat(exhausted.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(exhausted.detail().failureReason()).isEqualTo(InferenceOperation.FailureReason.BUDGET_EXHAUSTED);
+    operations.rows.clear();
+    start();
+    budget.available = true;
     model.available = false;
     assertThat(run(late).detail().waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
     assertThat(run(late).status()).isEqualTo(InferenceStatus.WAITING);
@@ -189,7 +194,9 @@ class ProviderRetryWindowTest {
     model.next = () -> {
       throw new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, new IllegalStateException("cap"));
     };
-    assertThat(run(late).detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+    var capped = run(late);
+    assertThat(capped.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(capped.detail().failureReason()).isEqualTo(InferenceOperation.FailureReason.BUDGET_EXHAUSTED);
   }
 
   @Test
