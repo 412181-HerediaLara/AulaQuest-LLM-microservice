@@ -106,20 +106,6 @@ class CalibrationExpirationServiceTest {
   }
 
   @Test
-  void expiresASingleRunWhenItsSkillsAreNoLongerTheCoursesOnes() {
-    var jdbc = mock(JdbcTemplate.class);
-    var runs = mock(CalibrationRunRepository.class);
-    UUID runId = UUID.randomUUID();
-
-    new CalibrationExpirationService(
-        new CalibrationExpirationAdapter(jdbc, runs),
-        mock(CalibrationActivationEventPort.class),
-        new CorrelationFactory()).expireRunBySkills(runId);
-
-    verify(runs).expire(runId, "SKILLS_CHANGED");
-  }
-
-  @Test
   void emitsSuspensionFactForAnActiveCourseRun() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);

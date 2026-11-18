@@ -31,8 +31,6 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
   private final AuditRecordPort audit;
   /** Versión de skills con la que corrió cada calibración. */
   private final CalibrationSkillsVersions skillsVersions;
-  /** Expiración de calibraciones. */
-  private final CalibrationExpirationService expiration;
   /** Corridas de calibración, para leer los targets rubric/golden del run
    * activado. */
   private final ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort runs;
@@ -43,7 +41,6 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
    * @param migrationParam asignaciones calibración-desafío y token
    * @param auditParam repositorio de auditoría
    * @param skillsVersionsParam versión de skills de cada corrida
-   * @param expirationParam expiración de calibraciones
    * @param baselineParam corridas, baseline del curso y publicación del hecho
    */
   @org.springframework.beans.factory.annotation.Autowired
@@ -52,7 +49,6 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
       CalibrationChallengeMigration migrationParam,
       AuditRecordPort auditParam,
       CalibrationSkillsVersions skillsVersionsParam,
-      CalibrationExpirationService expirationParam,
       CalibrationBaselinePersistence baselineParam) {
     this.workflow = Objects.requireNonNull(workflowParam, "workflow es obligatorio");
     this.assignments = Objects.requireNonNull(migrationParam.assignments(), "assignments es obligatorio");
@@ -60,7 +56,6 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
         Objects.requireNonNull(migrationParam.confirmations(), "confirmations es obligatorio");
     this.audit = Objects.requireNonNull(auditParam, "audit es obligatorio");
     this.skillsVersions = Objects.requireNonNull(skillsVersionsParam, "skillsVersions es obligatorio");
-    this.expiration = Objects.requireNonNull(expirationParam, "expiration es obligatorio");
     CalibrationBaselinePersistence requiredBaseline =
         Objects.requireNonNull(baselineParam, "baseline es obligatorio");
     this.runs = Objects.requireNonNull(requiredBaseline.runs(), "baseline.runs es obligatorio");
@@ -88,10 +83,11 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
     // chequeo y la activación: o espera, o ya cambió las skills y se ve acá.
     skillsVersions.lockCourse(courseId);
     if (skillsVersions.isOutdated(runId, courseId)) {
-      expiration.expireRunBySkills(runId);
+      // La corrida no expira: conserva su resultado y su costo, y el docente
+      // recalibra desde su borrador con las skills de ahora.
       throw new CalibrationConflictException("CALIBRATION_RECALIBRATION_REQUIRED",
-
-          "La calibración se corrió con otro conjunto de skills: hay que recalibrar");
+          "La calibración se corrió con otro conjunto de skills: lanzá una calibración nueva "
+              + "desde el borrador para que use las skills actuales");
     }
     Set<UUID> approvedChallenges =
         confirmations.consume(confirmationToken, courseId, runId, selectedChallenges);

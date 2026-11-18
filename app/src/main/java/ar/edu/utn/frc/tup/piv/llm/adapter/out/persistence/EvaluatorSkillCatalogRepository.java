@@ -303,6 +303,26 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
     }
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public boolean isGoverningSkillsOutdated(UUID courseId, UUID runId) {
+    boolean governs = GoverningCalibrationQuery.find(jdbc, null, courseId)
+        .filter(GoverningCalibrationQuery.Governing::hasProfile)
+        .map(governing -> governing.runId().equals(runId))
+        .orElse(false);
+    if (!governs) {
+      return false;
+    }
+    Set<UUID> pinned = new HashSet<>(jdbc.queryForList(
+        "select skill_version_id from llm.calibration_skill_snapshots"
+            + " where calibration_run_id = ?", UUID.class, runId));
+    Set<UUID> attached = new HashSet<>(jdbc.queryForList(
+        "select skill_version_id from llm.evaluator_skill_attachments"
+            + " where course_id = ? and challenge_id is null and is_active = true",
+        UUID.class, courseId));
+    return !pinned.equals(attached);
+  }
+
   /** Versión fijada en la foto de una corrida y su orden de ejecución.
    * @param versionId versión de skill
    * @param executionOrder orden de ejecución dentro del curso */

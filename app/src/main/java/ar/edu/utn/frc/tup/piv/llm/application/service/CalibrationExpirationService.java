@@ -12,12 +12,10 @@ import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Expira calibraciones activas cuando cambia la rúbrica, el golden set o las
- * skills del curso, y registra el hecho de
- * suspensión en el outbox de la misma transacción (D-165). */
+/** Expira calibraciones activas si cambia la rúbrica o el golden set
+ * y registra la suspensión en el outbox (D-165). */
 @Service
 public class CalibrationExpirationService {
   /** Mensaje cuando una publicación deja la calibración detrás de la rúbrica. */
@@ -117,15 +115,6 @@ public class CalibrationExpirationService {
   public RecalibrationNotice goldenSetPublished(UUID goldenSetFamilyId) {
     boolean required = !expirations.byGoldenSetFamily(goldenSetFamilyId).isEmpty();
     return new RecalibrationNotice(required, required ? GOLDEN_SET_RECALIBRATION_MESSAGE : null);
-  }
-
-  /** Expira una corrida concreta cuyo conjunto de skills dejó de ser el del
-   * curso. Va en transacción propia: debe quedar guardado aunque quien la pide
-   * deshaga su trabajo al rechazar la activación.
-   * @param runId corrida a expirar */
-  @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public void expireRunBySkills(UUID runId) {
-    expirations.expire(runId, "SKILLS_CHANGED");
   }
 
   /** Marca la corrida como expirada y, si es la calibración activa de un curso,

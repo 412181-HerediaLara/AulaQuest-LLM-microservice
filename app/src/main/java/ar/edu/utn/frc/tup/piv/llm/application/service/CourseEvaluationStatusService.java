@@ -18,9 +18,27 @@ public class CourseEvaluationStatusService {
   /** Repositorio de estado de calibración/evaluación por curso. */
   private final CourseEvaluationStatusPort repository;
 
+  /** Detecta skills cambiadas, o {@code null}. */
+  private CalibrationSkillsVersions skillsVersions;
+
   /** @param repositoryParam repositorio de estado de calibración/evaluación */
   public CourseEvaluationStatusService(CourseEvaluationStatusPort repositoryParam) {
     this.repository = repositoryParam;
+  }
+
+  /** @param skillsVersionsParam detecta si las skills del curso cambiaron */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setSkillsVersions(CalibrationSkillsVersions skillsVersionsParam) {
+    this.skillsVersions = skillsVersionsParam;
+  }
+
+  /** La evaluación sigue con la foto de skills de la calibración activa; si las
+   * skills del curso ya son otras, hay que recalibrar para que rijan.
+   * @param active calibración activa del curso
+   * @return true si las skills actuales difieren de las de la calibración */
+  public boolean skillsOutdated(ActiveCalibration active) {
+    return skillsVersions != null
+        && skillsVersions.isGoverningOutdated(active.calibrationRunId(), active.courseId());
   }
 
   /** @param courseId id del curso/cohorte

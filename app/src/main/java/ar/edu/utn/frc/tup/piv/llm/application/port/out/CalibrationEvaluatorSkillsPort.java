@@ -33,4 +33,13 @@ public interface CalibrationEvaluatorSkillsPort {
    * @param runId corrida que pasa a ser la vigente
    */
   void alignCourseSkills(UUID courseId, UUID runId);
+
+  /** Indica si la corrida rige al curso con una foto de skills que ya no
+   * coincide con las skills activas del curso. Una corrida que no rige, o sin
+   * foto de skills, no figura como desactualizada.
+   * @param courseId curso de la corrida
+   * @param runId corrida a consultar
+   * @return true si la foto de la vigente difiere de los adjuntos actuales
+   */
+  boolean isGoverningSkillsOutdated(UUID courseId, UUID runId);
 }

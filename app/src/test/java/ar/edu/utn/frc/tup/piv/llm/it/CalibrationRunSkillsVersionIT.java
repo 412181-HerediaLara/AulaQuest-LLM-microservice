@@ -30,7 +30,7 @@ class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void activatingARunCalibratedWithOtherSkillsIsRejectedAndTheRunExpires() {
+  void activatingARunCalibratedWithOtherSkillsIsRejectedAndTheRunKeepsItsResult() {
     UUID course = UUID.randomUUID();
     UUID runId = seedPassedRun(course);
     skills.saveCalibrationSkillsVersion(runId, "0".repeat(64));
@@ -41,8 +41,8 @@ class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("otro conjunto de skills");
 
-    assertThat(stateOf(runId)).isEqualTo("EXPIRED");
-    assertThat(expirationReasonOf(runId)).isEqualTo("SKILLS_CHANGED");
+    assertThat(stateOf(runId)).isEqualTo("PASSED");
+    assertThat(expirationReasonOf(runId)).isNull();
   }
 
   @Test

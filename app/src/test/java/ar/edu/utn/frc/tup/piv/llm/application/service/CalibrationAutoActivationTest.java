@@ -38,7 +38,6 @@ class CalibrationAutoActivationTest {
   /** Versiones de skills del curso. */
   private final CalibrationSkillsVersions skillsVersions = mock(CalibrationSkillsVersions.class);
   /** Expiración de calibraciones. */
-  private final CalibrationExpirationService expiration = mock(CalibrationExpirationService.class);
 
   private final UUID course = UUID.randomUUID();
   private final UUID run = UUID.randomUUID();
@@ -50,7 +49,6 @@ class CalibrationAutoActivationTest {
         new CalibrationChallengeMigration(assignments, new CalibrationMigrationConfirmation()),
         audit,
         skillsVersions,
-        expiration,
         new CalibrationBaselinePersistence(runs, hierarchy, events));
   }
 

@@ -381,10 +381,10 @@ public class RealCalibrationExecutor {
     String fingerprint = null;
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
-    String profileHash = profileHash(execution);
+    ModularProfile profile = modularProfile(runId, execution);
     var cases = execution.content().cases();
     var results = evaluator.<RepeatedScores<Dimension>>startCases(total, index -> standardScores(
-        slotOf(runId, index + 1, total), run, cases.get(index), profileHash, reused.get(cases.get(index).id())));
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id())));
     try {
       for (var item : cases) {
         CaseSlot slot = slotOf(runId, completed + 1, total);
@@ -406,8 +406,8 @@ public class RealCalibrationExecutor {
     var metrics = CalibrationMetrics.assess(
         all, execution.scoring().weights(), thresholds, execution.scoring().anchorScores());
     runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
-    publisher.completeAndPublish(runId, execution.courseId(), metrics,
-        CalibrationDeviations.maxPerDimension(all));
+    boolean outdated = skillsChanged(runId, execution);
+    closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(all), outdated);
     recordVerdict(
         runId,
         execution.run().deployment().modelId(),
@@ -415,7 +415,7 @@ public class RealCalibrationExecutor {
         thresholds,
         all.stream().map(item -> named(item.humanScores())).toList(),
         all.stream().map(item -> named(item.modelScores())).toList());
-    return metrics.passed();
+    return metrics.passed() && !outdated;
   }
 
   private static CaseSlot slotOf(UUID runId, int caseNumber, int total) {
@@ -423,13 +423,14 @@ public class RealCalibrationExecutor {
   }
 
   private RepeatedScores<Dimension> standardScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
-      String profileHash, CalibrationRunExecutionPort.ReusedCase reusedCase) {
+      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase) {
     if (reusedCase != null) {
       return RepeatedScores.reused(dimensionScores(reusedCase.median()), reusedCase.repetitions());
     }
     CalibrationRunExecution execution = run.execution();
-    String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt());
-    return evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profileHash));
+    String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt(),
+        profile.skills(), profile.effective());
+    return evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profile.hash()));
   }
 
   /** Perfil con el que se evalúa una corrida modular.
@@ -481,7 +482,7 @@ public class RealCalibrationExecutor {
         execution.scoring().anchorScores());
     runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
     boolean outdated = skillsChanged(runId, execution);
-    closeModular(runId, execution, metrics, CalibrationDeviations.maxPerDimension(allHuman, allModel), outdated);
+    closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(allHuman, allModel), outdated);
     recordVerdict(runId, execution.run().deployment().modelId(), metrics,
         thresholds, allHuman, allModel);
     return metrics.passed() && !outdated;
@@ -511,14 +512,16 @@ public class RealCalibrationExecutor {
         text -> parseScoresModular(text, execution.content().dimensionKeys(), profile.hash()));
   }
 
-  // Si las skills cambiaron mientras corría se cierra y expira sin evento:
-  // anunciar su resultado haría que Cursos habilite IA con una corrida que ya
-  // no se puede activar.
-  private void closeModular(UUID runId, CalibrationRunExecution execution, CalibrationMetrics.Result metrics,
+  // Si las skills cambiaron mientras corría, el resultado se guarda pero no se
+  // anuncia: Cursos habilitaría IA con una corrida que ya no se puede activar.
+  // La corrida no expira: queda marcada como desactualizada (skills_outdated
+  // en la lectura del curso) y el docente recalibra desde su borrador.
+  private void closeCourseRun(UUID runId, CalibrationRunExecution execution, CalibrationMetrics.Result metrics,
       Map<String, BigDecimal> deviations, boolean outdated) {
     if (outdated) {
       runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
-      runs.expire(runId, "SKILLS_CHANGED");
+      LOG.warn("Las skills del curso {} cambiaron durante la calibración {}: no se anuncia, hay que recalibrar",
+          execution.courseId(), runId);
     } else {
       publisher.completeAndPublish(runId, execution.courseId(), metrics, deviations);
     }

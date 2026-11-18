@@ -57,6 +57,15 @@ public class CalibrationSkillsVersions {
         .orElse(false);
   }
 
+  /** Indica si la calibración vigente del curso quedó detrás de sus skills: la
+   * evaluación sigue con la foto de la corrida y las skills activas ya son otras.
+   * @param runId corrida a consultar
+   * @param courseId curso de la corrida
+   * @return true si hay que recalibrar para que rijan las skills actuales */
+  public boolean isGoverningOutdated(UUID runId, UUID courseId) {
+    return skills.isGoverningSkillsOutdated(courseId, runId);
+  }
+
   private static EvaluatorSkillSetVersion versionOf(List<CalibrationEvaluatorSkill> active) {
     return EvaluatorSkillSetVersion.of(
         active.stream().map(s -> new Skill(s.skillKey(), s.systemInstruction())).toList());

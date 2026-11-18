@@ -10045,11 +10045,18 @@ components:
         failure_code: {type: string, description: 'Código de falla técnica si state=FAILED. Valores conocidos: AI_DISABLED (el curso no usa IA), COURSE_COHORT_NOT_FOUND (Cursos no conoce la cohorte), CALIBRATION_DEPENDENCY_UNAVAILABLE (no se pudo verificar el permiso con Cursos), entre otros.'}
         failure_detail: {type: string}
         expiration_reason: {type: string}
+        skills_outdated:
+          type: boolean
+          description: >-
+            Solo aparece (true) en la corrida que rige al curso cuando las skills activas del curso
+            ya no son las de su foto. La evaluación sigue con la foto de la corrida; para que rijan
+            las skills actuales hay que lanzar una calibración nueva desde el borrador. No expira
+            la corrida.
         draft_id: {type: string, format: uuid, description: 'Opcional. Borrador de calibración del que salió la corrida; se omite si no se lanzó desde un borrador.'}
         parent_run_id: {type: string, format: uuid, description: 'Opcional. Corrida original de la que deriva esta corrección de puntajes; se omite en las demás.'}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
     ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}}}
-    ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}}}
+    ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}, skills_outdated: {type: boolean, description: 'Solo aparece (true) cuando las skills activas del curso ya no son las de la calibración vigente. La evaluación sigue con las skills con las que se calibró; hay que lanzar una calibración nueva desde el borrador para que rijan las actuales. No expira la calibración.'}}}
     EligibleInteraction: {type: object, required: [id], properties: {id: {type: string, format: uuid}, preview: {type: string}, external_challenge_id: {type: string}, statement: {type: string}}}
     ChallengeCalibrationAssignment: {type: object, required: [challenge_id, calibration_run_id, locked], properties: {challenge_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, locked: {type: boolean}, locked_at: {type: string, format: date-time}}}
     ModelDeployment: {type: object, required: [id, model_id, model_version, state], properties: {id: {type: string, format: uuid}, provider: {type: string}, model_id: {type: string}, model_version: {type: string}, state: {type: string, enum: [ENABLED, DISABLED]}}}
