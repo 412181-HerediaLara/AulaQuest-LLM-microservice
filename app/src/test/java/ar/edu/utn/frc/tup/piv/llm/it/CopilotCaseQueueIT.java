@@ -95,8 +95,10 @@ class CopilotCaseQueueIT extends AbstractIntegrationIT {
     CopilotSession afterGenerate = store.find(TestOrganization.ID, course, session.id()).orElseThrow();
     JsonNode golden = afterGenerate.bundleDraft().get("golden_cases");
     assertThat(golden).hasSize(3);
-    assertThat(golden.get(0).path("reference_scores").path("claridad").asInt()).isEqualTo(80);
-    assertThat(golden.get(0).path("reference_scores").path("autonomia").asInt()).isEqualTo(30);
+    // Con target-mode=LEVELS (el default) cada puntaje pedido se guarda como la nota del ancla de su nivel:
+    // 80 es alto (90) y 30 es bajo (25).
+    assertThat(golden.get(0).path("reference_scores").path("claridad").asInt()).isEqualTo(90);
+    assertThat(golden.get(0).path("reference_scores").path("autonomia").asInt()).isEqualTo(25);
     assertThat(golden.get(1).path("score_source").path("claridad").asText()).isEqualTo("TARGET");
     assertThat(afterGenerate.revision()).isEqualTo(session.revision() + 1);
     assertThat(afterGenerate.turnCount()).isEqualTo(session.turnCount());

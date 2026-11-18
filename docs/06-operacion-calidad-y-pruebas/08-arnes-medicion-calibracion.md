@@ -177,18 +177,18 @@ Misma corrida que la anterior (`deepseek-v4.1-flash` como generador y evaluador,
 
 ## Mejoras del generador de casos: mediana del ensayo y objetivo por nivel
 
-Dos propiedades de `llm.golden-set-proposal` que valen para la propuesta asistida del golden set y para los casos del copiloto (los dos usan `GoldenCaseDrafter`). Con los defaults el comportamiento es el de v5.
+Dos propiedades de `llm.golden-set-proposal` que valen para la propuesta asistida del golden set y para los casos del copiloto (los dos usan `GoldenCaseDrafter`). Con los defaults actuales (3 ensayos y `LEVELS`, decididos con la medición del 2026-11-18, sección «Resultado de casos generados con mediana y objetivo por nivel»); `rehearsal-repetitions=1` y `target-mode=EXACT` reproducen v5.
 
 | Propiedad | Variable de entorno | Default | Qué hace |
 |---|---|---|---|
-| `rehearsal-repetitions` (1 a 5) | `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS` | 1 | El ensayo de cada caso generado se hace N veces **en paralelo** y el desvío contra el objetivo se mide con la mediana por dimensión. El `rehearsal_scores` guardado es la mediana. Una repetición que falla (timeout o error) no invalida las otras; con menos de la mitad válida el ensayo cuenta como fallido, igual que con una sola. |
-| `target-mode` (`EXACT` o `LEVELS`) | `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE` | `EXACT` | `EXACT`: un puntaje por dimensión, plantilla v5 (`golden-case-v5`). `LEVELS`: un nivel (bajo, medio o alto) por dimensión, mezclados y deterministas (`TargetScorePlan.planLevels`); el objetivo guardado es la nota del ancla de ese nivel (25, 60 o 90) y al generador se le pide el nivel y se le muestra la conducta y el ejemplo de ESE nivel de la rúbrica (plantilla `golden-case-system-v6.txt`, `golden-case-v6`). La tolerancia y la regeneración no cambian. |
+| `rehearsal-repetitions` (1 a 5) | `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS` | 3 | El ensayo de cada caso generado se hace N veces **en paralelo** y el desvío contra el objetivo se mide con la mediana por dimensión. El `rehearsal_scores` guardado es la mediana. Una repetición que falla (timeout o error) no invalida las otras; con menos de la mitad válida el ensayo cuenta como fallido, igual que con una sola. |
+| `target-mode` (`EXACT` o `LEVELS`) | `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE` | `LEVELS` | `EXACT`: un puntaje por dimensión, plantilla v5 (`golden-case-v5`). `LEVELS`: un nivel (bajo, medio o alto) por dimensión, mezclados y deterministas (`TargetScorePlan.planLevels`); el objetivo guardado es la nota del ancla de ese nivel (25, 60 o 90) y al generador se le pide el nivel y se le muestra la conducta y el ejemplo de ESE nivel de la rúbrica (plantilla `golden-case-system-v6.txt`, `golden-case-v6`). La tolerancia y la regeneración no cambian. |
 
 En el copiloto los objetivos los pide el docente: con `LEVELS` cada puntaje pedido se lleva al nivel al que pertenece (menos de 40 bajo, 40 a 70 medio, más de 70 alto) y se guarda la nota de su ancla. El ensayo explícito del copiloto (el turno `REHEARSE`) no cambia: sigue siendo una llamada por caso.
 
 **Costo.** Por intento de un caso: 1 llamada del generador y N del ensayo. Los N ensayos corren a la vez, así que el tiempo de un intento casi no cambia, pero las llamadas sí: con N = 3, cada intento cuesta 4 en vez de 2.
 
-**Medición con el arnés.** `golden=generated` corre con esas propiedades pasadas por `-D` (`-Dllm.golden-set-proposal.rehearsal-repetitions=3 -Dllm.golden-set-proposal.target-mode=LEVELS`) o dentro de `harness.variant` (`skills=no,rehearsal=3,targets=levels`). El arnés comprueba que el servicio corre con lo que dice la tanda y, si no son las de por defecto, las agrega a la clave del checkpoint (no mezcla ni reanuda mediciones de otra configuración). El reporte de cada variante agrega:
+**Medición con el arnés.** `golden=generated` corre con esas propiedades pasadas por `-D` (`-Dllm.golden-set-proposal.rehearsal-repetitions=3 -Dllm.golden-set-proposal.target-mode=LEVELS`) o dentro de `harness.variant` (`skills=no,rehearsal=3,targets=levels`). El arnés comprueba que el servicio corre con lo que dice la tanda (sin nada escrito, lo de por defecto: 3 y `LEVELS`; para medir v5 hay que pasar `rehearsal=1,targets=exact`) y, si no son las de por defecto, las agrega a la clave del checkpoint (no mezcla ni reanuda mediciones de otra configuración). El reporte de cada variante agrega:
 
 - la configuración del generador y las llamadas desglosadas: generador (con regeneraciones), ensayo y calibración;
 - por set, el MAE por caso; en los totales, el MAE por dimensión (`set/dimensión`), el sesgo y el MAE por rango de objetivo (menor que 40, de 40 a 70, mayor que 70), los sets aprobados y los casos regenerados.
@@ -215,6 +215,36 @@ El reporte queda en `/home/rcoleman/wt/cop-kg/.harness/harness-medicion-<fecha>.
 **Llamadas esperadas (6 sets × 5 casos).** En v5 salieron 100 de generación (unos 50 del generador y 50 del ensayo: 1,7 intentos por caso) y 150 de calibración. Con 3 ensayos por intento: 50 del generador + 150 del ensayo + 150 de calibración = unas 350. Si los intentos por caso suben a 2,2 (más regeneración), son 66 + 198 + 150 = 414, y no entra en 400. Antes de cada paso el arnés comprueba que el mínimo del paso entra en lo que queda del tope (20 llamadas para generar un set, 25 para calibrarlo), pero un paso en curso no se corta: el tope puede pasarse por la regeneración de un set.
 
 **Regla fijada antes de medir** (decisión del 2026-11-17). Métrica principal: el error medio por caso y dimensión (v5: 9,7). Las mejoras se quedan si baja a 7 o menos, o si el sesgo en los objetivos menores a 40 (v5: +7,5) baja a la mitad. Si no, se descartan y los defaults siguen como en v5. Los sets aprobados (v5: 2 de 6) son un dato secundario.
+
+## Resultado de casos generados con mediana y objetivo por nivel (2026-11-18)
+
+Tanda real con las dos mejoras juntas (`rehearsal-repetitions=3`, `target-mode=LEVELS`, plantilla `golden-case-v6`), `deepseek-v4.1-flash` como generador y evaluador, `skills=no`, 6 sets × 5 casos (30 casos, 80 pares caso y dimensión), referencia TARGET, calibración a 5 repeticiones.
+
+| | v5 (2026-11-17) | Mediana + niveles (v6) |
+|---|---|---|
+| MAE contra el objetivo (métrica principal) | 9,7 | **5,4** |
+| Sesgo medio evaluador − objetivo | +3,5 | +0,5 |
+| Sesgo con objetivo < 40 | +7,5 | **+2,5** |
+| Sesgo con objetivo de 40 a 70 | +3,1 | +1,6 |
+| Sesgo con objetivo > 70 | −3,8 | −5,6 |
+| MAE con objetivo < 40 / 40 a 70 / > 70 | 12,1 / 8,6 / 6,9 | 4,3 / 6,3 / 5,6 |
+| Sets aprobados | 2 de 6 | 2 de 6 |
+| Casos con error final > 10 | 8 de 30 | 5 de 30 |
+| Sesgo ensayo − objetivo | +2,8 | +0,8 |
+| Casos regenerados | unos 20 de 30 | 7 de 30 |
+| Llamadas de generación | 100 (generador y ensayo) | 48 (generador) + 141 (ensayo) |
+| Llamadas de calibración | 150 | 150 |
+| Llamadas totales | 250 | 339 (tope 400) |
+
+**Regla y decisión.** La regla se fijó antes de medir (2026-11-17) y la aprobó el usuario: las mejoras se quedan si el MAE baja a 7 o menos, o si el sesgo en los objetivos menores a 40 baja a la mitad (de +7,5 a +3,75 o menos). Se cumplieron las dos (MAE 5,4 y sesgo +2,5), así que **se quedan**: los defaults del servicio pasan a `rehearsal-repetitions=3` y `target-mode=LEVELS`, y la plantilla v6 es la vigente (la v5 queda para `EXACT`).
+
+**Costo.** El ensayo del filtro pasa de 1 a 3 llamadas por intento. Los tres corren a la vez, así que el tiempo de un intento casi no cambia, pero las llamadas al evaluador por caso se triplican: en la tanda, 141 de ensayo y 48 de generación (unos 1,6 intentos por caso) contra 100 llamadas de generación y ensayo juntas en v5.
+
+**Salvedades.**
+- Los sets aprobados siguen en 2 de 6: los dos de desafío (`challenge-busqueda-binaria`, `challenge-pila`) aprueban y los cuatro de curso (`course-recursion` y `course-normalizacion`, dos veces cada uno) fallan el veredicto. Un set generado y aceptado sin tocar sigue sin garantizar aprobar la calibración.
+- El docente sigue revisando las notas en las tarjetas con el aviso de duda de 15 puntos, o las corrige con G.
+- Con objetivos mayores a 70 el sesgo es negativo (−5,6) y algo mayor que en v5 (−3,8).
+- n = 30 casos en una sola tanda: la diferencia es clara pero la muestra es chica. Falla técnica 0 en 6 corridas (cota superior de Clopper-Pearson 39,3 % con tan pocas corridas, no es una medición de la meta del 3 %).
 
 ## Presupuesto de llamadas
 

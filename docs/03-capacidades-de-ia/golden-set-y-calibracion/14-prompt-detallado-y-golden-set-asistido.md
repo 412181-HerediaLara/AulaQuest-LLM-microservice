@@ -41,17 +41,20 @@ Fecha: 2026-10-22. Siempre disponible: el interruptor `llm.evaluation.detailed-p
      Gateway, y entra en su presupuesto (como máximo `casos × (1 + max-regenerations)` llamadas de
      generación, más un ensayo por cada una).
 
-   Dos propiedades más afinan el filtro (valen también para los casos del copiloto; los defaults reproducen
-   v5; ver el runbook del arnés, «Mejoras del generador de casos»):
+   Dos propiedades más afinan el filtro (valen también para los casos del copiloto). Desde la medición del
+   2026-11-18 sus defaults son 3 ensayos y `LEVELS`: la plantilla **v6 (`golden-case-v6`) es la vigente** y la
+   v5 queda para `EXACT` (ver el runbook del arnés, «Resultado de casos generados con mediana y objetivo por
+   nivel»):
 
-   - `llm.golden-set-proposal.rehearsal-repetitions` (1 a 5, default 1, `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS`):
+   - `llm.golden-set-proposal.rehearsal-repetitions` (1 a 5, default 3, `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS`; con 1 el ensayo es el de v5):
      el ensayo de cada caso se hace N veces en paralelo y el desvío se mide con la mediana por dimensión;
      `rehearsal_scores` guarda esa mediana. Una repetición caída no invalida las otras; con menos de la mitad
      válida el ensayo falla como siempre.
-   - `llm.golden-set-proposal.target-mode` (`EXACT` o `LEVELS`, default `EXACT`, `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE`):
-     con `LEVELS` cada dimensión recibe un nivel (bajo, medio o alto), el objetivo guardado es la nota del
+   - `llm.golden-set-proposal.target-mode` (`EXACT` o `LEVELS`, default `LEVELS`, `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE`):
+     con `LEVELS` (vigente) cada dimensión recibe un nivel (bajo, medio o alto), el objetivo guardado es la nota del
      ancla (25, 60 o 90) y la plantilla `golden-case-system-v6.txt` (`golden-case-v6`) le muestra al generador
-     la conducta y el ejemplo de ese nivel en lugar de un número.
+     la conducta y el ejemplo de ese nivel en lugar de un número. Con `EXACT` se vuelve a la plantilla v5
+     (`golden-case-system-v5.txt`, `golden-case-v5`) y un puntaje exacto por dimensión.
 
    El resultado guarda por caso `generation` (opcional): `attempts` (intentos que llevó) y
    `outsideTolerance` (si el elegido quedó fuera de tolerancia). Es informativo; los campos existentes no

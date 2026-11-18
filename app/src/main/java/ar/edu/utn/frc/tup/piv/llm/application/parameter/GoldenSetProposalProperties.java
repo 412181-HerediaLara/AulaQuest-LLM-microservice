@@ -8,23 +8,25 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /** Casos de la propuesta asistida y del copiloto (`llm.golden-set-proposal`).
  * @param maxRegenerations regeneraciones por caso fuera de tolerancia, de 0 a 5
  * @param rehearsalRepetitions ensayos en paralelo por caso, de 1 a 5 (mediana)
- * @param targetMode EXACT (plantilla v5) o LEVELS (plantilla v6) */
+ * @param targetMode LEVELS (plantilla v6, default) o EXACT (plantilla v5) */
 @ConfigurationProperties(prefix = "llm.golden-set-proposal")
 public record GoldenSetProposalProperties(@DefaultValue("2") int maxRegenerations,
-    @DefaultValue("1") int rehearsalRepetitions, @DefaultValue("EXACT") TargetMode targetMode) {
+    @DefaultValue("3") int rehearsalRepetitions, @DefaultValue("LEVELS") TargetMode targetMode) {
   /** Regeneraciones por defecto. */
   public static final int DEFAULT_REGENERATIONS = 2;
   /** Tope permitido de regeneraciones. */
   public static final int MAX_ALLOWED = 5;
-  /** Ensayos por caso por defecto: uno solo, como antes de la mediana. */
-  public static final int DEFAULT_REHEARSALS = 1;
+  /** Ensayos por caso por defecto: tres, con la mediana (medición del 2026-11-18). */
+  public static final int DEFAULT_REHEARSALS = 3;
+  /** Mínimo de ensayos por caso. */
+  public static final int MIN_REHEARSALS = 1;
   /** Tope permitido de ensayos por caso. */
   public static final int MAX_REHEARSALS = 5;
 
-  /** Con un solo ensayo por caso y objetivo exacto.
+  /** Un ensayo por caso y objetivo exacto (v5); ver {@link #defaults()}.
    * @param regenerations regeneraciones por caso, de 0 a 5 */
   public GoldenSetProposalProperties(int regenerations) {
-    this(regenerations, DEFAULT_REHEARSALS, TargetMode.EXACT);
+    this(regenerations, MIN_REHEARSALS, TargetMode.EXACT);
   }
 
   /** Rechaza valores fuera de rango.
@@ -36,16 +38,16 @@ public record GoldenSetProposalProperties(@DefaultValue("2") int maxRegeneration
     if (maxRegenerations < 0 || maxRegenerations > MAX_ALLOWED) {
       throw new IllegalArgumentException("llm.golden-set-proposal.max-regenerations debe estar entre 0 y 5");
     }
-    if (rehearsalRepetitions < DEFAULT_REHEARSALS || rehearsalRepetitions > MAX_REHEARSALS) {
+    if (rehearsalRepetitions < MIN_REHEARSALS || rehearsalRepetitions > MAX_REHEARSALS) {
       throw new IllegalArgumentException("llm.golden-set-proposal.rehearsal-repetitions debe estar entre 1 y 5");
     }
     if (targetMode == null) {
-      targetMode = TargetMode.EXACT;
+      targetMode = TargetMode.LEVELS;
     }
   }
 
   /** @return propiedades con los valores por defecto */
   public static GoldenSetProposalProperties defaults() {
-    return new GoldenSetProposalProperties(DEFAULT_REGENERATIONS);
+    return new GoldenSetProposalProperties(DEFAULT_REGENERATIONS, DEFAULT_REHEARSALS, TargetMode.LEVELS);
   }
 }

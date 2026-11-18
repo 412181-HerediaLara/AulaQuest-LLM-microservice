@@ -26,13 +26,31 @@ class GoldenSetProposalPropertiesTest {
   }
 
   @Test
-  void rehearsalRepetitionsDefaultToOneAndTheModeToExact() {
+  void rehearsalRepetitionsDefaultToThreeAndTheModeToLevels() {
     var defaults = GoldenSetProposalProperties.defaults();
 
-    assertThat(defaults.rehearsalRepetitions()).isEqualTo(1);
-    assertThat(defaults.targetMode()).isEqualTo(TargetMode.EXACT);
-    assertThat(new GoldenSetProposalProperties(3).rehearsalRepetitions()).isEqualTo(1);
-    assertThat(new GoldenSetProposalProperties(2, 3, null).targetMode()).isEqualTo(TargetMode.EXACT);
+    assertThat(defaults.rehearsalRepetitions()).isEqualTo(3);
+    assertThat(defaults.targetMode()).isEqualTo(TargetMode.LEVELS);
+    assertThat(new GoldenSetProposalProperties(2, 3, null).targetMode()).isEqualTo(TargetMode.LEVELS);
+  }
+
+  @Test
+  void theSingleArgumentConstructorKeepsTheV5Behaviour() {
+    var v5 = new GoldenSetProposalProperties(3);
+
+    assertThat(v5.rehearsalRepetitions()).isEqualTo(1);
+    assertThat(v5.targetMode()).isEqualTo(TargetMode.EXACT);
+  }
+
+  @Test
+  void springBindsTheDefaultsOfApplicationYml() {
+    var binder = new org.springframework.boot.context.properties.bind.Binder(
+        new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(java.util.Map.of()));
+    var bound = binder.bindOrCreate("llm.golden-set-proposal", GoldenSetProposalProperties.class);
+
+    assertThat(bound.rehearsalRepetitions()).isEqualTo(3);
+    assertThat(bound.targetMode()).isEqualTo(TargetMode.LEVELS);
+    assertThat(bound.maxRegenerations()).isEqualTo(2);
   }
 
   @Test

@@ -55,6 +55,8 @@ record HarnessSettings(
     static final String MODE_PROPERTY = "llm.golden-set-proposal.target-mode";
     /** Mínimo de ensayos por caso. */
     private static final int MIN_REHEARSALS = 1;
+    /** Ensayos por caso por defecto del servicio. */
+    private static final int DEFAULT_REHEARSALS = 3;
     /** Máximo de ensayos por caso. */
     private static final int MAX_REHEARSALS = 5;
 
@@ -65,14 +67,14 @@ record HarnessSettings(
       }
     }
 
-    /** @return las de por defecto: un ensayo por caso y objetivo exacto */
+    /** @return las de por defecto del servicio: tres ensayos por caso y objetivo por nivel */
     static GeneratorOptions defaults() {
-      return new GeneratorOptions(1, TargetMode.EXACT);
+      return new GeneratorOptions(DEFAULT_REHEARSALS, TargetMode.LEVELS);
     }
 
     /** @return true si son las de por defecto */
     boolean isDefault() {
-      return rehearsalRepetitions == 1 && targetMode == TargetMode.EXACT;
+      return rehearsalRepetitions == DEFAULT_REHEARSALS && targetMode == TargetMode.LEVELS;
     }
 
     /** @return sufijo de las claves del checkpoint; vacío con las de por defecto */
@@ -98,10 +100,10 @@ record HarnessSettings(
       TargetMode mode = fromVariant.targetMode;
       String rehearsalProperty = System.getProperty(REHEARSAL_PROPERTY);
       String modeProperty = System.getProperty(MODE_PROPERTY);
-      if (rehearsal == 1 && rehearsalProperty != null && !hasKey(rawVariant, "rehearsal")) {
+      if (rehearsalProperty != null && !hasKey(rawVariant, "rehearsal")) {
         rehearsal = Integer.parseInt(rehearsalProperty.trim());
       }
-      if (mode == TargetMode.EXACT && modeProperty != null && !hasKey(rawVariant, "targets")) {
+      if (modeProperty != null && !hasKey(rawVariant, "targets")) {
         mode = mode(modeProperty);
       }
       return new GeneratorOptions(rehearsal, mode);
@@ -138,7 +140,8 @@ record HarnessSettings(
           }
         }
       }
-      return new GeneratorOptions(rehearsal == null ? 1 : rehearsal, mode == null ? TargetMode.EXACT : mode);
+      return new GeneratorOptions(rehearsal == null ? DEFAULT_REHEARSALS : rehearsal,
+          mode == null ? TargetMode.LEVELS : mode);
     }
 
     private static boolean hasKey(String rawVariant, String key) {

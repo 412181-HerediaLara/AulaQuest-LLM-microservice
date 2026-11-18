@@ -58,15 +58,15 @@ class HarnessCheckpointTest {
 
   @Test
   void laVarianteAceptaLasOpcionesDelGeneradorSinTocarLasSkills() {
-    String raw = "skills=no,rehearsal=3,targets=levels";
+    String raw = "skills=no,rehearsal=1,targets=exact";
 
     assertThat(HarnessSettings.parseVariants(raw)).containsExactly(new Variant(false));
     var options = HarnessSettings.GeneratorOptions.parse(raw);
-    assertThat(options.rehearsalRepetitions()).isEqualTo(3);
-    assertThat(options.targetMode()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.LEVELS);
+    assertThat(options.rehearsalRepetitions()).isEqualTo(1);
+    assertThat(options.targetMode()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.EXACT);
     assertThat(options.isDefault()).isFalse();
-    assertThat(options.tag()).isEqualTo("#rehearsal3-LEVELS");
-    assertThat(options.label()).isEqualTo("rehearsal-repetitions=3, target-mode=LEVELS");
+    assertThat(options.tag()).isEqualTo("#rehearsal1-EXACT");
+    assertThat(options.label()).isEqualTo("rehearsal-repetitions=1, target-mode=EXACT");
   }
 
   @Test
@@ -74,6 +74,8 @@ class HarnessCheckpointTest {
     var options = HarnessSettings.GeneratorOptions.parse("skills=no");
 
     assertThat(options).isEqualTo(HarnessSettings.GeneratorOptions.defaults());
+    assertThat(options.rehearsalRepetitions()).isEqualTo(3);
+    assertThat(options.targetMode()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.LEVELS);
     assertThat(options.isDefault()).isTrue();
     assertThat(options.tag()).isEmpty();
     assertThat(HarnessSettings.GeneratorOptions.parse("all").isDefault()).isTrue();

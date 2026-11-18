@@ -153,16 +153,17 @@ llm:
   # PARALELO (como llm.calibration.parallel-repetitions), el desvío contra el objetivo se mide con la mediana por
   # dimensión y el rehearsal_scores guardado es esa mediana. Una repetición que falla (timeout, error) no invalida
   # las otras; con menos de la mitad válida el ensayo cuenta como fallido, igual que con un solo ensayo. Cada
-  # repetición es una llamada más al evaluador. Default 1: el comportamiento de siempre.
-  # target-mode: EXACT (default) fija un puntaje por dimensión y escribe el caso con la plantilla v5
-  # (golden-case-v5). LEVELS elige un nivel por dimensión (bajo, medio o alto, mezclados y deterministas), guarda
+  # repetición es una llamada más al evaluador. Default 3 (medición del 2026-11-18: MAE 5,4 contra 9,7 de v5);
+  # 1 es el comportamiento de v5.
+  # target-mode: LEVELS (default) elige un nivel por dimensión (bajo, medio o alto, mezclados y deterministas), guarda
   # como objetivo la nota del ancla de ese nivel (25, 60 o 90) y le muestra al generador la conducta y el
-  # ejemplo de ESE nivel de la rúbrica con la plantilla v6 (golden-case-v6). La tolerancia y la regeneración no
-  # cambian. Las dos propiedades valen para la propuesta asistida del golden set y para los casos del copiloto.
+  # ejemplo de ESE nivel de la rúbrica con la plantilla v6 (golden-case-v6). EXACT fija un puntaje por dimensión
+  # y escribe el caso con la plantilla v5 (golden-case-v5). La tolerancia y la regeneración no cambian.
+  # Las dos propiedades valen para la propuesta asistida del golden set y para los casos del copiloto.
   golden-set-proposal:
     max-regenerations: ${LLM_GOLDEN_SET_PROPOSAL_MAX_REGENERATIONS:2}
-    rehearsal-repetitions: ${LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS:1}
-    target-mode: ${LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE:EXACT}
+    rehearsal-repetitions: ${LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS:3}
+    target-mode: ${LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE:LEVELS}
   # Calibración: cada caso reintenta las fallas pasajeras del proveedor: 429 (cupo por minuto de una
   # cuenta gratuita), 5xx, timeouts, cortes de red, capacidad limitada y respuestas vacías. Espera
   # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas
