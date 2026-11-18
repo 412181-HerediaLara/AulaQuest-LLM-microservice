@@ -80,7 +80,7 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    * derivada reutiliza sin llamar al proveedor.
    * @param median notas finales del modelo por clave (mediana de las repeticiones)
    * @param repetitions notas de cada repetición válida por clave, o nulo si la
-   *     corrida original es anterior a V288 */
+   *     corrida original es anterior a V295 */
   record ReusedCase(Map<String, Integer> median, List<Map<String, Integer>> repetitions) { }
 
   /** Persists scores, weights and the valid repetitions of a case.
