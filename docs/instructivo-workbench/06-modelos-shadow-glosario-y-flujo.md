@@ -157,7 +157,7 @@ La pestaña **Presupuesto del gateway** (visible solo para una sesión ADMIN) ad
 
 El encabezado del panel aclara que son **políticas diarias por función en UTC** y que **cada guardado crea una nueva versión**. Una política no se edita en su lugar: al guardar se emite una nueva versión con `effectiveFrom` propio, la anterior pasa a tener `effectiveTo` y el historial conserva quién la cambió (`changedByUserId`), el motivo y los tres topes. La versión en curso es la que tiene `effectiveTo` nulo.
 
-Los valores **1000 llamadas / 2 000 000 tokens / USD 20 por día** del **EVALUATOR** son los **defaults del backend** (`LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD`), no topes máximos: se editan desde el panel y admiten cualquier valor dentro de las validaciones de cada campo. No hay un límite superior impuesto por la UI ni por los valores por defecto.
+Los valores **3000 llamadas / 8 000 000 tokens / USD 40 por día** del **EVALUATOR** (subidos el 2026-11-18; antes 1000 / 2 000 000 / USD 20) son los **defaults del backend** (`LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS`, `LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD`), no topes máximos: se editan desde el panel y admiten cualquier valor dentro de las validaciones de cada campo. No hay un límite superior impuesto por la UI ni por los valores por defecto.
 
 1. Elegí la tarjeta de la función (**EVALUATOR** o **TUTOR**).
 2. Si ya existe una política vigente, la tarjeta muestra **Vigente: N llamadas · N tokens · $N**; si no, **Sin política vigente.**

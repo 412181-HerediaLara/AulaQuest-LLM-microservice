@@ -362,11 +362,14 @@ llm:
           reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
           cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
     # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
+    # Defaults subidos el 2026-11-18 (decisión del usuario): una calibración hace 25 llamadas de
+    # ~2.900 tokens (medido con deepseek-v4.1-flash) y la evaluación de intentos va a usar más de
+    # una llamada por intento. Con 1000 llamadas y 2M de tokens, un día pico de entregas se difería.
     budget:
       evaluator:
-        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
-        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
-        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
+        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:3000}
+        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:8000000}
+        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:40.00}
       # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Se
       # declaran los de moderación social y el del corrector de preguntas abiertas. En moderación, el
       # chat y la cola tienen presupuesto aparte del lote, y al agotarse el del chat ningún mensaje se
