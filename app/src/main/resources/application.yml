@@ -493,14 +493,6 @@ llm:
         social-moderation-batch:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
-        # Equipo de evaluación: B hace una llamada por intento (igual que el A) y el árbitro solo corre ante
-        # desacuerdo de nivel. Provisionales, a ajustar con el volumen medido.
-        evaluator-b:
-          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_CALLS:2000}
-          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_COST_USD:20}
-        evaluator-arbiter:
-          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_CALLS:1000}
-          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_COST_USD:5}
         # Copiloto de calibración (CALIBRATION_COPILOT): presupuesto propio. Provisional, a ajustar con K0.
         calibration-copilot:
           max-calls: ${LLM_GATEWAY_BUDGET_CALIBRATION_COPILOT_MAX_CALLS:500}

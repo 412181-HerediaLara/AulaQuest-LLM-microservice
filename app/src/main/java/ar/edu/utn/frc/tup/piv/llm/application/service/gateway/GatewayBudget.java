@@ -67,14 +67,6 @@ public class GatewayBudget {
   private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Daily call cap for the calibration copilot (provisional, per K0 usage). */
   private static final int CALIBRATION_COPILOT_MAX_CALLS = 500;
-  /** Evaluador B: una llamada por intento, igual que el A; mismo tope. */
-  private static final int EVALUATOR_B_MAX_CALLS = 2000;
-  /** Costo diario de B (USD); configurable por límites del gateway. */
-  private static final BigDecimal EVALUATOR_B_MAX_COST_USD = BigDecimal.valueOf(20);
-  /** Árbitro: solo corre ante desacuerdo de nivel, una fracción de los intentos. */
-  private static final int EVALUATOR_ARBITER_MAX_CALLS = 1000;
-  /** Costo diario del árbitro (USD); configurable por límites del gateway. */
-  private static final BigDecimal EVALUATOR_ARBITER_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Daily cost cap (USD) for the calibration copilot (provisional). */
   private static final BigDecimal CALIBRATION_COPILOT_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
@@ -177,9 +169,6 @@ public class GatewayBudget {
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
     limits.put(ModelFunction.AUTHORING, new Limit(AUTHORING_MAX_CALLS, AUTHORING_MAX_COST_USD));
-    limits.put(ModelFunction.EVALUATOR_B, new Limit(EVALUATOR_B_MAX_CALLS, EVALUATOR_B_MAX_COST_USD));
-    limits.put(ModelFunction.EVALUATOR_ARBITER,
-        new Limit(EVALUATOR_ARBITER_MAX_CALLS, EVALUATOR_ARBITER_MAX_COST_USD));
     limits.put(ModelFunction.CALIBRATION_COPILOT,
         new Limit(CALIBRATION_COPILOT_MAX_CALLS, CALIBRATION_COPILOT_MAX_COST_USD));
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
