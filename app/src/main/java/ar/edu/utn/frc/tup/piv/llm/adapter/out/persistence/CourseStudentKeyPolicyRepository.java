@@ -20,34 +20,41 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   /** Columna del modelo. */
   private static final String MODEL_ID = "model_id";
   /** Despliegues activos de chat de keys globales de la organización o del
-   * curso, de cualquier adaptador que el servicio sabe invocar. El proveedor
-   * público se deriva en Java ({@code ByokProviderId}) del adaptador y de la
-   * URL del despliegue. */
+   * curso, de cualquier adaptador que el servicio sabe invocar, y los del
+   * catálogo de Codex (sin credencial del sistema). El proveedor público se
+   * deriva en Java ({@code ByokProviderId}) del adaptador y de la URL del
+   * despliegue. */
   private static final String AVAILABLE_SQL =
-      "select c.provider_key,c.public_configuration->>'baseUrl' base_url,d.id deployment_id,d.model_id"
-          + " from llm.model_deployments d"
-          + " join llm.provider_credentials c on c.id=d.credential_id"
-          + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
+      "select coalesce(c.provider_key,d.provider_key) provider_key,c.public_configuration->>'baseUrl' base_url,"
+          + "d.id deployment_id,d.model_id from llm.model_deployments d"
+          + " left join llm.provider_credentials c on c.id=d.credential_id"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + " and c.organization_id=?))"
-          + " and c.provider_key in ('openai-compatible','gemini','anthropic')"
-          + " order by c.provider_key,base_url,d.model_id,d.id";
+          + " and ((d.credential_id is not null and c.state='ACTIVE'"
+          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
+          + "   and c.organization_id=?))"
+          + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))"
+          + " order by 1,2,d.model_id,d.id";
 
   /** Lo mismo, pero solo los habilitados por el ADMIN para BYOK, con sus dos
    * marcas, su retención y su aceptación. */
   private static final String AVAILABLE_BY_FUNCTION_SQL =
-      "select c.provider_key,c.public_configuration->>'baseUrl' base_url,d.id deployment_id,d.model_id,"
+      "select coalesce(c.provider_key,d.provider_key) provider_key,c.public_configuration->>'baseUrl' base_url,"
+          + "d.id deployment_id,d.model_id,"
           + "b.tutor_enabled,b.code_agent_enabled,b.retention_class,b.accepted_for_assisted_levels"
           + " from llm.model_deployments d"
-          + " join llm.provider_credentials c on c.id=d.credential_id"
+          + " left join llm.provider_credentials c on c.id=d.credential_id"
           + " join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
-          + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + " and c.organization_id=?))"
-          + " and c.provider_key in ('openai-compatible','gemini','anthropic')"
-          + " order by c.provider_key,base_url,d.model_id,d.id";
+          + " and (d.credential_id is null or c.state='ACTIVE')"
+          + " and ((d.credential_id is not null"
+          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
+          + "   and c.organization_id=?))"
+          + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))"
+          + " order by 1,2,d.model_id,d.id";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -108,7 +115,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   @Override
   public List<AvailableModel> availableModels(UUID organizationId, UUID courseId, List<String> admittedProviders) {
     return jdbc.query(AVAILABLE_SQL, (rs, row) -> available(rs),
-        organizationId, courseId, organizationId).stream()
+        organizationId, courseId, organizationId, organizationId).stream()
         .filter(model -> model != null && admittedProviders.contains(model.provider())).toList();
   }
 
@@ -135,7 +142,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
           models.add(new FunctionModel(provider, CODE_AGENT, deployment, model, model, label, retention, accepted));
         }
       }
-    }, organizationId, organizationId, courseId, organizationId);
+    }, organizationId, organizationId, courseId, organizationId, organizationId);
     return models;
   }
 

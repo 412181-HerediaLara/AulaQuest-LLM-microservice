@@ -118,6 +118,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas: GET y PUT /admin/byok-models, las marcas BYOK por modelo y función.
   // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
   // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
+  // + 4 rutas de la integración con Codex: POST /me/assistant-key/chatgpt-codex/device-authorization
+  //   y su /poll, POST y DELETE /admin/byok-models/catalog.
   // 399: con las excepciones por curso y sus operaciones masivas, el descubrimiento real da 399.
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
@@ -138,10 +140,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
   // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
   // alfiler), revisada igual que las anteriores.
-  // 438: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
+  // 442: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
   // la 4.98.0 a la 4.102.0 todavía no estaban en su 427) y el corrector de prácticos suma 6 (las 5 de
   // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
-  private static final int INVENTARIO_ESPERADO = 438;
+  private static final int INVENTARIO_ESPERADO = 442;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

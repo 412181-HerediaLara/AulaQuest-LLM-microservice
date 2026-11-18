@@ -4,11 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /** Modelos habilitados por el ADMIN en memoria, para probar el catálogo y la cadena sin base. */
 public final class FakeByokModels implements ByokModelPort {
+  /** Motivo de las operaciones que estas pruebas no usan. */
+  private static final String NOT_USED = "No se usa en estas pruebas";
   /** Modelos de la organización. */
   private final List<ByokModel> models = new ArrayList<>();
 
@@ -57,5 +60,29 @@ public final class FakeByokModels implements ByokModelPort {
   @Override
   public Set<UUID> existing(UUID organizationId, Set<UUID> deploymentIds) {
     return Set.of();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public ByokModel addCatalogModel(UUID organizationId, String modelId) {
+    throw new UnsupportedOperationException(NOT_USED);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ByokModel> catalogModel(UUID organizationId, UUID deploymentId) {
+    return Optional.empty();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean catalogModelExists(UUID organizationId, String modelId) {
+    return false;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean removeCatalogModel(UUID organizationId, UUID deploymentId) {
+    throw new UnsupportedOperationException(NOT_USED);
   }
 }
