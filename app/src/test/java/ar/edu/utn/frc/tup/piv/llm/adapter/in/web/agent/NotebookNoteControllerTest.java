@@ -79,7 +79,7 @@ class NotebookNoteControllerTest {
 
   private static NotebookSource source(NotebookSourceState state) {
     return new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.NOTE, "Pilas", null, state,
-        state == NotebookSourceState.FAILED ? "NOTE_TOO_SHORT" : null, AT);
+        state == NotebookSourceState.FAILED ? "NOTE_TOO_SHORT" : null, AT, false);
   }
 
   @Test
