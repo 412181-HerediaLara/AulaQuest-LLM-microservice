@@ -82,8 +82,8 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
 
 ## Corrector resiliente de prácticos (2026-11-17, tpi-llm#513)
 
-Complementa las reglas de arriba; no las reemplaza. Contrato: `llm-service.openapi.yaml` 4.103.0. Migraciones V283,
-V284 y V285. **Todo lo nuevo se configura con propiedades cuyo valor por defecto es el comportamiento de antes**: un
+Complementa las reglas de arriba; no las reemplaza. Contrato: `llm-service.openapi.yaml` 4.103.0. Migraciones V288,
+V289 y V290. **Todo lo nuevo se configura con propiedades cuyo valor por defecto es el comportamiento de antes**: un
 despliegue sin variables nuevas no cambia nada, y los valores de producción se fijan en el entorno del servicio.
 
 1. **Tope de salida propio y plazo acotado.**
@@ -129,7 +129,7 @@ despliegue sin variables nuevas no cambia nada, y los valores de producción se 
 8. **El respaldo cuenta en el curso.** La ruta personal no reserva, pero si la key del docente falló y corrigió la
    organización, ese gasto se anota después contra el tope del curso (`InferenceBudgetPort.record`, estado
    `SETTLED`). Anotarlo nunca falla ni demora la corrección, aunque pase el tope; la próxima reserva del curso lo ve.
-9. **Credencial en el recibo.** `InferenceOperation.credential = {scope, fallback_reason?}` (V285) dice qué key
+9. **Credencial en el recibo.** `InferenceOperation.credential = {scope, fallback_reason?}` (V290) dice qué key
    corrigió: `PERSONAL` es la del docente; `ORGANIZATION` es la de la organización.
    - `TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED` y `TEACHER_KEY_NOT_ALLOWED` son
      respaldos reales: había una key del docente activada y no corrigió.
