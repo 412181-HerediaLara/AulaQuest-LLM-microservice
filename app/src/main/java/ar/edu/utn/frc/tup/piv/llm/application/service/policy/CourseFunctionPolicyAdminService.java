@@ -159,9 +159,7 @@ public class CourseFunctionPolicyAdminService {
     boolean immediate = !effective.isAfter(now);
     FunctionMode storedMode = immediate ? change.mode() : current.mode();
     FunctionAvailabilityPolicy target = new FunctionAvailabilityPolicy(organizationId, function, storedMode,
-        immediate ? change.fallbackToOrganization() : current.fallbackToOrganization(),
-          immediate ? change.fallbackCapUsd() : current.fallbackCapUsd(),
-          immediate ? change.fallbackCapPeriod() : current.fallbackCapPeriod(),
+        change.fallbackToOrganization(), change.fallbackCapUsd(), change.fallbackCapPeriod(),
         change.aiHoldHours() == null ? current.aiHoldHours() : change.aiHoldHours(), null, current.version(), actor,
         null);
     try {

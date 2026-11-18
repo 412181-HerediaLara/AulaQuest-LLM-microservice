@@ -123,33 +123,16 @@ class FunctionPolicyAdminServiceTest {
   }
 
   @Test
-  void scheduledChangeKeepsFallbackAndUpdatesRetention() {
-    policies.rows.put(ModelFunction.TUTOR, new FunctionAvailabilityPolicy(ORG, ModelFunction.TUTOR,
-        FunctionMode.TEACHER_KEY_ONLY, true, new BigDecimal("0.01"), FallbackCapPeriod.MONTH, 72,
-        null, 1, ADMIN, NOW));
-    var body = new Change(FunctionMode.OFF, null, false, null, null, 24, false, "tope");
+  void fallbackAndRetentionAreSavedNowEvenWhenTheModeIsPending() {
+    var body = new Change(FunctionMode.TEACHER_KEY_ONLY, null, true, new BigDecimal("12.5"), FallbackCapPeriod.MONTH,
+        24, false, "tope");
 
     var view = service.change(ORG, ModelFunction.TUTOR, body, ADMIN, null);
 
-    assertThat(view.policy().fallbackToOrganization()).isTrue();
-    assertThat(view.policy().fallbackCapUsd()).isEqualByComparingTo("0.01");
+    assertThat(view.policy().fallbackCapUsd()).isEqualByComparingTo("12.5");
     assertThat(view.policy().fallbackCapPeriod()).isEqualTo(FallbackCapPeriod.MONTH);
     assertThat(view.policy().aiHoldHours()).isEqualTo(24);
-    assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.OFF);
-  }
-
-  @Test
-  void immediateChangeReplacesFallback() {
-    policies.rows.put(ModelFunction.TUTOR, new FunctionAvailabilityPolicy(ORG, ModelFunction.TUTOR,
-        FunctionMode.TEACHER_KEY_ONLY, true, new BigDecimal("0.01"), FallbackCapPeriod.MONTH, 72,
-        null, 1, ADMIN, NOW));
-    var body = new Change(FunctionMode.OFF, NOW, false, null, null, null, false, "tope");
-
-    var policy = service.change(ORG, ModelFunction.TUTOR, body, ADMIN, null).policy();
-
-    assertThat(policy.fallbackToOrganization()).isFalse();
-    assertThat(policy.fallbackCapUsd()).isNull();
-    assertThat(policy.fallbackCapPeriod()).isNull();
+    assertThat(view.policy().version()).as("save + schedule").isEqualTo(2);
   }
 
   @Test
@@ -636,7 +619,7 @@ class FunctionPolicyAdminServiceTest {
     Change noFallback = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null, null, null, false, "motivo");
     var view = service.change(ORG, ModelFunction.EVALUATOR, noFallback, ADMIN, null);
 
-    assertThat(view.policy().fallbackToOrganization()).isTrue();
+    assertThat(view.policy().fallbackToOrganization()).isFalse();
     assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
   }
 
