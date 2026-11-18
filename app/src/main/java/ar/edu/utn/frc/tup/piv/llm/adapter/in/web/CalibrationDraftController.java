@@ -25,7 +25,7 @@ import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.util.MultiValueMap;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -104,7 +104,7 @@ public class CalibrationDraftController {
   /** Creates a partial draft without invoking a model provider.
    * @param courseId curso dueño del borrador.
    * @param request baseline y selección inicial.
-   * @param headers idempotencia y correlación del pedido.
+   * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return 201 con el borrador creado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -114,10 +114,10 @@ public class CalibrationDraftController {
   public ResponseEntity<DraftResponse> create(
       @PathVariable UUID courseId,
       @Valid @RequestBody CreateDraftRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+      HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
     var actor = requireMutationActor(courseId);
     var created = drafts.create(courseId, request.challengeId(), request.baseline(),
         request.selection() == null ? null : request.selection().toPort(),
@@ -170,7 +170,7 @@ public class CalibrationDraftController {
    * @param courseId curso dueño del borrador.
    * @param draftId borrador a modificar.
    * @param request recursos y revisión esperada.
-   * @param headers idempotencia y correlación del pedido.
+   * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return el borrador actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -180,10 +180,10 @@ public class CalibrationDraftController {
   public DraftResponse updateResources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,
       @Valid @RequestBody ResourceUpdateRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+      HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     CalibrationDraft current = drafts.get(courseId, draftId, actor);
     CalibrationDraft updated = drafts.update(draftId, request.revision(), current.baseline(),
@@ -195,7 +195,7 @@ public class CalibrationDraftController {
    * @param courseId curso dueño del borrador.
    * @param draftId borrador a modificar.
    * @param request baseline, selección y revisión.
-   * @param headers idempotencia y correlación del pedido.
+   * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return el borrador actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -206,10 +206,10 @@ public class CalibrationDraftController {
       @PathVariable UUID courseId,
       @PathVariable UUID draftId,
       @Valid @RequestBody UpdateDraftRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+      HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     drafts.get(courseId, draftId, actor);
     return DraftResponse.from(drafts.update(draftId, request.revision(), request.baseline(),
@@ -221,7 +221,7 @@ public class CalibrationDraftController {
    * @param draftId borrador a modificar.
    * @param file archivo markdown de la skill.
    * @param revision revisión esperada del borrador.
-   * @param headers idempotencia y correlación del pedido.
+   * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return 201 con la versión de skill adjuntada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -233,10 +233,10 @@ public class CalibrationDraftController {
       @PathVariable UUID draftId,
       @RequestParam("file") MultipartFile file,
       @RequestParam(PARAM_REVISION) long revision,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+      HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
     if (file == null || file.isEmpty()) {
       throw LlmErrorCode.SKILL_CONTENT_REJECTED.exception("SKILL_CONTENT_REJECTED");
     }
@@ -257,7 +257,7 @@ public class CalibrationDraftController {
    * @param courseId curso dueño
    * @param draftId borrador editable
    * @param request revisión esperada y skills
-   * @param headers idempotencia y correlación
+   * @param http pedido HTTP con las cabeceras de idempotencia y correlación
    * @return borrador actualizado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -268,10 +268,10 @@ public class CalibrationDraftController {
       @PathVariable UUID courseId,
       @PathVariable UUID draftId,
       @Valid @RequestBody SkillSelectionRequest request,
-      @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+      HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     drafts.get(courseId, draftId, actor);
     List<CalibrationDraftService.SkillRef> refs = request.skills() == null
@@ -307,7 +307,7 @@ public class CalibrationDraftController {
   /** Starts one calibration run from a complete private draft.
    * @param courseId curso dueño del borrador.
    * @param draftId borrador completo a ejecutar.
-   * @param headers idempotencia y correlación del pedido.
+   * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return 202 con la corrida encolada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
@@ -318,11 +318,11 @@ public class CalibrationDraftController {
       startRun(
           @PathVariable UUID courseId,
           @PathVariable UUID draftId,
-          @RequestHeader MultiValueMap<String, String> headers) {
-    String requestId = headers.getFirst(HEADER_REQUEST_ID);
-    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
-    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
-    UUID idempotencyKey = CallerContext.idempotencyKey(headers.getFirst(HEADER_IDEMPOTENCY_KEY));
+          HttpServletRequest http) {
+    String requestId = http.getHeader(HEADER_REQUEST_ID);
+    String traceparent = http.getHeader(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(http.getHeader(HEADER_IDEMPOTENCY_KEY), requestId);
+    UUID idempotencyKey = CallerContext.idempotencyKey(http.getHeader(HEADER_IDEMPOTENCY_KEY));
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     if (courseAiGuard != null) {
       courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);

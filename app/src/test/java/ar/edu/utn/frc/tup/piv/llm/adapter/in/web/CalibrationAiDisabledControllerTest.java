@@ -34,7 +34,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
@@ -81,10 +81,10 @@ class CalibrationAiDisabledControllerTest {
         });
   }
 
-  private static HttpHeaders headers() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.add("Idempotency-Key", KEY.toString());
-    headers.add("X-Request-Id", "req-1");
+  private static MockHttpServletRequest headers() {
+    MockHttpServletRequest headers = new MockHttpServletRequest();
+    headers.addHeader("Idempotency-Key", KEY.toString());
+    headers.addHeader("X-Request-Id", "req-1");
     return headers;
   }
   @Test
