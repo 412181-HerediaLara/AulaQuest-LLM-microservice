@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -199,7 +200,8 @@ public class RagMaterialIndexer {
     // aplican al RAG: no participan de filtros ni de la cita.
     MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     String contentHash = contentHash(bytes, pages);
-    Indexed reused = transactionTemplate.execute(status -> reuse.find(job, contentHash, metadata));
+    Indexed reused = transactionTemplate.execute(
+        status -> reuseWithLanguage(job, contentHash, metadata));
     if (reused != null) {
       return reused;
     }
@@ -284,10 +286,29 @@ public class RagMaterialIndexer {
             quality.evaluateAndPersist(documentId, courseCohortId, contentId, version, indexed);
           }
           materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
+          // Registro 2026-11-17: el índice léxico en el idioma que declara Cursos.
+          materialIndex.setLexicalLanguage(documentId, job.source().language());
           auditIndexed(toWrite, contentId, version);
           return toWrite;
         });
     return writeOrYield(job, write, document, metadata);
+  }
+
+  /** Busca contenido reutilizable y aplica el idioma de la publicación vigente.
+   * @param job trabajo de ingesta
+   * @param contentHash huella del contenido
+   * @param metadata metadata del material
+   * @return documento reutilizado o null si requiere indexación */
+  private Indexed reuseWithLanguage(
+      RagIngestionJob job, String contentHash, MaterialMetadata metadata) {
+    Indexed found = reuse.find(job, contentHash, metadata);
+    // La publicación actualiza el idioma al reutilizar contenido, salvo que
+    // un trabajo anterior haya sido superado por una versión activa más nueva.
+    Optional.ofNullable(found)
+        .filter(indexed -> indexed.reportedVersion() == job.version())
+        .ifPresent(indexed -> materialIndex.setLexicalLanguage(
+            indexed.document().id(), job.source().language()));
+    return found;
   }
 
   /** Un material que no produjo ningún fragmento no sirve al RAG: se rechaza
