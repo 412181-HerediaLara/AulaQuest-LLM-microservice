@@ -75,10 +75,6 @@ CalibrationVerificationController.getVerification	llm.calibrations.read	ADMIN,DO
 CalibrationVerificationController.reactivateHistoricalCalibration	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.triggerManualVerification	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ChallengeListController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeSubcalibrationController.activate	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeSubcalibrationController.governing	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeSubcalibrationController.inherit	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeSubcalibrationController.run	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ConversationController.appendMessage	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 ConversationController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 ConversationController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
@@ -219,11 +215,8 @@ GoldenSetImportController.create	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFE
 GoldenSetImportController.replace	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 GoldenSetImportController.validate	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 GoldenSetUpdateProposalController.pending	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HierarchicalCalibrationController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HierarchicalCalibrationController.draft	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HierarchicalCalibrationController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HierarchicalCalibrationController.rebase	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HierarchicalCalibrationController.review	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationRunMetricsController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseChallengeCalibrationController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.balance	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.coursePool	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.credits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

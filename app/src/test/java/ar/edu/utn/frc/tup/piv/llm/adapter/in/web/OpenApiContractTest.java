@@ -268,8 +268,10 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.102.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
+    // La 4.103.0 (retiro de los overlays de desafío) es la vigente; la 4.102.0 sigue en el historial.
+    assertThat(info.get("version")).isEqualTo("4.103.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.103.0")
+        .contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("content_id");

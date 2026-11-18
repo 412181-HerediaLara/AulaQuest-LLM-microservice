@@ -123,14 +123,9 @@ public final class CatalogCodes {
   public static final String LLM_IDEMPOTENCY_KEY_REUSED = "LLM_IDEMPOTENCY_KEY_REUSED";
   /** El pedido original con esa clave de idempotencia sigue en curso. */
   public static final String LLM_REQUEST_IN_PROGRESS = "LLM_REQUEST_IN_PROGRESS";
-  /** La revisión del overlay del desafío cambió. */
-  public static final String CALIBRATION_OVERLAY_REVISION_CONFLICT =
-      "CALIBRATION_OVERLAY_REVISION_CONFLICT";
   /** La revisión del borrador de calibración cambió. */
   public static final String CALIBRATION_DRAFT_REVISION_CONFLICT =
       "CALIBRATION_DRAFT_REVISION_CONFLICT";
-  /** El baseline del curso no existe. */
-  public static final String CALIBRATION_BASELINE_NOT_FOUND = "CALIBRATION_BASELINE_NOT_FOUND";
   /** No hay un usuario delegado que firme la operación. */
   public static final String CALIBRATION_CALLER_NOT_FOUND = "CALIBRATION_CALLER_NOT_FOUND";
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
@@ -166,27 +161,6 @@ public final class CatalogCodes {
   public static final String CALIBRATION_RUN_NOT_FOUND = "CALIBRATION_RUN_NOT_FOUND";
   /** La corrida no tiene rúbrica o golden set. */
   public static final String CALIBRATION_RUN_TARGETS_MISSING = "CALIBRATION_RUN_TARGETS_MISSING";
-  /** El desafío no es elegible para calibrarse. */
-  public static final String CALIBRATION_CHALLENGE_NOT_ELIGIBLE =
-      "CALIBRATION_CHALLENGE_NOT_ELIGIBLE";
-  /** El overlay cambió o el baseline no existe al hacer rebase. */
-  public static final String CALIBRATION_REBASE_CONFLICT = "CALIBRATION_REBASE_CONFLICT";
-  /** Falta la calibración base del curso. */
-  public static final String CALIBRATION_PRECONDITION_REQUIRED =
-      "CALIBRATION_PRECONDITION_REQUIRED";
-  /** El overlay del desafío es inválido. */
-  public static final String CALIBRATION_OVERLAY_INVALID = "CALIBRATION_OVERLAY_INVALID";
-  /** Los pesos del overlay son inválidos. */
-  public static final String CALIBRATION_OVERLAY_WEIGHT_INVALID =
-      "CALIBRATION_OVERLAY_WEIGHT_INVALID";
-  /** Las skills del overlay son inválidas. */
-  public static final String CALIBRATION_OVERLAY_SKILL_INVALID =
-      "CALIBRATION_OVERLAY_SKILL_INVALID";
-  /** El borrador de calibración venció. */
-  public static final String CALIBRATION_DRAFT_EXPIRED = "CALIBRATION_DRAFT_EXPIRED";
-  /** El golden set elegido no está disponible en el curso. */
-  public static final String CALIBRATION_GOLDEN_SET_NOT_AVAILABLE =
-      "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE";
   /** Faltan rúbrica o golden set en el borrador de calibración. */
   public static final String LLM_CALIBRATION_DRAFT_INCOMPLETE = "LLM_CALIBRATION_DRAFT_INCOMPLETE";
   /** El borrador de calibración ya no se puede editar. */

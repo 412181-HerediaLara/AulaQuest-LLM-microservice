@@ -94,7 +94,7 @@ class ChallengeOwnCalibrationIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select effective_scope from llm.calibration_runs where id = ?", String.class,
         run)).isEqualTo("CHALLENGE");
     assertThat(count("select count(*) from llm.challenge_subcalibration_runs where calibration_run_id = ?"
-        + " and challenge_id = ? and draft_id = ? and overlay_id is null and active_slot", run, challenge,
+        + " and challenge_id = ? and draft_id = ? and active_slot", run, challenge,
         UUID.fromString(created.path("draft_id").asText()))).isEqualTo(1);
     assertThat(jdbc.queryForObject("select calibration_run_id from llm.challenge_calibration_assignments"
         + " where challenge_id = ?", UUID.class, challenge)).as("rige el desafío").isEqualTo(run);

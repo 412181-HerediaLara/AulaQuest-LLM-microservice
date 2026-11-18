@@ -24,8 +24,7 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
 
   private UUID course;
   private UUID challenge;
-  private UUID baseline;
-  private UUID overlay;
+  private UUID draft;
   private UUID firstRun;
   private UUID secondRun;
   private UUID rubric;
@@ -39,8 +38,7 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
   void cleanupOwnRows() {
     if (challenge == null) return;
     jdbc.update("delete from llm.challenge_subcalibration_runs where challenge_id=?", challenge);
-    jdbc.update("delete from llm.challenge_calibration_overlays where overlay_id=?", overlay);
-    jdbc.update("delete from llm.calibration_course_baselines where baseline_id=?", baseline);
+    jdbc.update("delete from llm.calibration_drafts where draft_id=?", draft);
     jdbc.update("delete from llm.calibration_runs where id in (?,?)", firstRun, secondRun);
     jdbc.update("delete from llm.model_deployments where id=?", deployment);
     jdbc.update("delete from llm.model_adapters where id=?", adapter);
@@ -84,9 +82,9 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
             ready.countDown();
             await(ready);
             jdbc.update(
-                "insert into llm.challenge_subcalibration_runs(course_id,challenge_id,overlay_id,"
+                "insert into llm.challenge_subcalibration_runs(course_id,challenge_id,draft_id,"
                     + "calibration_run_id,state,active_slot,created_by_user_id) values(?,?,?,?,'RUNNING',true,?)",
-                course, challenge, overlay, run, TEACHER);
+                course, challenge, draft, run, TEACHER);
           });
       return true;
     } catch (DataAccessException exception) {
@@ -108,8 +106,7 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
   private void seed() {
     course = UUID.randomUUID();
     challenge = UUID.randomUUID();
-    baseline = UUID.randomUUID();
-    overlay = UUID.randomUUID();
+    draft = UUID.randomUUID();
     firstRun = UUID.randomUUID();
     secondRun = UUID.randomUUID();
     rubric = UUID.randomUUID();
@@ -134,9 +131,7 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
       jdbc.update("insert into llm.calibration_runs(id,course_id,rubric_version_id,golden_set_version_id,model_deployment_id,reason,created_by_user_id,state,finished_at) values(?,?,?,?,?,'MANUAL',?,'PASSED',now())",
           run, course, rubric, golden, deployment, TEACHER);
     }
-    jdbc.update("insert into llm.calibration_course_baselines(baseline_id,course_id,calibration_run_id,rubric_version_id,golden_set_version_id,snapshot,created_by_user_id) values(?,?,?,?,?,'{}',?)",
-        baseline, course, firstRun, rubric, golden, TEACHER);
-    jdbc.update("insert into llm.challenge_calibration_overlays(overlay_id,course_id,challenge_id,baseline_id,golden_set_version_id,created_by_user_id,updated_by_user_id) values(?,?,?,?,?,?,?)",
-        overlay, course, challenge, baseline, golden, TEACHER, TEACHER);
+    jdbc.update("insert into llm.calibration_drafts(draft_id,course_id,challenge_id,target_type,created_by_user_id) values(?,?,?,'CHALLENGE',?)",
+        draft, course, challenge, TEACHER);
   }
 }

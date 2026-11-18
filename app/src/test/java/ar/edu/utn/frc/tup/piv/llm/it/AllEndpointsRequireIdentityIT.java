@@ -77,7 +77,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 14 rutas del 16/10: 11 de "Mis keys" (/me/**), POST /courses/{courseId}/ai-setup y los fondos
   //   por key (GET /admin/consumption/credentials, PUT .../credentials/{credential_id}/funds).
   // + 4 rutas de la calibración propia del desafío (/challenge-calibrations/{challengeId}/runs,
-  //   POST y DELETE .../activation, GET .../governing).
+  //   POST y DELETE .../activation, GET .../governing): retiradas en la 4.103.0 (ver más abajo).
   // + 4 recursos financieros prospectivos: saldo propio, saldo administrado, recarga e historial.
   // + 1 lectura ADMIN de proveedores de moderación incorporada desde develop (#251).
   // + 3 consultas docentes de consumo por cohorte (resumen, dominios y evolución).
@@ -134,7 +134,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 460: develop (427) más las rutas del camino 1 de calibración (corrección de puntajes, ensayo del
   // modelo, borradores y demás), menos las que el camino 1 retiró (activaciones, grupos de estabilidad).
   // 472: las 460 de arriba más las 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
-  private static final int INVENTARIO_ESPERADO = 472;
+  // 465: las 472 de arriba menos las 8 rutas del mecanismo viejo de overlays de desafío (4 de
+  // /challenge-calibrations: create, draft, rebase y reviews; 4 de sub-calibración: runs, activation POST y
+  // DELETE y governing), más GET /courses/{courseId}/calibration/challenges (panel "Desafíos del curso").
+  private static final int INVENTARIO_ESPERADO = 465;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

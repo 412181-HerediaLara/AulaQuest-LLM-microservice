@@ -11,7 +11,6 @@ import { RubricPackApiService } from '../../rubric-packs/data-access/rubric-pack
 import { EvaluatorSkillApiService } from '../../skills/data-access/skill-api.service';
 import { ShadowModelsApiService } from '../../shadow-models/data-access/shadow-models-api.service';
 import { CalibrationStore } from '../data-access/calibration-store';
-import { SubcalibrationStore } from '../data-access/subcalibration-store';
 import { CalibrationWizardComponent } from './calibration-wizard.component';
 
 function build() {
@@ -20,10 +19,6 @@ function build() {
       provideRouter([]),
       { provide: WorkbenchContextStore, useValue: { isLive: () => true } },
       { provide: CalibrationStore, useValue: { loading: signal(false), error: signal(null) } },
-      {
-        provide: SubcalibrationStore,
-        useValue: { loading: signal(false), saving: signal(false), error: signal(null), savedAt: signal(null), selection: signal(null), load: vi.fn(), save: vi.fn() }
-      },
       {
         provide: RubricApiService,
         useValue: {

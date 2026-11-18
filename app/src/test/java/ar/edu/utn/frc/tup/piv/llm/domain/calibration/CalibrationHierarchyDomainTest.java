@@ -14,11 +14,6 @@ class CalibrationHierarchyDomainTest {
     assertThrows(IllegalArgumentException.class, () -> new Subcriterion(id, "quality", "clarity", BigDecimal.valueOf(-1), "CHALLENGE"));
   }
 
-  @Test void rejectsInvalidRevision() {
-    var course = UUID.randomUUID();
-    assertThrows(IllegalArgumentException.class, () -> new ChallengeOverlay(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), "DRAFT", 0, "INHERITED"));
-  }
-
   @Test void validatesCalibrationMetric() {
     UUID id = UUID.randomUUID();
     var metric = new CalibrationMetric(id, id, id, BigDecimal.TEN, BigDecimal.ONE,

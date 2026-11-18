@@ -10,13 +10,8 @@ import type {
   CalibrationHistoryPage,
   CalibrationRun,
   ChallengeAssignment,
-  CourseChallenge,
-  ChallengeDraftRequest,
-  ChallengeOverlay,
   PendingEvaluation,
   RawCalibrationMetrics,
-  RebaseRequest,
-  RebaseResult,
   StabilityGroup,
   StartCalibrationRequest
 } from '../models/calibration.models';
@@ -237,24 +232,6 @@ describe('CalibrationApiService', () => {
     expect(errorThrown).toBeDefined();
   });
 
-  it('getCourseChallenges pide la lista de desafíos del curso sin filtrar por estado', () => {
-    const challenges: readonly CourseChallenge[] = [
-      { id: 'ch-1', title: 'Publicado', status: 'PUBLISHED' },
-      { id: 'ch-2', title: 'Borrador', status: 'DRAFT' }
-    ];
-
-    let result: readonly CourseChallenge[] | undefined;
-    service.getCourseChallenges('course-1').subscribe((res) => {
-      result = res;
-    });
-    const req = controller.expectOne((r) => r.url.endsWith('/courses/course-1/challenges'));
-    expect(req.request.method).toBe('GET');
-    expect(req.request.params.keys()).toEqual([]);
-    req.flush({ items: challenges });
-
-    expect(result).toEqual(challenges);
-  });
-
   it('8. getChallengeAssignments y getPendingEvaluations consultan estado', () => {
     const mockAssignment: ChallengeAssignment = {
       challengeId: 'ch-1',
@@ -289,57 +266,5 @@ describe('CalibrationApiService', () => {
     );
     reqPend.flush({ items: [mockPending] });
     expect(pendRes).toEqual([mockPending]);
-  });
-
-  it('9. getChallengeOverlay, saveChallengeDraft, rebaseChallenge y getReviews manejan jerarquía', () => {
-    const mockOverlay: ChallengeOverlay = {
-      challengeId: 'ch-1',
-      courseId: 'course-1',
-      baselineRunId: 'run-1',
-      revision: 1,
-      state: 'READY',
-      goldenSetMode: 'INHERITED'
-    };
-
-    let overlayRes: ChallengeOverlay | undefined;
-    service.getChallengeOverlay('course-1', 'ch-1').subscribe((res) => {
-      overlayRes = res;
-    });
-    // El backend no tiene GET /challenge-calibrations/{id}: la subcalibración se lee por /reviews.
-    const reqOver = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-1/challenge-calibrations/ch-1/reviews')
-    );
-    reqOver.flush(mockOverlay);
-    expect(overlayRes).toEqual(mockOverlay);
-
-    const draftBody: ChallengeDraftRequest = { goldenSetVersionId: 'gs-2' };
-    service.saveChallengeDraft('course-1', 'ch-1', draftBody).subscribe();
-    const reqDraft = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-1/challenge-calibrations/ch-1/draft')
-    );
-    expect(reqDraft.request.method).toBe('PUT');
-    expect(reqDraft.request.body).toEqual(draftBody);
-    reqDraft.flush(mockOverlay);
-
-    const rebaseBody: RebaseRequest = { baselineRunId: 'run-2', expectedRevision: 1 };
-    const rebaseRes: RebaseResult = { status: 'APPLIED' };
-    let rebaseResult: RebaseResult | undefined;
-    service.rebaseChallenge('course-1', 'ch-1', rebaseBody).subscribe((res) => {
-      rebaseResult = res;
-    });
-    const reqRebase = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-1/challenge-calibrations/ch-1/rebase')
-    );
-    expect(reqRebase.request.method).toBe('POST');
-    expect(reqRebase.request.body).toEqual(rebaseBody);
-    reqRebase.flush(rebaseRes);
-    expect(rebaseResult).toEqual(rebaseRes);
-
-    service.getReviews('course-1', 'ch-1').subscribe();
-    const reqRev = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-1/challenge-calibrations/ch-1/reviews')
-    );
-    expect(reqRev.request.method).toBe('GET');
-    reqRev.flush(mockOverlay);
   });
 });

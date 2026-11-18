@@ -17,28 +17,18 @@ import { wireCaseInterceptor } from './wire-case.interceptor';
 /**
  * Suprime el banner para requests cuyo 4xx es parte esperada del flujo (p.ej.
  * `GET /active-calibration` sin calibración activa, que el servicio traduce a
- * `null`, o la lectura de la subcalibración de un desafío que todavía no tiene una).
+ * `null`).
  */
 export const SUPPRESS_PROBLEM_BANNER = new HttpContextToken<boolean>(() => false);
 
 const ACTIVE_CALIBRATION_PATH = /\/active-calibration$/;
-/** `GET /challenge-calibrations/{id}/reviews`: así se lee la subcalibración de un desafío. */
-const CHALLENGE_OVERLAY_PATH = /\/challenge-calibrations\/[^/]+\/reviews$/;
-/** Código con el que el backend dice que el desafío todavía no tiene subcalibración. */
-const OVERLAY_MISSING_CODE = 'CALIBRATION_CHALLENGE_NOT_ELIGIBLE';
 
-function suppressesBanner(url: string, status: number, suppressed: boolean, body: unknown): boolean {
+function suppressesBanner(url: string, status: number, suppressed: boolean): boolean {
   if (suppressed) {
     return true;
   }
   const path = url.split('?')[0]?.split('#')[0] ?? url;
-  if (status === 404 && ACTIVE_CALIBRATION_PATH.test(path)) {
-    return true;
-  }
-  const missingOverlay =
-    status === 404 ||
-    (status === 409 && (body as { code?: string } | null)?.code === OVERLAY_MISSING_CODE);
-  return missingOverlay && CHALLENGE_OVERLAY_PATH.test(path);
+  return status === 404 && ACTIVE_CALIBRATION_PATH.test(path);
 }
 
 /**
@@ -62,7 +52,7 @@ export const problemDetailInterceptor: HttpInterceptorFn = (req, next) => {
           requestId,
           instance: error.url ?? req.url
         });
-        if (!suppressesBanner(req.url, error.status, req.context.get(SUPPRESS_PROBLEM_BANNER), error.error)) {
+        if (!suppressesBanner(req.url, error.status, req.context.get(SUPPRESS_PROBLEM_BANNER))) {
           store.setActiveProblem(problem);
         }
       }

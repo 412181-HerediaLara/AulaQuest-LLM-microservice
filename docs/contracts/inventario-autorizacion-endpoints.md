@@ -92,7 +92,7 @@ Estas operaciones tenían o heredaban guards de servicio en `develop`, pero al r
 | GET / GET / POST / PATCH / POST / POST / GET | `/courses/{courseId}/challenges/{challengeId}/rubric-overlay[/{versionId}[/publish|/next-version|/effective]]` | `ChallengeRubricOverlayController` | Workbench y edición docente; sin consumidor M2M documentado. |
 | GET | `/courses/{courseId}/golden-set-update-proposals` | `GoldenSetUpdateProposalController.list` | Workbench; sin consumidor M2M documentado. |
 
-Las rutas nuevas del PR sin equivalente en `origin/develop` (por ejemplo `rubric-packs`, `calibration-drafts`, `challenge-calibrations` y `calibration-verifications`) se incorporan con su guard humano y seguridad `gatewayUser`; el inventario no infiere compatibilidad M2M sin consumidor de contrato.
+Las rutas nuevas del PR sin equivalente en `origin/develop` (por ejemplo `rubric-packs`, `calibration-drafts` y `calibration-verifications`) se incorporan con su guard humano y seguridad `gatewayUser`; el inventario no infiere compatibilidad M2M sin consumidor de contrato.
 
 ## Contrato y prueba mecánica
 

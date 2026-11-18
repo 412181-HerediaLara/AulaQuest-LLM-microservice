@@ -26,8 +26,7 @@ import { EvaluatorSkillApiService } from '../../skills/data-access/skill-api.ser
 import type { ContextBudgetEstimate } from '../../skills/models/skill.models';
 import { ShadowModelsApiService } from '../../shadow-models/data-access/shadow-models-api.service';
 import { CalibrationStore } from '../data-access/calibration-store';
-import { SubcalibrationStore } from '../data-access/subcalibration-store';
-import type { ChallengeDraftSelection, StartCalibrationRequest } from '../models/calibration.models';
+import type { StartCalibrationRequest } from '../models/calibration.models';
 import { dimensionLabel } from '../ui/metrics-table.component';
 import { ProfilePreviewComponent, type ProfileCase } from '../ui/profile-preview.component';
 import { ResourceSelectorComponent, type ResourceOption, type SkillOption } from '../ui/resource-selector.component';
@@ -87,7 +86,6 @@ export class CalibrationWizardComponent {
   private readonly rubricPackApi = inject(RubricPackApiService);
   private readonly goldenSetApi = inject(GoldenSetApiService);
   private readonly context = inject(WorkbenchContextStore);
-  private readonly subcalibrationStore = inject(SubcalibrationStore);
   private readonly liveGoldenSets = signal<readonly CourseGoldenSetView[]>([]);
   readonly contextEstimate = signal<ContextBudgetEstimate | null>(null);
   readonly estimateLoading = signal(false);
@@ -102,11 +100,6 @@ export class CalibrationWizardComponent {
   readonly goldenSet = input<string | undefined>(undefined);
   /** Rúbrica a preseleccionar (llega por `?rubric=`). */
   readonly rubric = input<string | undefined>(undefined);
-  /** Al recibir un desafío, el mismo asistente guarda un borrador de subcalibración. */
-  readonly challengeId = input<string | null>(null);
-  readonly challengeTitle = input<string>('');
-  /** Perfil global que se hereda hasta que exista un borrador propio del desafío. */
-  readonly inheritedSelection = input<ChallengeDraftSelection | null>(null);
   readonly rubrics = model<readonly ResourceOption[]>([]);
   readonly goldenSets = model<readonly ResourceOption[]>([]);
   readonly goldenSetCases = model<readonly ProfileCase[]>([]);
@@ -122,32 +115,6 @@ export class CalibrationWizardComponent {
   readonly selectedRubricId = signal<string | null>(null);
   readonly selectedGoldenSetId = signal<string | null>(null);
   readonly selectedSkillIds = signal<readonly string[]>([]);
-  readonly subcalibrationLoading = this.subcalibrationStore.loading;
-  readonly subcalibrationSaving = this.subcalibrationStore.saving;
-  readonly subcalibrationError = this.subcalibrationStore.error;
-  readonly subcalibrationSavedAt = this.subcalibrationStore.savedAt;
-  // `withComponentInputBinding` puede dejar el input en `undefined` cuando la ruta no trae el parámetro.
-  readonly isChallengeWizard = computed(() => this.challengeId() != null);
-  readonly effectiveInheritedSelection = computed(
-    () => this.subcalibrationStore.selection() ?? this.inheritedSelection()
-  );
-  readonly rubricInheritanceLabel = computed(() =>
-    this.selectedRubricId() === this.inheritedSelection()?.rubricVersionId
-      ? 'Heredada de la calibración global'
-      : 'Reemplazada para este desafío'
-  );
-  readonly goldenSetInheritanceLabel = computed(() =>
-    this.selectedGoldenSetId() === this.inheritedSelection()?.goldenSetVersionId
-      ? 'Heredado de la calibración global'
-      : 'Reemplazado para este desafío'
-  );
-  readonly skillsInheritanceLabel = computed(() => {
-    const inherited = this.inheritedSelection()?.skillKeys ?? [];
-    const selected = this.selectedSkillIds();
-    return inherited.length === selected.length && inherited.every((key, index) => selected[index] === key)
-      ? 'Heredadas de la calibración global'
-      : 'Reemplazadas para este desafío';
-  });
 
   private idempotencyKey = generateUuidV4();
   private idempotencyPayloadSignature = '';
@@ -177,24 +144,6 @@ export class CalibrationWizardComponent {
         return;
       }
       untracked(() => void this.estimateSelectedContext(courseId, goldenSetId, skillIds, modelId));
-    });
-    effect(() => {
-      const challengeId = this.challengeId();
-      if (challengeId == null || this.courseId().length === 0) {
-        return;
-      }
-      untracked(() => {
-        void this.subcalibrationStore.load(this.courseId(), challengeId);
-      });
-    });
-    effect(() => {
-      const inherited = this.effectiveInheritedSelection();
-      const rubrics = this.rubrics();
-      const sets = this.goldenSets();
-      if (!this.isChallengeWizard() || inherited == null || rubrics.length === 0 || sets.length === 0) {
-        return;
-      }
-      untracked(() => this.applyChallengeSelection(inherited, rubrics, sets));
     });
     effect(() => {
       const view = this.liveGoldenSets().find((set) => set.id === this.selectedGoldenSetId());
@@ -280,23 +229,6 @@ export class CalibrationWizardComponent {
     if (rubricFound && setFound) {
       this.step.set(4);
     }
-  }
-
-  /** Precarga el mismo perfil del curso o el último borrador del desafío. */
-  private applyChallengeSelection(
-    selection: ChallengeDraftSelection,
-    rubrics: readonly { readonly id: string }[],
-    sets: readonly { readonly id: string }[]
-  ): void {
-    if (selection.rubricVersionId !== null && rubrics.some((item) => item.id === selection.rubricVersionId)) {
-      this.selectedRubricId.set(selection.rubricVersionId);
-    }
-    if (selection.goldenSetVersionId !== null && sets.some((item) => item.id === selection.goldenSetVersionId)) {
-      this.selectedGoldenSetId.set(selection.goldenSetVersionId);
-    }
-    this.selectedSkillIds.set(
-      selection.skillKeys.filter((id) => this.skills().some((skill) => skill.id === id))
-    );
   }
 
   /** Carga rúbricas, Golden Sets y skills reales del curso y descarta lo elegido que ya no exista. */
@@ -505,10 +437,6 @@ export class CalibrationWizardComponent {
       !this.loading()
   );
 
-  readonly canSaveChallenge = computed(
-    () => this.isChallengeWizard() && this.canStart() && !this.subcalibrationSaving()
-  );
-
   /** Un paso está completo según su precondición. */
   isStepComplete(step: number): boolean {
     switch (step) {
@@ -639,22 +567,6 @@ export class CalibrationWizardComponent {
           // El store ya proyectó el problema; se conserva la Idempotency-Key para reintentos (AC-C3).
         }
       });
-  }
-
-  /** Persiste el perfil del desafío sin iniciar una corrida. */
-  saveChallengeDraft(): void {
-    const courseId = this.courseId();
-    const challengeId = this.challengeId();
-    const rubric = this.selectedRubric();
-    const goldenSet = this.selectedGoldenSet();
-    if (!this.canSaveChallenge() || challengeId === null || rubric === null || goldenSet === null) {
-      return;
-    }
-    void this.subcalibrationStore.save(courseId, challengeId, {
-      rubricVersionId: rubric.id,
-      goldenSetVersionId: goldenSet.id,
-      skillKeys: this.selectedSkillIds()
-    });
   }
 
   /** Vuelve el wizard a su estado inicial y regenera la clave de idempotencia. */
