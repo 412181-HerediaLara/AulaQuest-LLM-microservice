@@ -87,6 +87,7 @@ channels:
       calibrationRunFailed: { $ref: '#/components/messages/CalibrationRunFailed' }
       calibrationActivated: { $ref: '#/components/messages/CalibrationActivated' }
       calibrationSuspended: { $ref: '#/components/messages/CalibrationSuspended' }
+      calibrationDriftDetected: { $ref: '#/components/messages/CalibrationDriftDetected' }
       llmBudgetAlert: { $ref: '#/components/messages/LlmBudgetAlert' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
@@ -387,6 +388,17 @@ operations:
     description: >
       Lo emite la expiración de una calibración activa. Conserva el activation_id suspendido y deriva
       event_id de activation_id y tipo de evento para que reentregas sean idempotentes.
+  publishCalibrationDriftDetected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: course_id
+    description: >
+      Lo emite la deriva del evaluador (V3): las últimas correcciones del docente sobre evaluaciones de una
+      corrida de calibración se alejan de la nota de la IA. Es un aviso "conviene recalibrar" y no suspende
+      nada. Sale una vez por corrida y vuelve a salir solo si la distancia bajó de los umbrales y los pasó de
+      nuevo. Sale por el outbox, en la transacción propia de la medición (event_id aleatorio; la unicidad
+      la da el estado por corrida). Aditivo: ningún evento existente cambia. Lo consume tpi-notifications.
   publishJailbreakIncident:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -495,6 +507,9 @@ components:
     CalibrationRunFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CalibrationRunFailedEvent' }
+    CalibrationDriftDetected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CalibrationDriftDetectedEvent' }
     LlmBudgetAlert:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/LlmBudgetAlertEvent' }
@@ -1221,6 +1236,49 @@ components:
                   type: string
                   enum: [NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION, TIME_LIMIT_EXCEEDED, SKILLS_CHANGED, MODEL_IDENTITY_CHANGED]
                 occurred_at: { type: string, format: date-time }
+    CalibrationDriftDetectedEvent:
+      description: >
+        Deriva del evaluador medida con las correcciones del docente (v1). Para cada corrección sobre una
+        evaluación con calibration_run_id se toma la distancia absoluta entre la nota de la IA y la del
+        docente, en la nota final y por dimensión (mantener la nota vale 0). La ventana son las últimas
+        `window.window_size` correcciones de la corrida y se necesita un mínimo para concluir. Se emite si la
+        distancia media de la nota final pasa `max_mean_error` (el del veredicto) o la media de alguna
+        dimensión pasa `dimensions.max_mean_distance`. Es un aviso: no suspende la calibración. SESGO DE LA
+        MUESTRA: se corrige sobre todo lo dudoso y lo apelado, que son los casos difíciles, así que la distancia
+        puede sobreestimar el error del evaluador sobre el total; `sample_bias` lo declara. Sin notas de
+        alumnos ni transcripciones.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: CALIBRATION_DRIFT_DETECTED }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [calibration_run_id, course_id, window, mean_final_distance, max_mean_error, dimensions, sample_bias]
+              properties:
+                calibration_run_id: { type: string, format: uuid }
+                course_id: { type: string, format: uuid, description: "Curso-cohorte dueño de la corrida. También es la key del mensaje." }
+                window:
+                  type: object
+                  additionalProperties: false
+                  required: [sample_count, window_size]
+                  properties:
+                    sample_count: { type: integer, minimum: 1 }
+                    window_size: { type: integer, minimum: 1 }
+                mean_final_distance: { type: number, minimum: 0, maximum: 100, description: "Distancia media absoluta de la nota final." }
+                max_mean_error: { type: number, minimum: 0, maximum: 100 }
+                dimensions:
+                  type: object
+                  additionalProperties: false
+                  required: [mean_distances, exceeded, max_mean_distance]
+                  properties:
+                    mean_distances:
+                      type: object
+                      additionalProperties: { type: number, minimum: 0, maximum: 100 }
+                    exceeded: { type: array, items: { type: string } }
+                    max_mean_distance: { type: number, minimum: 0, maximum: 100 }
+                sample_bias: { type: string, description: "Aclaración del sesgo de la muestra." }
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
