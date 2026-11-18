@@ -4,13 +4,23 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPor
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
-/** Reads deployment identity and the latest explicit availability observation. */
+/**
+ * Reads deployment identity and the latest explicit availability observation.
+ */
 @Component
 public final class JdbcDeploymentVerificationPort implements DeploymentVerificationPort {
-  /** Maximum persisted provider fingerprint length from the verification contract. */
+  /**
+   * Maximum persisted provider fingerprint length from the verification
+   * contract.
+   */
   private static final int MAX_FINGERPRINT_LENGTH = 255;
+  /** Mapper de la identidad de baseline de una calibración. */
+  private static final RowMapper<ObservedDeployment> BASELINE_MAPPER = (rs, row) -> new ObservedDeployment(
+      rs.getObject("id", UUID.class), rs.getString("provider_fingerprint"), rs.getString("provider_key"),
+      rs.getString("model_id"), rs.getString("model_version"));
   /** JDBC client for deployment and availability metadata. */
   private final JdbcTemplate jdbc;
 
@@ -61,14 +71,24 @@ public final class JdbcDeploymentVerificationPort implements DeploymentVerificat
   /** {@inheritDoc} */
   @Override
   public Optional<ObservedDeployment> calibrationBaseline(UUID courseCohortId, UUID activationId) {
-    return jdbc.query("SELECT r.model_deployment_id AS id, a.deployment_provider AS provider_key, "
-        + "a.deployment_model AS model_id, a.deployment_model_version AS model_version, "
+    Optional<ObservedDeployment> course = jdbc.query("SELECT r.model_deployment_id AS id, "
+        + "a.deployment_provider AS provider_key, a.deployment_model AS model_id, "
+        + "a.deployment_model_version AS model_version, "
         + "a.deployment_provider_fingerprint AS provider_fingerprint "
         + "FROM llm.active_calibrations a JOIN llm.calibration_runs r "
         + "ON r.id=a.calibration_run_id "
-        + "WHERE a.course_id=? AND a.calibration_run_id=?", (rs, row) -> new ObservedDeployment(
-            rs.getObject("id", UUID.class), rs.getString("provider_fingerprint"), rs.getString("provider_key"),
-            rs.getString("model_id"), rs.getString("model_version")), courseCohortId, activationId)
+        + "WHERE a.course_id=? AND a.calibration_run_id=?", BASELINE_MAPPER, courseCohortId, activationId)
         .stream().findFirst();
+    if (course.isPresent()) {
+      return course;
+    }
+    // La calibración propia de un desafío no está en active_calibrations: su
+    // baseline es lo que quedó registrado en la corrida y en su deployment.
+    return jdbc.query("SELECT d.id AS id, COALESCE(c.provider_key, d.provider_key) AS provider_key, d.model_id AS model_id, "
+        + "d.model_version AS model_version, r.provider_fingerprint AS provider_fingerprint "
+        + "FROM llm.calibration_runs r JOIN llm.model_deployments d ON d.id=r.model_deployment_id "
+        + "LEFT JOIN llm.provider_credentials c ON c.id=d.credential_id "
+        + "WHERE r.id=? AND r.course_id=? AND r.effective_scope='CHALLENGE'", BASELINE_MAPPER,
+        activationId, courseCohortId).stream().findFirst();
   }
 }

@@ -252,7 +252,7 @@ decide él mismo destinatarios y severidad.
 | Topic | `event_type` | Hecho | `payload` mínimo | Consumidores previstos |
 |---|---|---|---|---|
 | `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que proyectan disponibilidad; `notification-service`. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED` \| `MODEL_IDENTITY_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente llega al límite. | `evaluationId`, intento, curso, desafío, contador. | `notification-service` (suscripción directa) y operación. |
 | `llm.events` | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incident_id`, deployment, `reason_code`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
 | `llm.events` | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incident_id`, deployment, fecha. | `notification-service` (suscripción directa). |

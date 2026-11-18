@@ -1201,6 +1201,9 @@ components:
       description: >
         Reutiliza el activation_id de la instancia suspendida y usa un event_id determinista propio del hecho
         CALIBRATION_SUSPENDED. reason_code identifica el disparador de expiración que invalidó la activación.
+        MODEL_IDENTITY_CHANGED (valor aditivo): la verificación diaria detectó que cambió la identidad del modelo
+        (o de un miembro del equipo evaluador) que certificó la calibración. Para la calibración propia de un
+        desafío, activation_id es la corrida y challenge_id trae el desafío.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -1216,7 +1219,7 @@ components:
                 challenge_id: { type: [string, 'null'], format: uuid }
                 reason_code:
                   type: string
-                  enum: [NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION, TIME_LIMIT_EXCEEDED, SKILLS_CHANGED]
+                  enum: [NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION, TIME_LIMIT_EXCEEDED, SKILLS_CHANGED, MODEL_IDENTITY_CHANGED]
                 occurred_at: { type: string, format: date-time }
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."

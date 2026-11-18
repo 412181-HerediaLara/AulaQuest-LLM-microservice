@@ -82,4 +82,23 @@ public final class CalibrationExpirationAdapter implements CalibrationExpiration
     return jdbc.queryForObject("select activation_id from llm.active_calibrations "
         + "where course_id=? and calibration_run_id=?", UUID.class, courseId, runId);
   }
+
+  @Override
+  public boolean isPassed(UUID runId) {
+    return runs.byId(runId).map(run -> "PASSED".equals(run.state())).orElse(false);
+  }
+
+  @Override
+  public Optional<ChallengeRun> challengeRun(UUID runId) {
+    return jdbc.query("select course_id, challenge_id from llm.challenge_subcalibration_runs "
+        + "where calibration_run_id = ?", (rs, row) -> new ChallengeRun(
+            rs.getObject("course_id", UUID.class), rs.getObject("challenge_id", UUID.class)), runId)
+        .stream().findFirst();
+  }
+
+  @Override
+  public void releaseChallengeSlot(UUID runId) {
+    jdbc.update("update llm.challenge_subcalibration_runs set active_slot = false, state = 'EXPIRED' "
+        + "where calibration_run_id = ?", runId);
+  }
 }
