@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
@@ -145,6 +146,16 @@ public final class EvaluatorPrompt {
    * @param transcript transcripcion
    * @return prompt de usuario con contexto y transcripcion */
   public static String userPrompt(JsonNode challengeContext, JsonNode transcript) {
+    return userPrompt(challengeContext, transcript, EvaluatorTranscriptBudget.DEFAULT_MAX_CHARS);
+  }
+
+  /** Igual que {@link #userPrompt(JsonNode, JsonNode)} con el tope de la
+   * transcripción: lo que lo pasa se recorta con {@link EvaluatorTranscriptBudget}.
+   * @param challengeContext contexto del desafío
+   * @param transcript transcripcion
+   * @param maxChars tope de caracteres de la transcripcion
+   * @return prompt de usuario con contexto y transcripcion */
+  public static String userPrompt(JsonNode challengeContext, JsonNode transcript, int maxChars) {
     String assistedNotice = challengeContext != null && challengeContext.has(AssistedTranscriptProfile.CONTEXT_KEY)
         ? "\n\n" + ASSISTED_NOTICE : "";
     return "CONTEXTO DEL DESAFÍO:\n"
@@ -153,7 +164,7 @@ public final class EvaluatorPrompt {
         + "\n\n"
         + TRANSCRIPT_NOTICE
         + "\n"
-        + UntrustedText.transcript(String.valueOf(transcript));
+        + UntrustedText.transcript(String.valueOf(EvaluatorTranscriptBudget.apply(transcript, maxChars).transcript()));
   }
 
   /** Extrae las dimensiones de un JSON de puntajes validando contra claves.

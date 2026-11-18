@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -81,6 +82,8 @@ public class AttemptEvaluationService {
   private final UUID rubricVersionId;
   /** Timeout aplicado a la invocación del modelo evaluador. */
   private final Duration timeout;
+  /** Tope de caracteres de la transcripción que va al modelo. */
+  private final int transcriptMaxChars;
   /** Tiempo sugerido de reintento informado en `SCORE_DEFERRED`. */
   private final Duration retryAfter;
   /** Publica el resultado y mantiene la cola diferida y los incidentes. */
@@ -238,12 +241,23 @@ public class AttemptEvaluationService {
    * @param timeout timeout de invocación al modelo evaluador
    * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
    * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga
+   * @param transcriptMaxChars tope de la transcripción que se le manda al modelo
    */
   public record EvaluationConfig(
       UUID rubricVersionId,
       Duration timeout,
       Duration retryAfter,
-      int minLeakChars) { }
+      int minLeakChars,
+      int transcriptMaxChars) {
+    /** Configuración con el tope de transcripción por defecto.
+     * @param versionId versión de rúbrica configurada a usar
+     * @param modelTimeout timeout de invocación al modelo evaluador
+     * @param retryDelay tiempo sugerido de reintento
+     * @param leakChars caracteres seguidos de la rúbrica que cuentan como fuga */
+    public EvaluationConfig(UUID versionId, Duration modelTimeout, Duration retryDelay, int leakChars) {
+      this(versionId, modelTimeout, retryDelay, leakChars, EvaluatorTranscriptBudget.DEFAULT_MAX_CHARS);
+    }
+  }
 
   /** De dónde sale el prompt de sistema del evaluador.
    * @param rubrics repositorio de rúbricas
@@ -299,6 +313,7 @@ public class AttemptEvaluationService {
     this.mapper = mapperParam;
     this.rubricVersionId = config.rubricVersionId();
     this.timeout = config.timeout();
+    this.transcriptMaxChars = config.transcriptMaxChars();
     this.retryAfter = config.retryAfter();
     this.outcomes = outcomesParam;
     this.outputGuard = new EvaluatorOutputGuard(config.minLeakChars(), outcomesParam);
@@ -330,7 +345,7 @@ public class AttemptEvaluationService {
     // o
     // modelo): los reintentos no la repiten, así que no puede depender de
     // ellos.
-    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
+    var screened = EvaluatorTranscriptScreen.screen(attempt.transcript(), transcriptMaxChars);
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     write(() -> outcomes.recordReviewFlag(attempt, screened));
     // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
@@ -361,7 +376,7 @@ public class AttemptEvaluationService {
     }
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
-    write(() -> outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript())));
+    write(() -> outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript(), transcriptMaxChars)));
     // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
     return outcomes.unlessCourseWaits(
         attempt, engine, () -> score(attempt, admission.usable(), start), this::write);
@@ -466,7 +481,7 @@ public class AttemptEvaluationService {
     // evaluate() una sola vez por intento.
     var screened = EvaluatorTranscriptScreen.screen(usable);
     var userPrompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(usable).asContext(),
-        screened.sanitized());
+        screened.sanitized(), transcriptMaxChars);
     var expectedKeys = rubric.keys().stream().toList();
     try {
       // A schema failure is asked again once right away: the model is not
