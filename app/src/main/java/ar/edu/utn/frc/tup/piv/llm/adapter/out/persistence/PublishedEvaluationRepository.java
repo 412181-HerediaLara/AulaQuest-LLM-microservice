@@ -39,8 +39,8 @@ public class PublishedEvaluationRepository
         id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
         provider, model_version_id, prompt_version, policy_version,
         evaluated_content_hash, score, created_at, confidence, effective_prompt,
-        request_id, traceparent, organization_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        request_id, traceparent, organization_id, calibration_run_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (attempt_id) DO NOTHING
       """;
 
@@ -144,8 +144,19 @@ public class PublishedEvaluationRepository
    * @return el id asignado, o vacío si el intento ya tenía evaluación */
   @Transactional
   public Optional<UUID> append(EvaluationRow row, EvaluationExplanation explanation) {
+    return append(row, explanation, null);
+  }
+
+  /** Persiste la evaluación con la calibración con que se evaluó (E3).
+   * @param row evaluación con su cabecera y dimensiones
+   * @param explanation confianza, prompt, justificaciones y transcripción
+   * @param calibrationRunId calibración vigente al evaluar, o {@code null}
+   * @return el id asignado, o vacío si el intento ya tenía evaluación */
+  @Transactional
+  public Optional<UUID> append(
+      EvaluationRow row, EvaluationExplanation explanation, UUID calibrationRunId) {
     UUID evaluationId = row.id() != null ? row.id() : UUID.randomUUID();
-    if (!insertHeader(evaluationId, row, explanation)) {
+    if (!insertHeader(evaluationId, row, explanation, calibrationRunId)) {
       return Optional.empty();
     }
     if (row.dimensions() != null) {
@@ -204,7 +215,8 @@ public class PublishedEvaluationRepository
     return append(row, persistedExplanation);
   }
 
-  private boolean insertHeader(UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation) {
+  private boolean insertHeader(
+      UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation, UUID calibrationRunId) {
     Instant createdAt = row.createdAt() != null ? row.createdAt() : Instant.now();
     EvaluatedAttempt attempt = row.attempt();
     EvaluationVersions versions = row.versions();
@@ -228,7 +240,8 @@ public class PublishedEvaluationRepository
         explained.map(EvaluationExplanation::effectivePrompt).orElse(null),
         explained.map(EvaluationExplanation::trace).map(Trace::requestId).orElse(null),
         explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null),
-        organizationScope.organizationForWrite());
+        organizationScope.organizationForWrite(),
+        calibrationRunId);
     return inserted > 0;
   }
 

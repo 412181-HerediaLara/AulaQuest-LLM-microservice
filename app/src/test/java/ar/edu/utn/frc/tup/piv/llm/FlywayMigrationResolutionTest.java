@@ -34,4 +34,12 @@ class FlywayMigrationResolutionTest {
     }
     assertThat(versions).contains("169", "178");
   }
+
+  @Test
+  void evaluationDoubtsMigrationIsRegisteredAsV301() throws IOException {
+    Resource[] resources = new PathMatchingResourcePatternResolver()
+        .getResources("classpath:db/migration/V301__evaluation_doubts.sql");
+    assertThat(resources).hasSize(1);
+    assertThat(resources[0].exists()).isTrue();
+  }
 }
