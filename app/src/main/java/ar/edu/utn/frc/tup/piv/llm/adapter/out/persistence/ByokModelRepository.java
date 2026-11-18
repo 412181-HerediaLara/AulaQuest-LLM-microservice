@@ -144,13 +144,12 @@ public class ByokModelRepository implements ByokModelPort {
         + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
   }
 
-  /** Borra dentro de un savepoint: si una FK lo impide, la transacción
-   * sigue sana para la baja lógica.
-   * @param connection conexión de la transacción en curso
+  /** Borra dentro de un savepoint, para no abortar la transacción.
+   * @param connection conexión de la transacción
    * @param organizationId organización del catálogo
    * @param deploymentId despliegue a borrar
-   * @return si se borró; {@code null} si la fila está referenciada
-   * @throws SQLException si falla por otro motivo que una FK */
+   * @return si se borró; {@code null} si está referenciado
+   * @throws SQLException si falla por otro motivo */
   private static Boolean deleteUnreferenced(Connection connection, UUID organizationId, UUID deploymentId)
       throws SQLException {
     Savepoint attempt = connection.setSavepoint();
