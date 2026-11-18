@@ -303,10 +303,11 @@ public class RagMaterialIndexer {
     Indexed found = reuse.find(job, contentHash, metadata);
     // La publicación actualiza el idioma al reutilizar contenido, salvo que
     // un trabajo anterior haya sido superado por una versión activa más nueva.
-    if (found != null && found.reportedVersion() == job.version()) {
-      materialIndex.setLexicalLanguage(found.document().id(), job.source().language());
-  }
-  return found;
+    java.util.Optional.ofNullable(found)
+        .filter(indexed -> indexed.reportedVersion() == job.version())
+        .ifPresent(indexed -> materialIndex.setLexicalLanguage(
+            indexed.document().id(), job.source().language()));
+    return found;
   }
 
   /** Un material que no produjo ningún fragmento no sirve al RAG: se rechaza
