@@ -127,9 +127,11 @@ public class CourseAiFunctionsService {
     var attribution = new AiCallAttribution(use == null ? AiCallDomain.PLATFORM : use.domain(), course, viewer);
     Decision decision = AiCallScope.with(attribution, () -> resolver.decide(query(function, use, course)));
     var pending = decision.pending().map(CourseAiFunctionsService::pending).orElse(null);
-    var status = courseAiOff && blockedByCourse(course, function)
+    boolean blocked = courseAiOff && blockedByCourse(course, function);
+    var status = blocked
         ? FunctionAvailabilityResolver.Status.UNAVAILABLE : decision.status();
-    return new FunctionState(function, status.name(), decision.effectiveMode().name(), pending,
+    return new FunctionState(function, status.name(), blocked ? "COURSE_AI_DISABLED" : null,
+        decision.effectiveMode().name(), pending,
         fallback(course, organization, function), use == null ? null : activation(mine.get(use), terms.get(use)),
         function == ModelFunction.EMBEDDING ? reads.ragIndexModel(course).orElse(null) : null,
         function == ModelFunction.EVALUATOR ? calibrated(course) : null);
@@ -187,7 +189,7 @@ public class CourseAiFunctionsService {
   // Una función: estado efectivo (AVAILABLE, DEGRADED o UNAVAILABLE), modo
   // de hoy, cambio programado, respaldo, activación de quien mira (o null) y
   // el modelo del índice RAG (EMBEDDING) o el calibrado (EVALUATOR).
-  public record FunctionState(ModelFunction function, String effectiveStatus, String effectiveMode,
+  public record FunctionState(ModelFunction function, String effectiveStatus, String unavailableReason, String effectiveMode,
       PendingChangeView pendingChange, Fallback fallback, ActivationView activation, String ragIndexModel,
       String calibratedModel) { }
 

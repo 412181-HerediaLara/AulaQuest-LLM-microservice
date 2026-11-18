@@ -74,6 +74,7 @@ class CourseAiFunctionsCourseLayerTest {
 
     assertThat(states).isNotEmpty().allSatisfy(state -> {
       assertThat(state.effectiveStatus()).isEqualTo(UNAVAILABLE);
+      assertThat(state.unavailableReason()).isEqualTo("COURSE_AI_DISABLED");
       // El modo es la política del ADMIN y no cambia por la capa de Cursos.
       assertThat(state.effectiveMode()).isEqualTo("ORGANIZATION");
     });
@@ -87,7 +88,12 @@ class CourseAiFunctionsCourseLayerTest {
     when(embeddings.forCourse(COURSE)).thenReturn(true);
     service.setInProcessEmbeddings(embeddings);
 
-    var statuses = statuses(service.view(COURSE, VIEWER));
+    var states = service.view(COURSE, VIEWER);
+    assertThat(states).filteredOn(state -> state.function() == ModelFunction.EMBEDDING)
+        .singleElement().satisfies(state -> assertThat(state.unavailableReason()).isNull());
+    assertThat(states).filteredOn(state -> state.function() != ModelFunction.EMBEDDING)
+        .allSatisfy(state -> assertThat(state.unavailableReason()).isEqualTo("COURSE_AI_DISABLED"));
+    var statuses = statuses(states);
 
     assertThat(statuses).containsEntry(ModelFunction.EMBEDDING, AVAILABLE)
         .containsEntry(ModelFunction.EVALUATOR, UNAVAILABLE)
@@ -109,7 +115,9 @@ class CourseAiFunctionsCourseLayerTest {
     var service = service();
     service.setCourseAi(guard(CourseAiMode.AI_ENABLED));
 
-    assertThat(statuses(service.view(COURSE, VIEWER))).isEqualTo(baseline)
+    var states = service.view(COURSE, VIEWER);
+    assertThat(states).allSatisfy(state -> assertThat(state.unavailableReason()).isNull());
+    assertThat(statuses(states)).isEqualTo(baseline)
         .containsEntry(ModelFunction.EVALUATOR, AVAILABLE)
         .containsEntry(ModelFunction.EMBEDDING, AVAILABLE);
   }
@@ -120,6 +128,8 @@ class CourseAiFunctionsCourseLayerTest {
     var service = service();
     service.setCourseAi(guard(CourseAiMode.UNKNOWN));
 
-    assertThat(statuses(service.view(COURSE, VIEWER))).isEqualTo(baseline);
+    var states = service.view(COURSE, VIEWER);
+    assertThat(states).allSatisfy(state -> assertThat(state.unavailableReason()).isNull());
+    assertThat(statuses(states)).isEqualTo(baseline);
   }
 }
