@@ -76,6 +76,14 @@ class RagPortDefaultMethodsTest {
     assertThat(calls).containsExactly(ID + "|" + List.of(ID) + "|pila cola|3");
   }
 
+  // Sin índice que los lea, ningún fragmento: el material sale sin limpiar.
+  @Test
+  void lexicalSearchChunkTextsDefaultIsEmpty() {
+    LexicalSearchPort port = (courseCohortId, documentIds, query, topK) -> List.of();
+
+    assertThat(port.chunkTexts(ID, ID, 10)).isEmpty();
+  }
+
   @Test
   void objectStorageNoopPersistsNothing() {
     assertThat(ObjectStoragePort.noop().put(new byte[] {1, 2}, "clave")).isEmpty();

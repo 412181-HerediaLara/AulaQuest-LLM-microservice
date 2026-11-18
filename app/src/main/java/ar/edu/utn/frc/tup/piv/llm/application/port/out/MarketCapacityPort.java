@@ -15,6 +15,8 @@ public interface MarketCapacityPort {
   int MAX_REFERENCE = 200;
   /** Existing allocation metadata bound. */
   int MAX_CALLER = 64;
+  /** Upper bound of packages per pool command, far above a course's capacity. */
+  long MAX_PACKAGES = 100_000;
   /** @param command authorized teacher command
    * @return durable cap identity */
   UUID configureCap(Cap command);
@@ -28,6 +30,44 @@ public interface MarketCapacityPort {
    * @param binding authorized immutable package definition
    * @return durable audit command */
   UUID bindPackage(PackageBinding binding);
+
+  /** Adds whole packages of the same immutable size to an OPEN direct pool,
+   * committing exactly that much more usable cohort capacity. It never
+   * reduces, reopens, rebinds or touches an order. A replay of the same
+   * identity and terms returns the original result without new effects.
+   * @param replenishment authorized, versioned positive increment
+   * @return durable command and the pool version it produced */
+  Replenished replenishCap(Replenishment replenishment);
+
+  // context: verified human (the teacher, or the one Mercado relays), evidence
+  // and key; caller: llm-service on the human route, the approved service
+  // otherwise; packageCredits: the pool's immutable package; additionalPackages:
+  // positive delta, never a total; expectedVersion: pool version the caller read.
+  record Replenishment(FundingRequestPort.Context context, String caller, UUID cap, String offerReference,
+      long packageCredits, long additionalPackages, long expectedVersion) {
+    /** Rejects zero, negative, oversized and unversioned increments. */
+    public Replenishment {
+      CreditPresentationPolicy.usdForWholeCredits(Long.toString(packageCredits));
+      if (context == null || cap == null || caller == null || caller.isBlank() || caller.length() > MAX_CALLER
+          || offerReference == null
+          || offerReference.isBlank() || offerReference.length() > MAX_REFERENCE || additionalPackages <= 0
+          || additionalPackages > MAX_PACKAGES || expectedVersion <= 0) {
+        throw new IllegalArgumentException("Invalid replenishment");
+      }
+    }
+
+    /** @return exact USD committed: packages times package price, unrounded */
+    public BigDecimal amountUsd() {
+      return FundsAmount.parse(new BigDecimal(CreditPresentationPolicy.usdForWholeCredits(Long.toString(packageCredits)))
+          .multiply(BigDecimal.valueOf(additionalPackages)).toPlainString());
+    }
+  }
+
+  /** @param command durable command, the replenishment identity
+   * @param cap replenished pool
+   * @param resultingVersion pool version right after this replenishment
+   * @param addedUsd exact capacity committed by this replenishment */
+  record Replenished(UUID command, UUID cap, long resultingVersion, BigDecimal addedUsd) { }
 
   /** @param context authorized G03 human and evidence
    * @param cap existing pool

@@ -70,4 +70,26 @@ class AgentReplyTest {
     assertThat(AgentReply.clean("**[MATERIAL]** Corto.")).isEqualTo("Corto.");
     assertThat(AgentReply.clean(null)).isEmpty();
   }
+
+  @Test
+  void theNotebookHasItsOwnNoticeAndLeavesRoomForIt() {
+    assertThat(AgentReply.publishable(Kind.COURSE_TOPIC, "No está.", true))
+        .isEqualTo("No está. " + AgentReply.NOT_IN_SOURCES_NOTICE);
+    assertThat(AgentReply.publishable(Kind.MATERIAL, "Es así.", true)).isEqualTo("Es así.");
+    assertThat(AgentReply.bodyBudget(Kind.COURSE_TOPIC, 600, true) + 1
+        + AgentReply.NOT_IN_SOURCES_NOTICE.length()).isEqualTo(600);
+    assertThat(AgentReply.bodyBudget(Kind.MATERIAL, 600, true)).isEqualTo(600);
+  }
+
+  @Test
+  void aSummaryIsRecognizedCitesItsMaterialAndWithoutMaterialIsACourseTopic() {
+    assertThat(AgentReply.parse("[RESUMEN] ## Pilas\nUna pila es LIFO.", false, true))
+        .isEqualTo(new Parsed(Kind.SUMMARY, "## Pilas\nUna pila es LIFO."));
+    assertThat(AgentReply.parse("[RESUMEN] ## Grafos\nNo hay nada.", false, false))
+        .isEqualTo(new Parsed(Kind.COURSE_TOPIC, "## Grafos\nNo hay nada."));
+    assertThat(Kind.SUMMARY.cites()).isTrue();
+    assertThat(Kind.MATERIAL.cites()).isTrue();
+    assertThat(Kind.COURSE_TOPIC.cites()).isFalse();
+    assertThat(AgentReply.publishable(Kind.SUMMARY, "## Pilas", true)).isEqualTo("## Pilas");
+  }
 }

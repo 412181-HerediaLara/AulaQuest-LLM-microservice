@@ -121,14 +121,16 @@ referencia pierde su término principal, un costo que ese registro ya había ace
 - Tests: `LightStemmerTest` lee las familias de `open-answer/stemmer/<idioma>-same-term.txt` y los pares que
   tienen que quedar separados de `<idioma>-different-terms.txt` (`es`, `en` y `pt`).
 
-## Pendiente
+- **Con la #510** (limpieza del material, ya en `develop`): su `MaterialCleanupCorpusIT` comparaba la limpieza
+  contra no limpiar en la misma corrida y fallaba por un caso. Sin limpiar, el stemmer baja las correctas
+  marcadas como incorrectas de 32 a 29; limpiando, quedan en 30. La diferencia son `lp-071` y `lp-072`: con la
+  #510 sola, "normalization" quedaba como `normal` y coincidía de casualidad con "normal forms" de la
+  respuesta; con el stemmer comparte raíz con "normalizing" del enunciado y queda afuera. No aparece ninguna
+  incorrecta como correcta. La regla del enunciado no cambia: el IT pasa a un tope fijo de correctas
+  marcadas como incorrectas con las dos limpiezas (práctica 30, examen 16) y la aserción de cero incorrectas
+  como correctas sigue dura.
 
-- **Con la #510** (limpieza del material): juntas, su `MaterialCleanupCorpusIT` falla por un caso. Compara la
-  limpieza contra no limpiar con el mismo stemmer: sin limpiar, el stemmer baja las correctas marcadas como
-  incorrectas de 32 a 29; limpiando, quedan en 30. La diferencia son `lp-071` y `lp-072`: con la #510 sola,
-  "normalization" es término clave del material; con el stemmer comparte raíz con "normalizing" del
-  enunciado y queda afuera. No aparece ninguna incorrecta como correcta. La que entre segunda tiene que
-  decidir si ajusta esa comparación o cambia la regla del enunciado sin respuesta modelo.
+## Pendiente
 
 - Un typo dentro de un sufijo nuevo ya no se salva con la tolerancia, porque el corrector compara raíces
   (`lp-075`). Se resolvería en `CoverageCorrector` comparando también la palabra sin recortar.

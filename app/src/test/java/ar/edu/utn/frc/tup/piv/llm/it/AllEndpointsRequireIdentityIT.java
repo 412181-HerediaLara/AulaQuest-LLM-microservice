@@ -124,7 +124,18 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 399;
+  // 402: suma las 13 rutas del cuaderno del alumno (info, fuentes del curso, preguntas,
+  // las 6 de fuentes propias y las 4 de etiquetas), revisadas: llevan @RequirePermission y el 503
+  // de la guarda en el contrato.
+  // 408: suma las 5 rutas de conversaciones del cuaderno (F5: historial, y listar, crear, renombrar y
+  // borrar conversaciones), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
+  // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
+  // 426: con las 6 operaciones del perfil del profesor (SDD 19, F9: GET, PUT y DELETE de /profile y
+  // de /conversations/{id}/profile) el descubrimiento real da 426. Revisadas: llevan
+  // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
+  // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
+  // alfiler), revisada igual que las anteriores.
+  private static final int INVENTARIO_ESPERADO = 427;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

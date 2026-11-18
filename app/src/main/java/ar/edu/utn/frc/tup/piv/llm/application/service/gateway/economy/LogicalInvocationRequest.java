@@ -75,7 +75,7 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
     }
     UUID key = UUID.nameUUIDFromBytes(("agent.mention:" + actorParam.serviceId() + ":" + messageId)
         .getBytes(StandardCharsets.UTF_8));
-    return assistance(ModelFunction.TUTOR, "agent.mention", actorParam, attributionParam, key, fingerprint);
+    return assistance(ModelFunction.AGENT, "agent.mention", actorParam, attributionParam, key, fingerprint);
   }
 
   /** @param actorParam alumno autenticado
@@ -85,7 +85,7 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
    * @return operación del chat del agente, nunca una mención reutilizada */
   public static LogicalInvocationRequest agentChat(CallerIdentity actorParam, AiCallAttribution attributionParam,
       UUID keyParam, String fingerprint) {
-    return assistance(ModelFunction.TUTOR, "agent.chat", actorParam, attributionParam, keyParam, fingerprint);
+    return assistance(ModelFunction.AGENT, "agent.chat", actorParam, attributionParam, keyParam, fingerprint);
   }
 
   private static LogicalInvocationRequest assistance(ModelFunction functionParam, String namespace,

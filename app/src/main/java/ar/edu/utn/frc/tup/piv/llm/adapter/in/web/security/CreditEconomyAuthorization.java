@@ -53,7 +53,7 @@ public class CreditEconomyAuthorization {
 
   /** @param course target cohort
    * @param permission required effective capability
-   * @param membership NONE, READ, WRITE or SELF
+   * @param membership NONE, READ, WRITE, SELF or TEACHER_OR_ADMIN
    * @return verified human and tenant; no M2M delegation is implied */
   public Access require(UUID course, String permission, Membership membership) {
     if (!HumanPrincipalSupport.isHumanCaller()) {
@@ -77,10 +77,10 @@ public class CreditEconomyAuthorization {
         LegacyAuthorization.headerRoles(), new DecisionLogger());
     evaluator.require(identity, permission, new String[0], true);
     requireDeclaredPermission(evaluator);
-    if (membership != Membership.NONE) {
+    if (membership != Membership.NONE && !(membership == Membership.TEACHER_OR_ADMIN && administrator())) {
       var current = memberships.membership(course, actor.delegatedUserId(), actor);
       boolean valid = current != null && switch (membership) {
-        case READ -> current.isActiveCourseTeacher();
+        case READ, TEACHER_OR_ADMIN -> current.isActiveCourseTeacher();
         case WRITE -> current.canMutate();
         case SELF -> current.isActiveStudent();
         case NONE -> false;
@@ -97,11 +97,19 @@ public class CreditEconomyAuthorization {
    * @return verified institutional administrator */
   public Access requireAdmin(UUID course, String permission) {
     var access = require(course, permission, Membership.NONE);
-    var authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (!GatewayIdentitySupport.detailsOf(authentication).userRoles().contains("ADMIN")) {
+    if (!administrator()) {
       throw LlmErrorCode.FORBIDDEN.exception("Rol de administración requerido");
     }
     return access;
+  }
+
+  /**
+   * @return true when the Gateway asserted the institutional ADMIN role
+   *     for the caller
+   */
+  private static boolean administrator() {
+    var authentication = SecurityContextHolder.getContext().getAuthentication();
+    return GatewayIdentitySupport.detailsOf(authentication).userRoles().contains("ADMIN");
   }
 
   private AuthzIdentity requireIdentity(CallerIdentity actor, UUID organization) {
@@ -128,8 +136,14 @@ public class CreditEconomyAuthorization {
     throw LlmErrorCode.FORBIDDEN.exception("Falta el contrato de autorización de la operación");
   }
 
-  /** Required Courses authority in addition to the effective capability. */
-  public enum Membership { NONE, READ, WRITE, SELF }
+  /**
+   * Required Courses authority in addition to the effective capability.
+   * TEACHER_OR_ADMIN accepts an active course teacher or the institutional
+   * ADMIN role, which reads every cohort of its organization without being
+   * enrolled; tenant, cohort ownership and the effective capability are
+   * still required.
+   */
+  public enum Membership { NONE, READ, WRITE, SELF, TEACHER_OR_ADMIN }
 
   /** @param scope verified organization and cohort
    * @param actor actual authenticated human */

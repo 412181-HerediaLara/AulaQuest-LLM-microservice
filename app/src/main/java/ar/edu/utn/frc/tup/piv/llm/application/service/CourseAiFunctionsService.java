@@ -110,18 +110,17 @@ public class CourseAiFunctionsService {
         .orElse(null);
   }
 
-  // El tutor decide por su cadena; el agente sin modelo propio hereda esa.
+  // El tutor decide por su cadena; las demás, por su modelo asignado.
   private FunctionAvailabilityResolver.Query query(ModelFunction function, PersonalKeyUse use, UUID course) {
-    boolean inherits = function == ModelFunction.AGENT && configFor(function, course).isEmpty();
-    if (function == ModelFunction.TUTOR || inherits) {
-      return FunctionAvailabilityResolver.chainQuery(function, use, () -> tutorChain(course));
+    if (function.tutorProfile()) {
+      return FunctionAvailabilityResolver.chainQuery(function, use, () -> tutorChain(function, course));
     }
     return FunctionAvailabilityResolver.query(function, use, () -> configFor(function, course));
   }
 
-  private ModelCandidateChainPort.RuntimeChain tutorChain(UUID course) {
-    var courseChain = chains.loadRuntime(ModelFunction.TUTOR, course);
-    return courseChain != null ? courseChain : chains.loadRuntime(ModelFunction.TUTOR);
+  private ModelCandidateChainPort.RuntimeChain tutorChain(ModelFunction function, UUID course) {
+    var courseChain = chains.loadRuntime(function, course);
+    return courseChain != null ? courseChain : chains.loadRuntime(function);
   }
 
   private Optional<FunctionModelConfiguration> configFor(ModelFunction function, UUID course) {
@@ -129,9 +128,7 @@ public class CourseAiFunctionsService {
   }
 
   private Fallback fallback(UUID course, UUID organization, ModelFunction function) {
-    // El agente hereda el respaldo del tutor.
-    FunctionAvailabilityPolicy policy = policies.policy(organization, course,
-        function == ModelFunction.AGENT ? ModelFunction.TUTOR : function);
+    FunctionAvailabilityPolicy policy = policies.policy(organization, course, function);
     BigDecimal remaining = organization == null || policy.fallbackCapUsd() == null ? null
         : spend.available(policies.spendKey(organization, course, policy), policy.fallbackCapUsd());
     return new Fallback(policy.fallbackToOrganization(), policy.fallbackCapUsd(),

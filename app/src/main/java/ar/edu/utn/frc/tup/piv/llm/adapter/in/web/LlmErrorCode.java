@@ -236,6 +236,20 @@ public enum LlmErrorCode {
   /** El alumno no eligió ninguna fuente que tenga disponible en el chat del
    * agente: el chat no arranca hasta que elija al menos una. */
   LLM_AGENT_CHAT_NO_SOURCES(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El alumno ya tiene el máximo de fuentes propias en el cuaderno. */
+  LLM_NOTEBOOK_SOURCE_LIMIT_REACHED(HttpStatus.CONFLICT),
+  /** La fuente no existe o es de otro alumno: se responde igual, sin distinguir. */
+  LLM_NOTEBOOK_SOURCE_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La fuente no está fallida, o su fallo no se resuelve reintentando. */
+  LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE(HttpStatus.CONFLICT),
+  /** El archivo o la dirección no se pueden usar como fuente. */
+  LLM_NOTEBOOK_UNSUPPORTED_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El archivo pesa más que el máximo del cuaderno. */
+  LLM_NOTEBOOK_FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** La pregunta se canceló: reintentar con la misma clave no la procesa. */
+  LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
+  /** La pregunta ya terminó, así que no se puede cancelar. */
+  LLM_NOTEBOOK_TURN_ALREADY_COMPLETED(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 

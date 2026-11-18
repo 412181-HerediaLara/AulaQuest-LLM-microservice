@@ -16,9 +16,17 @@ public interface AgentChatPort {
   /** @param courseCohortId cohorte
    * @param learnerId alumno
    * @param limit tope de mensajes
-   * @return los últimos mensajes del alumno en el curso, del más viejo al
-   *     más nuevo */
+   * @return los últimos mensajes del alumno en el curso (conversación por
+   *     defecto), del más viejo al más nuevo */
   List<Message> recent(UUID courseCohortId, UUID learnerId, int limit);
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param conversationId conversación del cuaderno
+   * @param limit tope de mensajes
+   * @return los últimos mensajes de esa conversación, del más viejo al
+   *     más nuevo */
+  List<Message> recent(UUID courseCohortId, UUID learnerId, UUID conversationId, int limit);
 
   /** @param courseCohortId cohorte
    * @param learnerId alumno
@@ -34,11 +42,41 @@ public interface AgentChatPort {
    * @return el turno guardado */
   Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn);
 
+  /** Guarda el turno en una conversación del cuaderno.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param conversationId conversación del cuaderno
+   * @param turn turno a guardar
+   * @return el turno guardado */
+  Turn save(UUID courseCohortId, UUID learnerId, UUID conversationId, NewTurn turn);
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno dueño
+   * @param messageId mensaje
+   * @return la respuesta del agente con ese id, si es del alumno en ese curso */
+  Optional<Message> agentMessage(UUID courseCohortId, UUID learnerId, UUID messageId);
+
+  /** Borra los mensajes de una conversación del alumno.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno dueño
+   * @param conversationId conversación, o {@code null} para la de por defecto
+   * @return cuántos mensajes se borraron */
+  int deleteMessages(UUID courseCohortId, UUID learnerId, UUID conversationId);
+
   /** @param documentId documento citado
    * @param documentName nombre del documento
    * @param pageNumber página
-   * @param excerpt extracto citado */
-  record Citation(UUID documentId, String documentName, int pageNumber, String excerpt) { }
+   * @param excerpt extracto citado
+   * @param origin origen de la fuente: course u own */
+  record Citation(UUID documentId, String documentName, int pageNumber, String excerpt, String origin) {
+    /** @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página
+     * @param excerptParam extracto citado */
+    public Citation(UUID documentIdParam, String documentNameParam, int pageNumberParam, String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, excerptParam, "course");
+    }
+  }
 
   /** @param kind reply kind
    * @param citations supporting citations */

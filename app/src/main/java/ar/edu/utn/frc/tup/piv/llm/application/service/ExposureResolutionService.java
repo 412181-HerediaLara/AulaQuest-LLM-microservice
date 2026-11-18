@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
  * reglas económicas y la auditoría se aplican atómicamente en el ledger. */
 @Service
 public final class ExposureResolutionService {
+  /** Página máxima de la lista de exposiciones. */
+  public static final int MAX_PAGE = 200;
   /** Largo máximo de la referencia de evidencia, el de la columna. */
   private static final int MAX_EVIDENCE_LENGTH = 200;
   /** Campo público de la referencia. */
@@ -38,9 +40,7 @@ public final class ExposureResolutionService {
    * @param actor administrador humano autenticado
    * @return resolución persistida; la original en replay */
   public ExposureResolutionPort.Resolution resolve(Input input, CallerIdentity actor) {
-    if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
-      throw new InvalidConsumptionParameterException("actor", "La resolución exige un administrador humano identificado");
-    }
+    requireHuman(actor);
     if (input.expectedGeneration() == null || input.expectedGeneration() <= 0) {
       throw new InvalidConsumptionParameterException(GENERATION_FIELD, "expected_generation debe ser un entero positivo");
     }
@@ -52,6 +52,28 @@ public final class ExposureResolutionService {
         input.operationId(), input.expectedGeneration(),
         new ExposureResolutionPort.Decision(reason, evidence, input.idempotencyKey()),
         new ExposureResolutionPort.Actor(actor.delegatedUserId(), actor.requestId(), actor.traceparent())));
+  }
+
+  /** Lo que la resolución puede cerrar; otra organización ve una lista vacía.
+   * @param courseCohortId cohorte de la ruta
+   * @param limit tamaño de página, entre 1 y {@value #MAX_PAGE}
+   * @param actor administrador humano autenticado
+   * @return total pendiente y la página, las más antiguas primero */
+  public ExposureResolutionPort.Exposures pendingExposures(UUID courseCohortId, int limit, CallerIdentity actor) {
+    requireHuman(actor);
+    if (limit < 1 || limit > MAX_PAGE) {
+      throw new InvalidConsumptionParameterException("limit", "limit debe estar entre 1 y " + MAX_PAGE);
+    }
+    UUID organization = organizations.organizationId()
+        .orElseThrow(() -> new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    return ledger.pendingExposures(new ExposureResolutionPort.Query(organization,
+        Objects.requireNonNull(courseCohortId, "courseCohortId"), limit));
+  }
+
+  private static void requireHuman(CallerIdentity actor) {
+    if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
+      throw new InvalidConsumptionParameterException("actor", "La resolución exige un administrador humano identificado");
+    }
   }
 
   private static String evidence(String raw) {

@@ -17,6 +17,8 @@ final class AgentReply {
   static final String SMALL_TALK_TAG = "[CHARLA]";
   /** Pedido que no tiene que ver con la materia. */
   static final String OFF_TOPIC_TAG = "[FUERA_DEL_CURSO]";
+  /** Resumen de un tema con lo que dicen las fuentes; solo en el cuaderno. */
+  static final String SUMMARY_TAG = "[RESUMEN]";
 
   /** Aviso que se agrega, siempre desde el código, a una respuesta sobre un
    * tema del curso que no sale del material. */
@@ -24,9 +26,14 @@ final class AgentReply {
       "(Esto no está en el material del curso: es conocimiento general, así que confirmalo con tu"
           + " docente.)";
 
+  /** Aviso del cuaderno del alumno: ahí un tema del curso que las fuentes no
+   * cubren no se responde con conocimiento general, solo se avisa. */
+  static final String NOT_IN_SOURCES_NOTICE =
+      "(Esto no sale de las fuentes que elegiste: probá con otra fuente que lo cubra.)";
+
   /** Cualquiera de las etiquetas, en cualquier lugar del texto. */
   private static final Pattern TAG = Pattern.compile(
-      "\\[\\s*(MATERIAL|TEMA_DEL_CURSO|CHARLA|FUERA_DEL_CURSO)\\s*]", Pattern.CASE_INSENSITIVE);
+      "\\[\\s*(MATERIAL|TEMA_DEL_CURSO|CHARLA|FUERA_DEL_CURSO|RESUMEN)\\s*]", Pattern.CASE_INSENSITIVE);
   /** La etiqueta al principio, tolerando el marcado que a veces la rodea. */
   private static final Pattern LEADING_TAG =
       Pattern.compile("[*_\\s]*" + TAG.pattern() + "[*_]*", Pattern.CASE_INSENSITIVE);
@@ -42,7 +49,14 @@ final class AgentReply {
     /** Saludo o charla: se publica tal cual. */
     SMALL_TALK,
     /** No es de la materia: se publica el rechazo amable tal cual. */
-    OFF_TOPIC
+    OFF_TOPIC,
+    /** Resumen de un tema con las fuentes: lleva sus citas y se puede guardar. */
+    SUMMARY;
+
+    /** @return si la respuesta sale del material y lleva sus citas */
+    boolean cites() {
+      return this == MATERIAL || this == SUMMARY;
+    }
   }
 
   /** @param kind de dónde sale la respuesta
@@ -71,7 +85,7 @@ final class AgentReply {
     Matcher leading = LEADING_TAG.matcher(text);
     boolean tagged = leading.lookingAt();
     Kind kind = tagged ? kindOf(leading.group(1)) : Kind.MATERIAL;
-    if (kind == Kind.MATERIAL && !(tagged ? hasMaterial : supported)) {
+    if (kind.cites() && !(tagged ? hasMaterial : supported)) {
       kind = Kind.COURSE_TOPIC;
     }
     return new Parsed(kind, clean(text));
@@ -91,14 +105,34 @@ final class AgentReply {
    * @param maxChars largo máximo de lo que se publica
    * @return cuánto puede ocupar la respuesta para que el aviso también entre */
   static int bodyBudget(Kind kind, int maxChars) {
-    return kind == Kind.COURSE_TOPIC ? maxChars - OUTSIDE_MATERIAL_NOTICE.length() - 1 : maxChars;
+    return bodyBudget(kind, maxChars, false);
+  }
+
+  /** @param kind de dónde sale la respuesta
+   * @param maxChars largo máximo de lo que se publica
+   * @param notebook si es el cuaderno del alumno, con su propio aviso
+   * @return cuánto puede ocupar la respuesta para que el aviso también entre */
+  static int bodyBudget(Kind kind, int maxChars, boolean notebook) {
+    return kind == Kind.COURSE_TOPIC ? maxChars - notice(notebook).length() - 1 : maxChars;
   }
 
   /** @param kind de dónde sale la respuesta
    * @param body la respuesta, ya acotada a {@link #bodyBudget(Kind, int)}
    * @return lo que se publica: con el aviso si es un tema del curso */
   static String publishable(Kind kind, String body) {
-    return kind == Kind.COURSE_TOPIC ? body + " " + OUTSIDE_MATERIAL_NOTICE : body;
+    return publishable(kind, body, false);
+  }
+
+  /** @param kind de dónde sale la respuesta
+   * @param body la respuesta, ya acotada a {@link #bodyBudget(Kind, int, boolean)}
+   * @param notebook si es el cuaderno del alumno, con su propio aviso
+   * @return lo que se publica: con el aviso si es un tema del curso */
+  static String publishable(Kind kind, String body, boolean notebook) {
+    return kind == Kind.COURSE_TOPIC ? body + " " + notice(notebook) : body;
+  }
+
+  private static String notice(boolean notebook) {
+    return notebook ? NOT_IN_SOURCES_NOTICE : OUTSIDE_MATERIAL_NOTICE;
   }
 
   private static Kind kindOf(String tag) {
@@ -106,6 +140,7 @@ final class AgentReply {
       case "CHARLA" -> Kind.SMALL_TALK;
       case "FUERA_DEL_CURSO" -> Kind.OFF_TOPIC;
       case "TEMA_DEL_CURSO" -> Kind.COURSE_TOPIC;
+      case "RESUMEN" -> Kind.SUMMARY;
       default -> Kind.MATERIAL;
     };
   }

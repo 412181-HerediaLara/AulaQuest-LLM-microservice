@@ -33,8 +33,27 @@ public class AgentChatSources {
 
   /** @param id documento, el que acepta {@code document_ids}
    * @param name nombre visible
-   * @param unit título de su unidad, o {@code null} */
-  public record Source(UUID id, String name, String unit) { }
+   * @param unit título de su unidad, o {@code null}
+   * @param kind qué es: {@code file}, {@code link}, {@code video} u {@code other}
+   * @param contentId identidad del material en Cursos, o {@code null} */
+  public record Source(UUID id, String name, String unit, String kind, String contentId) {
+    /** Una fuente de tipo desconocido ({@code other}) y sin material de Cursos.
+     * @param idParam documento, el que acepta {@code document_ids}
+     * @param nameParam nombre visible
+     * @param unitParam título de su unidad, o {@code null} */
+    public Source(UUID idParam, String nameParam, String unitParam) {
+      this(idParam, nameParam, unitParam, "other", null);
+    }
+
+    /** Una fuente sin material de Cursos.
+     * @param idParam documento, el que acepta {@code document_ids}
+     * @param nameParam nombre visible
+     * @param unitParam título de su unidad, o {@code null}
+     * @param kindParam qué es: file, link, video u other */
+    public Source(UUID idParam, String nameParam, String unitParam, String kindParam) {
+      this(idParam, nameParam, unitParam, kindParam, null);
+    }
+  }
 
   /** @param scope material disponible del alumno
    * @param documents documentos en los que busca la pregunta
@@ -91,10 +110,25 @@ public class AgentChatSources {
     return documents.findActiveByCourse(courseCohortId).stream()
         .filter(document -> scope.documents().contains(document.id()) && named(document))
         .map(document -> new Source(document.id(), document.fileName().strip(),
-            scope.unitOfDocument().get(document.id())))
+            scope.unitOfDocument().get(document.id()), kindOf(document), blankToNull(document.contentId())))
         .sorted(Comparator.comparingInt((Source source) -> position(units, source.unit()))
             .thenComparing(Source::name, String.CASE_INSENSITIVE_ORDER))
         .toList();
+  }
+
+  // Una subida manual anterior a EP-09 no tiene material en Cursos.
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.strip();
+  }
+
+  private static String kindOf(RagDocument document) {
+    String type = document.sourceType();
+    return type == null ? "other" : switch (type) {
+      case "FILE" -> "file";
+      case "LINK" -> "link";
+      case "VIDEO" -> "video";
+      default -> "other";
+    };
   }
 
   private static boolean named(RagDocument document) {

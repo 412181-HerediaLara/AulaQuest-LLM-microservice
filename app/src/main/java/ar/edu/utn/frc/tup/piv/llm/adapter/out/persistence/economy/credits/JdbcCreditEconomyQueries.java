@@ -119,7 +119,10 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
         + " join llm.credit_lots l on l.id=p.lot_id where p.course_cohort_id=? and l.student_id=?"
         + " and p.dimension='CONSUMPTION_COVERAGE' and p.delta_usd>0 and cmd.operation='market.order.deliver'",
         BigDecimal.class, scope.courseCohortId(), student);
-    return new Student(scope.courseCohortId(), student, CreditPresentationPolicy.VERSION,
+    // Same snapshot as the balances: both describe one instant.
+    String mode = jdbc.queryForObject("select mode from llm.credit_economy_cohorts where course_cohort_id=? and organization_id=?",
+        String.class, scope.courseCohortId(), scope.organizationId());
+    return new Student(scope.courseCohortId(), student, mode, CreditPresentationPolicy.VERSION,
         new Balance(credits(assigned), credits(consumed), credits(reserved), credits(assigned.subtract(consumed).subtract(reserved)),
             credits(value(totals, "usable"))),
         new Acquired(credits(gross), credits(covered), credits(value(totals, "purchased_reserved")), credits(purchasedFree),

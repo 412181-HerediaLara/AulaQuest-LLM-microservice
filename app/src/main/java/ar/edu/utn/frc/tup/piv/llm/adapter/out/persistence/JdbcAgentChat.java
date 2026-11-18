@@ -25,18 +25,28 @@ public class JdbcAgentChat implements AgentChatPort {
   /** Columnas que se leen de un mensaje. */
   private static final String COLUMNS =
       "id, role, content, reply_kind, citations::text as citations, created_at, request_key";
-  /** Últimos mensajes del alumno en el curso; en un mismo instante, la
-   * pregunta antes que la respuesta. */
+  /** Últimos mensajes de la conversación por defecto del alumno en el curso; en un
+   * mismo instante, la pregunta antes que la respuesta. */
   private static final String RECENT_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
-      + " where organization_id = ? and course_cohort_id = ? and learner_id = ?"
+      + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and conversation_id is null"
+      + " order by created_at desc, (role = 'student') asc limit ?";
+  /** Lo mismo, de una conversación del cuaderno. */
+  private static final String RECENT_IN_CONVERSATION_SQL = "select " + COLUMNS
+      + " from llm.agent_chat_messages"
+      + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and conversation_id = ?"
       + " order by created_at desc, (role = 'student') asc limit ?";
   /** Las dos filas de un turno. */
   private static final String TURN_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
       + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and request_key = ?";
+  /** Una respuesta del agente al alumno: misma consulta que un turno, por id. */
+  private static final String AGENT_MESSAGE_SQL = TURN_SQL.replace("request_key = ?", "id = ? and role = 'agent'");
   /** Alta de un mensaje. */
   private static final String INSERT = "insert into llm.agent_chat_messages (organization_id, course_cohort_id,"
       + " learner_id, role, content, reply_kind, citations, request_key, request_id, traceparent,"
-      + " created_at) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)";
+      + " created_at, conversation_id) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)";
+  /** El turno mueve la conversación al tope de la lista. */
+  private static final String TOUCH_CONVERSATION = "update llm.agent_chat_conversations"
+      + " set updated_at = greatest(updated_at, ?) where id = ?";
   /** Tipo de la lista de citas en JSON. */
   private static final TypeReference<List<Citation>> CITATION_LIST = new TypeReference<>() { };
 
@@ -72,6 +82,18 @@ public class JdbcAgentChat implements AgentChatPort {
 
   /** {@inheritDoc} */
   @Override
+  public List<Message> recent(UUID courseCohortId, UUID learnerId, UUID conversationId, int limit) {
+    if (conversationId == null) {
+      return recent(courseCohortId, learnerId, limit);
+    }
+    List<Message> newestFirst = new ArrayList<>(jdbc.query(RECENT_IN_CONVERSATION_SQL, (rs, n) -> message(rs),
+        organizations.organizationFilter(), courseCohortId, learnerId, conversationId, limit));
+    Collections.reverse(newestFirst);
+    return List.copyOf(newestFirst);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<Turn> turn(UUID courseCohortId, UUID learnerId, UUID requestKey) {
     Message question = null;
     Message reply = null;
@@ -89,15 +111,24 @@ public class JdbcAgentChat implements AgentChatPort {
   /** {@inheritDoc} */
   @Override
   public Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn) {
+    return save(courseCohortId, learnerId, null, turn);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Turn save(UUID courseCohortId, UUID learnerId, UUID conversationId, NewTurn turn) {
     AgentChatPort.Answer answer = turn.answer();
     String citations = citationsJson(answer.citations());
     UUID organization = organizations.organizationForWrite();
     try {
       transactions.executeWithoutResult(status -> {
         jdbc.update(INSERT, organization, courseCohortId, learnerId, STUDENT, turn.question(), null, "[]",
-            turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt());
+            turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt(), conversationId);
         jdbc.update(INSERT, organization, courseCohortId, learnerId, AGENT, answer.text(), answer.kind(), citations,
-            turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at());
+            turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at(), conversationId);
+        if (conversationId != null) {
+          jdbc.update(TOUCH_CONVERSATION, answer.at(), conversationId);
+        }
       });
     } catch (DuplicateKeyException repeated) {
       // Otro pedido con la misma clave guardó primero: manda el suyo.
@@ -105,6 +136,21 @@ public class JdbcAgentChat implements AgentChatPort {
     }
     return turn(courseCohortId, learnerId, turn.requestKey())
         .orElseThrow(() -> new IllegalStateException("El turno recién guardado no se pudo leer"));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<Message> agentMessage(UUID courseCohortId, UUID learnerId, UUID messageId) {
+    return jdbc.query(AGENT_MESSAGE_SQL, (rs, n) -> message(rs), organizations.organizationFilter(),
+        courseCohortId, learnerId, messageId).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int deleteMessages(UUID courseCohortId, UUID learnerId, UUID conversationId) {
+    return jdbc.update("delete from llm.agent_chat_messages where organization_id = ? and course_cohort_id = ?"
+        + " and learner_id = ? and conversation_id is not distinct from ?", organizations.organizationFilter(),
+        courseCohortId, learnerId, conversationId);
   }
 
   private Message message(ResultSet rs) throws SQLException {

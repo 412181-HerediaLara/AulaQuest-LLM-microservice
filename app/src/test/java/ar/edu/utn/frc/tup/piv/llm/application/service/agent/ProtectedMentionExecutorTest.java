@@ -174,12 +174,12 @@ class ProtectedMentionExecutorTest {
 
     executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
     verify(gate).invoke(any(), any(), captured.capture(), any());
-    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.AGENT), captured.getValue().stages());
 
     executor.setPersonalKeys(personalKeys);
     executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
     org.mockito.Mockito.verify(gate, org.mockito.Mockito.times(2)).invoke(any(), any(), captured.capture(), any());
-    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.AGENT), captured.getValue().stages());
 
     when(personalKeys.resolve(org.mockito.ArgumentMatchers.eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(
         new ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate(0,

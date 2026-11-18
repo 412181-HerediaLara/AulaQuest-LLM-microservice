@@ -198,6 +198,19 @@ final class LexicalCorpusReport {
     };
   }
 
+  /** Términos clave que arma producción solo con el material, como los ve el docente.
+   * @param question pregunta, con el material en sus referencias
+   * @return los términos, con la forma en que aparecen en el material */
+  static List<String> keyTerms(Question question) {
+    TermLanguage language = LanguageDetector.forQuestion(question.statement(), null,
+        question.references());
+    TermAnalyzer questionTerms = new TermAnalyzer(language, STEMMER);
+    List<String> terms = KeyTerms.of(question.references(), null, question.statement(), RULES,
+        questionTerms);
+    Map<String, String> surface = questionTerms.surfaceForms(question.references());
+    return terms.stream().map(term -> surface.getOrDefault(term, term)).toList();
+  }
+
   /** @param questions preguntas por id
    * @param cases casos del set
    * @param set nombre del set

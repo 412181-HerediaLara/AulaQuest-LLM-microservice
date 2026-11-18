@@ -264,10 +264,6 @@ public class CourseFunctionPolicyAdminService {
       FunctionMode mode) {
     requireManaged(function);
     requireCourseOrganization(organizationId, courseId);
-    if (function == ModelFunction.AGENT) {
-      throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_INVALID, "AGENT hereda el modo de TUTOR",
-          Map.of(FIELD_FUNCTION, function.name()));
-    }
     var current = coursePolicies.find(organizationId, courseId, function)
         .map(CourseFunctionPolicyException::policy)
         .orElseGet(() -> organizationPolicies.find(organizationId, function)

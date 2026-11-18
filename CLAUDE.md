@@ -87,7 +87,7 @@ docker compose -f compose.yaml logs -f llm-service
 3. **NO SALTEAR EL AI GATEWAY:** Ningún componente se comunica directamente con OpenAI, Anthropic o Groq. Todo pasa por el módulo `M1 · AI Gateway`.
 4. **NO BORRAR TESTS FALLIDOS:** Jamás elimines o comentes una prueba existente para que el pipeline pase en verde. Si falla, el código tiene una regresión que debe corregirse.
 5. **NO FILTRAR SECRETOS NI SOLUCIONES:** Nunca incluyas claves de API (`GROQ_API_KEY`, etc.), prompts del sistema ni la solución esperada del desafío en logs o respuestas al alumno.
-6. **NO PUSHEAR NUNCA:** Ningún agente de IA ejecuta `git push` (ni a `origin`, ni force, ni a ninguna rama) bajo ninguna circunstancia. Commitear localmente está permitido cuando el usuario lo pide; empujar el commit al remoto lo hace siempre una persona.
+6. **NO APROBAR NI MERGEAR PULL REQUESTS:** Aprobar (`gh pr review --approve`) y mergear un PR lo hace siempre una persona. El agente puede commitear y pushear sus ramas.
 7. **NUNCA AGREGARSE COMO COAUTOR/COLABORADOR:** Los commits no llevan `Co-Authored-By` ni ninguna otra atribución al agente de IA que los generó. El autor del commit es siempre el usuario/su identidad de git configurada.
 8. **NO MODIFICAR `AGENTS.md` NI `CLAUDE.md` POR CUENTA PROPIA:** Ningún agente edita, reescribe, resincroniza ni revierte el contenido de estos dos archivos como efecto colateral de otra tarea (un `git revert`, `cherry-pick`, merge, limpieza de rama, etc. que los toque de rebote). Solo se modifican cuando el usuario lo pide explícita y puntualmente para ese archivo en ese mismo pedido — nunca por iniciativa del agente, ni siquiera para "corregir" una inconsistencia detectada entre ambos.
 
@@ -369,9 +369,8 @@ ramas, mismo umbral de cobertura, mismo criterio quirúrgico ante duplicados.
 - **Commits:** formato Conventional Commits (`feat:`, `fix:`, `chore:`, `refactor:`, `test:`,
   `docs:`, con scope opcional, ej. `feat(rubricas): ...`). El mensaje explica el *por qué*, no el
   *qué* (el diff ya muestra el qué).
-- **Sin atribución de IA y sin push automático (ver §3.6-3.7):** un agente puede crear el commit
-  local cuando el usuario lo pide, nunca lo firma como coautor ni lo empuja al remoto — el push
-  queda siempre en manos de una persona.
+- **Sin atribución de IA (ver §3.6-3.7):** un agente puede crear commits y pushearlos, nunca los
+  firma como coautor; aprobar y mergear el PR queda siempre en manos de una persona.
 
 ### B. Cobertura mínima — un solo número
 **90% es el único umbral válido en todo el proyecto** (`AGENTS.md`, `.github/pull_request_template.md`
@@ -386,8 +385,8 @@ mergear, sin excepciones tácitas.
 
 ### D. Gate obligatorio del agente antes de declarar listo un cambio
 
-Antes de afirmar que un cambio está listo, de recomendar que una persona haga `git push` o de
-abrir/preparar un PR, el agente **debe** ejecutar desde la raíz del repositorio y reportar el
+Antes de afirmar que un cambio está listo, de hacer `git push` o de abrir/preparar un PR, el
+agente **debe** ejecutar desde la raíz del repositorio y reportar el
 resultado de los controles que apliquen:
 
 ```bash
@@ -426,8 +425,8 @@ Además, debe:
 
 Las skills disponibles para el agente son instrucciones de trabajo obligatorias cuando el pedido
 coincide con su propósito: el agente debe leer su `SKILL.md` antes de actuar y seguirlo. Ninguna
-skill reemplaza este gate de calidad ni los límites de §3. El agente **nunca** ejecuta `git push`:
-una persona revisa la evidencia y publica la rama remota.
+skill reemplaza este gate de calidad ni los límites de §3. El agente pushea solo con el gate en
+verde; una persona revisa la evidencia, aprueba y mergea el PR.
 
 ### E. Fuente de verdad ante contradicciones
 Si `AGENTS.md` y otro documento del repo (`docs/**`) parecen decir cosas distintas sobre lo mismo,
