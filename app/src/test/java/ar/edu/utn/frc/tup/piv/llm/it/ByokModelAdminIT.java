@@ -35,6 +35,7 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
     groq = deployment("openai-compatible", "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}",
         TestOrganization.ID, "llama-3");
     foreign = deployment("gemini", "{}", otherOrganization, "gemini-other-org");
+    hideCatalogModelsLeftByOtherTests(gemini, openAi, groq, foreign);
   }
 
   private UUID deployment(String providerKey, String config, UUID organization, String model) {

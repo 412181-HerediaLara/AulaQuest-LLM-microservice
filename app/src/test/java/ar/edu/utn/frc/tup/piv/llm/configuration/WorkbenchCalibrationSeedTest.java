@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 class WorkbenchCalibrationSeedTest {
 
   private static final UUID COURSE = UUID.fromString("00000000-0000-4000-8000-000000000201");
+  private static final UUID ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
 
   @Test
@@ -34,7 +35,7 @@ class WorkbenchCalibrationSeedTest {
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
     var skills = mock(EvaluatorSkillRepository.class);
-    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills, ORG);
     when(rubrics.list(COURSE)).thenReturn(List.of());
     when(rubrics.createFromTemplate(eq(COURSE), eq(TEMPLATE), anyString(), any()))
         .thenAnswer(
@@ -74,7 +75,7 @@ class WorkbenchCalibrationSeedTest {
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
     var skills = mock(EvaluatorSkillRepository.class);
-    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills, ORG);
     when(rubrics.list(COURSE))
         .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
     when(goldenSets.list(COURSE))
@@ -101,7 +102,7 @@ class WorkbenchCalibrationSeedTest {
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
     var skills = mock(EvaluatorSkillRepository.class);
-    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills, ORG);
     when(rubrics.list(COURSE))
         .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
     when(goldenSets.list(COURSE))
@@ -118,6 +119,35 @@ class WorkbenchCalibrationSeedTest {
     seed.run(null);
 
     verify(skills).updateCourseSkills(COURSE, List.of("skill-1", "skill-2"));
+  }
+
+  @Test
+  void runsInsideTheDefaultOrganizationScopeEvenWithNoneBound() {
+    var scope = new OrganizationScopeContext();
+    var rubrics = mock(RubricDraftService.class);
+    var goldenSets = mock(CourseGoldenSetService.class);
+    var skills = mock(EvaluatorSkillRepository.class);
+    var seed =
+        new WorkbenchCalibrationSeed(
+            rubrics, mock(RubricPublicationService.class), goldenSets, new ObjectMapper(), skills, ORG);
+    var seen = new java.util.ArrayList<java.util.Optional<UUID>>();
+    when(rubrics.list(COURSE))
+        .thenAnswer(
+            inv -> {
+              seen.add(scope.organizationId());
+              return List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva"));
+            });
+    when(goldenSets.list(COURSE)).thenReturn(List.of());
+    when(goldenSets.createDraft(eq(COURSE), anyString(), any()))
+        .thenReturn(new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 1, "DRAFT", null));
+    when(skills.hasCourseSkillAssignments(COURSE)).thenReturn(true);
+
+    org.junit.jupiter.api.Assertions.assertTrue(scope.organizationId().isEmpty());
+    seed.run(null);
+
+    org.junit.jupiter.api.Assertions.assertFalse(seen.isEmpty());
+    seen.forEach(o -> org.junit.jupiter.api.Assertions.assertEquals(java.util.Optional.of(ORG), o));
+    org.junit.jupiter.api.Assertions.assertTrue(scope.organizationId().isEmpty());
   }
 
   private static RubricVersion versionOf(String name) {

@@ -27,7 +27,7 @@ public class NotebookTurnService {
    * @param courseCohortId curso
    * @param student alumno
    * @param key Idempotency-Key del turno
-   * @throws CodedException 409 {@code LLM_NOTEBOOK_TURN_CANCELLED} si el alumno ya la canceló */
+   * @throws CodedException 409 {@code LLM_NOTEBOOK_TURN_CANCELLED} si se canceló */
   public void begin(UUID courseCohortId, CallerIdentity student, UUID key) {
     if (turns.begin(courseCohortId, student.delegatedUserId(), key) == NotebookTurnPort.Status.CANCELLED) {
       throw cancelled();
@@ -57,7 +57,7 @@ public class NotebookTurnService {
    * @param courseCohortId curso
    * @param student alumno
    * @param key Idempotency-Key del turno
-   * @throws CodedException 409 {@code LLM_NOTEBOOK_TURN_ALREADY_COMPLETED} si ya terminó */
+   * @throws CodedException 409 {@code LLM_NOTEBOOK_TURN_ALREADY_COMPLETED} */
   public void cancel(UUID courseCohortId, CallerIdentity student, UUID key) {
     if (turns.cancel(courseCohortId, student.delegatedUserId(), key) == NotebookTurnPort.Status.DONE) {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_ALREADY_COMPLETED, "La pregunta ya terminó");
