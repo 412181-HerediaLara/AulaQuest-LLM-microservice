@@ -53,7 +53,7 @@ class GatewayBudgetRestoreTest {
   void restoredExhaustedBudgetStillBlocksAfterRestart() {
     var budget = new GatewayBudget(CLOCK);
 
-    budget.restore(List.of(new AiDailyUsage(ModelFunction.EVALUATOR, 1, new BigDecimal("20.0"))));
+    budget.restore(List.of(new AiDailyUsage(ModelFunction.EVALUATOR, 1, new BigDecimal("40.0"))));
 
     assertThatThrownBy(() -> budget.check(ModelFunction.EVALUATOR)).isInstanceOf(BudgetExceededException.class);
   }

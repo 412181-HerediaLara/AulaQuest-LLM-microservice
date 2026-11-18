@@ -422,7 +422,10 @@ llm:
           cutoff: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:}
           reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
           cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
-    # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
+    # Cuota de CALIBRACIÓN (no del evaluador de intentos): estos tres topes (llamadas, tokens y costo, período
+    # UTC_DAY) los usa solo la reserva de cuota de la calibración (CalibrationBudgetService); ADMIN puede
+    # versionarlos por API. El tope de la evaluación de intentos es limits.evaluator, más abajo: la
+    # calibración no pasa por GatewayBudget y no lo consume.
     # Defaults subidos el 2026-11-18 (decisión del usuario): una calibración hace 25 llamadas de
     # ~2.900 tokens (medido con deepseek-v4.1-flash) y la evaluación de intentos va a usar más de
     # una llamada por intento. Con 1000 llamadas y 2M de tokens, un día pico de entregas se difería.
@@ -437,6 +440,20 @@ llm:
       # modera hasta el día siguiente (quedan PENDING). Valores altos y provisorios (via-gateway está
       # prendido por defecto): ajustarlos con el volumen real medido.
       limits:
+        # Evaluación de intentos (EVALUATOR, evaluador A): por organización y por día UTC. Cada intento hace 2
+        # llamadas y hasta 5 si A no coincide consigo mismo, así que 7500 llamadas son unos 1500 a 3750 intentos.
+        # Agotado, el intento queda diferido. Las calibraciones no descuentan de este tope.
+        evaluator:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_MAX_CALLS:7500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_MAX_COST_USD:40}
+        # Equipo de evaluación. B corre una vez por intento (modelo más caro: 3000 llamadas, USD 25).
+        evaluator-b:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_CALLS:3000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_COST_USD:25}
+        # El árbitro solo interviene cuando A y B difieren de nivel (1500 llamadas, USD 5).
+        evaluator-arbiter:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_CALLS:1500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_COST_USD:5}
         social-moderation:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_COST_USD:100}
