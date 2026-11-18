@@ -15,22 +15,41 @@ final class HarnessGeneratedReport {
   }
 
   /**
+   * Llamadas de la generación, desglosadas.
+   *
+   * @param generator llamadas del generador (incluye las regeneraciones)
+   * @param rehearsal llamadas del ensayo del evaluador sobre los casos generados
+   */
+  record GenerationCalls(long generator, long rehearsal) {
+
+    /** @return generador más ensayo */
+    long total() {
+      return generator + rehearsal;
+    }
+  }
+
+  /**
    * @param outcomes sets medidos, en el orden de generación
-   * @param generationCalls llamadas de generación (generador y ensayo), aparte de las de calibración
+   * @param generation llamadas de generación (generador y ensayo), aparte de las de calibración
    * @param calibrationCalls llamadas de calibración de los sets medidos
    * @param maxCalls tope de llamadas, que rige con todas
+   * @param options configuración del generador con que se generó (ensayos por caso y modo del objetivo)
    * @return Markdown de la sección
    */
-  static String render(List<SetOutcome> outcomes, long generationCalls, long calibrationCalls, long maxCalls) {
+  static String render(List<SetOutcome> outcomes, GenerationCalls generation, long calibrationCalls,
+      long maxCalls, String options) {
+    long generationCalls = generation.total();
     List<String> lines = new ArrayList<>();
     lines.add("## Casos generados: sesgo del evaluador contra el objetivo");
     lines.add("");
     lines.add("Error con signo = mediana del evaluador − objetivo. Un caso supera el error final cuando su nota"
         + " final ponderada se aleja más de " + (int) HarnessGenerated.FINAL_ERROR_LIMIT + " puntos del objetivo.");
     lines.add("");
-    lines.add("Llamadas de generación (propuesta y ensayo): " + generationCalls + ". Llamadas de calibración: "
-        + calibrationCalls + ". Total: " + (generationCalls + calibrationCalls) + " de un tope de " + maxCalls
-        + ".");
+    lines.add("Configuración del generador: " + options + ".");
+    lines.add("");
+    lines.add("Llamadas de generación: " + generation.generator() + ". Llamadas de ensayo: " + generation.rehearsal()
+        + ". Llamadas de calibración: " + calibrationCalls + ". Total: "
+        + (generationCalls + calibrationCalls) + " de un tope de " + maxCalls + ".");
     lines.add("");
     int number = 0;
     for (SetOutcome outcome : outcomes) {
@@ -61,6 +80,8 @@ final class HarnessGeneratedReport {
       lines.add("");
       lines.add("Error final con signo por caso: " + finals(outcome));
       lines.add("");
+      lines.add("MAE por caso: " + maeByCase(outcome) + ".");
+      lines.add("");
     }
     Summary total = HarnessGenerated.summarize(outcomes);
     lines.add("### Totales");
@@ -70,10 +91,22 @@ final class HarnessGeneratedReport {
     lines.add("- Sesgo medio con signo (evaluador − objetivo): " + decimal(total.meanBias()) + " puntos.");
     lines.add("- MAE contra el objetivo: " + (Double.isNaN(total.mae()) ? "sin datos"
         : String.format(Locale.ROOT, "%.1f", total.mae())) + " puntos.");
+    lines.add("- Sets aprobados (calibración PASSED): " + total.approvedSets() + " de " + outcomes.size() + ".");
+    lines.add("- Casos regenerados: " + total.regeneratedCases() + " de " + total.generatedCases() + ".");
     lines.add("- Casos sobre el error final de " + (int) HarnessGenerated.FINAL_ERROR_LIMIT + ": "
         + total.casesOverLimit() + " de " + total.cases() + ".");
+    lines.add("- MAE por dimensión: " + (total.maeByDimension().isEmpty() ? "sin datos"
+        : formatted(total.maeByDimension())) + ".");
     lines.add("- Error máximo por dimensión: " + (total.maxErrorByDimension().isEmpty() ? "sin datos"
         : total.maxErrorByDimension().toString()) + ".");
+    lines.add("");
+    lines.add("| Objetivo | Pares | Sesgo | MAE |");
+    lines.add("|---|---|---|---|");
+    for (HarnessGenerated.RangeStat range : total.ranges()) {
+      lines.add("| " + range.label() + " | " + range.points() + " | " + decimal(range.bias()) + " | "
+          + (Double.isNaN(range.mae()) ? "sin datos" : String.format(Locale.ROOT, "%.1f", range.mae())) + " |");
+    }
+    lines.add("");
     if (total.rehearsalCases() == 0) {
       lines.add("- Ensayo: no vino en las propuestas.");
     } else {
@@ -81,6 +114,29 @@ final class HarnessGeneratedReport {
           + " puntos, en " + total.rehearsalCases() + " casos.");
     }
     return String.join("\n", lines) + "\n";
+  }
+
+  private static String maeByCase(SetOutcome outcome) {
+    List<String> values = new ArrayList<>();
+    for (int i = 0; i < outcome.cases().size(); i++) {
+      double sum = 0;
+      int points = 0;
+      for (Map.Entry<String, Integer> entry : outcome.cases().get(i).target().entrySet()) {
+        Integer evaluated = outcome.medians().get(i).get(entry.getKey());
+        if (evaluated != null) {
+          sum += Math.abs(evaluated - entry.getValue());
+          points++;
+        }
+      }
+      values.add(points == 0 ? "?" : String.format(Locale.ROOT, "%.1f", sum / points));
+    }
+    return String.join(", ", values);
+  }
+
+  private static String formatted(Map<String, Double> values) {
+    List<String> parts = new ArrayList<>();
+    values.forEach((name, value) -> parts.add(name + "=" + String.format(Locale.ROOT, "%.1f", value)));
+    return String.join(", ", parts);
   }
 
   private static String finals(SetOutcome outcome) {

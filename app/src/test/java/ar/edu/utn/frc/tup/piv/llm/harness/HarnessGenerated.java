@@ -35,10 +35,24 @@ final class HarnessGenerated {
    * @param transcript conversación, con {@code role}, {@code content} y {@code position}
    * @param target vector objetivo: es la referencia (score_source TARGET)
    * @param justifications evidencia por dimensión que escribió el generador
-   * @param rehearsal ensayo del evaluador del curso sobre el caso; vacío si no vino
+   * @param rehearsal ensayo del evaluador del curso sobre el caso (la mediana si hubo varias repeticiones);
+   *     vacío si no vino
+   * @param attempts intentos de generación del caso (1 si no se regeneró)
    */
   record Case(String targetLevel, JsonNode transcript, Map<String, Integer> target,
-      Map<String, String> justifications, Map<String, Integer> rehearsal) { }
+      Map<String, String> justifications, Map<String, Integer> rehearsal, int attempts) {
+
+    /** Caso de un solo intento. */
+    Case(String targetLevel, JsonNode transcript, Map<String, Integer> target,
+        Map<String, String> justifications, Map<String, Integer> rehearsal) {
+      this(targetLevel, transcript, target, justifications, rehearsal, 1);
+    }
+
+    /** @return true si el caso se regeneró al menos una vez */
+    boolean regenerated() {
+      return attempts > 1;
+    }
+  }
 
   /**
    * Set generado por la propuesta asistida. Se guarda entero para que reanudar no vuelva a generar.
@@ -52,9 +66,22 @@ final class HarnessGenerated {
    * @param tokens tokens de esas llamadas
    * @param cases los casos, en el orden en que llegaron
    * @param at instante de cierre en ISO-8601
+   * @param generatorCalls de {@code calls}, las del generador; el resto son del ensayo
    */
   record Generated(String key, int index, String setName, String proposalId, int attempts, long calls,
-      long tokens, List<Case> cases, String at) { }
+      long tokens, List<Case> cases, String at, long generatorCalls) {
+
+    /** Sin el desglose de llamadas (checkpoints anteriores). */
+    Generated(String key, int index, String setName, String proposalId, int attempts, long calls,
+        long tokens, List<Case> cases, String at) {
+      this(key, index, setName, proposalId, attempts, calls, tokens, cases, at, 0);
+    }
+
+    /** @return llamadas del ensayo del evaluador sobre los casos generados */
+    long rehearsalCalls() {
+      return calls - generatorCalls;
+    }
+  }
 
   /**
    * Resultado de calibrar un set generado.
@@ -191,9 +218,38 @@ final class HarnessGenerated {
    * @param maxErrorByDimension error absoluto máximo por dimensión, como {@code set/dimensión}
    * @param rehearsalCases casos con ensayo
    * @param rehearsalBias sesgo medio ensayo − objetivo; NaN si no hay ensayo
+   * @param ranges sesgo y MAE por rango de objetivo (menor que 40, de 40 a 70, mayor que 70)
+   * @param maeByDimension MAE por {@code set/dimensión}
+   * @param approvedSets sets cuya calibración quedó {@code PASSED}, entre todos los medidos
+   * @param generatedCases casos generados en todos los sets, completos o no
+   * @param regeneratedCases de esos, los que se regeneraron al menos una vez
    */
   record Summary(int sets, int cases, int points, double meanBias, double mae, int casesOverLimit,
-      Map<String, Integer> maxErrorByDimension, int rehearsalCases, double rehearsalBias) { }
+      Map<String, Integer> maxErrorByDimension, int rehearsalCases, double rehearsalBias,
+      List<RangeStat> ranges, Map<String, Double> maeByDimension, int approvedSets, int generatedCases,
+      int regeneratedCases) { }
+
+  /**
+   * Cifras de un rango de objetivo.
+   *
+   * @param label rango, por ejemplo {@code < 40}
+   * @param points pares caso y dimensión del rango
+   * @param bias sesgo medio con signo (evaluador − objetivo); NaN si no hay pares
+   * @param mae error absoluto medio; NaN si no hay pares
+   */
+  record RangeStat(String label, int points, double bias, double mae) { }
+
+  /** Rangos de objetivo del reporte, en el orden en que se muestran. */
+  static final List<String> RANGES = List.of("< 40", "40 a 70", "> 70");
+
+  /** @param target puntaje objetivo
+   * @return el índice de su rango en {@link #RANGES} */
+  static int rangeOf(int target) {
+    if (target < 40) {
+      return 0;
+    }
+    return target <= 70 ? 1 : 2;
+  }
 
   /**
    * @param outcomes sets medidos; los incompletos no entran
@@ -210,7 +266,17 @@ final class HarnessGenerated {
     int rehearsalCases = 0;
     double rehearsalSum = 0;
     Map<String, Integer> maxByDimension = new LinkedHashMap<>();
+    Map<String, double[]> byDimension = new LinkedHashMap<>();
+    double[][] byRange = new double[RANGES.size()][3];
+    int approved = 0;
+    int generatedCases = 0;
+    int regenerated = 0;
     for (SetOutcome outcome : outcomes) {
+      generatedCases += outcome.cases().size();
+      regenerated += (int) outcome.cases().stream().filter(Case::regenerated).count();
+      if ("PASSED".equals(outcome.category())) {
+        approved++;
+      }
       if (!outcome.complete()) {
         continue;
       }
@@ -233,6 +299,14 @@ final class HarnessGenerated {
           sum += error;
           sumAbs += Math.abs(error);
           maxByDimension.merge(outcome.setName() + "/" + entry.getKey(), Math.abs(error), Math::max);
+          double[] dimension = byDimension.computeIfAbsent(outcome.setName() + "/" + entry.getKey(),
+              unused -> new double[2]);
+          dimension[0]++;
+          dimension[1] += Math.abs(error);
+          double[] range = byRange[rangeOf(entry.getValue())];
+          range[0]++;
+          range[1] += error;
+          range[2] += Math.abs(error);
           Integer rehearsal = generated.rehearsal().get(entry.getKey());
           if (rehearsal != null) {
             rehearsed = true;
@@ -245,9 +319,18 @@ final class HarnessGenerated {
         }
       }
     }
+    List<RangeStat> ranges = new ArrayList<>();
+    for (int i = 0; i < RANGES.size(); i++) {
+      double count = byRange[i][0];
+      ranges.add(new RangeStat(RANGES.get(i), (int) count, count == 0 ? Double.NaN : byRange[i][1] / count,
+          count == 0 ? Double.NaN : byRange[i][2] / count));
+    }
+    Map<String, Double> maeByDimension = new LinkedHashMap<>();
+    byDimension.forEach((name, values) -> maeByDimension.put(name, values[1] / values[0]));
     return new Summary(sets, cases, points, points == 0 ? Double.NaN : sum / points,
         points == 0 ? Double.NaN : sumAbs / points, over, maxByDimension, rehearsalCases,
-        rehearsalPoints == 0 ? Double.NaN : rehearsalSum / rehearsalPoints);
+        rehearsalPoints == 0 ? Double.NaN : rehearsalSum / rehearsalPoints, List.copyOf(ranges),
+        maeByDimension, approved, generatedCases, regenerated);
   }
 
   /**
@@ -294,12 +377,15 @@ final class HarnessGenerated {
       Map<String, String> reasons = new LinkedHashMap<>();
       suggestion.path("score_justifications").fields().forEachRemaining(e -> reasons.put(e.getKey(), e.getValue().asText()));
       Map<String, Integer> rehearsal = new LinkedHashMap<>();
+      int attempts = 1;
       if (storedResult != null) {
         JsonNode stored = storedResult.path("cases").path(index);
+        attempts = Math.max(1, stored.path("generation").path("attempts").asInt(1));
         JsonNode scores = stored.has("rehearsalScores") ? stored.get("rehearsalScores") : stored.path("rehearsal_scores");
         scores.fields().forEachRemaining(e -> rehearsal.put(e.getKey(), e.getValue().asInt()));
       }
-      cases.add(new Case(suggestion.path("target_level").asText(), item.get("transcript"), target, reasons, rehearsal));
+      cases.add(new Case(suggestion.path("target_level").asText(), item.get("transcript"), target, reasons, rehearsal,
+          attempts));
       index++;
     }
     return cases;

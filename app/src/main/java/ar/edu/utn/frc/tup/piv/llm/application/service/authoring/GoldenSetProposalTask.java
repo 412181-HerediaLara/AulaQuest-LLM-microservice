@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
@@ -20,13 +21,15 @@ import org.springframework.stereotype.Component;
  * TargetScorePlan} y pide una conversación por caso. La referencia es el
  * objetivo (TARGET), nunca el modelo ni el ensayo; el ensayo solo filtra: fuera
  * de la tolerancia del veredicto D se regenera el caso. Solo propone. La
- * generación de cada caso (plantilla v5 y regeneración) está en
+ * generación de cada caso (plantillas v5 y v6, ensayo y regeneración) está en
  * {@link GoldenCaseDrafter}, que también usa el copiloto. */
 @Component
 public final class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
-  public static final String GENERATOR_VERSION = "golden-case-v5";
+  public static final String GENERATOR_VERSION = GoldenCaseDrafter.VERSION_EXACT;
 
+  /** Cómo se fija el objetivo de cada dimensión. */
+  private final TargetMode targetMode;
   /** Genera cada caso con el modelo del asistente. */
   private final GoldenCaseDrafter drafter;
   /** JSON de entrada, salida y resultado. */
@@ -39,8 +42,10 @@ public final class GoldenSetProposalTask implements AuthoringTask {
    * @param verdictParam tolerancias del veredicto D */
   public GoldenSetProposalTask(EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam,
       ObjectMapper mapperParam, GoldenSetProposalProperties proposalParam, CalibrationVerdictProperties verdictParam) {
-    this.drafter = new GoldenCaseDrafter(modelParam, scorerParam, mapperParam, proposalParam.maxRegenerations(),
-        verdictParam.maxCaseFinalError(), verdictParam.maxDimensionError());
+    this.drafter = new GoldenCaseDrafter(modelParam, scorerParam, mapperParam,
+        new GoldenCaseDrafter.Options(proposalParam.maxRegenerations(), verdictParam.maxCaseFinalError(),
+            verdictParam.maxDimensionError(), proposalParam.rehearsalRepetitions(), proposalParam.targetMode()));
+    this.targetMode = proposalParam.targetMode();
     this.json = new AuthoringJson(mapperParam);
   }
 
@@ -65,12 +70,15 @@ public final class GoldenSetProposalTask implements AuthoringTask {
         request.teacherPrompt());
     List<ProposedGoldenCase> cases = new ArrayList<>();
     String modelId = null;
-    for (Map<String, Integer> target : TargetScorePlan.plan(request.keys(), request.count(), seed)) {
+    List<Map<String, Integer>> targets = targetMode == TargetMode.LEVELS
+        ? TargetScorePlan.planLevels(request.keys(), request.count(), seed)
+        : TargetScorePlan.plan(request.keys(), request.count(), seed);
+    for (Map<String, Integer> target : targets) {
       var best = drafter.draft(data, target, request.keys(), scoring);
       cases.add(best.drafted());
       modelId = best.modelId();
     }
     return json.write(new GoldenSetProposalResult(request.challengeStatement(), request.externalChallengeId(),
-        cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId), request.rubricVersionId()));
+        cases, new GoldenSetProposalResult.Provenance(drafter.generatorVersion(), modelId), request.rubricVersionId()));
   }
 }

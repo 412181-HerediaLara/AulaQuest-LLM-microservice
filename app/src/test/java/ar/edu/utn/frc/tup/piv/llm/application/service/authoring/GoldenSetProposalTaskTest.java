@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -296,5 +297,49 @@ class GoldenSetProposalTaskTest {
     var result = mapper.readValue(taskWith(1).run(input(1), SEED), GoldenSetProposalResult.class);
 
     assertThat(result.cases().get(0).transcript().get(0).content()).isEqualTo("mejor");
+  }
+
+  private GoldenSetProposalTask taskWith(int regenerations, int rehearsals, TargetMode mode) {
+    return new GoldenSetProposalTask(model, scorer, mapper,
+        new GoldenSetProposalProperties(regenerations, rehearsals, mode),
+        new CalibrationVerdictProperties(BigDecimal.valueOf(5), 10, 20));
+  }
+
+  @Test
+  void inLevelsModeTheTargetsAreTheAnchorScoresAndTheCaseIsWrittenWithTheV6Template() throws Exception {
+    reply(GOOD);
+    List<Map<String, Integer>> targets = TargetScorePlan.planLevels(KEYS, 4, SEED);
+
+    var result = mapper.readValue(taskWith(0, 1, TargetMode.LEVELS).run(input(4), SEED),
+        GoldenSetProposalResult.class);
+
+    for (int i = 0; i < 4; i++) {
+      var proposed = result.cases().get(i);
+      assertThat(proposed.referenceScores()).isEqualTo(targets.get(i));
+      assertThat(proposed.referenceScores().values()).allSatisfy(score -> assertThat(score).isIn(25, 60, 90));
+      assertThat(proposed.referenceSource()).isEqualTo(ProposedGoldenCase.TARGET_SOURCE);
+    }
+    assertThat(result.provenance().generatorVersion()).isEqualTo("golden-case-v6");
+    var user = ArgumentCaptor.forClass(String.class);
+    verify(model, times(4)).ask(contains("TAREA: CASO_GOLDEN_SET_V6"), user.capture());
+    assertThat(user.getAllValues()).allSatisfy(text -> assertThat(text).contains("NIVELES: ")
+        .contains("<nivel_pedido>").doesNotContain("OBJETIVO:"));
+  }
+
+  @Test
+  void withSeveralRehearsalsTheStoredRehearsalIsTheMedianAndTheVersionStaysV5() throws Exception {
+    when(model.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(GOOD, "fake", "fake-model"));
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(
+        Map.of("autonomia", 10, "claridad", 40), Map.of("autonomia", 20, "claridad", 35),
+        Map.of("autonomia", 90, "claridad", 30), Map.of("autonomia", 10, "claridad", 40),
+        Map.of("autonomia", 20, "claridad", 35), Map.of("autonomia", 90, "claridad", 30));
+
+    var result = mapper.readValue(taskWith(0, 3, TargetMode.EXACT).run(input(2), SEED),
+        GoldenSetProposalResult.class);
+
+    verify(scorer, times(6)).score(anyList(), eq("Sumá una lista"), anyList(), eq("Mirá la autonomía"));
+    assertThat(result.cases()).allSatisfy(proposed ->
+        assertThat(proposed.rehearsalScores()).isEqualTo(Map.of("autonomia", 20, "claridad", 35)));
+    assertThat(result.provenance().generatorVersion()).isEqualTo("golden-case-v5");
   }
 }

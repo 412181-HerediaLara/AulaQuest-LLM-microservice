@@ -32,8 +32,12 @@ final class HarnessFakeProvider implements AutoCloseable {
   /** Marca única dentro del Markdown de la skill del arnés: si está en el prompt, la skill llegó. */
   static final String SKILL_TOKEN = "HARNESS-SKILL-MARK-7F3A";
 
-  /** Primera línea de la plantilla de sistema de la propuesta asistida de casos (golden-case-v5). */
-  static final String GENERATOR_TASK = "TAREA: CASO_GOLDEN_SET_V5";
+  /** Comienzo de la primera línea de la plantilla de sistema de la propuesta asistida de casos
+   * (golden-case-v5 y golden-case-v6). */
+  static final String GENERATOR_TASK = "TAREA: CASO_GOLDEN_SET_V";
+
+  /** Notas de las anclas de nivel con las que el servicio traduce los niveles de la plantilla v6. */
+  private static final Map<String, Integer> LEVEL_SCORES = Map.of("LOW", 25, "MEDIUM", 60, "HIGH", 90);
 
   /**
    * Sesgo fijo con el que el evaluador falso puntúa los casos que generó (nota pedida + sesgo, entre 0 y
@@ -42,6 +46,7 @@ final class HarnessFakeProvider implements AutoCloseable {
   static final int GENERATED_BIAS = 15;
 
   private static final Pattern TARGET_PATTERN = Pattern.compile("OBJETIVO: (\\{.*?\\})");
+  private static final Pattern LEVELS_PATTERN = Pattern.compile("NIVELES: (\\{.*?\\})");
   private static final Pattern PROFILE_HASH_PATTERN = Pattern.compile("profileHash.*?([a-f0-9]{64})");
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -154,13 +159,19 @@ final class HarnessFakeProvider implements AutoCloseable {
    */
   private String generatedCase(String request) throws IOException {
     Matcher matcher = TARGET_PATTERN.matcher(request);
-    if (!matcher.find()) {
-      return "{}";
+    boolean levels = !matcher.find();
+    if (levels) {
+      matcher = LEVELS_PATTERN.matcher(request);
+      if (!matcher.find()) {
+        return "{}";
+      }
     }
+    boolean byLevel = levels;
     Map<String, Integer> truth = new LinkedHashMap<>();
     ObjectNode reasons = JSON.createObjectNode();
     JSON.readTree(matcher.group(1)).fields().forEachRemaining(entry -> {
-      truth.put(entry.getKey(), biasedScore(entry.getValue().asInt()));
+      int target = byLevel ? LEVEL_SCORES.get(entry.getValue().asText()) : entry.getValue().asInt();
+      truth.put(entry.getKey(), biasedScore(target));
       reasons.put(entry.getKey(), "El alumno muestra el desempeño pedido en " + entry.getKey());
     });
     String mark = "GENCASE-" + (++generatedCases);

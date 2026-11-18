@@ -43,7 +43,7 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 ## Cómo correrlo
 
 - IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta.
-- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher|generated`), `harness.generatedSets`, `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
+- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`; con `golden=generated` también `rehearsal=N` y `targets=exact|levels`, ver «Mejoras del generador de casos»), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher|generated`), `harness.generatedSets`, `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
 - Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/checkpoint.json` (ignorado por git). Nunca en `/tmp`. Reanudar es volver a lanzar con el mismo checkpoint: cada variante sigue desde su última corrida.
 - Un 429 sostenido (los reintentos agotados en 2 corridas seguidas) detiene la tanda, deja el checkpoint y escribe el motivo en el reporte.
 - Estado de una corrida: `PASSED`, `FAILED_VERDICT` (la run termina `FAILED` con `PAR14_NOT_MET`) o `FAILED_TECHNICAL` (`FAILED` con cualquier otro código). Un `FAILED_VERDICT` sobre set de ruido cuenta como falso negativo.
@@ -173,7 +173,48 @@ Misma corrida que la anterior (`deepseek-v4.1-flash` como generador y evaluador,
 
 **Conclusión.** Hay mejora, pero un set generado y aceptado sin tocar no garantiza aprobar la calibración. El docente revisa las notas en las tarjetas (aviso de duda de 15 puntos) o las corrige con G.
 
-**Ideas futuras:** usar en el filtro del ensayo la mediana de varias llamadas, y fijar objetivos por rango.
+**Ideas futuras (hechas en la sección siguiente):** usar en el filtro del ensayo la mediana de varias llamadas, y fijar objetivos por rango.
+
+## Mejoras del generador de casos: mediana del ensayo y objetivo por nivel
+
+Dos propiedades de `llm.golden-set-proposal` que valen para la propuesta asistida del golden set y para los casos del copiloto (los dos usan `GoldenCaseDrafter`). Con los defaults el comportamiento es el de v5.
+
+| Propiedad | Variable de entorno | Default | Qué hace |
+|---|---|---|---|
+| `rehearsal-repetitions` (1 a 5) | `LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS` | 1 | El ensayo de cada caso generado se hace N veces **en paralelo** y el desvío contra el objetivo se mide con la mediana por dimensión. El `rehearsal_scores` guardado es la mediana. Una repetición que falla (timeout o error) no invalida las otras; con menos de la mitad válida el ensayo cuenta como fallido, igual que con una sola. |
+| `target-mode` (`EXACT` o `LEVELS`) | `LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE` | `EXACT` | `EXACT`: un puntaje por dimensión, plantilla v5 (`golden-case-v5`). `LEVELS`: un nivel (bajo, medio o alto) por dimensión, mezclados y deterministas (`TargetScorePlan.planLevels`); el objetivo guardado es la nota del ancla de ese nivel (25, 60 o 90) y al generador se le pide el nivel y se le muestra la conducta y el ejemplo de ESE nivel de la rúbrica (plantilla `golden-case-system-v6.txt`, `golden-case-v6`). La tolerancia y la regeneración no cambian. |
+
+En el copiloto los objetivos los pide el docente: con `LEVELS` cada puntaje pedido se lleva al nivel al que pertenece (menos de 40 bajo, 40 a 70 medio, más de 70 alto) y se guarda la nota de su ancla. El ensayo explícito del copiloto (el turno `REHEARSE`) no cambia: sigue siendo una llamada por caso.
+
+**Costo.** Por intento de un caso: 1 llamada del generador y N del ensayo. Los N ensayos corren a la vez, así que el tiempo de un intento casi no cambia, pero las llamadas sí: con N = 3, cada intento cuesta 4 en vez de 2.
+
+**Medición con el arnés.** `golden=generated` corre con esas propiedades pasadas por `-D` (`-Dllm.golden-set-proposal.rehearsal-repetitions=3 -Dllm.golden-set-proposal.target-mode=LEVELS`) o dentro de `harness.variant` (`skills=no,rehearsal=3,targets=levels`). El arnés comprueba que el servicio corre con lo que dice la tanda y, si no son las de por defecto, las agrega a la clave del checkpoint (no mezcla ni reanuda mediciones de otra configuración). El reporte de cada variante agrega:
+
+- la configuración del generador y las llamadas desglosadas: generador (con regeneraciones), ensayo y calibración;
+- por set, el MAE por caso; en los totales, el MAE por dimensión (`set/dimensión`), el sesgo y el MAE por rango de objetivo (menor que 40, de 40 a 70, mayor que 70), los sets aprobados y los casos regenerados.
+
+Con el proveedor falso (sin fallas forzadas) el arnés verifica además que las llamadas coinciden con las esperadas: el generador hace una por intento y el ensayo, `rehearsal-repetitions` por intento.
+
+Prueba con el proveedor falso (no gasta cuota; 2 sets):
+
+```
+cd /home/rcoleman/wt/cop-kg
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.golden=generated -Dharness.generatedSets=2 -Dharness.variant='skills=no,rehearsal=3,targets=levels' -Dharness.fake.rateLimit=0 -Dharness.fake.empty=0 -Dharness.fake.length=0 -Dharness.checkpoint=$PWD/.harness/checkpoint-fake.json -Dharness.reportDir=$PWD/.harness -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+**Tanda real** (una sola con las dos mejoras juntas: mismos 6 sets × 5 casos que la corrida v5, calibración a 5 repeticiones, tope de 400 llamadas autorizado). Se corre al final, cuando no haya otro trabajo pesado en la máquina, con `OPENCODE_API_KEY` exportada en la shell:
+
+```
+cd /home/rcoleman/wt/cop-kg
+rm -rf app/target/classes/db/migration
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=generated -Dharness.generatedSets=6 -Dharness.maxCalls=400 -Dharness.model=deepseek-v4.1-flash -Dharness.variant='skills=no' -Dllm.golden-set-proposal.rehearsal-repetitions=3 -Dllm.golden-set-proposal.target-mode=LEVELS -Dharness.checkpoint=/home/rcoleman/wt/cop-kg/.harness/checkpoint-kg-levels-rep3.json -Dharness.reportDir=/home/rcoleman/wt/cop-kg/.harness -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+El reporte queda en `/home/rcoleman/wt/cop-kg/.harness/harness-medicion-<fecha>.md` (no pisa el `harness-medicion-2026-11-17.md` de la corrida v5, que está en `Compartido-Mac`). Para reanudar tras un corte se vuelve a lanzar el mismo comando.
+
+**Llamadas esperadas (6 sets × 5 casos).** En v5 salieron 100 de generación (unos 50 del generador y 50 del ensayo: 1,7 intentos por caso) y 150 de calibración. Con 3 ensayos por intento: 50 del generador + 150 del ensayo + 150 de calibración = unas 350. Si los intentos por caso suben a 2,2 (más regeneración), son 66 + 198 + 150 = 414, y no entra en 400. Antes de cada paso el arnés comprueba que el mínimo del paso entra en lo que queda del tope (20 llamadas para generar un set, 25 para calibrarlo), pero un paso en curso no se corta: el tope puede pasarse por la regeneración de un set.
+
+**Regla fijada antes de medir** (decisión del 2026-11-17). Métrica principal: el error medio por caso y dimensión (v5: 9,7). Las mejoras se quedan si baja a 7 o menos, o si el sesgo en los objetivos menores a 40 (v5: +7,5) baja a la mitad. Si no, se descartan y los defaults siguen como en v5. Los sets aprobados (v5: 2 de 6) son un dato secundario.
 
 ## Presupuesto de llamadas
 

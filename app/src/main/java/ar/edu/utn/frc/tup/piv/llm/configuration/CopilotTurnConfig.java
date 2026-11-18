@@ -184,7 +184,8 @@ public class CopilotTurnConfig {
       GoldenSetProposalProperties proposal,
       CalibrationVerdictProperties verdict) {
     return new GoldenCaseDrafter(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), scorer, mapper,
-        proposal.maxRegenerations(), verdict.maxCaseFinalError(), verdict.maxDimensionError());
+        new GoldenCaseDrafter.Options(proposal.maxRegenerations(), verdict.maxCaseFinalError(),
+            verdict.maxDimensionError(), proposal.rehearsalRepetitions(), proposal.targetMode()));
   }
 
   /** @param drafter generador de casos del copiloto

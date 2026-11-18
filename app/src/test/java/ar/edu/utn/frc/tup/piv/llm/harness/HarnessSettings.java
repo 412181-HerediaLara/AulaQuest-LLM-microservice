@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.harness;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +16,11 @@ import java.util.List;
  * referencia del set de ruido, 3 por defecto), {@code harness.generatedSets} (sets a generar con
  * {@code golden=generated}, 6 por defecto), {@code harness.proposalTimeoutMinutes} (espera de cada propuesta
  * hasta su estado terminal, con sus reintentos internos; 40 por defecto), {@code harness.reportDir} y {@code harness.seed}.
+ *
+ * <p>Con {@code golden=generated}, el generador de casos se configura con
+ * {@code -Dllm.golden-set-proposal.rehearsal-repetitions=N} y {@code -Dllm.golden-set-proposal.target-mode=EXACT|LEVELS},
+ * o dentro de {@code harness.variant} con {@code rehearsal=N} y {@code targets=exact|levels}
+ * (por ejemplo {@code skills=no,rehearsal=3,targets=levels}); ver {@link GeneratorOptions}.
  */
 record HarnessSettings(
     String model,
@@ -30,7 +36,124 @@ record HarnessSettings(
     long seed,
     FakeBehavior fake,
     int generatedSets,
-    int proposalTimeoutMinutes) {
+    int proposalTimeoutMinutes,
+    GeneratorOptions generator) {
+
+  /**
+   * Cómo genera los casos la propuesta asistida durante la tanda: son propiedades del servicio
+   * ({@code llm.golden-set-proposal.*}) que no cambian dentro de una corrida del arnés. Forman parte de
+   * la clave del checkpoint cuando no son las de por defecto, para no mezclar mediciones.
+   *
+   * @param rehearsalRepetitions ensayos en paralelo por caso generado, de 1 a 5
+   * @param targetMode EXACT (plantilla v5) o LEVELS (plantilla v6)
+   */
+  record GeneratorOptions(int rehearsalRepetitions, TargetMode targetMode) {
+
+    /** Propiedad del servicio: ensayos por caso. */
+    static final String REHEARSAL_PROPERTY = "llm.golden-set-proposal.rehearsal-repetitions";
+    /** Propiedad del servicio: modo del objetivo. */
+    static final String MODE_PROPERTY = "llm.golden-set-proposal.target-mode";
+    /** Mínimo de ensayos por caso. */
+    private static final int MIN_REHEARSALS = 1;
+    /** Máximo de ensayos por caso. */
+    private static final int MAX_REHEARSALS = 5;
+
+    /** Valida el rango de los ensayos. */
+    GeneratorOptions {
+      if (rehearsalRepetitions < MIN_REHEARSALS || rehearsalRepetitions > MAX_REHEARSALS) {
+        throw new IllegalStateException("rehearsal-repetitions debe estar entre 1 y 5");
+      }
+    }
+
+    /** @return las de por defecto: un ensayo por caso y objetivo exacto */
+    static GeneratorOptions defaults() {
+      return new GeneratorOptions(1, TargetMode.EXACT);
+    }
+
+    /** @return true si son las de por defecto */
+    boolean isDefault() {
+      return rehearsalRepetitions == 1 && targetMode == TargetMode.EXACT;
+    }
+
+    /** @return sufijo de las claves del checkpoint; vacío con las de por defecto */
+    String tag() {
+      return isDefault() ? "" : "#rehearsal" + rehearsalRepetitions + "-" + targetMode;
+    }
+
+    /** @return texto para el reporte */
+    String label() {
+      return "rehearsal-repetitions=" + rehearsalRepetitions + ", target-mode=" + targetMode;
+    }
+
+    /**
+     * Las opciones salen de {@code harness.variant} (claves {@code rehearsal} y {@code targets}) y, si
+     * no están, de las propiedades {@code llm.golden-set-proposal.*} pasadas por {@code -D}.
+     *
+     * @param rawVariant texto de {@code harness.variant}
+     * @return las opciones de la tanda
+     */
+    static GeneratorOptions fromSystemProperties(String rawVariant) {
+      GeneratorOptions fromVariant = parse(rawVariant);
+      int rehearsal = fromVariant.rehearsalRepetitions;
+      TargetMode mode = fromVariant.targetMode;
+      String rehearsalProperty = System.getProperty(REHEARSAL_PROPERTY);
+      String modeProperty = System.getProperty(MODE_PROPERTY);
+      if (rehearsal == 1 && rehearsalProperty != null && !hasKey(rawVariant, "rehearsal")) {
+        rehearsal = Integer.parseInt(rehearsalProperty.trim());
+      }
+      if (mode == TargetMode.EXACT && modeProperty != null && !hasKey(rawVariant, "targets")) {
+        mode = mode(modeProperty);
+      }
+      return new GeneratorOptions(rehearsal, mode);
+    }
+
+    /**
+     * @param rawVariant texto de {@code harness.variant}
+     * @return las opciones que escribe la variante; las de por defecto si no escribe ninguna
+     */
+    static GeneratorOptions parse(String rawVariant) {
+      Integer rehearsal = null;
+      TargetMode mode = null;
+      if (!"all".equalsIgnoreCase(rawVariant.trim())) {
+        for (String part : rawVariant.split(";")) {
+          for (String pair : part.trim().split(",")) {
+            String[] kv = pair.trim().split("=");
+            if (kv.length != 2) {
+              continue;
+            }
+            String key = kv[0].trim().toLowerCase(java.util.Locale.ROOT);
+            if ("rehearsal".equals(key)) {
+              int value = Integer.parseInt(kv[1].trim());
+              if (rehearsal != null && rehearsal != value) {
+                throw new IllegalStateException("harness.variant: rehearsal distinto entre variantes; es del servicio y vale para toda la tanda");
+              }
+              rehearsal = value;
+            } else if ("targets".equals(key)) {
+              TargetMode value = mode(kv[1]);
+              if (mode != null && mode != value) {
+                throw new IllegalStateException("harness.variant: targets distinto entre variantes; es del servicio y vale para toda la tanda");
+              }
+              mode = value;
+            }
+          }
+        }
+      }
+      return new GeneratorOptions(rehearsal == null ? 1 : rehearsal, mode == null ? TargetMode.EXACT : mode);
+    }
+
+    private static boolean hasKey(String rawVariant, String key) {
+      return java.util.Arrays.stream(rawVariant.split("[;,]"))
+          .anyMatch(pair -> pair.trim().toLowerCase(java.util.Locale.ROOT).startsWith(key + "="));
+    }
+
+    private static TargetMode mode(String raw) {
+      return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+        case "exact" -> TargetMode.EXACT;
+        case "levels" -> TargetMode.LEVELS;
+        default -> throw new IllegalStateException("target-mode debe ser EXACT o LEVELS: " + raw);
+      };
+    }
+  }
 
   /** Proveedor usado por la tanda. */
   enum Provider { FAKE, REAL }
@@ -94,11 +217,12 @@ record HarnessSettings(
     }
     int runs = positiveInt("harness.runs", 3);
     long maxCalls = positiveInt("harness.maxCalls", 9000);
+    String rawVariant = property("harness.variant", "all");
     Path reportDir = Path.of(property("harness.reportDir",
         provider == Provider.FAKE ? DEFAULT_FAKE_REPORT_DIR : REAL_REPORT_DIR));
     return new HarnessSettings(
         model,
-        parseVariants(property("harness.variant", "all")),
+        parseVariants(rawVariant),
         runs,
         maxCalls,
         provider,
@@ -114,7 +238,8 @@ record HarnessSettings(
             nonNegativeInt("harness.fake.empty", 3),
             nonNegativeInt("harness.fake.length", 3)),
         positiveInt("harness.generatedSets", DEFAULT_GENERATED_SETS),
-        positiveInt("harness.proposalTimeoutMinutes", DEFAULT_PROPOSAL_TIMEOUT_MINUTES));
+        positiveInt("harness.proposalTimeoutMinutes", DEFAULT_PROPOSAL_TIMEOUT_MINUTES),
+        GeneratorOptions.fromSystemProperties(rawVariant));
   }
 
   /**
@@ -136,19 +261,17 @@ record HarnessSettings(
         if (kv.length != 2) {
           throw new IllegalStateException("harness.variant mal formada: " + part);
         }
-        boolean value = switch (kv[1].trim().toLowerCase(java.util.Locale.ROOT)) {
-          case "si", "sí", "yes" -> true;
-          case "no" -> false;
-          default -> throw new IllegalStateException("harness.variant: valor no válido en " + part);
-        };
-        switch (kv[0].trim().toLowerCase(java.util.Locale.ROOT)) {
+        String key = kv[0].trim().toLowerCase(java.util.Locale.ROOT);
+        switch (key) {
           case "anclas" -> {
-            if (!value) {
+            if (!yesNo(kv[1], part)) {
               throw new IllegalStateException(
                   "harness.variant: las anclas son obligatorias, no hay variante anclas=no");
             }
           }
-          case "skills" -> skills = value;
+          case "skills" -> skills = yesNo(kv[1], part);
+          // Opciones del generador de casos: ver GeneratorOptions; valen para toda la tanda.
+          case "rehearsal", "targets" -> { }
           default -> throw new IllegalStateException("harness.variant: clave desconocida en " + part);
         }
       }
@@ -158,6 +281,14 @@ record HarnessSettings(
       variants.add(new Variant(skills));
     }
     return variants;
+  }
+
+  private static boolean yesNo(String raw, String part) {
+    return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+      case "si", "sí", "yes" -> true;
+      case "no" -> false;
+      default -> throw new IllegalStateException("harness.variant: valor no válido en " + part);
+    };
   }
 
   /**

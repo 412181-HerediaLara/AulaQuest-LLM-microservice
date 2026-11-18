@@ -57,6 +57,57 @@ class HarnessCheckpointTest {
   }
 
   @Test
+  void laVarianteAceptaLasOpcionesDelGeneradorSinTocarLasSkills() {
+    String raw = "skills=no,rehearsal=3,targets=levels";
+
+    assertThat(HarnessSettings.parseVariants(raw)).containsExactly(new Variant(false));
+    var options = HarnessSettings.GeneratorOptions.parse(raw);
+    assertThat(options.rehearsalRepetitions()).isEqualTo(3);
+    assertThat(options.targetMode()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.LEVELS);
+    assertThat(options.isDefault()).isFalse();
+    assertThat(options.tag()).isEqualTo("#rehearsal3-LEVELS");
+    assertThat(options.label()).isEqualTo("rehearsal-repetitions=3, target-mode=LEVELS");
+  }
+
+  @Test
+  void sinOpcionesLaVarianteDejaLasDelGeneradorPorDefectoYLaClaveIgual() {
+    var options = HarnessSettings.GeneratorOptions.parse("skills=no");
+
+    assertThat(options).isEqualTo(HarnessSettings.GeneratorOptions.defaults());
+    assertThat(options.isDefault()).isTrue();
+    assertThat(options.tag()).isEmpty();
+    assertThat(HarnessSettings.GeneratorOptions.parse("all").isDefault()).isTrue();
+  }
+
+  @Test
+  void lasOpcionesDelGeneradorSePuedenPasarPorPropiedadDelServicio() {
+    System.setProperty(HarnessSettings.GeneratorOptions.REHEARSAL_PROPERTY, "2");
+    System.setProperty(HarnessSettings.GeneratorOptions.MODE_PROPERTY, "LEVELS");
+    try {
+      var options = HarnessSettings.GeneratorOptions.fromSystemProperties("skills=no");
+      assertThat(options.rehearsalRepetitions()).isEqualTo(2);
+      assertThat(options.targetMode()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.LEVELS);
+      // Lo escrito en la variante manda sobre la propiedad.
+      assertThat(HarnessSettings.GeneratorOptions.fromSystemProperties("skills=no,rehearsal=4,targets=exact"))
+          .isEqualTo(new HarnessSettings.GeneratorOptions(4,
+              ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode.EXACT));
+    } finally {
+      System.clearProperty(HarnessSettings.GeneratorOptions.REHEARSAL_PROPERTY);
+      System.clearProperty(HarnessSettings.GeneratorOptions.MODE_PROPERTY);
+    }
+  }
+
+  @Test
+  void lasOpcionesDelGeneradorFueraDeRangoOContradictoriasFallan() {
+    assertThatThrownBy(() -> HarnessSettings.GeneratorOptions.parse("skills=no,rehearsal=6"))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("entre 1 y 5");
+    assertThatThrownBy(() -> HarnessSettings.GeneratorOptions.parse("skills=no,targets=raro"))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("EXACT o LEVELS");
+    assertThatThrownBy(() -> HarnessSettings.GeneratorOptions.parse("skills=si,rehearsal=3;skills=no,rehearsal=2"))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("vale para toda la tanda");
+  }
+
+  @Test
   void noHayVarianteSinAnclas() {
     assertThatThrownBy(() -> HarnessSettings.parseVariants("anclas=no,skills=si"))
         .isInstanceOf(IllegalStateException.class)
@@ -100,5 +151,27 @@ class HarnessCheckpointTest {
 
   private static RunRecord run(String key, int index, String category, String code, long calls) {
     return new RunRecord(key, index, category, code, 1, calls, 0, "stop", "", false, "2026-11-16T00:00:00Z", "set", "");
+  }
+
+  @Test
+  void elCheckpointConLlamadasGastadasCortaAntesDelSetQueNoEntra() throws IOException {
+    HarnessCheckpoint checkpoint = HarnessCheckpoint.load(dir.resolve("tope.json"));
+    checkpoint.add(run("k", 1, "PASSED", null, 40));
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long max = budget.setReserve() + 30;
+
+    assertThat(HarnessBudget.fits(0, budget.setReserve(), max)).isTrue();
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls(), budget.setReserve(), max)).isFalse();
+  }
+
+  @Test
+  void conLasLlamadasDeUnSetYaGeneradoSoloReservaLaCalibracion() throws IOException {
+    HarnessCheckpoint checkpoint = HarnessCheckpoint.load(dir.resolve("tope2.json"));
+    checkpoint.add(run("k", 1, "PASSED", null, 40));
+    var budget = new HarnessBudget(5, 2, 1, 5);
+    long max = checkpoint.totalCalls() + budget.calibrationReserve();
+
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls(), budget.calibrationReserve(), max)).isTrue();
+    assertThat(HarnessBudget.fits(checkpoint.totalCalls() + 1, budget.calibrationReserve(), max)).isFalse();
   }
 }

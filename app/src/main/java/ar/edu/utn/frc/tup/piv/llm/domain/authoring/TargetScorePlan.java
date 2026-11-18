@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /** Arma los vectores objetivo de los casos de prueba: un puntaje de 0 a 100 por
  * dimensión de la rúbrica. Los casos son mixtos: cada dimensión recorre los
@@ -25,6 +26,14 @@ public final class TargetScorePlan {
   private static final int LOW_MEAN = 40;
   /** Promedio desde el cual el caso cuenta como alto. */
   private static final int HIGH_MEAN = 70;
+  /** Notas de las anclas de nivel, de bajo a alto, como las fija el código. */
+  private static final int[] LEVEL_SCORES = {25, 60, 90};
+  /** Nombres de los niveles, de bajo a alto. */
+  private static final List<String> LEVEL_NAMES = List.of("LOW", "MEDIUM", "HIGH");
+  /** Un puntaje menor que este cuenta como nivel bajo. */
+  private static final int LEVEL_LOW_BELOW = 40;
+  /** Un puntaje hasta este valor inclusive cuenta como nivel medio; más es alto. */
+  private static final int LEVEL_MEDIUM_UP_TO = 70;
 
   private TargetScorePlan() {
   }
@@ -51,6 +60,62 @@ public final class TargetScorePlan {
       plan.add(scoresOf(keys, vector));
     }
     return List.copyOf(plan);
+  }
+
+  // Como plan, pero cada dimensión recibe un nivel (bajo, medio o alto) y el
+  // objetivo es la nota del ancla: 25, 60 o 90. Cada dimensión reparte los
+  // niveles en partes iguales y en orden aleatorio entre los casos. Los vectores
+  // son distintos mientras haya vectores posibles (3 a la cantidad de claves).
+  /** @param keys claves de la rúbrica, en orden; no vacías, sin repetir
+   * @param count cantidad de casos, al menos 1
+   * @param seed semilla; la misma da los mismos vectores
+   * @return {@code count} vectores con 25, 60 o 90 por clave */
+  public static List<Map<String, Integer>> planLevels(List<String> keys, int count, long seed) {
+    requireKeys(keys);
+    if (count <= 0) {
+      throw new IllegalArgumentException("count must be at least 1");
+    }
+    boolean distinct = BigInteger.valueOf(LEVEL_SCORES.length).pow(keys.size())
+        .compareTo(BigInteger.valueOf(count)) >= 0;
+    Random random = new Random(seed);
+    for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+      List<List<Integer>> vectors = levelVectors(keys.size(), count, random);
+      if (!distinct || allDistinct(vectors)) {
+        return vectors.stream().map(vector -> scoresOf(keys, vector)).toList();
+      }
+    }
+    throw new IllegalStateException("No se pudo armar un vector objetivo distinto");
+  }
+
+  private static List<List<Integer>> levelVectors(int keyCount, int count, Random random) {
+    List<List<Integer>> bandsByKey = new ArrayList<>(keyCount);
+    for (int key = 0; key < keyCount; key++) {
+      bandsByKey.add(balancedBands(count, random));
+    }
+    return IntStream.range(0, count).mapToObj(index -> levelVector(bandsByKey, index)).toList();
+  }
+
+  private static List<Integer> levelVector(List<List<Integer>> bandsByKey, int index) {
+    return bandsByKey.stream().map(bands -> LEVEL_SCORES[bands.get(index)]).toList();
+  }
+
+  private static boolean allDistinct(List<List<Integer>> vectors) {
+    return new HashSet<>(vectors).size() == vectors.size();
+  }
+
+  /** @param score puntaje de 0 a 100
+   * @return su nivel: LOW (menos de 40), MEDIUM (40 a 70) o HIGH (más de 70) */
+  public static String levelOfScore(int score) {
+    if (score < LEVEL_LOW_BELOW) {
+      return LEVEL_NAMES.get(0);
+    }
+    return LEVEL_NAMES.get(score <= LEVEL_MEDIUM_UP_TO ? 1 : 2);
+  }
+
+  /** @param score puntaje de 0 a 100
+   * @return la nota del ancla de su nivel: 25, 60 o 90 */
+  public static int anchorScoreOf(int score) {
+    return LEVEL_SCORES[LEVEL_NAMES.indexOf(levelOfScore(score))];
   }
 
   private static Map<String, Integer> scoresOf(List<String> keys, List<Integer> vector) {
