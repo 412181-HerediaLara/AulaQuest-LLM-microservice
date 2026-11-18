@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,14 @@ public class StudentKeyCatalog {
   private static final Logger LOG = LoggerFactory.getLogger(StudentKeyCatalog.class);
   /** URL de OpenAI que fija el servidor; el alumno no la elige. */
   public static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
+  /** Nombre público del proveedor de la cuenta de ChatGPT. */
+  public static final String CHATGPT_CODEX = ByokProviderId.CHATGPT_CODEX;
+  /** URL de inferencia de Codex que fija el servidor. */
+  public static final String CHATGPT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
+  /** Origen que el servidor declara en la integración con Codex. */
+  public static final String CHATGPT_CODEX_ORIGINATOR = "tpi-llm";
+  /** Largo de key que no aplica: la cuenta de ChatGPT no usa API key. */
+  private static final int NO_KEY_LENGTH = 0;
   /** Largo mínimo de una key de formato desconocido. */
   private static final int GENERIC_MIN = 8;
   /** Largo máximo de una key de formato desconocido. */
@@ -55,6 +64,11 @@ public class StudentKeyCatalog {
   /** Si se admiten URLs http y destinos internos: solo desarrollo y tests. */
   private final boolean insecure;
 
+  /** URL de inferencia de Codex. */
+  private String codexBaseUrl = CHATGPT_CODEX_BASE_URL;
+  /** Origen declarado para Codex. */
+  private String codexOriginator = CHATGPT_CODEX_ORIGINATOR;
+
   /** @param admittedParam identificadores permitidos, separados por coma
    * @param consentVersionParam versión vigente del consentimiento
    * @param modelsParam modelos habilitados por el ADMIN
@@ -72,11 +86,21 @@ public class StudentKeyCatalog {
     this.insecure = insecureParam;
   }
 
+  /** Configuración de la cuenta de ChatGPT, que fija el servidor.
+   * @param baseUrl URL de inferencia de Codex
+   * @param originator origen declarado para Codex */
+  @Autowired
+  public void configureCodex(@Value("${llm.chatgpt-codex.base-url:" + CHATGPT_CODEX_BASE_URL + "}") String baseUrl,
+      @Value("${llm.chatgpt-codex.originator:" + CHATGPT_CODEX_ORIGINATOR + "}") String originator) {
+    this.codexBaseUrl = baseUrl;
+    this.codexOriginator = originator;
+  }
+
   /** @param providerId identificador público de un proveedor
    * @return si la configuración lo permite */
   public boolean allowed(String providerId) {
     if (allowlist.isEmpty()) {
-      return !ByokProviderId.GEMINI.equals(providerId);
+      return !ByokProviderId.GEMINI.equals(providerId) && !CHATGPT_CODEX.equals(providerId);
     }
     return allowlist.contains(providerId);
   }
@@ -90,7 +114,7 @@ public class StudentKeyCatalog {
         .filter(model -> model.origin().baseUrl() == null
             || StudentEndpointRules.acceptable(model.origin().baseUrl(), insecure))
         .forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));
-    return byProvider.values().stream().filter(StudentKeyCatalog::unambiguous).map(StudentKeyCatalog::providerOf)
+    return byProvider.values().stream().filter(StudentKeyCatalog::unambiguous).map(this::providerOf)
         .sorted(Comparator.comparingInt(StudentKeyCatalog::rank).thenComparing(StudentKeyProvider::id)).toList();
   }
 
@@ -133,9 +157,22 @@ public class StudentKeyCatalog {
     return admitted(organization).stream().map(StudentKeyProvider::id).toList();
   }
 
+  // La cuenta de ChatGPT no tiene key: la URL y el origen los fija el servidor.
+  private StudentKeyProvider codexOf(List<ByokModel> group) {
+    ByokModel first = group.get(0);
+    RetentionClass retention = group.stream().map(model -> model.policy().retentionClass())
+        .reduce(RetentionClass::worst).orElse(RetentionClass.UNKNOWN);
+    return new StudentKeyProvider(CHATGPT_CODEX, first.origin().providerLabel(), CHATGPT_CODEX,
+        Map.of("baseUrl", codexBaseUrl, "originator", codexOriginator), "", NO_KEY_LENGTH, NO_KEY_LENGTH,
+        List.of(ByokProviderId.CHATGPT_HOST), retention, ByokModelPort.PROBE_MODELS, null);
+  }
+
   // Un proveedor con todos sus modelos marcados: URL del primer despliegue (por
   // orden estable), retención menos favorable y prueba del primero que pide chat.
-  private static StudentKeyProvider providerOf(List<ByokModel> group) {
+  private StudentKeyProvider providerOf(List<ByokModel> group) {
+    if (CHATGPT_CODEX.equals(group.get(0).provider())) {
+      return codexOf(group);
+    }
     ByokModel first = group.get(0);
     String id = first.provider();
     String baseUrl = first.origin().baseUrl();

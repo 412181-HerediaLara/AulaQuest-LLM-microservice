@@ -151,3 +151,9 @@ Gemini no está habilitado por defecto. Antes de habilitarlo, verificar manualme
 una cuenta real: prueba de conexión exitosa, key inválida, cuota agotada, timeout y
 respuesta del proveedor, sin registrar ni compartir la key; registrar la evidencia de
 cada resultado y confirmar que el proveedor no expone secretos en errores.
+
+La integración con Codex (`chatgpt-codex`, cuenta de ChatGPT del alumno) usa el mismo 424
+`LLM_STUDENT_KEY` y las mismas razones: cuota y límites como `QUOTA`, credencial rechazada o
+sin acceso como `INVALID` y el resto como `FAILED`; nunca lleva texto del proveedor. La
+autorización de dispositivo responde 410 si su handle venció o es ajeno, y 502 si el
+proveedor falla. También está apagado por defecto en `admitted-providers`.
