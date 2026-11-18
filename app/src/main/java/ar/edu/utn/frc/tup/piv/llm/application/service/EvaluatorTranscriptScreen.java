@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ReviewSignalDetector;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -86,6 +87,14 @@ public final class EvaluatorTranscriptScreen {
   /** @param transcript transcripción tal cual llegó; puede ser {@code null}
    * @return la transcripción saneada con sus huellas y señales */
   public static Screened screen(JsonNode transcript) {
+    return screen(transcript, Integer.MAX_VALUE);
+  }
+
+  /** @param transcript transcripción tal cual llegó; puede ser {@code null}
+   * @param maxChars tope de caracteres que se le manda al evaluador; si la
+   *     saneada lo pasa, se agrega {@link EvaluatorTranscriptBudget#SIGNAL}
+   * @return la transcripción saneada con sus huellas y señales */
+  public static Screened screen(JsonNode transcript, int maxChars) {
     JsonNode original = transcript == null ? NullNode.getInstance() : transcript;
     JsonNode sanitized = RealCaseAnonymizer.anonymize(original);
     String before = original.toString();
@@ -94,8 +103,11 @@ public final class EvaluatorTranscriptScreen {
     if (fieldCount(sanitized) < fieldCount(original)) {
       rules.add(RULE_IDENTITY_FIELD);
     }
-    return new Screened(
-        sanitized, sha256(before), sha256(after), rules, signalsOf(original), reviewSignalsOf(original));
+    List<String> review = new ArrayList<>(reviewSignalsOf(original));
+    if (EvaluatorTranscriptBudget.apply(sanitized, maxChars).truncated()) {
+      review.add(EvaluatorTranscriptBudget.SIGNAL);
+    }
+    return new Screened(sanitized, sha256(before), sha256(after), rules, signalsOf(original), review);
   }
 
   // Sobre el texto original de cada turno del alumno: después del saneado y de

@@ -20,6 +20,7 @@ public class AttemptEvaluationServiceConfig {
    * @param timeoutMs timeout de invocación al modelo, en milisegundos
    * @param retryAfterMinutes minutos sugeridos de reintento
    * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga
+   * @param transcriptMaxChars tope de la transcripción que se le manda al modelo
    * @return la configuración de evaluación agrupada */
   @Bean
   public EvaluationConfig attemptEvaluationConfig(
@@ -27,12 +28,14 @@ public class AttemptEvaluationServiceConfig {
           UUID rubricVersionIdParam,
       @Value("${llm.evaluation.timeout-ms:90000}") long timeoutMs,
       @Value("${llm.evaluation.retry-after-minutes:30}") long retryAfterMinutes,
-      @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars) {
+      @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars,
+      @Value("${llm.evaluation.transcript.max-chars:60000}") int transcriptMaxChars) {
     return new EvaluationConfig(
         rubricVersionIdParam,
         Duration.ofMillis(timeoutMs),
         Duration.ofMinutes(retryAfterMinutes),
-        minLeakChars);
+        minLeakChars,
+        transcriptMaxChars);
   }
 
   /** @param rubrics repositorio de rúbricas
