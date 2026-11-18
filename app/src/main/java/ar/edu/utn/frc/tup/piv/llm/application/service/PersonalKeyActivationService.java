@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PracticalGraderAllowedModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.math.BigDecimal;
@@ -73,6 +74,9 @@ public class PersonalKeyActivationService {
   /** Despierta lo que la política retenía en el curso, o {@code null}. */
   private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
+  /** Models the organization admits for practical grading. */
+  private final GradingModelAdmission admission;
+
   /** Vectorización con la que se prueban las dimensiones, o {@code null}. */
   private EmbeddingInvocationService embeddings;
 
@@ -89,8 +93,15 @@ public class PersonalKeyActivationService {
     this.models = modelsParam;
     this.providers = providersParam;
     this.organizations = organizationsParam;
+    this.admission = new GradingModelAdmission(organizationsParam);
     this.terms = termsParam;
     this.clock = clockParam;
+  }
+
+  /** @param graderModelsParam models the organization admits for practical grading */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setGraderModels(PracticalGraderAllowedModels graderModelsParam) {
+    admission.use(graderModelsParam);
   }
 
   /** @param embeddingsParam vectorización, para probar las dimensiones del modelo */
@@ -209,6 +220,9 @@ public class PersonalKeyActivationService {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "Para esta función la key personal solo admite los modelos recomendados",
             Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+      }
+      if (use == PersonalKeyUse.PRACTICAL_GRADER) {
+        admission.require(course, candidate);
       }
     }
   }
@@ -360,7 +374,7 @@ public class PersonalKeyActivationService {
         mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
             model.credentialName()) : null,
         mine ? lastFailure : null, activation.updatedAt(), mine && suspension != null ? suspension : null,
-        mine ? activation.settings() : null);
+        mine ? activation.settings() : null, admission.allowedFor(activation, mine));
   }
 
   /** La key y el modelo con los que "Probar" reabre una key. Solo el dueño.
@@ -422,7 +436,7 @@ public class PersonalKeyActivationService {
   // de la suspensión, los términos y el tope por alumno, solo para su dueño.
   public record Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
       Instant lastFailureAt, Instant updatedAt,
-      CredentialEconomicAvailabilityPort.Suspension suspension, Settings settings) { }
+      CredentialEconomicAvailabilityPort.Suspension suspension, Settings settings, Boolean allowed) { }
 
   /** @param deploymentId modelo
    * @param modelId id del modelo en el proveedor

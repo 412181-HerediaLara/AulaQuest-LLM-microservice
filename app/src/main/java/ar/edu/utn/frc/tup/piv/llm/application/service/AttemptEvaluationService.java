@@ -490,16 +490,21 @@ public class AttemptEvaluationService {
         screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
-      return AiCallScope.with(
-          new AiCallAttribution(
-              AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
-          () ->
-              models.invoke(
-                  ModelFunction.EVALUATOR,
-                  rubric.systemPrompt(),
-                  userPrompt,
-                  timeout,
-                  expectedKeys));
+      // A schema failure is asked again once right away: the model is not
+      // deterministic and deferring costs the learner the whole retryAfter.
+      return ResponseRetry.once(
+          () -> AiCallScope.with(
+              new AiCallAttribution(
+                  AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
+              () ->
+                  models.invoke(
+                      ModelFunction.EVALUATOR,
+                      rubric.systemPrompt(),
+                      userPrompt,
+                      timeout,
+                      expectedKeys)),
+          ResponseRetry::isSchemaFailure,
+          failure -> ResponseRetry.logRetry(LOG, attempt.attemptId(), failure));
     } catch (InvalidModelResponseException invalid) {
       throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
     } catch (RuntimeException unavailable) {

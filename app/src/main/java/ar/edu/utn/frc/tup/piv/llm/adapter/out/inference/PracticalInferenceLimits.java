@@ -3,7 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.inference;
 import java.time.Duration;
 
 /** Cotas de la llamada al modelo del evaluador de prácticos; son
- * configuración, no contrato (se miden en la prueba conjunta).
+ * configuración, no contrato. Un tope de salida o un tiempo pedido por encima
+ * de la cota se recortan, nunca se rechazan.
  * @param providerCap tope de salida que se le pide al proveedor
  * @param maxTimeout tope del tiempo de ejecución contra el proveedor */
 public record PracticalInferenceLimits(int providerCap, Duration maxTimeout) {
@@ -25,12 +26,5 @@ public record PracticalInferenceLimits(int providerCap, Duration maxTimeout) {
    * @return tiempo de ejecución a usar */
   public Duration timeout(Long requestedMs) {
     return requestedMs == null ? maxTimeout : Duration.ofMillis(Math.min(requestedMs, maxTimeout.toMillis()));
-  }
-
-  /** El tope de salida no se valida: se recorta con {@link #outputTokens}.
-   * @param timeoutMs tiempo pedido, o {@code null}
-   * @return si el tiempo entra en la política */
-  public boolean admitsTimeout(Long timeoutMs) {
-    return timeoutMs == null || timeoutMs <= maxTimeout.toMillis();
   }
 }

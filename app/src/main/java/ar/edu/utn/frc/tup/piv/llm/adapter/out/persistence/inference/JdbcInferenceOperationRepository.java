@@ -48,6 +48,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
       + " output_schema_valid = ?, output_schema_errors = ?::jsonb, finish_reason = ?, cost_state = ?,"
       + " cost_usd = ?, cost_measurement = ?, usage_input_tokens = ?, usage_output_tokens = ?,"
       + " usage_measurement = ?, model_provider = ?, model_id = ?, model_configuration_version = ?,"
+      + " credential_scope = ?, fallback_reason = ?,"
       + " dispatched_at = case when ? then now() else dispatched_at end,"
       + " completed_at = case when ? then now() else null end,"
       + " output_expires_at = case when ? then now() + make_interval(secs => ?) else output_expires_at end,"
@@ -165,7 +166,8 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
         next.cost().estimatedUsd(), name(next.cost().measurement()),
         usage == null ? null : usage.inputTokens(), usage == null ? null : usage.outputTokens(), measurement(usage),
         model == null ? null : model.provider(), model == null ? null : model.modelId(),
-        model == null ? null : model.configurationVersion(), dispatched, terminal,
+        model == null ? null : model.configurationVersion(), credentialScope(run), fallbackReason(run),
+        dispatched, terminal,
         terminal && detail.output() != null, seconds(retention.output()), dispatched,
         seconds(retention.dispatchLease()), terminal, key.callerService(), key.courseCohortId(),
         key.inferenceId(), current.status().name()) == 1;
@@ -233,6 +235,14 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   private static String name(Enum<?> value) {
     return value == null ? null : value.name();
+  }
+
+  private static String credentialScope(ModelRun run) {
+    return run == null || run.credential() == null ? null : run.credential().scope().name();
+  }
+
+  private static String fallbackReason(ModelRun run) {
+    return run == null || run.credential() == null ? null : name(run.credential().fallbackReason());
   }
 
   private static String measurement(ModelRun.Usage usage) {

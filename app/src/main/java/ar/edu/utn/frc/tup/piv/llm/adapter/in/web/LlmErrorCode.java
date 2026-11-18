@@ -503,6 +503,9 @@ public enum LlmErrorCode {
   LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La función no admite el modo pedido. */
   LLM_FUNCTION_POLICY_MODE_UNSUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** The organization admits only some models for practical grading; the
+   * chosen one is not among them. */
+  LLM_MODEL_NOT_ALLOWED_FOR_GRADING(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Una función del curso intenta usar la key personal de un docente. */

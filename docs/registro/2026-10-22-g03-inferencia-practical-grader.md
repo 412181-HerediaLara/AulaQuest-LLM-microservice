@@ -79,3 +79,69 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
 | IT `PracticalInferenceDisabledIT` | 1/1 |
 | IT `GatewayEconomicUpgradeIT` (upgrade hasta V177) | 9/9 |
 | `./mvnw verify` completo, JaCoCo y `javadoc:javadoc` | **No se corrieron**: Lucas pidió cortar el `verify` y que lo corra un compañero. Tampoco se corrió la suite unitaria completa. |
+
+## Corrector resiliente de prácticos (2026-11-17, tpi-llm#513)
+
+Complementa las reglas de arriba; no las reemplaza. Contrato: `llm-service.openapi.yaml` 4.103.0. Migraciones V288,
+V289 y V290. **Todo lo nuevo se configura con propiedades cuyo valor por defecto es el comportamiento de antes**: un
+despliegue sin variables nuevas no cambia nada, y los valores de producción se fijan en el entorno del servicio.
+
+1. **Tope de salida propio y plazo acotado.**
+   - `PRACTICAL_GRADER` tiene su tope de salida (`llm.inference.practical.max-output-tokens`), aparte del evaluador.
+     Sin configurar vale lo mismo que `llm.evaluation.max-output-tokens` (2048). El razonamiento del modelo se
+     descuenta de ese tope.
+   - El `timeout_ms` pedido se acota a `llm.inference.practical.max-timeout`.
+2. **Muestreo opcional.** `llm.inference.practical.temperature`, `.seed` y `.reasoning-effort` (`low`, `medium` o
+   `high`) están vacíos por defecto: vacío significa que no se manda nada y el proveedor usa los suyos. Un valor
+   inválido impide arrancar. Solo lo recibe `PRACTICAL_GRADER`; un modelo sin soporte de temperatura no la recibe.
+3. **Valores de producción por variable de entorno** (no son valores por defecto del código):
+
+   | Variable | Valor de producción |
+   |---|---|
+   | `LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS` | `16384` |
+   | `LLM_INFERENCE_PRACTICAL_TEMPERATURE` | `0.1` |
+   | `LLM_INFERENCE_PRACTICAL_SEED` | `7` |
+   | `LLM_INFERENCE_PRACTICAL_REASONING_EFFORT` | `low` |
+   | `LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD` | `50` (por defecto 5) |
+   | `LLM_GATEWAY_PRACTICAL_GRADER_MAX_COST_USD` | `100` (por defecto 20); las llamadas por día quedan en 2000 |
+
+   El tope diario de la función tenía antes de este cambio 2000 llamadas y 20 USD por día
+   (`GatewayBudget`, constantes por defecto); esos siguen siendo los valores por defecto.
+4. **Ruta personal sin fila de política.** Si la organización no tiene política para `PRACTICAL_GRADER`, la key del
+   docente activada en el curso sirve primero igual; si falla o no hay ninguna activada, corrige la organización.
+   Si ninguna key puede corregir ahora, la operación cierra `FAILED` con `AI_UNAVAILABLE` en vez de quedar
+   `DISPATCHED`.
+5. **Modelos admitidos para corregir.**
+   - El ADMIN lee y reemplaza la lista de la organización con `GET` y `PUT /admin/practical-grader-models`.
+   - El docente la lee con `GET /courses/{courseId}/practical-grader-models`, con el mismo acceso que
+     `GET /courses/{courseId}/personal-keys` (permiso `llm.personal-key.read`, docente activo del curso o ADMIN de la
+     organización; un curso de otra organización responde igual que esa ruta).
+   - Lista vacía admite cualquier modelo de chat. Con lista, activar un modelo fuera de ella responde 422
+     `model_not_allowed_for_grading`; una activación que quedó afuera no se usa y corrige la organización
+     (`TEACHER_KEY_NOT_ALLOWED`).
+6. **Tope del curso editable.** `GET`, `PUT` y `DELETE /admin/courses/{courseId}/practical-grader-budget` leen,
+   fijan y quitan el tope (`cap_usd`) y la ventana (`window_days`) de un curso; sin fila rige el valor por defecto.
+   La fila se lee dentro de la organización dueña del curso: una fila guardada bajo otra organización se ignora.
+7. **`BUDGET_EXHAUSTED` sin espera.** Si al ejecutar no queda presupuesto (tope del curso o tope diario), la
+   operación cierra `FAILED` con `BUDGET_EXHAUSTED`; el alta sigue respondiendo 503 `budget_exhausted`. Una ruta
+   con la key del docente no reserva ni la frena ningún tope. `POST .../cancellation` también cancela una operación
+   `OUTCOME_UNKNOWN` y libera su reserva.
+8. **El respaldo cuenta en el curso.** La ruta personal no reserva, pero si la key del docente falló y corrigió la
+   organización, ese gasto se anota después contra el tope del curso (`InferenceBudgetPort.record`, estado
+   `SETTLED`). Anotarlo nunca falla ni demora la corrección, aunque pase el tope; la próxima reserva del curso lo ve.
+9. **Credencial en el recibo.** `InferenceOperation.credential = {scope, fallback_reason?}` (V290) dice qué key
+   corrigió: `PERSONAL` es la del docente; `ORGANIZATION` es la de la organización.
+   - `TEACHER_KEY_REJECTED`, `TEACHER_KEY_UNAVAILABLE`, `TEACHER_KEY_SUSPENDED` y `TEACHER_KEY_NOT_ALLOWED` son
+     respaldos reales: había una key del docente activada y no corrigió.
+   - **`NO_TEACHER_KEY` = «ninguna key del docente activada», no es una falla:** el curso no tiene key del docente
+     para corregir y la organización corrige como siempre. Practical no lo cuenta como respaldo y la pantalla
+     muestra la línea común de «key de la organización».
+10. **OpenCode.** Con host `opencode.ai`, el adaptador compatible con OpenAI manda `reasoning_effort` a cualquier
+    modelo, no solo a `gpt-oss`. **Esto alcanza a toda función que lo fije, incluido el clasificador (`MODERATOR`,
+    esfuerzo `low`)**, no solo al corrector de prácticos. Otros hosts conservan la regla anterior.
+11. **`User-Agent`.** Toda llamada del adaptador compatible con OpenAI (cualquier host) lleva ahora
+    `User-Agent: tpi-llm/1.0`. No cambia el cuerpo ni la autenticación.
+
+Evidencia: `PracticalGraderDefaultsTest` (`withoutThePracticalCapItKeepsTheEvaluationCap`,
+`blankSamplingKeepsTheProviderDefaults`, `theDefaultsReproduceTodaysBudget`), `GatewayBudgetPropertiesTest`,
+`CoursePracticalGraderModelsControllerTest`, `ExecuteInferenceFallbackChargeTest` y `CoursePracticalGraderBudgetIT`.

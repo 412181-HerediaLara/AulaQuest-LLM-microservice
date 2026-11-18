@@ -49,6 +49,13 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
         claim.organizationId(), claim.mediaType()));
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UploadTrace> uploadTrace(UUID sourceId) {
+    return jdbc.query("select request_id, traceparent from llm.notebook_sources where id = ?",
+        (rs, n) -> new UploadTrace(rs.getString(1), rs.getString(2)), sourceId).stream().findFirst();
+  }
+
   // Archivo: bytes en notebook_source_uploads; nota: texto en notebook_note_texts.
   private byte[] contentOf(NotebookSource source) {
     if (source.kind() == NotebookSourceKind.NOTE) {

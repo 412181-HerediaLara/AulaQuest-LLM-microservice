@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PracticalGraderAllowedModels;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
@@ -277,6 +278,43 @@ class PersonalKeyRoutingTest {
         .isEmpty();
     assertThat(routing.admits(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, UUID.randomUUID()),
         ModelFunction.GENERATOR, CREDENTIAL, TEACHER)).isFalse();
+  }
+
+  @Test
+  void anActivationLeftOutsideTheListIsNotUsableForGrading() {
+    var organization = sameOrganization();
+    var organizationId = UUID.randomUUID();
+    when(organization.organizationOfCourse(COURSE)).thenReturn(Optional.of(organizationId));
+    var listed = new java.util.ArrayList<PracticalGraderAllowedModels.Model>();
+    var restricted = new PersonalKeyRouting(activations, organization);
+    restricted.setGraderModels(new PracticalGraderAllowedModels() {
+      @Override
+      public java.util.List<PracticalGraderAllowedModels.Model> list(UUID id) {
+        return listed;
+      }
+
+      @Override
+      public void replace(UUID id, java.util.List<PracticalGraderAllowedModels.Model> models, UUID actor,
+          Instant at) {
+        throw new UnsupportedOperationException();
+      }
+    });
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.PRACTICAL_GRADER), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.PRACTICAL_GRADER, "ENABLED")));
+    var grading = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, COURSE, null);
+
+    // No list admits any model.
+    assertThat(restricted.inspect(PersonalKeyUse.PRACTICAL_GRADER, grading).state())
+        .isEqualTo(PersonalKeyRouting.KeyState.USABLE);
+
+    listed.add(new PracticalGraderAllowedModels.Model("fake", "another-model"));
+    var outside = restricted.inspect(PersonalKeyUse.PRACTICAL_GRADER, grading);
+    assertThat(outside.state()).isEqualTo(PersonalKeyRouting.KeyState.NOT_ALLOWED);
+    assertThat(outside.candidate()).isEmpty();
+
+    listed.add(new PracticalGraderAllowedModels.Model("FAKE", "Teacher-Model"));
+    assertThat(restricted.inspect(PersonalKeyUse.PRACTICAL_GRADER, grading).state())
+        .isEqualTo(PersonalKeyRouting.KeyState.USABLE);
   }
 
   private static Activation activation(PersonalKeyUse use, String deploymentState) {
