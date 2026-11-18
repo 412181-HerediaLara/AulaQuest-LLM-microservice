@@ -58,6 +58,10 @@ final class HarnessFakeProvider implements AutoCloseable {
   private final Map<String, Map<String, Integer>> truths = new LinkedHashMap<>();
   private int requests;
   private int generatedCases;
+  /** Responde los pedidos del copiloto de calibración (K7); nulo en el arnés de calibración. */
+  private volatile java.util.function.Function<String, String> copilot;
+  /** Sesgo con el que el evaluador falso puntúa los casos generados; K7 lo baja a 0 para que calibren. */
+  private volatile int bias = GENERATED_BIAS;
 
   HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior) throws IOException {
     this.random = new Random(seed);
@@ -65,6 +69,20 @@ final class HarnessFakeProvider implements AutoCloseable {
     this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     this.server.createContext("/v1/chat/completions", this::chat);
     this.server.start();
+  }
+
+  /** @param value sesgo del evaluador falso sobre los casos generados (por defecto {@link #GENERATED_BIAS}) */
+  void generatedBias(int value) {
+    this.bias = value;
+  }
+
+  /**
+   * Hace que el proveedor responda como copiloto de calibración a los pedidos cuyo prompt de sistema es el suyo.
+   *
+   * @param responder recibe el texto del pedido y devuelve el contenido de la respuesta
+   */
+  void copilot(java.util.function.Function<String, String> responder) {
+    this.copilot = responder;
   }
 
   /** @return URL base OpenAI-compatible del proveedor falso */
@@ -136,7 +154,8 @@ final class HarnessFakeProvider implements AutoCloseable {
     if (roll < empty) {
       content = "";
     } else {
-      content = request.contains(GENERATOR_TASK) ? generatedCase(request) : evaluatorEnvelope(request);
+      content = copilot != null && request.contains(K7FakeCopilot.TASK) ? copilot.apply(request)
+          : request.contains(GENERATOR_TASK) ? generatedCase(request) : evaluatorEnvelope(request);
       if (roll < empty + behavior.lengthPercent()) {
         finishReason = "length";
       }
@@ -171,7 +190,7 @@ final class HarnessFakeProvider implements AutoCloseable {
     ObjectNode reasons = JSON.createObjectNode();
     JSON.readTree(matcher.group(1)).fields().forEachRemaining(entry -> {
       int target = byLevel ? LEVEL_SCORES.get(entry.getValue().asText()) : entry.getValue().asInt();
-      truth.put(entry.getKey(), biasedScore(target));
+      truth.put(entry.getKey(), Math.max(0, Math.min(100, target + bias)));
       reasons.put(entry.getKey(), "El alumno muestra el desempeño pedido en " + entry.getKey());
     });
     String mark = "GENCASE-" + (++generatedCases);
