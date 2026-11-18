@@ -21,6 +21,8 @@ public final class EvaluatorTranscriptBudget {
   public static final String SIGNAL = "transcript_truncated";
   /** Roles cuyos turnos pueden recortarse; un rol desconocido nunca se toca. */
   private static final Set<String> TRIMMABLE_ROLES = Set.of("tutor", "assistant", "agent");
+  /** Campo del turno que trae el texto. */
+  private static final String CONTENT = "content";
   /** Largo máximo que ocupa la marca de recorte. */
   private static final int MARKER_OVERHEAD = 40;
   /** Mínimo que se conserva de un turno recortado. */
@@ -94,7 +96,7 @@ public final class EvaluatorTranscriptBudget {
     List<Integer> lengths = new ArrayList<>();
     for (JsonNode turn : transcript) {
       if (isTrimmable(turn)) {
-        lengths.add(turn.path("content").asText().length());
+        lengths.add(turn.path(CONTENT).asText().length());
       }
     }
     return lengths;
@@ -102,19 +104,19 @@ public final class EvaluatorTranscriptBudget {
 
   private static boolean isTrimmable(JsonNode turn) {
     return turn.isObject()
-        && turn.path("content").isTextual()
+        && turn.path(CONTENT).isTextual()
         && TRIMMABLE_ROLES.contains(turn.path("role").asText().toLowerCase(Locale.ROOT));
   }
 
   private static int trim(ObjectNode turn, int cap) {
-    String content = turn.path("content").asText();
+    String content = turn.path(CONTENT).asText();
     if (content.length() <= cap + MARKER_OVERHEAD) {
       return 0;
     }
     int removed = content.length() - cap;
     int head = cap / 2;
     String marker = "[…recortado " + removed + " caracteres…]";
-    turn.put("content", content.substring(0, head) + marker + content.substring(content.length() - (cap - head)));
+    turn.put(CONTENT, content.substring(0, head) + marker + content.substring(content.length() - (cap - head)));
     return removed;
   }
 }
