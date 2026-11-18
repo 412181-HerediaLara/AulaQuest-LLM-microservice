@@ -25,5 +25,6 @@ public record CalibrationRunResponse(
     @JsonProperty("failure_detail") String failureDetail,
     @JsonProperty("expiration_reason") String expirationReason,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("draft_id") UUID draftId,
-    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("parent_run_id") UUID parentRunId) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("parent_run_id") UUID parentRunId,
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("skills_outdated") Boolean skillsOutdated) {
 }

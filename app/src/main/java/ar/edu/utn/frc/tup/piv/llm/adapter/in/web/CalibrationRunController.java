@@ -299,7 +299,8 @@ public class CalibrationRunController {
         run.failureDetail(),
         run.expirationReason(),
         run.identity().draftId(),
-        run.identity().parentRunId());
+        run.identity().parentRunId(),
+        run.skillsOutdated());
   }
 
   private static List<CalibrationRunResponse> toRunResponses(List<CalibrationRunView> runs) {

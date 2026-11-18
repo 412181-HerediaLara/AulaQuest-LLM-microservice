@@ -1771,6 +1771,71 @@ class RealCalibrationExecutorTest {
         .contains("Rubrica de prueba\n\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nValorar la autonomía\n</prompt_docente>\n");
   }
 
+  private CalibrationRunRepository.Execution standardExecutionOf(UUID runId) {
+    var base = execution(runId, 42L);
+    return new CalibrationRunRepository.Execution(
+        new CalibrationRunRepository.ExecutionSubject(base.run(), base.deployment()),
+        new CalibrationRunRepository.ExecutionRubric(
+            "Rubrica de prueba", "DEFAULT_INSTITUTIONAL", "Valorar la autonomía", List.of()),
+        new CalibrationRunRepository.ExecutionScoring(uniformWeights(), Map.of()),
+        new CalibrationRunRepository.ExecutionSample(List.of(aCase()), 42L));
+  }
+
+  @Test
+  void standardRunCalibratesWithTheCoursesActiveSkillsAndRecordsTheirVersion() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var skillRepository = mock(CalibrationEvaluatorSkillsPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = standardExecutionOf(runId);
+    UUID courseId = execution.run().courseId();
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(skillRepository.findActiveCalibrationSkills(courseId)).thenReturn(List.of(
+        new CalibrationEvaluatorSkill("niveles", "Niveles de Bloom", "Ante la duda, el nivel inferior.")));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp-xyz"));
+
+    executor(runs, usage, gateway, skillRepository, budgetFor(courseId)).execute(runId);
+
+    var sent = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway).invoke(eq(execution.deployment().id()), any(CalibrationCredential.class), sent.capture());
+    assertThat(sent.getValue().prompt())
+        .contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS")
+        .contains("Ante la duda, el nivel inferior.");
+    verify(skillRepository).saveCalibrationSkillsVersion(eq(runId), anyString());
+  }
+
+  @Test
+  void standardRunWhoseSkillsChangedDuringTheRunFinishesWithoutExpiringOrAnnouncing() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var skillRepository = mock(CalibrationEvaluatorSkillsPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = standardExecutionOf(runId);
+    UUID courseId = execution.run().courseId();
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(skillRepository.findActiveCalibrationSkills(courseId)).thenReturn(List.of(
+        new CalibrationEvaluatorSkill("niveles", "Niveles de Bloom", "Ante la duda, el nivel inferior.")));
+    when(skillRepository.findCalibrationSkillsVersion(runId)).thenReturn(Optional.of("stale-version"));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp-xyz"));
+    when(runs.finish(eq(runId), eq(true), any(), anyInt())).thenReturn(true);
+
+    executor(runs, usage, gateway, skillRepository, budgetFor(courseId)).execute(runId);
+
+    verify(runs).finish(eq(runId), eq(true), any(), anyInt());
+    verify(runs, never()).expire(any(), any());
+    verify(events, never()).publish(any(), any());
+  }
+
   @Test
   void explainsWhyARunThatFinishedDoesNotMeetPar14() {
     var runs = mock(CalibrationRunRepository.class);
@@ -2178,7 +2243,7 @@ class RealCalibrationExecutorTest {
   }
 
   @Test
-  void execute_modularRun_whenTheCourseChangedItsSkillsDuringTheRun_expiresIt() {
+  void execute_modularRun_whenTheCourseChangedItsSkillsDuringTheRun_finishesItWithoutExpiring() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
     var gateway = provider();
@@ -2250,8 +2315,9 @@ class RealCalibrationExecutorTest {
     executor.execute(runId);
 
     verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
-    verify(runs).expire(runId, "SKILLS_CHANGED");
-    // Expirada al terminar: no se anuncia un resultado que no se puede activar.
+    // No expira: queda terminada y marcada como desactualizada; no se anuncia un
+    // resultado que no se puede activar.
+    verify(runs, never()).expire(any(), any());
     verify(events, never()).publish(any(), any());
   }
   @Test

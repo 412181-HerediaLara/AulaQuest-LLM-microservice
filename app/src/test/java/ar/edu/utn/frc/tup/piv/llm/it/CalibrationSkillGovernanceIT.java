@@ -35,6 +35,8 @@ class CalibrationSkillGovernanceIT extends AbstractIntegrationIT {
   @Autowired private CalibrationActivationService activation;
   @Autowired private EvaluatorSkillDirectives directives;
   @Autowired private SkillManagementUseCase management;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService runs;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService status;
 
   @MockitoBean CourseMembershipPort memberships;
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
@@ -125,6 +127,51 @@ class CalibrationSkillGovernanceIT extends AbstractIntegrationIT {
 
     String section = directives.resolve(course).section();
     assertThat(section).contains("Instrucción dos").doesNotContain("Instrucción uno");
+  }
+
+  @Test
+  void theGoverningRunIsMarkedOutdatedWhenTheCoursesSkillsChangeAndItKeepsItsState() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    SkillManagementUseCase.Result v1 = seedSkill(course, "# Instrucción uno");
+    attach(course, v1.skillVersionId());
+    Seeded run = seedRun(course);
+    bindSnapshot(run, List.of(v1.skillVersionId()));
+    assertThat(activation.activateIfCurrent(course, run.runId())).isTrue();
+
+    // Con las mismas skills que la foto, la vigente no figura como desactualizada.
+    assertThat(runs.get(course, run.runId()).skillsOutdated()).isNull();
+    var activeBefore = status.activeCalibration(course).orElseThrow();
+    assertThat(status.skillsOutdated(activeBefore)).isFalse();
+
+    SkillManagementUseCase.Result v2 = management.createVersion(
+        new SkillManagementUseCase.CreateVersionCommand(
+            v1.skillKey(), "# Instrucción dos", null, TEACHER, course));
+    detachAll(course);
+    attach(course, v2.skillVersionId());
+
+    // Cambió el conjunto: se marca, se ve en la lectura y en el listado, y no expira.
+    assertThat(runs.get(course, run.runId()).skillsOutdated()).isTrue();
+    assertThat(status.skillsOutdated(status.activeCalibration(course).orElseThrow())).isTrue();
+    assertThat(runs.list(course)).filteredOn(r -> r.id().equals(run.runId()))
+        .singleElement().extracting(r -> r.skillsOutdated()).isEqualTo(true);
+    assertThat(stateOf(run.runId())).isEqualTo("PASSED");
+    assertThat(expirationReasonOf(run.runId())).isNull();
+  }
+
+  @Test
+  void aPassedRunThatDoesNotGovernTheCourseIsNeverMarkedOutdated() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    SkillManagementUseCase.Result v1 = seedSkill(course, "# Instrucción uno");
+    Seeded run = seedRun(course);
+    bindSnapshot(run, List.of(v1.skillVersionId()));
+
+    // No está activada: los adjuntos del curso no son de su incumbencia.
+    attach(course, v1.skillVersionId());
+    detachAll(course);
+
+    assertThat(runs.get(course, run.runId()).skillsOutdated()).isNull();
   }
 
   /** Crea un borrador vía HTTP y devuelve su id. */

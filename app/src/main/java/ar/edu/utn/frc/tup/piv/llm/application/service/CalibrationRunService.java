@@ -42,6 +42,8 @@ public class CalibrationRunService {
   private final CalibrationSkillProfileSnapshotService skillProfileSnapshots;
   /** Pagada por el docente (fase 4c), o {@code null}. */
   private TeacherKeyCalibration teacherKeys;
+  /** Detecta skills cambiadas, o {@code null}. */
+  private CalibrationSkillsVersions skillsVersions;
   /** Generador de semillas para las corridas de estabilidad. */
   private final SecureRandom random = new SecureRandom();
 
@@ -92,6 +94,12 @@ public class CalibrationRunService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setTeacherKeys(TeacherKeyCalibration teacherKeysParam) {
     this.teacherKeys = teacherKeysParam;
+  }
+
+  /** @param skillsVersionsParam detecta si las skills del curso cambiaron */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setSkillsVersions(CalibrationSkillsVersions skillsVersionsParam) {
+    this.skillsVersions = skillsVersionsParam;
   }
 
   /** Quién paga una corrida con la key del docente.
@@ -196,6 +204,7 @@ public class CalibrationRunService {
   @Transactional(readOnly = true)
   public CalibrationRunView get(UUID courseId, UUID runId) {
     return runs.find(courseId, runId)
+        .map(this::markSkillsOutdated)
         .orElseThrow(() -> new ResourceNotFoundException("La calibración no existe en el curso"));
   }
 
@@ -203,7 +212,20 @@ public class CalibrationRunService {
    * @return todas las corridas de calibración del curso */
   @Transactional(readOnly = true)
   public List<CalibrationRunView> list(UUID courseId) {
-    return runs.list(courseId);
+    return runs.list(courseId).stream().map(this::markSkillsOutdated).toList();
+  }
+
+  /** Avisa que la calibración que rige al curso quedó detrás de sus skills: la
+   * evaluación sigue con la foto de la corrida y hay que recalibrar.
+   * @param run corrida a marcar
+   * @return la corrida, con la marca si corresponde */
+  private CalibrationRunView markSkillsOutdated(CalibrationRunView run) {
+    if (skillsVersions == null || run.courseId() == null || !"PASSED".equals(run.state())) {
+      return run;
+    }
+    return skillsVersions.isGoverningOutdated(run.id(), run.courseId())
+        ? run.withSkillsOutdated(true)
+        : run;
   }
 
 }

@@ -49,8 +49,21 @@ final class CalibrationEvaluationPrompts {
    * @return prompt para el proveedor; sin instrucciones queda como el estándar
    */
   String prompt(String rubric, CalibrationCase item, String userPrompt) {
+    return prompt(rubric, item, userPrompt, null, null);
+  }
+
+  /** @param rubric rúbrica estándar aplicable
+   * @param item caso a evaluar
+   * @param userPrompt instrucciones docentes, las mismas que usa la corrección
+   * @param skills skills activas del curso, las mismas que usa la evaluación
+   * @param effectiveProfile perfil compilado de la corrida, o nulo
+   * @return prompt para el proveedor; sin skills ni perfil queda como el estándar
+   */
+  String prompt(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile) {
     StringBuilder teacher = new StringBuilder();
     appendTeacherInstructions(teacher, userPrompt);
+    appendSkillsAndProfile(teacher, skills, effectiveProfile);
     return ("Actuás como evaluador pedagógico. Evaluá la conversación y el contexto con esta"
             + " rúbrica:\n%s\n%sConversación: %s\nContexto: %s\n"
             + "Respondé JSON con schemaVersion=\"1.0\" y scores como"
@@ -85,6 +98,18 @@ final class CalibrationEvaluationPrompts {
         .append(rubric)
         .append('\n');
     appendTeacherInstructions(sb, userPrompt);
+    appendSkillsAndProfile(sb, skills, effectiveProfile);
+    sb.append("\nConversación: ")
+        .append(item.transcript())
+        .append("\nContexto: ")
+        .append(item.challengeContext())
+        .append('\n')
+        .append(COURSE_RESPONSE_FORMAT);
+    return sb.toString();
+  }
+
+  private static void appendSkillsAndProfile(
+      StringBuilder sb, List<CalibrationEvaluatorSkill> skills, String effectiveProfile) {
     if (skills != null && !skills.isEmpty()) {
       // Mismo cuerpo que la evaluación: cada skill va delimitada como dato.
       List<SkillPromptSection.Entry> entries = skills.stream()
@@ -97,13 +122,6 @@ final class CalibrationEvaluationPrompts {
       sb.append("\nPERFIL EFECTIVO COMPILADO (datos inmutables de esta corrida):\n")
           .append(effectiveProfile).append('\n');
     }
-    sb.append("\nConversación: ")
-        .append(item.transcript())
-        .append("\nContexto: ")
-        .append(item.challengeContext())
-        .append('\n')
-        .append(COURSE_RESPONSE_FORMAT);
-    return sb.toString();
   }
 
   private static void appendTeacherInstructions(StringBuilder sb, String userPrompt) {

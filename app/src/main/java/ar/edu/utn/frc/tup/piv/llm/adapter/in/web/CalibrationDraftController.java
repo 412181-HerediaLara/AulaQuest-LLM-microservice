@@ -332,7 +332,7 @@ public class CalibrationDraftController {
         response.id(), response.courseId(), response.stage(), response.state(), response.progress(),
         response.rubricVersionId(), response.goldenSetVersionId(), response.modelDeploymentId(),
         response.maeFinal(), response.maxIndividualError(), response.reason(), response.createdAt(),
-        response.finishedAt(), response.failureCode(), response.failureDetail(), response.expirationReason(), draftId, null);
+        response.finishedAt(), response.failureCode(), response.failureDetail(), response.expirationReason(), draftId, null, null);
     return ResponseEntity.accepted()
         .location(URI.create("/api/llm/courses/" + courseId + "/calibration-runs/" + body.id()))
         .body(body);

@@ -86,4 +86,19 @@ class CalibrationSkillsVersionsTest {
     verify(skills, never()).findActiveCalibrationSkills(courseId);
     verify(skills, never()).saveCalibrationSkillsVersion(eq(runId), anyString());
   }
+
+  @Test
+  void theGoverningRunIsOutdatedWhenThePortSaysItsSnapshotNoLongerMatches() {
+    when(skills.isGoverningSkillsOutdated(courseId, runId)).thenReturn(true);
+
+    assertThat(versions.isGoverningOutdated(runId, courseId)).isTrue();
+    verify(skills).isGoverningSkillsOutdated(courseId, runId);
+  }
+
+  @Test
+  void theGoverningRunIsCurrentWhenThePortSaysItsSnapshotStillMatches() {
+    when(skills.isGoverningSkillsOutdated(courseId, runId)).thenReturn(false);
+
+    assertThat(versions.isGoverningOutdated(runId, courseId)).isFalse();
+  }
 }

@@ -39,7 +39,6 @@ class CalibrationActivationServiceCoverageTest {
     var events = mock(CalibrationActivationEventPort.class);
     var confirmations = new CalibrationMigrationConfirmation();
     var skillsVersions = mock(CalibrationSkillsVersions.class);
-    var expiration = mock(CalibrationExpirationService.class);
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("courses-service", UUID.randomUUID(), "req", "trace");
 
@@ -47,7 +46,7 @@ class CalibrationActivationServiceCoverageTest {
             () ->
                 new CalibrationActivationService(
                         workflow, new CalibrationChallengeMigration(assignments, confirmations),
-                        audit, skillsVersions, expiration,
+                        audit, skillsVersions,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(
                         courseId, runId, actor, "wrong-token", Set.of(UUID.randomUUID())))
@@ -66,7 +65,6 @@ class CalibrationActivationServiceCoverageTest {
     var events = mock(CalibrationActivationEventPort.class);
     var confirmations = new CalibrationMigrationConfirmation();
     var skillsVersions = mock(CalibrationSkillsVersions.class);
-    var expiration = mock(CalibrationExpirationService.class);
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
     UUID first = UUID.randomUUID(), second = UUID.randomUUID();
     CallerIdentity actor =
@@ -79,7 +77,7 @@ class CalibrationActivationServiceCoverageTest {
 
     new CalibrationActivationService(
             workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
-            skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
+            skillsVersions, new CalibrationBaselinePersistence(runs, hierarchy, events))
         .activateAndMigrate(courseId, runId, actor, token, Set.of(first, second));
 
     verify(workflow).activate(courseId, runId, actor);
@@ -102,7 +100,6 @@ class CalibrationActivationServiceCoverageTest {
     var events = mock(CalibrationActivationEventPort.class);
     var confirmations = new CalibrationMigrationConfirmation();
     var skillsVersions = mock(CalibrationSkillsVersions.class);
-    var expiration = mock(CalibrationExpirationService.class);
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("courses-service", UUID.randomUUID(), "req", "trace");
@@ -113,16 +110,16 @@ class CalibrationActivationServiceCoverageTest {
             () ->
                 new CalibrationActivationService(
                         workflow, new CalibrationChallengeMigration(assignments, confirmations),
-                        audit, skillsVersions, expiration,
+                        audit, skillsVersions,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(courseId, runId, actor, token, Set.of(challenge)))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("otro conjunto de skills");
+        .hasMessageContaining("otro conjunto de skills")
+        .hasMessageContaining("lanzá una calibración nueva");
 
     var order = inOrder(skillsVersions);
     order.verify(skillsVersions).lockCourse(courseId);
     order.verify(skillsVersions).isOutdated(runId, courseId);
-    verify(expiration).expireRunBySkills(runId);
     verify(workflow, never()).activate(eq(courseId), eq(runId), eq(actor));
     verify(assignments, never())
         .migrate(eq(courseId), eq(runId), ArgumentMatchers.<Set<UUID>>any());
@@ -136,7 +133,6 @@ class CalibrationActivationServiceCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var hierarchy = mock(CalibrationHierarchyPort.class);
     var skillsVersions = mock(CalibrationSkillsVersions.class);
-    var expiration = mock(CalibrationExpirationService.class);
     var events = mock(CalibrationActivationEventPort.class);
     var confirmations = new CalibrationMigrationConfirmation();
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
@@ -152,7 +148,7 @@ class CalibrationActivationServiceCoverageTest {
 
     new CalibrationActivationService(
             workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
-            skillsVersions, expiration, new CalibrationBaselinePersistence(runs, hierarchy, events))
+            skillsVersions, new CalibrationBaselinePersistence(runs, hierarchy, events))
         .activateAndMigrate(courseId, runId, actor, token, Set.of(challenge));
 
     ArgumentCaptor<CourseBaseline> baseline = ArgumentCaptor.forClass(CourseBaseline.class);
@@ -172,7 +168,6 @@ class CalibrationActivationServiceCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var hierarchy = mock(CalibrationHierarchyPort.class);
     var skillsVersions = mock(CalibrationSkillsVersions.class);
-    var expiration = mock(CalibrationExpirationService.class);
     var events = mock(CalibrationActivationEventPort.class);
     var confirmations = new CalibrationMigrationConfirmation();
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
@@ -184,7 +179,7 @@ class CalibrationActivationServiceCoverageTest {
             () ->
                 new CalibrationActivationService(
                         workflow, new CalibrationChallengeMigration(assignments, confirmations),
-                        audit, skillsVersions, expiration,
+                        audit, skillsVersions,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(courseId, runId, actor, token, Set.of()))
         .satisfies(error -> assertCoded(error, "CALIBRATION_RUN_NOT_FOUND", HttpStatus.CONFLICT));

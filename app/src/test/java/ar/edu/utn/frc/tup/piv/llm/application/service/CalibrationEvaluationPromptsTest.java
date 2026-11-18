@@ -49,4 +49,31 @@ class CalibrationEvaluationPromptsTest {
           .doesNotContain("INSTRUCCIONES DOCENTE");
     }
   }
+
+  @Test
+  void standardRubricPromptCarriesTheActiveSkillsBeforeTheConversation() {
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+    var skill = new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill(
+        "niveles", "Niveles de Bloom", "Ante la duda, el nivel inferior.");
+
+    String prompt = prompts.prompt("rubric", item, null, List.of(skill), null);
+
+    assertThat(prompt)
+        .contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS")
+        .contains("Ante la duda, el nivel inferior.");
+    assertThat(prompt.indexOf("HABILIDADES")).isLessThan(prompt.indexOf("Conversación:"));
+  }
+
+  @Test
+  void standardRubricPromptCarriesTheCompiledProfileWhenTheRunHasOne() {
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+
+    assertThat(prompts.prompt("rubric", item, null, List.of(), "{\"skills\":[]}"))
+        .contains("PERFIL EFECTIVO COMPILADO")
+        .contains("{\"skills\":[]}");
+    assertThat(prompts.prompt("rubric", item, null, List.of(), null))
+        .isEqualTo(prompts.prompt("rubric", item));
+  }
 }
