@@ -180,6 +180,9 @@ llm:
     # LEDGER: economía real (reservas, liquidación, bloqueo por saldo). COSMETIC: los créditos solo
     # descuentan hasta 0 y nunca bloquean; una cohorte MANAGED despacha sin puerta económica.
     balance-mode: ${LLM_CREDITS_BALANCE_MODE:LEDGER}
+    # Solo con COSMETIC: los usos anteriores a esta fecha (ISO-8601) no descuentan. Vacía, cuentan todos.
+    cosmetic:
+      usage-since: ${LLM_CREDITS_COSMETIC_USAGE_SINCE:}
     http-enabled: ${LLM_CREDITS_HTTP_ENABLED:false}
     managed-activation-enabled: ${LLM_CREDITS_MANAGED_ACTIVATION_ENABLED:false}
     managed-activation:
