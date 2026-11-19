@@ -35,8 +35,18 @@ final class HarnessTeamEvidence {
    * @param level nivel elegido
    * @param score puntaje de 0 a 100
    * @param turn turno del alumno que cita
+   * @param rules ids de las reglas que citó (vacía en el formato anterior)
+   * @param justification frase de justificación (vacía si no la dio)
    */
-  record Reading(String level, int score, int turn) { }
+  record Reading(String level, int score, int turn, List<String> rules, String justification) {
+    /** Sin reglas ni justificación.
+     * @param level nivel elegido
+     * @param score puntaje de 0 a 100
+     * @param turn turno del alumno que cita */
+    Reading(String level, int score, int turn) {
+      this(level, score, turn, List.of(), "");
+    }
+  }
 
   /**
    * Decisión del árbitro en una dimensión con desacuerdo.
@@ -120,8 +130,13 @@ final class HarnessTeamEvidence {
   }
 
   private static Reading reading(JsonNode node) {
-    return node.isObject() ? new Reading(text(node.path("level")), node.path("score").asInt(),
-        node.path("turn").asInt()) : null;
+    if (!node.isObject()) {
+      return null;
+    }
+    List<String> rules = new ArrayList<>();
+    node.path("rules").forEach(rule -> rules.add(rule.asText()));
+    return new Reading(text(node.path("level")), node.path("score").asInt(), node.path("turn").asInt(), rules,
+        node.path("justification").asText(""));
   }
 
   private static Arbiter arbiter(JsonNode node) {
