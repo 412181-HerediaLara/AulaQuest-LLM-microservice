@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiDoubtView;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +21,19 @@ public interface EvaluationDoubtPort {
   /** @param attemptId intento
    * @return su duda, si la tiene */
   Optional<EvaluationDoubt> findByAttempt(UUID attemptId);
+
+  /** Pregunta, sin filtrar por organización, si la nota sigue retenida.
+   * Solo responde un booleano sobre un intento único de la plataforma, así
+   * que no filtra datos ajenos; lo usa la lectura del alumno.
+   * @param attemptId intento
+   * @return {@code true} si su duda está en revisión */
+  boolean isUnderReview(UUID attemptId);
+
+  /** Lee, para el docente, las dudas de varios intentos de la organización
+   * activa, con el veredicto del equipo cuando la evaluación lo tiene.
+   * @param attemptIds intentos a consultar
+   * @return la vista de cada intento que tiene duda, por intento */
+  Map<UUID, AiDoubtView> viewsByAttempts(Collection<UUID> attemptIds);
 
   /** Lee la duda y toma su lock de fila hasta el fin de la transacción, para
    * serializar al docente y al worker. Exige una transacción abierta.

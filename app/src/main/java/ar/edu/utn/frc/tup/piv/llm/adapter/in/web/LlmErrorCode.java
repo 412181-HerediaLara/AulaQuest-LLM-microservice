@@ -209,6 +209,10 @@ public enum LlmErrorCode {
   LLM_APPEAL_ALREADY_RESOLVED(HttpStatus.CONFLICT),
   /** La nota no tiene apelación para resolver. */
   LLM_APPEAL_NOT_FOUND_FOR_GRADE(HttpStatus.CONFLICT),
+  /** La nota está retenida en revisión: no se puede apelar ni auditar. */
+  LLM_GRADE_UNDER_REVIEW(HttpStatus.CONFLICT),
+  /** La duda de la IA ya se resolvió o se liberó por vencimiento. */
+  LLM_DOUBT_ALREADY_RELEASED(HttpStatus.CONFLICT),
   /** Evaluación inexistente. */
   LLM_EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Interacción elegible inexistente. */

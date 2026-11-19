@@ -2,16 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation;
 
 import org.springframework.web.bind.annotation.BindParam;
 
-/** Filtros y página del listado docente, tal como llegan en la query.
- * @param state estado pedido, o {@code null}
+/** @param state estado pedido, o {@code null}
  * @param minScore puntaje mínimo, o {@code null}
  * @param maxScore puntaje máximo, o {@code null}
+ * @param doubt estado de la duda de la IA, o {@code null} para todos
  * @param page número de página, o {@code null} para la primera
  * @param size tamaño de página, o {@code null} para el estándar */
 public record TeacherEvaluationQuery(
     String state,
     @BindParam("min_score") Integer minScore,
     @BindParam("max_score") Integer maxScore,
+    String doubt,
     Integer page,
     Integer size) {
 

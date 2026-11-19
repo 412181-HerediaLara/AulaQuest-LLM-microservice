@@ -40,6 +40,10 @@ public final class CatalogCodes {
   public static final String LLM_APPEAL_ALREADY_RESOLVED = "LLM_APPEAL_ALREADY_RESOLVED";
   /** La nota no tiene apelación para resolver. */
   public static final String LLM_APPEAL_NOT_FOUND_FOR_GRADE = "LLM_APPEAL_NOT_FOUND_FOR_GRADE";
+  /** La nota está retenida en revisión: no se puede apelar ni auditar. */
+  public static final String LLM_GRADE_UNDER_REVIEW = "LLM_GRADE_UNDER_REVIEW";
+  /** La duda de la IA ya se resolvió o se liberó por vencimiento. */
+  public static final String LLM_DOUBT_ALREADY_RELEASED = "LLM_DOUBT_ALREADY_RELEASED";
   /** Evaluación inexistente. */
   public static final String LLM_EVALUATION_NOT_FOUND = "LLM_EVALUATION_NOT_FOUND";
 

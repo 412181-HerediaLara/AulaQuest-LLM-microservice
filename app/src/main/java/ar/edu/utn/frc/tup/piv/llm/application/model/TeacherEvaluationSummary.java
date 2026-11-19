@@ -22,12 +22,38 @@ public record TeacherEvaluationSummary(
   /** @param score puntaje 0-100, {@code null} si no hay nota
    * @param confidence confianza 0-1, {@code null} si no hay nota
    * @param reviewSignals señales de intento de influir en la nota (US #5002);
-   *     vacío si no hay. Un intento sin nota también puede tenerlas */
-  public record Outcome(Integer score, BigDecimal confidence, List<String> reviewSignals) {
+   *     vacío si no hay. Un intento sin nota también puede tenerlas
+   * @param aiDoubt duda de la IA sobre la nota, o {@code null} */
+  public record Outcome(
+      Integer score,
+      BigDecimal confidence,
+      List<String> reviewSignals,
+      AiDoubtView aiDoubt) {
     /** Copia defensiva de las señales. */
     public Outcome {
       reviewSignals = List.copyOf(reviewSignals);
     }
+
+    /** Resultado sin duda de la IA.
+     * @param scoreParam puntaje 0-100, {@code null} si no hay nota
+     * @param confidenceParam confianza 0-1, {@code null} si no hay nota
+     * @param signalsParam señales de revisión, vacío si no hay */
+    public Outcome(Integer scoreParam, BigDecimal confidenceParam, List<String> signalsParam) {
+      this(scoreParam, confidenceParam, signalsParam, null);
+    }
+  }
+
+  /** @param doubt duda de la IA sobre la nota, o {@code null}
+   * @return la misma fila con esa duda */
+  public TeacherEvaluationSummary withAiDoubt(AiDoubtView doubt) {
+    var current = outcome;
+    return new TeacherEvaluationSummary(
+        attemptId,
+        learnerId,
+        state,
+        evaluatedAt,
+        new Outcome(current.score(), current.confidence(), current.reviewSignals(), doubt),
+        deferral);
   }
 
   /** @param retryCount reintentos realizados, {@code null} si está publicado

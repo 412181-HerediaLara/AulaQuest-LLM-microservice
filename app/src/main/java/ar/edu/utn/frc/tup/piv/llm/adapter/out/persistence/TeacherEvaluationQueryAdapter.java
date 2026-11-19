@@ -42,6 +42,11 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " from llm.published_evaluations p"
           + " where p.course_cohort_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
+  /** Solo los intentos cuya duda de la IA está en el estado pedido. */
+  private static final String WITH_DOUBT =
+      " and exists (select 1 from llm.evaluation_doubts x where x.attempt_id = p.attempt_id"
+          + " and x.organization_id is not distinct from p.organization_id and x.state = ?)";
+
   /** Qué es un intento sin nota en un curso: diferido, no completado y sin
    * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
    * (US #4996) para que los dos números no puedan desalinearse. */
@@ -117,12 +122,14 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     var state = criteria.state();
     var minScore = criteria.minScore();
     var maxScore = criteria.maxScore();
-    boolean scored = minScore != null || maxScore != null;
+    var doubtState = criteria.doubtState();
+    // Solo lo publicado puede dudar: un intento diferido todavía no.
+    boolean scored = minScore != null || maxScore != null || doubtState != null;
     UUID organizationId = organizationScope.organizationFilter();
     List<Object> params = new ArrayList<>();
     List<String> parts = new ArrayList<>();
     if (state == null || state == TeacherEvaluationState.PUBLISHED) {
-      parts.add(publishedRows(courseId, minScore, maxScore, params, organizationId));
+      parts.add(publishedRows(courseId, criteria, params, organizationId));
     }
     if (!scored && state != TeacherEvaluationState.PUBLISHED) {
       parts.add(deferredRows(courseId, state, params, organizationId));
@@ -166,11 +173,9 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   }
 
   private static String publishedRows(
-      UUID courseId,
-      Integer minScore,
-      Integer maxScore,
-      List<Object> params,
-      UUID organizationId) {
+      UUID courseId, Criteria criteria, List<Object> params, UUID organizationId) {
+    Integer minScore = criteria.minScore();
+    Integer maxScore = criteria.maxScore();
     params.add(organizationId);
     params.add(courseId);
     params.add(organizationId);
@@ -180,9 +185,13 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     if (maxScore != null) {
       params.add(maxScore);
     }
+    if (criteria.doubtState() != null) {
+      params.add(criteria.doubtState().name());
+    }
     return PUBLISHED_ROWS
         + (minScore == null ? "" : " and p.score >= ?")
-        + (maxScore == null ? "" : " and p.score <= ?");
+        + (maxScore == null ? "" : " and p.score <= ?")
+        + (criteria.doubtState() == null ? "" : WITH_DOUBT);
   }
 
   private static String deferredRows(

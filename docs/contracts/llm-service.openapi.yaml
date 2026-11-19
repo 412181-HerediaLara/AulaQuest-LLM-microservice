@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.106.0
+  version: 4.107.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.107.0 (evaluador sostenible, notas dudosas)
+
+    Solo cambios aditivos. (1) `TeacherEvaluationSummaryResponse` y `TeacherAttemptEvaluationResponse` suman `ai_doubt` (estado, repeticiones, dimensiones en desacuerdo, `review_due_at` y, si evaluó el equipo, `team` por dimensión con `a`, `b` y `arbiter`); solo aparece si el evaluador dudó. (2) `GET /courses/{courseId}/evaluations` suma el filtro opcional `doubt` (`UNDER_REVIEW` devuelve la cola de notas retenidas). (3) La lectura del alumno (`GET /attempts/{attemptId}/evaluation`) suma `review_state`: mientras la nota está retenida responde solo `attempt_id`, `course_cohort_id` y `review_state: UNDER_REVIEW`, sin nota, transcripción ni desglose; por eso `score` y `dimensions` dejan de ser obligatorios en la respuesta (siempre están en una nota publicada). (4) Una corrección `LOW_CONFIDENCE` sobre una nota retenida la resuelve: `UPHELD` la confirma, `CORRECTED` la corrige, y en ambos casos se publica `SCORE_CALCULATED` con la nota final. Vencido `review_due_at`, la nota de la IA se libera sola (`AUTO_RELEASED`, "sin revisar"). En una corrección `LOW_CONFIDENCE`, `score` tiene que coincidir con la media ponderada de las dimensiones a menos de un punto; al resolver una nota retenida se publica el cálculo exacto del servicio. (5) Nuevos 409: `LLM_GRADE_UNDER_REVIEW` (apelar, auditar o corregir con otro origen una nota retenida) y `LLM_DOUBT_ALREADY_RELEASED` (confirmar o corregir una nota que ya se liberó). La ventana de apelación de una nota retenida corre desde su liberación. `GET /courses/{courseId}/pending-evaluations/count` cuenta las notas retenidas como pendientes. El evento `SCORE_UNDER_REVIEW` está en AsyncAPI 9.26.0.
 
     ## Cambios de la 4.106.0 (evaluador sostenible, ola 1)
 
@@ -1876,7 +1880,8 @@ paths:
         el scope `llm.evaluation.pending.read` (propuesto: lo habilita el equipo del API Gateway).
         `courseId` es el identificador de curso-cohorte (`course_cohort_id`). Cuenta todo intento
         diferido que no esté completado y no tenga nota publicada; hoy son los estados DEFERRED,
-        RUNNING y RETRY_EXHAUSTED. La respuesta es una foto del momento de la consulta: no reserva
+        RUNNING y RETRY_EXHAUSTED, y también las notas retenidas en revisión por la duda de la IA
+        (`UNDER_REVIEW`): ya tienen evaluación guardada, pero no llegaron al alumno. La respuesta es una foto del momento de la consulta: no reserva
         ni bloquea nada, y un intento puede quedar pendiente después de consultarla. Quien cierra el
         curso tiene que consultar inmediatamente antes de cerrar y no guardar el resultado.
         No devuelve datos de alumnos. Este servicio no conoce los cursos: un curso inexistente
@@ -3437,7 +3442,8 @@ paths:
         del evaluador, el prompt, los criterios ni las anclas de la rúbrica. Un intento inexistente y uno de
         otro alumno responden el mismo 404. El alumno delegado tiene que tener `llm.my-evaluation.read` en la
         organización de la nota: sin ese permiso, sin respuesta de Users o con la nota sin organización
-        responde 403.
+        responde 403. Mientras la IA duda y la nota está retenida para la revisión del docente, devuelve solo
+        `attempt_id`, `course_cohort_id` y `review_state: UNDER_REVIEW`: sin nota, transcripción ni desglose.
       operationId: getAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -3455,7 +3461,8 @@ paths:
         (propuesto: lo habilita el equipo del API Gateway). Una apelación por evaluación y solo dentro del plazo
         desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404. El alumno
         delegado tiene que tener `llm.evaluation.appeal` en la organización de la nota: sin ese permiso, sin
-        respuesta de Users o con la nota sin organización responde 403.
+        respuesta de Users o con la nota sin organización responde 403. Una nota retenida por la duda de la IA
+        no se puede apelar; el plazo corre desde que se liberó.
       operationId: appealAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -3467,7 +3474,7 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-        '409': { description: La nota ya fue apelada, content: { application/problem+json: { schema: { type: object } } } }
+        '409': { description: 'La nota ya fue apelada (`LLM_APPEAL_ALREADY_EXISTS`) o sigue retenida en revisión y todavía no se puede apelar (`LLM_GRADE_UNDER_REVIEW`)', content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Venció el plazo para apelar, content: { application/problem+json: { schema: { type: object } } } }
   /tutor/conversations:
     get:
@@ -4922,6 +4929,7 @@ paths:
         - {name: state, in: query, required: false, schema: {type: string, enum: [PUBLISHED, DEFERRED, RUNNING, RETRY_EXHAUSTED]}}
         - {name: min_score, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
         - {name: max_score, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
+        - {name: doubt, in: query, required: false, description: 'Estado de la duda de la IA. `UNDER_REVIEW` es la cola de notas retenidas que espera al docente. Solo alcanza a las evaluaciones publicadas, así que excluye los intentos sin nota.', schema: {$ref: '#/components/schemas/AiDoubtState'}}
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
@@ -4975,6 +4983,15 @@ paths:
         `APPEAL` exige una apelación del intento todavía sin resolver; `AUDIT_SAMPLE` y `LOW_CONFIDENCE` no. `CORRECTED`
         exige `score` y las mismas `dimensions` de la evaluación; `UPHELD` mantiene la nota y no lleva ninguno de los dos.
         La nota anterior es la nueva de la corrección previa, o la original si es la primera.
+        Con origen `LOW_CONFIDENCE`, `score` de un `CORRECTED` tiene que coincidir, a menos de un punto, con la media
+        ponderada de las dimensiones con los pesos de la evaluación (si no, 400); al resolver una nota retenida se guarda y
+        se publica ese cálculo exacto del servicio. `APPEAL` y `AUDIT_SAMPLE` conservan el total que manda el docente.
+        Sobre una nota retenida en revisión (`ai_doubt.state = UNDER_REVIEW`), solo `LOW_CONFIDENCE` es válido y resuelve la
+        duda: `UPHELD` la confirma y `CORRECTED` la corrige, y en la misma transacción se publica `SCORE_CALCULATED` con la
+        nota final (no `SCORE_CORRECTED`: el alumno nunca vio otra nota). Cualquier otro origen responde 409
+        `LLM_GRADE_UNDER_REVIEW`. Si la nota ya se liberó (la resolvió otra corrección o venció el plazo), un
+        `LOW_CONFIDENCE` responde 409 `LLM_DOUBT_ALREADY_RELEASED` y no registra nada. El encabezado `Idempotency-Key` no
+        se usa: un reintento después de resolver recibe ese mismo 409.
       parameters:
         - $ref: '#/components/parameters/CourseId'
         - {name: attemptId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -4985,7 +5002,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/CourseMutationForbidden'}
         '404': {$ref: '#/components/responses/Problem'}
-        '409': {description: El intento no tiene una apelación para resolver o ya fue resuelta, content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: 'El intento no tiene una apelación para resolver o ya fue resuelta; la nota está retenida y el origen no es `LOW_CONFIDENCE` (`LLM_GRADE_UNDER_REVIEW`); o la nota ya se liberó (`LLM_DOUBT_ALREADY_RELEASED`)', content: {application/problem+json: {schema: {type: object}}}}
         '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /admin/rag/benchmark/runs:
     post:
@@ -9519,6 +9536,8 @@ components:
         - LLM_APPEAL_WINDOW_EXPIRED
         - LLM_APPEAL_ALREADY_RESOLVED
         - LLM_APPEAL_NOT_FOUND_FOR_GRADE
+        - LLM_GRADE_UNDER_REVIEW
+        - LLM_DOUBT_ALREADY_RELEASED
         - LLM_EVALUATION_NOT_FOUND
         - LLM_ELIGIBLE_INTERACTION_NOT_FOUND
         - LLM_CONVERSATION_NOT_FOUND
@@ -10766,11 +10785,15 @@ components:
         attempt_id: {type: string, format: uuid, description: Identificador del intento del alumno asociado al mensaje.}
     LearnerEvaluation:
       type: object
-      required: [attempt_id, course_cohort_id, score, rubric_version_id, evaluated_at, dimensions]
+      description: >
+        Una nota publicada trae `score`, `rubric_version_id`, `evaluated_at` y `dimensions`. Mientras está retenida en
+        revisión trae solo `attempt_id`, `course_cohort_id` y `review_state`.
+      required: [attempt_id, course_cohort_id]
       properties:
         attempt_id: { type: string, format: uuid }
         course_cohort_id: { type: string, format: uuid }
-        score: { type: integer, minimum: 0, maximum: 100, description: "Nota original de la evaluación; no cambia con las correcciones." }
+        review_state: { type: string, enum: [UNDER_REVIEW], description: "Solo mientras la nota está retenida para la revisión del docente. Sin él, la nota está publicada." }
+        score: { type: integer, minimum: 0, maximum: 100, description: "Nota original de la evaluación; no cambia con las correcciones. Falta mientras la nota está retenida." }
         current_score: { type: integer, minimum: 0, maximum: 100, description: "Nota vigente. Solo está si el docente corrigió la nota (última corrección CORRECTED); sin él, la nota vigente es score." }
         rubric_version_id: { type: string, format: uuid }
         evaluated_at: { type: string, format: date-time }
@@ -11533,7 +11556,7 @@ components:
       properties:
         origin: {type: string, enum: [APPEAL, AUDIT_SAMPLE, LOW_CONFIDENCE]}
         outcome: {type: string, enum: [CORRECTED, UPHELD]}
-        score: {type: integer, minimum: 0, maximum: 100, description: Nota nueva. Obligatoria con CORRECTED; prohibida con UPHELD.}
+        score: {type: integer, minimum: 0, maximum: 100, description: 'Nota nueva. Obligatoria con CORRECTED; prohibida con UPHELD. Con origen LOW_CONFIDENCE tiene que ser la media ponderada de `dimensions` (tolerancia de un punto).'}
         dimensions:
           type: object
           description: Puntaje nuevo por clave de dimensión, con exactamente las claves de la evaluación. Obligatorio con CORRECTED; prohibido con UPHELD.
@@ -11554,6 +11577,54 @@ components:
         new_dimensions: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
         reason: {type: string}
         created_at: {type: string, format: date-time}
+    AiDoubtState:
+      type: string
+      enum: [UNDER_REVIEW, CONFIRMED, CORRECTED, AUTO_RELEASED, NOT_HELD]
+      description: >
+        `UNDER_REVIEW`: la nota está retenida y espera al docente. `CONFIRMED` y `CORRECTED`: el docente la resolvió.
+        `AUTO_RELEASED`: venció el plazo y se liberó la nota de la IA sin que nadie la revisara. `NOT_HELD`: no se retuvo
+        porque ya no quedaba margen, pero igual conviene revisarla. Un valor desconocido se trata como `NOT_HELD`.
+    AiDoubt:
+      type: object
+      description: Duda de la IA sobre la nota de un intento. Solo la ve el docente del curso y se omite si el evaluador no dudó.
+      required: [state, repetitions, disagreeing_dimensions, review_due_at]
+      properties:
+        state: {$ref: '#/components/schemas/AiDoubtState'}
+        repetitions:
+          type: array
+          description: Nota de cada repetición del evaluador, al menos dos.
+          items:
+            type: object
+            required: [score, dimensions]
+            properties:
+              score: {type: integer, minimum: 0, maximum: 100}
+              dimensions: {type: object, description: Nota por clave de dimensión., additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+        disagreeing_dimensions: {type: array, items: {type: string}, description: Claves de las dimensiones en que las repeticiones no coinciden.}
+        review_due_at: {type: string, format: date-time, description: Vencido este momento, la nota de la IA se libera sin revisar.}
+        team:
+          type: object
+          description: >
+            Veredicto del equipo evaluador por clave de dimensión; solo si evaluó el equipo. El árbitro solo habla donde A y B
+            difirieron.
+          additionalProperties:
+            type: object
+            required: [a, b]
+            properties:
+              a: {$ref: '#/components/schemas/AiTeamMemberVerdict'}
+              b: {$ref: '#/components/schemas/AiTeamMemberVerdict'}
+              arbiter:
+                type: object
+                required: [decision]
+                properties:
+                  decision: {type: string, description: '`A`, `B` o `DOUBT`.'}
+                  rule: {type: string, description: Regla de la rúbrica que cita el árbitro; ausente si dudó.}
+                  reason: {type: string}
+    AiTeamMemberVerdict:
+      type: object
+      properties:
+        level: {type: string}
+        score: {type: integer, minimum: 0, maximum: 100}
+        quote: {type: string, description: Turno del alumno que justifica el nivel; sin cita no hay nivel.}
     TeacherEvaluationSummaryResponse:
       type: object
       description: Los campos sin valor (puntaje y confianza de un intento sin nota; reintentos y motivo de uno publicado; señales de un intento sin marca) se omiten del JSON.
@@ -11569,6 +11640,7 @@ components:
         last_reason: {type: string}
         needs_review: {type: boolean, description: 'true si la transcripción del intento tiene señales de intento de influir en la nota. Es informativo: no cambia la nota ni el estado.'}
         review_signals: {type: array, items: {type: string}, description: 'Señales detectadas; se omite si no hay. Hoy: score_instruction, role_spoofing, block_escape. La lista puede crecer: un valor desconocido se trata como una señal más.'}
+        ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
     TeacherEvaluationPageResponse:
       type: object
       required: [items, total, page, size]
@@ -11610,6 +11682,7 @@ components:
             total: {type: integer}
             page: {type: integer}
             size: {type: integer}
+        ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
         corrections:
           type: array
           description: Correcciones del docente, de la más antigua a la más reciente. Se omite si no hay ninguna; la nota original (score) no cambia.

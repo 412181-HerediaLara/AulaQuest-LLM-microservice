@@ -1,17 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiDoubtView;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,6 +66,13 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
       "SELECT " + COLUMNS + " FROM llm.evaluation_doubts"
           + " WHERE state = 'UNDER_REVIEW' AND release_due_at <= ?"
           + " ORDER BY release_due_at, attempt_id LIMIT ? FOR UPDATE SKIP LOCKED";
+
+  /** Dudas de varios intentos. El equipo se lee con to_jsonb(d)->'team'
+   * porque esa columna nullable llega con otra migración (V304): sin ella
+   * responde nulo en vez de fallar. */
+  private static final String SELECT_VIEWS =
+      "SELECT " + COLUMNS + ", (to_jsonb(d) -> 'team')::text AS team FROM llm.evaluation_doubts d"
+          + " WHERE attempt_id = ANY(?) AND organization_id = ?";
 
   /** Resuelve solo si la duda sigue abierta: un único ganador. */
   private static final String RESOLVE_SQL =
@@ -129,6 +140,35 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean isUnderReview(UUID attemptId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM llm.evaluation_doubts"
+                + " WHERE attempt_id = ? AND state = 'UNDER_REVIEW')",
+            Boolean.class,
+            attemptId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, AiDoubtView> viewsByAttempts(Collection<UUID> attemptIds) {
+    if (attemptIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, AiDoubtView> views = new LinkedHashMap<>();
+    jdbc.query(
+        SELECT_VIEWS,
+        rs -> {
+          EvaluationDoubt doubt = map(rs);
+          views.put(doubt.attemptId(), AiDoubtView.of(doubt, parseTeam(rs.getString("team"))));
+        },
+        (Object) attemptIds.toArray(UUID[]::new),
+        organizationScope.organizationFilter());
+    return views;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<EvaluationDoubt> lockByAttempt(UUID attemptId) {
     return jdbc.query(
@@ -162,6 +202,18 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
     return updated > 0 ? Optional.of(resolved) : Optional.empty();
   }
 
+  private JsonNode parseTeam(String text) {
+    if (text == null) {
+      return null;
+    }
+    try {
+      JsonNode team = json.readTree(text);
+      return team.isObject() && !team.isEmpty() ? team : null;
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("Stored team of a doubt is not valid JSON", exception);
+    }
+  }
+
   private String repetitionsJson(EvaluationDoubt doubt) {
     List<Map<String, Object>> rows =
         doubt.repetitions().stream()
@@ -186,7 +238,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
   }
 
   private static Map<String, Integer> dimensionScores(Object raw) {
-    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    Map<String, Integer> scores = new LinkedHashMap<>();
     if (raw instanceof Map<?, ?> map) {
       map.forEach((key, value) -> scores.put(String.valueOf(key), ((Number) value).intValue()));
     }

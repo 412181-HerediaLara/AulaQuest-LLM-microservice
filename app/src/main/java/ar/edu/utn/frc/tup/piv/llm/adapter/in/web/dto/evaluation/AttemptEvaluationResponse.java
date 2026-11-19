@@ -12,16 +12,30 @@ import java.util.UUID;
 public record AttemptEvaluationResponse(
     @JsonProperty("attempt_id") UUID attemptId,
     @JsonProperty("course_cohort_id") UUID courseCohortId,
-    int score,
+    Integer score,
     @JsonProperty("current_score") Integer currentScore,
     @JsonProperty("rubric_version_id") UUID rubricVersionId,
     @JsonProperty("evaluated_at") Instant evaluatedAt,
     JsonNode transcript,
-    List<DimensionResponse> dimensions) {
+    List<DimensionResponse> dimensions,
+    @JsonProperty("review_state") String reviewState) {
 
   /** @param evaluation vista de evaluación del alumno
    * @return el DTO de frontera equivalente */
   public static AttemptEvaluationResponse from(LearnerEvaluation evaluation) {
+    if (evaluation.reviewState() != null) {
+      // Nota retenida: ni nota, ni transcripción, ni desglose (ni vacíos).
+      return new AttemptEvaluationResponse(
+          evaluation.attemptId(),
+          evaluation.courseCohortId(),
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          evaluation.reviewState());
+    }
     return new AttemptEvaluationResponse(
         evaluation.attemptId(),
         evaluation.courseCohortId(),
@@ -30,7 +44,8 @@ public record AttemptEvaluationResponse(
         evaluation.summary().rubricVersionId(),
         evaluation.summary().evaluatedAt(),
         evaluation.transcript(),
-        evaluation.dimensions().stream().map(DimensionResponse::from).toList());
+        evaluation.dimensions().stream().map(DimensionResponse::from).toList(),
+        null);
   }
 
   // Desglose por dimensión del contrato HTTP; sus nombres ya son snake_case.

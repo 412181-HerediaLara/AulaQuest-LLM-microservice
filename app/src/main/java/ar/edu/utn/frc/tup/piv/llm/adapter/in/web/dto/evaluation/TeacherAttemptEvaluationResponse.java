@@ -32,7 +32,8 @@ public record TeacherAttemptEvaluationResponse(
     @JsonProperty("incident_id") UUID incidentId,
     Transcript transcript,
     List<AttemptEvaluationResponse.DimensionResponse> dimensions,
-    List<CorrectionResponse> corrections) {
+    List<CorrectionResponse> corrections,
+    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt) {
 
   /** @param detail detalle docente del intento
    * @return el DTO de frontera equivalente */
@@ -75,7 +76,8 @@ public record TeacherAttemptEvaluationResponse(
             .toList(),
         outcome.corrections().isEmpty()
             ? null
-            : outcome.corrections().stream().map(CorrectionResponse::from).toList());
+            : outcome.corrections().stream().map(CorrectionResponse::from).toList(),
+        AiDoubtResponse.from(outcome.aiDoubt()));
   }
 
   /** @param items elementos de la página, tal como se guardaron

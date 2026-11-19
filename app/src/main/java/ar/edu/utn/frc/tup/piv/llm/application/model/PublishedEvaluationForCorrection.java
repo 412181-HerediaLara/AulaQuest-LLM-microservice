@@ -23,6 +23,16 @@ public record PublishedEvaluationForCorrection(
 
   /** @param dimensionKey dimension identifier
    * @param displayOrder configured presentation order
-   * @param score original dimension score */
-  public record DimensionScore(String dimensionKey, int displayOrder, int score) { }
+   * @param score original dimension score
+   * @param weight percentage weight in the total, or {@code null} */
+  public record DimensionScore(
+      String dimensionKey, int displayOrder, int score, java.math.BigDecimal weight) {
+    /** Dimension whose weight is unknown, so its total cannot be recomputed.
+     * @param keyParam dimension identifier
+     * @param orderParam configured presentation order
+     * @param scoreParam original dimension score */
+    public DimensionScore(String keyParam, int orderParam, int scoreParam) {
+      this(keyParam, orderParam, scoreParam, null);
+    }
+  }
 }

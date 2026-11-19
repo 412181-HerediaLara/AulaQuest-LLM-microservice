@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.25.0
+  version: 9.26.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -77,6 +77,7 @@ channels:
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
       scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
+      scoreUnderReview: { $ref: '#/components/messages/ScoreUnderReview' }
       attemptClosedRejected: { $ref: '#/components/messages/AttemptClosedRejected' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
@@ -293,6 +294,14 @@ operations:
     description: >
       PROPUESTO a Tema 05, sin conformidad todavía: el código existe pero está apagado por
       `llm.evaluation.score-corrected-event.enabled` (false por defecto).
+  publishScoreUnderReview:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      El evaluador dudó de la nota y la retiene hasta que el docente la confirme o la corrija, o venza
+      `review_due_at`. Entonces sale un único `SCORE_CALCULATED` con la nota final (la del docente o, si nadie
+      la revisó, la de la IA).
   publishScoreNotEvaluated:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -468,6 +477,9 @@ components:
     ScoreNotEvaluated:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
+    ScoreUnderReview:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreUnderReviewEvent' }
     AttemptClosedRejected:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AttemptClosedRejectedEvent' }
@@ -951,6 +963,31 @@ components:
                 reason:
                   type: string
                   enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
+    ScoreUnderReviewEvent:
+      description: >
+        El evaluador dudó de la nota de un intento (las repeticiones o el equipo evaluador no se pusieron de
+        acuerdo) y la retiene: todavía no es una nota. No lleva `score`, `dimensions` ni justificaciones, así que
+        quien lo consume no puede mostrar ni usar un número. Es no terminal: lo cierra un `SCORE_CALCULATED`
+        posterior del mismo intento, que se publica una sola vez, ya sea porque el docente confirmó o corrigió
+        la nota o porque venció `review_due_at` y se liberó la de la IA sin revisar. Key `attempt_id`. El sobre
+        trae `course_cohort_id` y `organization_id`, como el resto de los eventos de curso. Un intento que ya no
+        llega a tiempo para retenerse (por ejemplo, tras un diferimiento largo) se publica directo con
+        `SCORE_CALCULATED`, sin este evento.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_UNDER_REVIEW }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [attempt_id, course_cohort_id, learner_id, review_due_at]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                challenge_id: { type: [string, 'null'], format: uuid, description: "Desafío del intento; nulo si no pertenece a uno." }
+                review_due_at: { type: string, format: date-time, description: "UTC (sufijo Z). Vencido este momento, la nota de la IA se libera sin revisar." }
     AttemptClosedRejectedEvent:
       description: >
         PROPUESTO a Tema 05 (sin conformidad todavía). llm-service rechazó un ATTEMPT_CLOSED y no lo va a
@@ -1945,6 +1982,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.26.0 (2026-11-18):** evaluador sostenible, notas dudosas (R3 y R4). `llm.events` suma `SCORE_UNDER_REVIEW`
+#   v1 (Key `attempt_id`; `attempt_id`, `course_cohort_id`, `learner_id`, `challenge_id` nullable y `review_due_at`,
+#   sin ningún dato de nota). Es no terminal: lo sigue un único `SCORE_CALCULATED` con la nota final, tanto si el
+#   docente la confirma o la corrige como si vence el plazo y se libera la de la IA sin revisar. `SCORE_CALCULATED`
+#   no cambia de esquema. Los consumidores que filtran por `event_type` y no conocen el nuevo no se ven afectados.
 # - **v9.25.0 (2026-11-18):** `CALIBRATION_SUSPENDED.reason_code` suma el valor `MODEL_IDENTITY_CHANGED`
 #   (aditivo): la verificación diaria detectó que cambió la identidad del modelo, o de un miembro del equipo
 #   evaluador, que certificó la calibración. Para la calibración propia de un desafío, `activation_id` es la
