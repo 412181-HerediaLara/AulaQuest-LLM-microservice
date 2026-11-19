@@ -94,6 +94,8 @@ public class AssistantStepService {
   private final TutorIntentClassifier classifier;
   /** Function gate, may be {@code null}. */
   private final FunctionGate functionGate;
+  /** Choice of the student's own key, may be {@code null}. */
+  private final StudentKeyRouting studentKeys;
   /** Time the classifier may take for the assistant, apart from the course tutor's. */
   private Duration classifierTimeout = DEFAULT_CLASSIFIER_TIMEOUT;
 
@@ -159,6 +161,7 @@ public class AssistantStepService {
     this.registry = portsParam.registry();
     this.classifier = gatesParam.classifier();
     this.functionGate = gatesParam.functionGate();
+    this.studentKeys = gatesParam.studentKeys();
     this.organizations = organizationsParam;
     this.ledger = new AssistantStepLedger(portsParam.registry(), settingsParam, clockParam);
     this.runner = new AssistantStepRunner(modelsParam, settingsParam, gatesParam, ledger);
@@ -378,8 +381,48 @@ public class AssistantStepService {
           || !CatalogCodes.LLM_FUNCTION_TEACHER_KEY_ONLY.equals(failure.code())) {
         throw failure;
       }
-      functionGate.require(new FunctionGate.Request(function, organization, course,
+      requireTeacherOrStudentKey(command, organization, failure);
+    }
+  }
+
+  // The teacher key (or the organization fallback) must be able to serve, or
+  // the student must have a key of their own: otherwise the step is refused
+  // here, before it spends quota or the classifier.
+  private void requireTeacherOrStudentKey(Command command, UUID organization, FunctionGateException rejected) {
+    var context = command.context();
+    // STUDENT_ONLY never moves to the teacher: the student key is asked first and
+    // fails here with its own 424 when nothing serves.
+    boolean studentOnly = StudentKeyRouting.STUDENT_ONLY.equals(context.studentKeyMode());
+    if (!studentOnly && teacherRouteAdmits(context.courseId(), organization)) {
+      return;
+    }
+    boolean ownKey = studentKeys != null
+        && studentKeys.offersStudentKey(new StudentKeyRouting.ChoiceRequest(organization, AiCallDomain.ASSISTANT,
+            command.assistance(), ModelFunction.CODE_AGENT, context.studentId(), context.attemptId(),
+            context.courseId(), context.attemptMode(), context.studentKeyMode(), context.turnId()));
+    if (!ownKey && studentOnly && teacherRouteAdmits(context.courseId(), organization)) {
+      return;
+    }
+    if (!ownKey) {
+      throw rejected;
+    }
+    // Without a teacher route the gate answered the mode first: the moderator
+    // and the rest of the function are still checked here, as the student.
+    functionGate.require(new FunctionGate.Request(ModelFunction.CODE_AGENT, organization, context.courseId(),
+        AiCallDomain.ASSISTANT, FunctionGate.Source.STUDENT));
+  }
+
+  // Any other reason (the moderator, for one) still cuts the step as it is.
+  private boolean teacherRouteAdmits(UUID course, UUID organization) {
+    try {
+      functionGate.require(new FunctionGate.Request(ModelFunction.CODE_AGENT, organization, course,
           AiCallDomain.ASSISTANT, FunctionGate.Source.TEACHER));
+      return true;
+    } catch (FunctionGateException failure) {
+      if (!CatalogCodes.LLM_FUNCTION_TEACHER_KEY_ONLY.equals(failure.code())) {
+        throw failure;
+      }
+      return false;
     }
   }
 
