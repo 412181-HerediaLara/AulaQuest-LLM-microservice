@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.112.0
+  version: 4.113.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.113.0 (UI de admin del equipo de evaluación y calibración)
+
+    Aditivo. `GET /model-assignments/evaluation-team` lee, para la organización de la llamada, el modelo de las cuatro funciones del equipo (`evaluator`, `evaluator_b`, `evaluator_arbiter` y `calibration_copilot`) con su credencial, si tienen límites cargados y la advertencia de misma familia entre el evaluador principal y el segundo. Las asignaciones ya eran por organización desde la V218 (`function_model_config` con clave `(organization_id, function)`): no hay migración.
 
     ## Cambios de la 4.112.0 (evaluador sostenible: integración de la ola A y del camino 2)
 
@@ -3088,6 +3092,13 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
       responses: {'200': {description: Historial append-only, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /model-assignments/evaluation-team:
+    get:
+      summary: Equipo de evaluación y calibración de la organización (ADMIN)
+      description: 'Una entrada por función, siempre en este orden: `evaluator`, `evaluator_b`, `evaluator_arbiter`, `calibration_copilot`. Una función sin modelo trae `model_deployment_id: null`. `warning` solo viaja si el segundo evaluador es de la misma familia que el evaluador principal.'
+      operationId: getEvaluationTeam
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Equipo de la organización, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationTeam'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -10557,6 +10568,25 @@ components:
         inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.95.0 (AGENT no longer takes the TUTOR model)'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
+        warning: {$ref: '#/components/schemas/AssignmentWarning'}
+    EvaluationTeam:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          items:
+            type: object
+            required: [function, model_deployment_id, credential_id, credential_name, provider_key, model_id, limits_certified, limits_source]
+            properties:
+              function: {type: string, enum: [evaluator, evaluator_b, evaluator_arbiter, calibration_copilot]}
+              model_deployment_id: {type: string, format: uuid, nullable: true}
+              credential_id: {type: string, format: uuid, nullable: true}
+              credential_name: {type: string, nullable: true}
+              provider_key: {type: string, nullable: true}
+              model_id: {type: string, nullable: true}
+              limits_certified: {type: boolean, description: 'Si el modelo tiene límites cargados (mismo criterio que la lista de credenciales)'}
+              limits_source: {type: string, enum: [MANUAL, PROVIDER], nullable: true}
         warning: {$ref: '#/components/schemas/AssignmentWarning'}
     AssignmentWarning:
       type: object

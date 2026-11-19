@@ -155,7 +155,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // lista de corridas, audit-events, required-resources, calibration-status del curso, resumen de diferidas,
   // propuestas de actualización, casos sintéticos (2), borradores de prompt (2), borradores admin (2), apelación
   // del alumno y presets (4).
-  private static final int INVENTARIO_ESPERADO = 448;
+  // 449: las 448 más GET /model-assignments/evaluation-team (lectura del equipo de evaluación por organización).
+  private static final int INVENTARIO_ESPERADO = 449;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
