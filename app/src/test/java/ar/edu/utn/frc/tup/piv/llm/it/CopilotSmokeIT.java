@@ -169,7 +169,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(call(get(base(course) + "/sessions/" + sid + "/turns/" + retried.path("id").asText()), course, 200)
         .path("turn").path("status").asText()).isEqualTo("FAILED");
 
-    // 7. Tres casos por puntaje objetivo (202), cola, borrador con 3 casos TARGET.
+    // 7. Seis casos por defecto con cobertura de niveles (202), cola, borrador con 6 casos TARGET.
     var generate = call(post(base(course) + "/sessions/" + sid + "/cases:generate")
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .content(casesBody(revision)), course, 202);
@@ -181,7 +181,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(generated.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
     JsonNode generatedSession = generated.path("session");
     JsonNode goldenCases = generatedSession.path("bundle_draft").path("golden_cases");
-    assertThat(goldenCases).hasSize(3);
+    assertThat(goldenCases).hasSize(6);
     for (JsonNode goldenCase : goldenCases) {
       // Procedencia TARGET: la referencia es el objetivo pedido, en cada dimensión.
       for (String key : DIMENSIONS) {
@@ -190,11 +190,11 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
       }
     }
     revision = generatedSession.path("revision").asLong();
-    assertThat(generatedSession.path("case_status")).hasSize(3);
+    assertThat(generatedSession.path("case_status")).hasSize(6);
 
-    // 8. Confirmar la nota de los tres casos y pasar a REHEARSAL.
+    // 8. Confirmar la nota de los seis casos y pasar a REHEARSAL.
     ArrayNode confirm = json.createArrayNode();
-    for (int index = 0; index < 3; index++) {
+    for (int index = 0; index < 6; index++) {
       confirm.addObject().put("op", "confirm_case_notes").put("case", index);
     }
     var confirmed = patchDraft(course, sid, revision, confirm, 200);
@@ -496,11 +496,15 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
         + (focus == null ? "" : ",\"focus\":\"" + focus + "\"") + "}";
   }
 
+  // Seis casos: cada criterio tiene exactamente 2 objetivos bajos (20), 2 medios (50) y 2 altos (80).
   private static String casesBody(long revision) {
     return "{\"revision\":" + revision + ",\"cases\":["
-        + "{\"targets\":{\"claridad\":80,\"autonomia\":30,\"rigor\":50}},"
-        + "{\"targets\":{\"claridad\":20,\"autonomia\":90,\"rigor\":40}},"
-        + "{\"targets\":{\"claridad\":50,\"autonomia\":50,\"rigor\":70}}]}";
+        + "{\"targets\":{\"claridad\":80,\"autonomia\":20,\"rigor\":50}},"
+        + "{\"targets\":{\"claridad\":20,\"autonomia\":80,\"rigor\":80}},"
+        + "{\"targets\":{\"claridad\":50,\"autonomia\":50,\"rigor\":20}},"
+        + "{\"targets\":{\"claridad\":80,\"autonomia\":50,\"rigor\":20}},"
+        + "{\"targets\":{\"claridad\":20,\"autonomia\":20,\"rigor\":50}},"
+        + "{\"targets\":{\"claridad\":50,\"autonomia\":80,\"rigor\":80}}]}";
   }
 
   private static void upsert(ArrayNode ops, String key, String name, int weight) {

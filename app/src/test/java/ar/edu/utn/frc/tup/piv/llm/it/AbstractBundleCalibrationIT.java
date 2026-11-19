@@ -207,7 +207,15 @@ abstract class AbstractBundleCalibrationIT extends AbstractIntegrationIT {
     return root;
   }
 
-  /** Proveedor OpenAI-compatible local: responde {@link #providerScore} en cada clave de {@link #providerKeys}. */
+  /**
+   * Nota que el proveedor local responde en una clave del pedido. Por defecto, {@link #providerScore}; los IT que
+   * necesitan una nota por caso la sobreescriben.
+   */
+  protected int scoreFor(String request, String key) {
+    return providerScore;
+  }
+
+  /** Proveedor OpenAI-compatible local: responde {@link #scoreFor} en cada clave de {@link #providerKeys}. */
   protected void startProvider() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/v1/chat/completions", ex -> {
@@ -220,7 +228,7 @@ abstract class AbstractBundleCalibrationIT extends AbstractIntegrationIT {
           scores.append(',');
         }
         scores.append("{\\\"unitId\\\":\\\"").append(key).append("\\\",\\\"score\\\":")
-            .append(providerScore).append("}");
+            .append(scoreFor(request, key)).append("}");
       }
       String content = "{\\\"schemaVersion\\\":\\\"1.0\\\",\\\"profileHash\\\":\\\"" + hash + "\\\",\\\"scores\\\":["
           + scores + "]}";

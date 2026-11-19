@@ -94,11 +94,13 @@ class CopilotCaseServiceTest {
   }
 
   @Test
-  void generateRechazaCeroCasosYMasDeCinco() {
+  void generateRechazaCeroCasosYMasDeDoce() {
     assertRejected(() -> service.generate(session, 4, List.of(), ACTOR, KEY), CopilotCaseService.VALIDATION);
-    List<Map<String, Integer>> six = List.of(target(1, 1), target(2, 2), target(3, 3), target(4, 4),
-        target(5, 5), target(6, 6));
-    assertRejected(() -> service.generate(session, 4, six, ACTOR, KEY), CopilotCaseService.VALIDATION);
+    // Decisión 13: hasta 12 por pedido; 13 se rechaza.
+    List<Map<String, Integer>> thirteen = List.of(target(1, 1), target(2, 2), target(3, 3), target(4, 4),
+        target(5, 5), target(6, 6), target(7, 7), target(8, 8), target(9, 9), target(10, 10), target(11, 11),
+        target(12, 12), target(13, 13));
+    assertRejected(() -> service.generate(session, 4, thirteen, ACTOR, KEY), CopilotCaseService.VALIDATION);
   }
 
   @Test
@@ -115,8 +117,8 @@ class CopilotCaseServiceTest {
   }
 
   @Test
-  void generateNoPasaDeCincoCasosEnElBorrador() {
-    session = session(CopilotStage.CASES, bundle(4), 4, TEACHER);
+  void generateNoPasaDeDoceCasosEnElBorrador() {
+    session = session(CopilotStage.CASES, bundle(11), 4, TEACHER);
 
     assertRejected(() -> service.generate(session, 4, List.of(target(80, 30), target(10, 10)), ACTOR, KEY),
         CopilotCaseService.VALIDATION);
