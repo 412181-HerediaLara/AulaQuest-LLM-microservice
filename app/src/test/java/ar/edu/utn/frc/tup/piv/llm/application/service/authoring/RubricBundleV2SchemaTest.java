@@ -127,7 +127,7 @@ class RubricBundleV2SchemaTest {
       assertThat(result.errors()).as(name).isEmpty();
       assertThat(result.warnings()).as(name).isEmpty();
       assertThat(result.v2().dimensions()).as(name).hasSize(3);
-      assertThat(result.v2().goldenCases()).as(name).hasSize(3);
+      assertThat(result.v2().goldenCases()).as(name).hasSize(6);
       assertThat(names((ObjectNode) example)).as(name).allMatch(RubricBundleV2Reader.ROOT_FIELDS::contains);
     }
   }

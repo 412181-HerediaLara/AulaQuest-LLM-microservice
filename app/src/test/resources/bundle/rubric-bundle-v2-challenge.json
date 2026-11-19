@@ -113,6 +113,42 @@
       ],
       "reference_scores": { "razonamiento": 90, "casos_borde": 85, "estilo": 80 },
       "score_source": { "razonamiento": "TEACHER", "casos_borde": "TEACHER", "estilo": "MODEL_ACCEPTED" }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Recorro la lista con un for y comparo uno por uno. Los nombres que usé son l y x2." },
+        { "role": "TUTOR", "content": "Funciona, pero el enunciado pide aprovechar el orden. ¿Probaste con una lista vacía?" },
+        { "role": "STUDENT", "content": "Sí, con lista vacía, con un elemento y con una clave que no está, y las tres dan el resultado esperado." },
+        { "role": "TUTOR", "content": "Bien. Ahora pensá cómo usar el orden para descartar elementos." }
+      ],
+      "reference_scores": {"razonamiento": 25, "casos_borde": 90, "estilo": 25},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Como la lista está ordenada, si el del medio es menor que la clave descarto todo lo de antes. Eso siempre vale." },
+        { "role": "TUTOR", "content": "Muy bien. ¿Qué pasa cuando el rango queda vacío?" },
+        { "role": "STUDENT", "content": "Ahí devuelvo que no está. No probé más casos que ese, pero creo que alcanza." },
+        { "role": "TUTOR", "content": "Probá también con un solo elemento. Fijate además cómo nombraste las variables." }
+      ],
+      "reference_scores": {"razonamiento": 90, "casos_borde": 60, "estilo": 30},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Divido la lista por la mitad, pero no sé bien por qué descarto la de abajo y no la de arriba. Lo copié de un ejemplo." },
+        { "role": "TUTOR", "content": "Pensá qué sabés del elemento del medio y de la clave que buscás." },
+        { "role": "STUDENT", "content": "Ah, entonces lo cambio. Mi función busca_recursiva recibe la lista y devuelve el índice sin tocar la lista. Con lista vacía me tira error." },
+        { "role": "TUTOR", "content": "Entonces ya sabés qué caso te falta resolver." }
+      ],
+      "reference_scores": {"razonamiento": 55, "casos_borde": 25, "estilo": 90},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
     }
   ]
 }
