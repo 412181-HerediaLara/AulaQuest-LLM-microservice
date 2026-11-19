@@ -14,6 +14,9 @@ import java.util.Map;
  * respuesta JSON del proveedor a puntajes por dimensión. */
 final class CalibrationEvaluationPrompts {
 
+  /** Selecciona si se incluye el paquete docente en el prompt. */
+  enum PromptPackage { FULL, BASE }
+
   /** Initial builder capacity for modular evaluation prompts. */
   private static final int MODULAR_PROMPT_INITIAL_CAPACITY = 700;
   /** Unit ids that the structured parser accepts for the standard rubric. */
@@ -62,9 +65,16 @@ final class CalibrationEvaluationPrompts {
    */
   String prompt(String rubric, CalibrationCase item, String userPrompt,
       List<CalibrationEvaluatorSkill> skills, String effectiveProfile) {
+    return prompt(rubric, item, userPrompt, skills, effectiveProfile, PromptPackage.FULL);
+  }
+
+  String prompt(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, PromptPackage promptPackage) {
     StringBuilder teacher = new StringBuilder();
-    appendTeacherInstructions(teacher, userPrompt);
-    appendSkillsAndProfile(teacher, skills, effectiveProfile);
+    if (promptPackage == PromptPackage.FULL) {
+      appendTeacherInstructions(teacher, userPrompt);
+      appendSkillsAndProfile(teacher, skills, effectiveProfile);
+    }
     return ("Actuás como evaluador pedagógico. Evaluá la conversación y el contexto con esta"
             + " rúbrica:\n%s\n%sConversación: %s\nContexto: %s\n"
             + "Respondé JSON con schemaVersion=\"1.0\" y scores como"
@@ -79,9 +89,18 @@ final class CalibrationEvaluationPrompts {
   // instrucciones, skills y perfil; devuelve nivel, puntaje y cita por clave.
   String promptTeam(String rubric, CalibrationCase item, String userPrompt,
       List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys) {
+    return promptTeam(rubric, item, userPrompt, skills, effectiveProfile, keys, PromptPackage.FULL);
+  }
+
+  // BASE omite todo el paquete, incluida la futura sección de reglas docentes.
+  String promptTeam(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys,
+      PromptPackage promptPackage) {
     StringBuilder extra = new StringBuilder();
-    appendTeacherInstructions(extra, userPrompt);
-    appendSkillsAndProfile(extra, skills, effectiveProfile);
+    if (promptPackage == PromptPackage.FULL) {
+      appendTeacherInstructions(extra, userPrompt);
+      appendSkillsAndProfile(extra, skills, effectiveProfile);
+    }
     return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
         + "\nConversación: " + item.transcript() + "\nContexto: " + item.challengeContext() + '\n';
   }
@@ -105,12 +124,19 @@ final class CalibrationEvaluationPrompts {
       List<CalibrationEvaluatorSkill> skills,
       String userPrompt,
       String effectiveProfile) {
+    return promptModular(rubric, item, skills, userPrompt, effectiveProfile, PromptPackage.FULL);
+  }
+
+  String promptModular(String rubric, CalibrationCase item, List<CalibrationEvaluatorSkill> skills,
+      String userPrompt, String effectiveProfile, PromptPackage promptPackage) {
     StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
     sb.append(MODULAR_INTRO)
         .append(rubric)
         .append('\n');
-    appendTeacherInstructions(sb, userPrompt);
-    appendSkillsAndProfile(sb, skills, effectiveProfile);
+    if (promptPackage == PromptPackage.FULL) {
+      appendTeacherInstructions(sb, userPrompt);
+      appendSkillsAndProfile(sb, skills, effectiveProfile);
+    }
     sb.append("\nConversación: ")
         .append(item.transcript())
         .append("\nContexto: ")

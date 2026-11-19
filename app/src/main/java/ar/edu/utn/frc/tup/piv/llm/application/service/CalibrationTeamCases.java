@@ -57,12 +57,19 @@ final class CalibrationTeamCases implements AutoCloseable {
   // mismo perfil) y le pone a cada dimensión el nivel de la referencia.
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human) {
+    return resolve(slot, run, item, inputs, team, human, CalibrationEvaluationPrompts.PromptPackage.FULL);
+  }
+
+  CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human,
+      CalibrationEvaluationPrompts.PromptPackage promptPackage) {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
     String prompt = prompts.promptTeam(rubric, item, execution.content().userPrompt(), inputs.skills(),
-        inputs.effective(), inputs.keys());
+        inputs.effective(), inputs.keys(), promptPackage);
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, CalibrationArbiterRules.of(rubric, inputs.skills())));
+        prompt, CalibrationArbiterRules.of(rubric,
+            promptPackage == CalibrationEvaluationPrompts.PromptPackage.BASE ? List.of() : inputs.skills())));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
         CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()));
   }
