@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
@@ -23,7 +26,7 @@ class AgentProducedBundlesTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   @ParameterizedTest
-  @ValueSource(strings = {"a", "b", "c", "d"})
+  @ValueSource(strings = {"a", "b", "c", "d", "e"})
   void agentProducedBundleValidatesWithoutErrors(String caso) throws IOException {
     JsonNode bundle = MAPPER.readTree(read("/bundle/agent-runs/" + caso + ".json"));
 
@@ -38,6 +41,18 @@ class AgentProducedBundlesTest {
       assertThat(d.anchors().medium()).as("nivel medio de %s", d.key()).isNotNull();
       assertThat(d.anchors().high()).as("nivel alto de %s", d.key()).isNotNull();
     });
+  }
+
+  @Test
+  void theSixCaseBundleCoversEveryCriterionWithTwoCasesPerLevelAndNoCoverageWarnings() throws IOException {
+    JsonNode bundle = MAPPER.readTree(read("/bundle/agent-runs/e.json"));
+
+    var result = RubricBundleValidator.validateAny(bundle);
+
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.v2().goldenCases()).hasSize(6);
+    assertThat(result.warnings()).extracting(BundleViolation::code)
+        .doesNotContain(GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.INCOMPLETE);
   }
 
   private static String read(String path) {

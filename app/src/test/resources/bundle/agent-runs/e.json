@@ -1,0 +1,240 @@
+{
+  "schema_version": 2,
+  "kind": "COURSE",
+  "context": {
+    "course_name": "Base de datos",
+    "topic": "Consultas con JOIN",
+    "level": "Inicial"
+  },
+  "teacher_prompt": "Valorá si el alumno justifica por qué eligió una consulta y si comprueba el resultado con casos distintos. El tutor no entrega la consulta completa.",
+  "skills": [
+    {
+      "name": "Pautas del docente",
+      "markdown": "# Pautas del docente\n\nD1. Probar la consulta con un cliente sin pedidos cuenta como prueba de un caso borde.\nD2. Decir que la consulta corrió no es comprobar el resultado.\n\nContexto (no se cita): primer contacto con SQL."
+    }
+  ],
+  "dimensions": [
+    {
+      "key": "justificacion",
+      "name": "Justificación",
+      "weight": 60,
+      "description": "Explica por qué eligió una consulta y no otra.",
+      "levels": {
+        "low": {
+          "behavior": "Elige una consulta sin explicar el motivo.",
+          "example": "La puse así porque sí, anduvo.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Da un motivo general, sin mirar los datos de la tabla.",
+          "example": "Usé un JOIN porque necesito datos de las dos tablas.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Justifica la elección con lo que pasa en sus datos y descarta otra opción.",
+          "example": "Con LEFT JOIN conservo los clientes sin pedidos, que con INNER JOIN se perderían.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "prueba",
+      "name": "Prueba de resultados",
+      "weight": 40,
+      "description": "Comprueba que la consulta devuelve lo esperado.",
+      "levels": {
+        "low": {
+          "behavior": "No revisa el resultado de la consulta.",
+          "example": "Corrió, listo.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Revisa el resultado con un solo caso.",
+          "example": "Probé con un cliente y me dio bien.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Prueba casos distintos, incluido uno sin resultados.",
+          "example": "Probé con un cliente con pedidos, otro sin pedidos y otro que no existe.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Hice un SELECT con un JOIN y funciona. No sé por qué lo hice así."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué datos necesitabas traer en el resultado?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Los clientes y sus pedidos, creo. Corrió y listo."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Revisá una fila del resultado y contame qué ves."
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 25,
+        "prueba": 30
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Armé la consulta con GROUP BY porque me pareció lo correcto, no tengo motivo."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Probala con un cliente que conozcas."
+        },
+        {
+          "role": "STUDENT",
+          "content": "Probé con el cliente 1 y me dio el total que esperaba."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Qué pasaría con un cliente sin pedidos?"
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 20,
+        "prueba": 60
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Usé un JOIN porque necesito datos de las dos tablas, clientes y pedidos."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cómo sabés que el resultado es correcto?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Corrí la consulta y miré que cargara. No revisé las filas."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Probá comparando con la tabla original."
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 60,
+        "prueba": 25
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Elegí un JOIN porque los pedidos tienen el id del cliente, así los uno."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué casos probarías para estar seguro?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Un cliente con pedidos, uno sin pedidos y uno que no existe. Con el segundo me falta el cliente en el resultado."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Interesante. ¿Qué cambiarías?"
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 55,
+        "prueba": 90
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Uso LEFT JOIN y no INNER JOIN: con INNER se perderían los clientes sin pedidos, que necesito listar."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Buen punto. ¿Lo probaste?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Con un cliente con pedidos me dio bien. Con el que no tiene pedidos todavía no."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Probá con ese también."
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 90,
+        "prueba": 55
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Elegí LEFT JOIN porque quiero ver todos los clientes aunque no tengan pedidos; con INNER JOIN esos se pierden."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cómo lo comprobaste?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Probé con un cliente con pedidos, otro sin pedidos y otro que no existe, y las tres respuestas son las esperadas."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Muy bien, quedó bien cubierto."
+        }
+      ],
+      "reference_scores": {
+        "justificacion": 85,
+        "prueba": 85
+      },
+      "score_source": {
+        "justificacion": "TARGET",
+        "prueba": "TARGET"
+      }
+    }
+  ]
+}

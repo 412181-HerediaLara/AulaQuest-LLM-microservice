@@ -114,6 +114,39 @@
       "reference_scores": { "autonomia": 90, "claridad": 85, "precision_tecnica": 90 },
       "score_justifications": { "claridad": "Explica el paso recursivo con precisión." },
       "score_source": { "autonomia": "MODEL_ACCEPTED", "claridad": "TEACHER", "precision_tecnica": "TEACHER" }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        { "role": "STUDENT", "content": "Hice factorial con un if para el caso base. No sé si el paso recursivo está bien, ¿me lo corregís?" },
+        { "role": "TUTOR", "content": "Mostrame cómo lo escribiste y probalo con n igual a 3, a ver qué devuelve." },
+        { "role": "STUDENT", "content": "Me da 6, pero con 5 me confundí y no entendí por qué anda." },
+        { "role": "TUTOR", "content": "Anotá qué valor recibe cada llamada y volvemos a mirarlo." }
+      ],
+      "reference_scores": {"autonomia": 25, "claridad": 85, "precision_tecnica": 60},
+      "score_source": {"autonomia": "TARGET", "claridad": "TARGET", "precision_tecnica": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        { "role": "STUDENT", "content": "Probé el caso base con n=0 y el paso con n * factorial(n-1). Me quedó una duda: ¿termina siempre?" },
+        { "role": "TUTOR", "content": "Buena base. ¿Qué pasaría si alguien llama con un número negativo?" },
+        { "role": "STUDENT", "content": "Creo que nunca llega a cero, así que sigue llamándose. Es raro, ¿no?" },
+        { "role": "TUTOR", "content": "Es un buen hallazgo. Pensá cómo protegerías la función." }
+      ],
+      "reference_scores": {"autonomia": 65, "claridad": 30, "precision_tecnica": 90},
+      "score_source": {"autonomia": "TARGET", "claridad": "TARGET", "precision_tecnica": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        { "role": "STUDENT", "content": "Sé que el caso base es n=0 y que cada llamada baja n en uno. Lo que no me cierra es cuántas llamadas quedan abiertas." },
+        { "role": "TUTOR", "content": "Probá con n igual a 4 y contá cuántas llamadas hay antes de la primera que devuelve un valor." },
+        { "role": "STUDENT", "content": "Son cinco, ¿no? Más o menos la función se llama sola y después todo vuelve." },
+        { "role": "TUTOR", "content": "Casi. Revisá si contaste la de n igual a 0." }
+      ],
+      "reference_scores": {"autonomia": 85, "claridad": 55, "precision_tecnica": 25},
+      "score_source": {"autonomia": "TARGET", "claridad": "TARGET", "precision_tecnica": "TARGET"}
     }
   ]
 }

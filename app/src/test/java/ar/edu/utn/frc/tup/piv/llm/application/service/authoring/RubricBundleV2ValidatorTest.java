@@ -73,7 +73,7 @@ class RubricBundleV2ValidatorTest {
 
     assertThat(result.errors()).isEmpty();
     assertThat(notices(result)).isEmpty();
-    assertThat(keys(result.warnings())).containsOnly("/golden_cases|LEVELS_INCOMPLETE");
+    assertThat(result.warnings()).isEmpty();
     assertThat(result.valid()).isTrue();
     RubricBundleV2 bundle = result.v2();
     assertThat(bundle.kind()).isEqualTo(BundleKind.COURSE);
@@ -85,7 +85,7 @@ class RubricBundleV2ValidatorTest {
     assertThat(bundle.keys()).containsExactly("autonomia", "claridad", "precision_tecnica");
     assertThat(bundle.dimensions()).allSatisfy(d -> assertThat(d.anchors()).isNotNull());
     assertThat(bundle.dimensions().get(1).anchors().high().referenceScore()).isEqualTo(90);
-    assertThat(bundle.goldenCases()).hasSize(3);
+    assertThat(bundle.goldenCases()).hasSize(6);
     assertThat(bundle.goldenCases().get(1).scoreSources())
         .containsEntry("autonomia", ReferenceScoreSource.TARGET)
         .containsEntry("claridad", ReferenceScoreSource.TEACHER);
@@ -420,7 +420,10 @@ class RubricBundleV2ValidatorTest {
   @Test
   void theCaseCountIsBetweenThreeAndTwelve() {
     ObjectNode few = course();
-    ((ArrayNode) few.get("golden_cases")).remove(2);
+    ArrayNode kept = (ArrayNode) few.get("golden_cases");
+    while (kept.size() > 2) {
+      kept.remove(kept.size() - 1);
+    }
     ObjectNode many = course();
     ArrayNode cases = (ArrayNode) many.get("golden_cases");
     for (int i = 0; i < 10; i++) {

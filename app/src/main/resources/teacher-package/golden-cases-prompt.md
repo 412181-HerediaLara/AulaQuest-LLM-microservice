@@ -29,12 +29,15 @@ DIMENSIONES (claves exactas que tenés que usar, ni una más ni una menos):
 CASOS A GENERAR, con el desempeño objetivo de cada dimensión (puntaje interno de 0 a 100):
 {OBJETIVOS}
 
+Cada criterio tiene que quedar cubierto con al menos 2 casos bajos, 2 medios y 2 altos en el conjunto completo (desde 6 casos); la lista de OBJETIVOS ya viene armada así, no la cambies.
+
 Cada línea de OBJETIVOS tiene la forma: `caso N, nivel general LOW|MEDIUM|HIGH, clave1=puntaje, clave2=puntaje...`
 Bajo es de 15 a 35, medio de 45 a 65 y alto de 75 a 95.
 
 ## Cómo tenés que escribir cada caso
 
 - Escribí UNA conversación por caso, de 4 a 6 turnos, que alterne STUDENT y TUTOR, con turnos de hasta 300 caracteres.
+- Los niveles bajo, medio y alto de cada criterio tienen que notarse claramente distintos entre sí: el evaluador decide comparando con la conducta y el ejemplo de cada nivel.
 - El objetivo es que la conversación muestre el desempeño pedido en cada dimensión: en unas el alumno tiene que mostrar poco dominio y en otras mucho, según el objetivo. El evaluador va a leer la conversación sin saber el objetivo, así que tiene que verse en lo que hacen y dicen el alumno y el tutor.
 - No repitas la misma combinación de niveles entre casos.
 - NUNCA escribas los puntajes, los números del objetivo, los niveles bajo, medio o alto, ni el nombre de la rúbrica o de sus claves dentro de la conversación: el alumno y el tutor hablan del desafío, no de la evaluación.
