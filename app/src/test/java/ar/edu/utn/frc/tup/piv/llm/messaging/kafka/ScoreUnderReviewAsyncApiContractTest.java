@@ -45,6 +45,20 @@ class ScoreUnderReviewAsyncApiContractTest {
   }
 
   @Test
+  void theDocumentHasNoDuplicatedKeysAndScoreCalculatedExplainsWhatItsScoreIs() throws IOException {
+    var options = new org.yaml.snakeyaml.LoaderOptions();
+    options.setAllowDuplicateKeys(false);
+    try (InputStream in = Files.newInputStream(CONTRACT)) {
+      // Un validador estricto rechaza una clave repetida (publishScoreUnderReview estaba dos veces).
+      assertThat(new Yaml(options).<Object>load(in)).isNotNull();
+    }
+    Map<String, Object> components = map(root(), "components");
+    Map<String, Object> schema = map(map(components, "schemas"), "ScoreCalculatedEvent");
+    assertThat(schema.get("description").toString())
+        .contains("USO DE IA").contains("Desafíos Prácticos").contains("Motor");
+  }
+
+  @Test
   void theOperationAndTheMessageAreDeclaredOnLlmEvents() throws IOException {
     Map<String, Object> root = root();
     Map<String, Object> operation = map(map(root, "operations"), "publishScoreUnderReview");

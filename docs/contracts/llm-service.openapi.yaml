@@ -1,14 +1,20 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.111.0
+  version: 4.112.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.111.0 (evaluador sostenible, coherencia del equipo)
+    ## Cambios de la 4.112.0 (evaluador sostenible, coherencia del equipo y alineación de contratos; integra el camino 2)
 
-    Solo cambios aditivos y compatibles. `PUT /model-assignments/{function}` y las asignaciones por curso (`PUT /courses/{courseId}/model-assignments/{function}`) suman `warning` (opcional, ausente si no hay): al asignar `EVALUATOR_B` de la misma familia de modelos que el evaluador principal que rige (misma línea: el prefijo del id del modelo antes del primer guion o dígito) responde `{code: EVALUATOR_B_SAME_FAMILY, message}` sin bloquear la asignación. Cambiar `EVALUATOR_B` o `EVALUATOR_ARBITER` no suspende la calibración vigente: emite `CALIBRATION_TEAM_CHANGED` (AsyncAPI 9.28.0). `llm.calibration.unstable-spread` pasa a 20 por defecto (el acuerdo por dimensión de la regla escalonada), así que `unstable` en las métricas de calibración usa 20.
+    Solo cambios aditivos y compatibles. Unifica las dos versiones 4.111.0 de la coherencia del equipo y de la alineación de contratos, y trae las decisiones 13, 14 y 15 del copiloto.
+
+    **Coherencia del equipo.** `PUT /model-assignments/{function}` y las asignaciones por curso (`PUT /courses/{courseId}/model-assignments/{function}`) suman `warning` (opcional, ausente si no hay): al asignar `EVALUATOR_B` de la misma familia de modelos que el evaluador principal que rige (misma línea: el prefijo del id del modelo antes del primer guion o dígito) responde `{code: EVALUATOR_B_SAME_FAMILY, message}` sin bloquear la asignación. Cambiar `EVALUATOR_B` o `EVALUATOR_ARBITER` no suspende la calibración vigente: emite `CALIBRATION_TEAM_CHANGED` (AsyncAPI 9.29.0). `llm.calibration.unstable-spread` pasa a 20 por defecto (el acuerdo por dimensión de la regla escalonada), así que `unstable` en las métricas de calibración usa 20.
+
+    **Camino 2 (copiloto).** (1) El golden set admite 6 casos por defecto y hasta 12; con 6 o más se exige 2 bajos, 2 medios y 2 altos por criterio según sus anclas (`level_coverage` en el detalle; 422 `LEVELS_MISSING` en las altas manuales con rúbrica). (2) La sesión del copiloto suma `pending_proposals` (aceptar, editar o rechazar una propuesta; 409 `COPILOT_PROPOSAL_NOT_PENDING`, y `PROPOSAL_PENDING` bloquea el avance). (3) El ensayo del copiloto corre con el equipo y guarda por criterio `rehearsal_team` (acuerdo, árbitro o duda), que viaja al golden set (migración V309).
+
+    **Alineación de contratos.** (1) `ai_doubt.team.<dimensión>.arbiter.decision` vale `A`, `B` o `DOUBT` (ahora con `enum`): el servicio emitía `CHOSEN` y el lado quedaba solo en `reason`; las notas dudosas ya guardadas con `CHOSEN` se leen con el lado traducido. (2) `POST /admin/golden-sets/{versionId}/publish` responde 200 con `GoldenSetPublication` (`recalibration_required`, `message`) y deja de expirar en silencio las corridas institucionales vigentes, igual que el golden set de un curso. (3) Cambiar las skills del evaluador sigue sin expirar la calibración: solo marca `skills_outdated` y avisa que hay que recalibrar.
 
     ## Cambios de la 4.110.0 (alta manual de límites de un modelo)
 
@@ -2769,11 +2775,11 @@ paths:
   /admin/golden-sets/{versionId}/publish:
     post:
       summary: Publish an institutional golden set draft
-      description: 'Necesita entre tres y doce casos (409, como el de curso). Al publicar vencen las corridas institucionales de la familia: hay que volver a calibrar.'
+      description: 'Necesita entre tres y doce casos (409, como el de curso). Publicar no expira las corridas institucionales vigentes, igual que en un curso: si una usa la familia del golden set, la respuesta trae `recalibration_required: true` y un `message`, y la evaluación sigue con la calibración actual hasta recalibrar.'
       operationId: publishInstitutionalGoldenSet
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
-      responses: {'200': {description: Publicado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Publicado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetPublication'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}/next-version:
     post:
       summary: Create the next institutional draft from a published version, copying its cases
@@ -11897,7 +11903,7 @@ components:
                 type: object
                 required: [decision]
                 properties:
-                  decision: {type: string, description: '`A`, `B` o `DOUBT`.'}
+                  decision: {type: string, enum: [A, B, DOUBT], description: 'Lado que eligió el árbitro (`A` o `B`) o `DOUBT` si dudó.'}
                   rule: {type: string, description: Regla de la rúbrica que cita el árbitro; ausente si dudó.}
                   reason: {type: string}
     AiTeamMemberVerdict:

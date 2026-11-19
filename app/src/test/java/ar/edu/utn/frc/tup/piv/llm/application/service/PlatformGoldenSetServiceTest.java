@@ -116,7 +116,7 @@ class PlatformGoldenSetServiceTest {
   }
 
   @Test
-  void publishingNeedsThreeToTwelveCases_andExpiresThePlatformRunsOfTheFamily() {
+  void publishingNeedsThreeToTwelveCases_andNeverExpiresTheCalibrationInForce() {
     when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(2)));
     assertThatThrownBy(() -> service.publish(VERSION, actor)).isInstanceOf(GoldenSetSizeException.class);
     when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(13)));
@@ -132,9 +132,35 @@ class PlatformGoldenSetServiceTest {
     when(goldenSets.publishDraft(VERSION)).thenReturn(true);
     service.publish(VERSION, actor);
 
-    verify(expirations).expireByGoldenSet(detail.familyId());
+    verify(expirations, never()).expireByGoldenSet(any());
     verify(audit).record(eq("golden_set.published"), eq("golden-set-version"), eq(VERSION), eq(actor),
         anyString());
+  }
+
+  @Test
+  void publishingAnswersRecalibrationRequiredWhenAVigentCalibrationUsesTheFamily() {
+    var detail = detailWith(3);
+    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detail));
+    when(goldenSets.publishDraft(VERSION)).thenReturn(true);
+    var required = new CalibrationExpirationService.RecalibrationNotice(true,
+        CalibrationExpirationService.GOLDEN_SET_RECALIBRATION_MESSAGE);
+    when(expirations.goldenSetPublished(detail.familyId())).thenReturn(required);
+
+    assertThat(service.publish(VERSION, actor)).isEqualTo(required);
+    verify(expirations, never()).expireByGoldenSet(any());
+  }
+
+  @Test
+  void publishingAnswersNoRecalibrationWhenNothingVigentUsesTheFamilyOrThereIsNoExpirationService() {
+    var detail = detailWith(3);
+    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detail));
+    when(goldenSets.publishDraft(VERSION)).thenReturn(true);
+    when(expirations.goldenSetPublished(detail.familyId()))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(false));
+    assertThat(service.publish(VERSION, actor).required()).isFalse();
+
+    var bare = new PlatformGoldenSetService(goldenSets);
+    assertThat(bare.publish(VERSION, actor).required()).isFalse();
   }
 
   @Test

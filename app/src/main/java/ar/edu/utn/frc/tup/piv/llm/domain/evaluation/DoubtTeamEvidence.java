@@ -41,9 +41,9 @@ public record DoubtTeamEvidence(Map<String, Dimension> dimensions) {
     }
   }
 
-  /** @param decision CHOSEN o DOUBT
-   * @param rule regla citada con CHOSEN, nula con DOUBT
-   * @param reason lado elegido con CHOSEN o motivo de la duda con DOUBT */
+  /** @param decision {@code A} o {@code B} (lado elegido) o {@code DOUBT}
+   * @param rule regla citada al elegir un lado, nula con DOUBT
+   * @param reason lado elegido o motivo de la duda */
   public record Arbiter(String decision, String rule, String reason) {
     /** Exige la decisión. */
     public Arbiter {

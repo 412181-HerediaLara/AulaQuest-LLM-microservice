@@ -253,6 +253,22 @@ class EvaluationTeamRunnerTest {
   }
 
   @Test
+  void theEvidenceNamesTheChosenSideAsAOrBAndNeverAsChosen() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 40));
+    arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\"},"
+        + "{\"dimension\":\"autonomy\",\"decision\":\"DOUBT\",\"reason\":\"las dos citas valen\"}]}");
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    var team = result.doubt().team().dimensions();
+    assertThat(team.get("clarity").arbiter().decision()).isEqualTo("B");
+    assertThat(team.get("clarity").arbiter().rule()).isEqualTo("rubric:clarity");
+    assertThat(team.get("autonomy").arbiter().decision()).isEqualTo("DOUBT");
+  }
+
+  @Test
   void aDisagreementThatTheArbiterDeclaresDoubtIsDoubtfulWithItsEvidence() {
     aAnswers(number -> reply(70, 90));
     bAnswers(reply(85, 90));

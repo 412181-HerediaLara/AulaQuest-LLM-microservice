@@ -65,7 +65,7 @@ class EvaluationDoubtRepositoryIT extends AbstractIntegrationIT {
     var b = new DoubtTeamEvidence.Side("high", 85, "dijo todo");
     var team = new DoubtTeamEvidence(Map.of(
         "clarity", new DoubtTeamEvidence.Dimension(a, b,
-            new DoubtTeamEvidence.Arbiter("CHOSEN", "rubric:clarity", "Eligió el lado B")),
+            new DoubtTeamEvidence.Arbiter("B", "rubric:clarity", "Eligió el lado B")),
         "autonomy", new DoubtTeamEvidence.Dimension(a, null, null)));
     EvaluationDoubt base = open(NOW.plusSeconds(72_000), null, null);
     EvaluationDoubt withTeam = new EvaluationDoubt(base.identity(), base.scope(),

@@ -48,6 +48,8 @@ class EvaluatorSkillsServiceTest {
     order.verify(repository).updateCourseSkills(courseId, List.of("code_quality"), null);
     order.verify(repository).findActiveSkills(courseId);
     order.verify(expiration).hasActiveCalibration(courseId);
+    // Decisión 20d: cambiar una skill solo avisa. Nada expira ni suspende la calibración vigente.
+    org.mockito.Mockito.verifyNoMoreInteractions(expiration);
   }
 
   @Test

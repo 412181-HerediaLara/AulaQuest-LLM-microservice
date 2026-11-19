@@ -94,6 +94,10 @@ class EvaluationDoubtContractTest {
     @SuppressWarnings("unchecked")
     var team = (Map<String, Object>) ((Map<String, Object>) aiDoubt.get("team")).get("additionalProperties");
     assertThat(properties(team).keySet()).containsExactlyInAnyOrder("a", "b", "arbiter");
+    // B7: el árbitro se publica como el lado elegido o duda, nunca como CHOSEN.
+    @SuppressWarnings("unchecked")
+    var decision = (Map<String, Object>) properties((Map<String, Object>) properties(team).get("arbiter")).get("decision");
+    assertThat(decision.get("enum")).isEqualTo(List.of("A", "B", "DOUBT"));
     assertThat(schema(doc, "AiDoubtState").get("enum"))
         .isEqualTo(List.of("UNDER_REVIEW", "CONFIRMED", "CORRECTED", "AUTO_RELEASED", "NOT_HELD"));
     assertThat(java.util.Arrays.stream(EvaluationDoubtState.values()).map(Enum::name).toList())

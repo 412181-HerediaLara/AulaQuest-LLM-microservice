@@ -55,7 +55,7 @@ public class PlatformGoldenSetService {
   private final PlatformGoldenSetPort goldenSets;
   /** Auditoría; nula en tests. */
   private final AuditRecordPort audit;
-  /** Vence las corridas institucionales al publicar otra versión; nulo en tests. */
+  /** Avisa si hay que recalibrar; nulo en tests. */
   private final CalibrationExpirationService expirations;
   /** Cobertura de niveles por criterio de las altas y publicaciones; nula en tests. */
   private final GoldenSetCoverageGate coverage;
@@ -214,12 +214,13 @@ public class PlatformGoldenSetService {
     record("golden_set.case_deleted", AUDIT_ENTITY_CASE, caseId, actor, versionId);
   }
 
-  /** Publica el borrador; las corridas institucionales de la familia vencen.
+  /** Publica el borrador sin expirar las corridas vigentes, igual que en un curso.
    * @param versionId borrador institucional
    * @param actor admin
+   * @return aviso; {@code required} si hay que recalibrar
    * @throws GoldenSetSizeException si no tiene entre tres y doce casos */
   @Transactional
-  public void publish(UUID versionId, CallerIdentity actor) {
+  public CalibrationExpirationService.RecalibrationNotice publish(UUID versionId, CallerIdentity actor) {
     GoldenSetDetail version = get(versionId);
     int cases = version.cases().size();
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
@@ -229,10 +230,11 @@ public class PlatformGoldenSetService {
     if (!goldenSets.publishDraft(versionId)) {
       throw notDraft("El Golden Set institucional ya no es un borrador");
     }
-    if (expirations != null) {
-      expirations.expireByGoldenSet(version.familyId());
-    }
     record("golden_set.published", AUDIT_ENTITY_VERSION, versionId, actor, versionId);
+    if (expirations == null) {
+      return new CalibrationExpirationService.RecalibrationNotice(false);
+    }
+    return expirations.goldenSetPublished(version.familyId());
   }
 
   /** @param publishedVersionId versión publicada de la que se parte
