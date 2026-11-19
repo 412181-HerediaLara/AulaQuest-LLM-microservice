@@ -254,6 +254,29 @@ class AssistantStreamingTest {
     assertThat(guard.hasEmitted()).isTrue();
   }
 
+  private static String streamed(Assistance level, String text) {
+    var released = new ArrayList<String>();
+    var guard = new AssistantStreamGuard(new AssistanceGuard(5), new AssistanceGuard.Review(level, 1,
+        null, "medium", "q", "en"), (Consumer<String>) released::add);
+    guard.accept(text);
+    guard.finish();
+    return String.join("", released);
+  }
+
+  @Test
+  void agentProseKeepsCodeShapedLinesWhileOtherLevelsHideThem() {
+    String text = "Set it:\nserver.port=8081;\nint port = 8081;\nDone.\n";
+    assertThat(streamed(Assistance.AGENT, text)).isEqualTo(text);
+    assertThat(streamed(Assistance.ASSISTED, text)).doesNotContain("int port");
+    assertThat(streamed(Assistance.SOCRATIC_TUTOR, text)).doesNotContain("int port");
+  }
+
+  @Test
+  void agentBlockOverTheCapIsStillHidden() {
+    String text = "Look:\n```java\n" + "int a = 1;\n".repeat(6) + "```\n";
+    assertThat(streamed(Assistance.AGENT, text)).doesNotContain("int a = 1;");
+  }
+
   @Test
   void theCacheHitOfTheProviderIsPersistedWithTheStep() {
     org.mockito.Mockito.doAnswer(call -> {

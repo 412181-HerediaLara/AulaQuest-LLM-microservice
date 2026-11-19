@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FencedCode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
@@ -146,7 +147,9 @@ final class AssistantStreamGuard {
   private String proseLine(String line) {
     boolean ends = line.endsWith(LINE_BREAK);
     String body = ends ? line.substring(0, line.length() - 1) : line;
-    if (!base.looksLikeCode(body, true)) {
+    // AGENT writes code and config in prose too; its blocks keep the cap and every
+    // piece is still checked against the expected solution in emit().
+    if (review.assistance() == Assistance.AGENT || !base.looksLikeCode(body, true)) {
       return line;
     }
     note(GuardAction.TRIMMED);
