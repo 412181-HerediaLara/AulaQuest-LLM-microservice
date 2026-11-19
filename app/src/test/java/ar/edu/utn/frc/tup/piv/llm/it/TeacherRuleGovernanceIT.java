@@ -54,6 +54,18 @@ class TeacherRuleGovernanceIT extends AbstractIntegrationIT {
     UUID run = seedRun(course);
     new TransactionTemplate(transactions).executeWithoutResult(
         status -> rules.snapshotForRun(TestOrganization.ID, course, run));
+    // La regla entró con la versión que congeló esta corrida; su caso de origen está en el golden set de la corrida.
+    UUID golden = jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?",
+        UUID.class, run);
+    UUID originCase = UUID.randomUUID();
+    jdbc.update("insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript,"
+        + " challenge_context, safe_metadata, author, reference_scores) values (?, ?, 0, '[{}]'::jsonb, '{}'::jsonb,"
+        + " jsonb_build_object('verification_attempt_id', ?::text), 'verificacion-docente', '{\"clarity\":80}'::jsonb)",
+        originCase, golden, attempt);
+    assertThat(rules.newRuleIds(run, course)).containsExactly(proposed.id());
+    assertThat(rules.newRuleOriginCases(run, course)).containsExactly(originCase);
+    assertThat(rules.newRuleIds(run, UUID.randomUUID())).isEmpty();
+    assertThat(rules.newRuleOriginCases(run, UUID.randomUUID())).isEmpty();
     service.decide(scope, new Command(proposed.id(), "RETIRE", null, List.of()));
     assertThat(service.version(scope)).isEqualTo(2);
     assertThat(rules.frozenRulesFor(run, course)).singleElement()

@@ -261,7 +261,7 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.108.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.109.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -271,15 +271,37 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    // La 4.108.0 (memoria del docente) es la vigente; la 4.107.0 (notas dudosas); la 4.105.0 (retiro del Modo A del curso),
-    // la 4.103.0 (corrector de prácticos) y la 4.104.0 (calibración de desafíos) siguen en el historial.
-    assertThat(info.get("version")).isEqualTo("4.108.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
+    // La 4.109.0 (efecto demostrable) es la vigente; la 4.108.0 (memoria del docente), la 4.107.0 (notas dudosas),
+    // la 4.106.0 (ola 1), la 4.105.0 (retiro del Modo A del curso), la 4.103.0 (corrector de prácticos) y la
+    // 4.104.0 (calibración de desafíos) siguen en el historial.
+    assertThat(info.get("version")).isEqualTo("4.109.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.109.0")
+        .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
+        .contains("## Cambios de la 4.106.0")
         .contains("## Cambios de la 4.105.0").contains("## Cambios de la 4.104.0").contains("## Cambios de la 4.103.0")
         .contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("content_id");
+  }
+
+  // La 4.107.0 suma el efecto del paquete docente como campo opcional de la métrica y de la vista previa.
+  @Test
+  @SuppressWarnings("unchecked")
+  void calibrationEffectIsAnOptionalAdditiveField() throws IOException {
+    Map<String, Object> effect = (Map<String, Object>) schemas().get("CalibrationEffect");
+    Map<String, Object> properties = (Map<String, Object>) effect.get("properties");
+    Map<String, Object> verdict = (Map<String, Object>) properties.get("verdict");
+    Map<String, Object> measurement = (Map<String, Object>) schemas().get("CalibrationEffectMeasurement");
+
+    assertThat((List<String>) verdict.get("enum")).containsExactly("ACERCA", "SIN_EFECTO", "ALEJA");
+    assertThat((List<String>) effect.get("required")).containsExactly("with", "without", "difference", "verdict");
+    assertThat((List<String>) measurement.get("required")).containsExactly("distance");
+    for (String owner : List.of("CalibrationMetricsResponse", "ActivationPreview")) {
+      Map<String, Object> schema = (Map<String, Object>) schemas().get(owner);
+      assertThat((Map<String, Object>) schema.get("properties")).containsKey("effect");
+      assertThat((List<String>) schema.get("required")).doesNotContain("effect");
+    }
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).

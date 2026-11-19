@@ -21,6 +21,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -75,7 +76,8 @@ public class TeacherRuleController {
   public RuleList list(@PathVariable UUID courseId) {
     Scope scope = scope(courseId, false);
     List<Rule> items = service.list(scope);
-    return new RuleList(items.stream().map(TeacherRuleController::view).toList(),
+    Set<UUID> withoutEffect = status.rulesWithoutEffectOnNewCases(courseId);
+    return new RuleList(items.stream().map(rule -> view(rule, withoutEffect.contains(rule.id()))).toList(),
         items.stream().filter(rule -> "APPROVED".equals(rule.state())).count(), service.limit(), service.version(scope));
   }
 
@@ -128,8 +130,12 @@ public class TeacherRuleController {
   }
 
   private static RuleView view(Rule rule) {
+    return view(rule, false);
+  }
+
+  private static RuleView view(Rule rule, boolean withoutEffect) {
     return new RuleView(rule.id(), rule.attemptId(), rule.criterion(), rule.dimension(), rule.state(),
-        "SYSTEM", rule.approvedBy(), rule.enteredVersion(), rule.conflicts());
+        "SYSTEM", rule.approvedBy(), rule.enteredVersion(), rule.conflicts(), withoutEffect);
   }
 
   public record ProposalRequest(@JsonProperty("attempt_id") @NotNull UUID attemptId) { }
@@ -138,7 +144,10 @@ public class TeacherRuleController {
   public record RuleView(UUID id, @JsonProperty("origin_attempt_id") UUID originAttemptId,
       String criterion, String dimension, String state, @JsonProperty("proposed_by") String proposedBy,
       @JsonProperty("approved_by") UUID approvedBy, @JsonProperty("entered_version") Long enteredVersion,
-      List<FrozenRule> conflicts) { }
+      List<FrozenRule> conflicts,
+      @JsonProperty("without_effect_on_new_cases")
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+      boolean withoutEffectOnNewCases) { }
   public record RuleList(List<RuleView> items, @JsonProperty("active_count") long activeCount,
       @JsonProperty("active_limit") int activeLimit, long version) { }
   public record DecisionView(RuleView rule, long version,

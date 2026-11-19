@@ -194,6 +194,16 @@ llm:
     # se mide en el arnés, no con este tope. Rango: 60000 a 3600000. 20 min: con golden sets de hasta 12
     # casos en serie, el p95 medido con 5 casos (5,4 min) pasaría los 10 min de antes.
     time-budget-ms: ${LLM_CALIBRATION_TIME_BUDGET_MS:1200000}
+    # Efecto demostrable del paquete docente: además de la corrida normal, cada calibración de curso evalúa
+    # los mismos casos SIN el paquete (sin skills, sin instrucciones docentes y sin reglas del docente: solo la
+    # rúbrica base y sus anclas), con el mismo equipo y el mismo perfil, y mide si el paquete acerca al
+    # evaluador a la referencia (ACERCA, SIN_EFECTO o ALEJA). No bloquea la activación. La respuesta "sin" de
+    # un caso se reutiliza si una corrida anterior ya la obtuvo con la misma entrada.
+    # enabled: false apaga la corrida "sin", que duplica las llamadas al proveedor (y la cuota que se reserva).
+    # tolerance: diferencia de distancia, en puntos, que se considera ruido y se informa como SIN_EFECTO (0 a 50).
+    effect:
+      enabled: ${LLM_CALIBRATION_EFFECT_ENABLED:true}
+      tolerance: ${LLM_CALIBRATION_EFFECT_TOLERANCE:0.5}
   # Propuesta asistida de casos (golden set): el ensayo del evaluador sobre cada caso generado funciona como
   # filtro, nunca como referencia (la referencia sigue siendo el objetivo). Si el ensayo se aleja del objetivo
   # más que la tolerancia del veredicto D (nota final > max-case-final-error o alguna dimensión >

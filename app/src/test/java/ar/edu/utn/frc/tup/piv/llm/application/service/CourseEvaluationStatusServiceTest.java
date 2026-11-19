@@ -42,4 +42,46 @@ class CourseEvaluationStatusServiceTest {
 
     assertThat(service.skillsOutdated(active)).isFalse();
   }
+
+  @Test
+  void theRulesThatEnteredWithTheCalibrationAreFlaggedWhenThePackageDidNotGetCloserOnNewCases() {
+    var repository = mock(CourseEvaluationStatusPort.class);
+    when(repository.activeCalibration(courseId)).thenReturn(java.util.Optional.of(active));
+    var metrics = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort.class);
+    var rules = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.class);
+    UUID newRule = UUID.randomUUID();
+    when(rules.newRuleIds(runId, courseId)).thenReturn(java.util.Set.of(newRule));
+    var service = new CourseEvaluationStatusService(repository);
+    service.setRuleEffect(metrics, rules);
+
+    for (var verdict : ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Verdict.values()) {
+      when(metrics.findNewCasesEffect(runId)).thenReturn(java.util.Optional.of(effectOf(verdict)));
+      assertThat(service.rulesWithoutEffectOnNewCases(courseId))
+          .as(verdict.name())
+          .isEqualTo(verdict == ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Verdict.ACERCA
+              ? java.util.Set.of() : java.util.Set.of(newRule));
+    }
+  }
+
+  @Test
+  void nothingIsFlaggedWithoutMeasurementWithoutACalibrationOrWithoutTheMemory() {
+    var repository = mock(CourseEvaluationStatusPort.class);
+    var metrics = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort.class);
+    var rules = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.class);
+    var service = new CourseEvaluationStatusService(repository);
+
+    assertThat(service.rulesWithoutEffectOnNewCases(courseId)).isEmpty();
+    service.setRuleEffect(metrics, rules);
+    assertThat(service.rulesWithoutEffectOnNewCases(courseId)).isEmpty();
+    when(repository.activeCalibration(courseId)).thenReturn(java.util.Optional.of(active));
+    when(metrics.findNewCasesEffect(runId)).thenReturn(java.util.Optional.empty());
+    assertThat(service.rulesWithoutEffectOnNewCases(courseId)).isEmpty();
+  }
+
+  private static ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result effectOf(
+      ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Verdict verdict) {
+    var zero = new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(java.math.BigDecimal.ONE, null);
+    return new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result(zero, zero, java.math.BigDecimal.ZERO,
+        verdict);
+  }
 }

@@ -63,4 +63,30 @@ class CalibrationRunMetricsControllerTest {
         .hasMessageContaining("No es docente del curso");
     verify(metrics, never()).find(course, run);
   }
+
+  @Test
+  void theResponseCarriesTheEffectOfThePackageOnlyWhenTheRunMeasuredIt() throws Exception {
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(metrics.find(course, run)).thenReturn(List.of());
+    when(metrics.findDimensions(course, run)).thenReturn(List.of());
+    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    var without = controller.metrics(course, run);
+    assertThat(without.effect()).isNull();
+    assertThat(json.readTree(json.writeValueAsString(without)).has("effect")).isFalse();
+
+    when(metrics.findEffect(course, run)).thenReturn(java.util.Optional.of(
+        ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.compare(
+            new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(new BigDecimal("3.00"),
+                new BigDecimal("0.7500")),
+            new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(new BigDecimal("8.50"), null))));
+    var measured = json.readTree(json.writeValueAsString(controller.metrics(course, run))).path("effect");
+
+    assertThat(measured.path("verdict").asText()).isEqualTo("ACERCA");
+    assertThat(measured.path("difference").decimalValue()).isEqualByComparingTo("-5.50");
+    assertThat(measured.path("with").path("distance").decimalValue()).isEqualByComparingTo("3.00");
+    assertThat(measured.path("with").path("level_agreement").decimalValue()).isEqualByComparingTo("0.75");
+    assertThat(measured.path("without").path("distance").decimalValue()).isEqualByComparingTo("8.50");
+    assertThat(measured.path("without").has("level_agreement")).isFalse();
+  }
 }

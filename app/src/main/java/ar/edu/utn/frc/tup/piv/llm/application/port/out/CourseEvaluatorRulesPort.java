@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Reads the immutable teacher rule snapshot governing an evaluation. */
@@ -17,6 +18,17 @@ public interface CourseEvaluatorRulesPort {
    * @param courseId owning course
    * @param calibrationRunId run starting calibration */
   void snapshotForRun(UUID organizationId, UUID courseId, UUID calibrationRunId);
+
+  /** @param calibrationRunId calibration whose frozen rules are read
+   * @param courseId owning course
+   * @return ids of the cases of that run that originate a rule entered in
+   *     the version the run froze (the cases the new rules were born from) */
+  Set<UUID> newRuleOriginCases(UUID calibrationRunId, UUID courseId);
+
+  /** @param calibrationRunId calibration whose frozen rules are read
+   * @param courseId owning course
+   * @return ids of the rules that entered in the version that run froze */
+  Set<UUID> newRuleIds(UUID calibrationRunId, UUID courseId);
 
   /** @param calibrationRunId calibration to check
    * @param courseId owning course

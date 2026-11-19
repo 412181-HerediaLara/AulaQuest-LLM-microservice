@@ -12,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -54,6 +55,34 @@ public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort, Verif
         ORDER BY m.rule_id
         """, (rs, row) -> new FrozenRule(rs.getObject("rule_id", UUID.class),
             rs.getString("dimension"), rs.getString("criterion")), calibrationRunId, courseId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> newRuleOriginCases(UUID calibrationRunId, UUID courseId) {
+    return new java.util.HashSet<>(jdbc.queryForList("""
+        SELECT DISTINCT c.id
+        FROM llm.calibration_teacher_rule_sets s
+        JOIN llm.calibration_runs r ON r.id = s.calibration_run_id AND r.course_id = s.course_cohort_id
+        JOIN llm.teacher_evaluator_rules t ON t.organization_id = s.organization_id
+          AND t.course_cohort_id = s.course_cohort_id AND t.entered_version = s.version
+          AND t.state = 'APPROVED'
+        JOIN llm.golden_set_cases c ON c.golden_set_version_id = r.golden_set_version_id
+          AND c.safe_metadata ->> 'verification_attempt_id' = t.origin_attempt_id::text
+        WHERE s.calibration_run_id = ? AND s.course_cohort_id = ?
+        """, UUID.class, calibrationRunId, courseId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> newRuleIds(UUID calibrationRunId, UUID courseId) {
+    return new java.util.HashSet<>(jdbc.queryForList("""
+        SELECT t.id
+        FROM llm.calibration_teacher_rule_sets s
+        JOIN llm.teacher_evaluator_rules t ON t.organization_id = s.organization_id
+          AND t.course_cohort_id = s.course_cohort_id AND t.entered_version = s.version
+        WHERE s.calibration_run_id = ? AND s.course_cohort_id = ?
+        """, UUID.class, calibrationRunId, courseId));
   }
 
   /** {@inheritDoc} */

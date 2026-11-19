@@ -65,6 +65,21 @@ class CalibrationMetricsServiceTest {
   }
 
   @Test
+  void theEffectIsOnlyReadForARunOfTheCourse() {
+    var service = new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3));
+    var effect = ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.compare(
+        new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(BigDecimal.ONE, null),
+        new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(BigDecimal.TEN, null));
+    when(port.belongsToCourse(course, run)).thenReturn(true);
+    when(port.findEffect(run)).thenReturn(java.util.Optional.of(effect));
+
+    assertThat(service.findEffect(course, run)).contains(effect);
+
+    UUID foreign = UUID.randomUUID();
+    assertThatThrownBy(() -> service.findEffect(foreign, run)).isInstanceOf(CodedException.class);
+  }
+
+  @Test
   void returnsDimensionMetricsOfAnOwnedRun() {
     var service = new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3));
     when(port.belongsToCourse(course, run)).thenReturn(true);

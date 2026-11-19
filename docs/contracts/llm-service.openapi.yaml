@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.108.0
+  version: 4.109.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.109.0 (evaluador sostenible, efecto demostrable)
+
+    Solo cambios aditivos y compatibles. `CalibrationMetricsResponse` y `ActivationPreview` suman `effect` (opcional): el efecto del paquete docente que mide cada calibración de curso al evaluar los mismos casos con y sin el paquete (sin skills, instrucciones docentes ni reglas del docente, solo la rúbrica base y sus anclas), con el mismo equipo y el mismo perfil. Trae `with`, `without` (cada uno con `distance`, el error medio de la nota final contra la referencia, y `level_agreement` cuando hay anclas), `difference` (distancia con menos distancia sin: negativa si el paquete acerca) y `verdict`: `ACERCA`, `SIN_EFECTO` o `ALEJA`. Con `SIN_EFECTO` o `ALEJA` se le muestra al docente que el paquete no está cambiando al evaluador; no bloquea la activación ni cambia el veredicto de la calibración. Ausente en las corridas anteriores, en las institucionales y con `llm.calibration.effect.enabled=false`. `TeacherRule` suma `without_effect_on_new_cases` (opcional, solo en `true`): la regla que entró con la calibración vigente no acercó las notas al medir el efecto sin los casos de los que nacieron las reglas nuevas; es un aviso, el docente decide.
 
     ## Cambios de la 4.108.0 (memoria del docente)
 
@@ -7950,6 +7954,12 @@ components:
         proposed_by: {type: string, enum: [SYSTEM]}
         approved_by: {type: [string, 'null'], format: uuid}
         entered_version: {type: [integer, 'null'], minimum: 1}
+        without_effect_on_new_cases:
+          type: boolean
+          description: >-
+            Solo aparece en true: la regla entró con la calibración vigente y, al medir el efecto sin los casos de
+            los que nacieron las reglas nuevas, el paquete no acercó las notas (SIN_EFECTO o ALEJA). Es un aviso:
+            la regla no se descarta sola, lo decide el docente.
         conflicts: {type: array, items: {$ref: '#/components/schemas/TeacherRuleConflict'}}
     TeacherRuleConflict:
       type: object
@@ -10226,7 +10236,7 @@ components:
         draft_id: {type: string, format: uuid, description: 'Opcional. Borrador de calibración del que salió la corrida; se omite si no se lanzó desde un borrador.'}
         parent_run_id: {type: string, format: uuid, description: 'Opcional. Corrida original de la que deriva esta corrección de puntajes; se omite en las demás.'}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
-    ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}, team: {type: object, description: 'Aditivo y opcional. Equipo que certificó la calibración a activar (mismo contenido que `team` de CalibrationMetricsResponse). Con complete=false se muestra "equipo incompleto"; no bloquea la activación.', required: [complete, missing, doubtful_cases, members], properties: {complete: {type: boolean}, missing: {type: array, items: {type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER]}}, doubtful_cases: {type: integer, minimum: 0}, members: {type: object, additionalProperties: {type: object, required: [model_id], properties: {model_id: {type: string}}}}}}}}
+    ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}, team: {type: object, description: 'Aditivo y opcional. Equipo que certificó la calibración a activar (mismo contenido que `team` de CalibrationMetricsResponse). Con complete=false se muestra "equipo incompleto"; no bloquea la activación.', required: [complete, missing, doubtful_cases, members], properties: {complete: {type: boolean}, missing: {type: array, items: {type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER]}}, doubtful_cases: {type: integer, minimum: 0}, members: {type: object, additionalProperties: {type: object, required: [model_id], properties: {model_id: {type: string}}}}}}, effect: {$ref: '#/components/schemas/CalibrationEffect'}}}
     ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}, skills_outdated: {type: boolean, description: 'Solo aparece (true) cuando las skills activas del curso ya no son las de la calibración vigente. La evaluación sigue con las skills con las que se calibró; hay que lanzar una calibración nueva desde el borrador para que rijan las actuales. No expira la calibración.'}}}
     EligibleInteraction: {type: object, required: [id], properties: {id: {type: string, format: uuid}, preview: {type: string}, external_challenge_id: {type: string}, statement: {type: string}}}
     ChallengeCalibrationAssignment: {type: object, required: [challenge_id, calibration_run_id, locked], properties: {challenge_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, locked: {type: boolean}, locked_at: {type: string, format: date-time}}}
@@ -13028,6 +13038,21 @@ components:
           additionalProperties: {type: integer, format: int64, minimum: 1}
           propertyNames: {enum: [TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY]}
         next_hold_expires_at: {type: string, format: date-time, description: 'Since 4.70.0. Soonest ai_hold_until among the held evaluations: when the first one goes to manual correction. Absent with nothing held.'}
+    CalibrationEffect:
+      type: object
+      description: 'Aditivo y opcional. Efecto del paquete docente: las mismas referencias evaluadas con y sin el paquete (sin skills, instrucciones docentes ni reglas del docente), con el mismo equipo y perfil. No decide el veredicto ni bloquea la activación; con SIN_EFECTO o ALEJA se le avisa al docente que el paquete no está cambiando al evaluador.'
+      required: [with, without, difference, verdict]
+      properties:
+        with: {$ref: '#/components/schemas/CalibrationEffectMeasurement'}
+        without: {$ref: '#/components/schemas/CalibrationEffectMeasurement'}
+        difference: {type: number, description: 'Distancia con el paquete menos distancia sin él, en puntos. Negativa si el paquete acerca al evaluador a la referencia.'}
+        verdict: {type: string, enum: [ACERCA, SIN_EFECTO, ALEJA], description: 'ACERCA reduce la distancia; SIN_EFECTO deja la diferencia dentro de `llm.calibration.effect.tolerance`; ALEJA la aumenta.'}
+    CalibrationEffectMeasurement:
+      type: object
+      required: [distance]
+      properties:
+        distance: {type: number, minimum: 0, description: Error medio de la nota final respecto de la referencia, en puntos; los casos en duda de cualquiera de las dos variantes no cuentan en ninguna.}
+        level_agreement: {type: number, minimum: 0, maximum: 1, description: Fracción de notas con el mismo nivel que la referencia. Ausente sin anclas comparables.}
     CalibrationTeamReading:
       type: object
       required: [level, score, turn, citation]
@@ -13041,6 +13066,7 @@ components:
       required: [run_id, metrics]
       properties:
         run_id: {type: string, format: uuid}
+        effect: {$ref: '#/components/schemas/CalibrationEffect'}
         team:
           type: object
           description: 'Aditivo y opcional. Equipo que certificó la corrida; ausente si no usó equipo. Con `complete=false` la calibración corrió con el evaluador A solo ("equipo incompleto"): se muestra al activar, sin bloquear.'

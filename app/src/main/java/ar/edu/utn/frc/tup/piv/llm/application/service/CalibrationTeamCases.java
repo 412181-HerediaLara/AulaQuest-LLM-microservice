@@ -74,13 +74,23 @@ final class CalibrationTeamCases implements AutoCloseable {
   // mismo perfil) y le pone a cada dimensión el nivel de la referencia.
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human) {
+    return resolve(slot, run, item, inputs, team, human, CalibrationEvaluationPrompts.PromptPackage.FULL);
+  }
+
+  CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human,
+      CalibrationEvaluationPrompts.PromptPackage promptPackage) {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
     List<FrozenRule> frozen = frozenRules(execution);
     String prompt = prompts.promptTeam(rubric, item, execution.content().userPrompt(), inputs.skills(),
-        inputs.effective(), inputs.keys(), TeacherRulesSection.of(frozen));
-    List<ArbiterRule> arbiterRules = new ArrayList<>(CalibrationArbiterRules.of(rubric, inputs.skills()));
-    arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
+        inputs.effective(), inputs.keys(), promptPackage, TeacherRulesSection.of(frozen));
+    boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
+    List<ArbiterRule> arbiterRules = new ArrayList<>(
+        CalibrationArbiterRules.of(rubric, full ? inputs.skills() : List.of()));
+    if (full) {
+      arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
+    }
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
         prompt, List.copyOf(arbiterRules)));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),

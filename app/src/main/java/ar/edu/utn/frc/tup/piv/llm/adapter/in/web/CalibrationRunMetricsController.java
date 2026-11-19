@@ -75,7 +75,8 @@ public class CalibrationRunMetricsController {
         .toList();
     return new CalibrationMetricsResponse(
         runId, java.util.stream.Stream.concat(metricItems.stream(), dimensionItems.stream()).toList(),
-        metricsService.findTeam(courseCohorteId, runId).map(CalibrationMetricsResponse.TeamRun::of).orElse(null));
+        metricsService.findTeam(courseCohorteId, runId).map(CalibrationMetricsResponse.TeamRun::of).orElse(null),
+        metricsService.findEffect(courseCohorteId, runId).map(CalibrationMetricsResponse.EffectRun::of).orElse(null));
   }
 
   private CallerIdentity authorize(UUID courseId) {

@@ -61,12 +61,17 @@ class CalibrationEvaluationPromptsTranscriptBudgetTest {
   void theTeamPromptTrimsTheConversationAndCarriesTheTeacherRulesSectionWhenThereIsOne() {
     String rules = "\nREGLAS DEL DOCENTE:\n- [docente:r1] Criterio.\n";
 
-    String prompt = prompts.promptTeam("rubric", longConversation(), null, List.of(), null, List.of("design"), rules);
+    String prompt = prompts.promptTeam("rubric", longConversation(), null, List.of(), null, List.of("design"),
+        CalibrationEvaluationPrompts.PromptPackage.FULL, rules);
 
     assertThat(prompt).contains("mi respuesta de alumno, completa").contains("recortado")
         .contains("[docente:r1] Criterio.");
     assertThat(prompt.length()).isLessThan(6_000);
     assertThat(prompts.promptTeam("rubric", longConversation(), null, List.of(), null, List.of("design")))
         .doesNotContain("REGLAS DEL DOCENTE");
+    // El modo BASE (sin paquete) omite también la sección de reglas del docente.
+    assertThat(prompts.promptTeam("rubric", longConversation(), "instrucciones", List.of(), null, List.of("design"),
+        CalibrationEvaluationPrompts.PromptPackage.BASE, rules)).doesNotContain("REGLAS DEL DOCENTE")
+        .doesNotContain("instrucciones");
   }
 }

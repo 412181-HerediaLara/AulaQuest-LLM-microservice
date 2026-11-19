@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluationStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
@@ -24,6 +27,35 @@ public class CourseEvaluationStatusService {
   /** @param repositoryParam repositorio de estado de calibración/evaluación */
   public CourseEvaluationStatusService(CourseEvaluationStatusPort repositoryParam) {
     this.repository = repositoryParam;
+  }
+
+  /** Efecto medido de la calibración, o {@code null}. */
+  private CalibrationMetricsPort metrics;
+  /** Reglas del docente congeladas con la calibración, o {@code null}. */
+  private CourseEvaluatorRulesPort teacherRules;
+
+  /** @param metricsParam efecto medido de la calibración
+   * @param rulesParam reglas del docente congeladas */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setRuleEffect(CalibrationMetricsPort metricsParam, CourseEvaluatorRulesPort rulesParam) {
+    this.metrics = metricsParam;
+    this.teacherRules = rulesParam;
+  }
+
+  /** Las reglas que entraron con la calibración vigente y no acercaron las
+   * notas en los casos nuevos (SIN_EFECTO o ALEJA al excluir los casos de los
+   * que nacieron). Es un aviso para el docente: la regla no se descarta sola.
+   * @param courseId id del curso/cohorte
+   * @return ids de esas reglas; vacío si no se pudo medir */
+  public java.util.Set<UUID> rulesWithoutEffectOnNewCases(UUID courseId) {
+    if (metrics == null || teacherRules == null) {
+      return java.util.Set.of();
+    }
+    return repository.activeCalibration(courseId)
+        .flatMap(active -> metrics.findNewCasesEffect(active.calibrationRunId())
+            .filter(effect -> effect.verdict() != CalibrationEffect.Verdict.ACERCA)
+            .map(effect -> teacherRules.newRuleIds(active.calibrationRunId(), courseId)))
+        .orElse(java.util.Set.of());
   }
 
   /** @param skillsVersionsParam detecta si las skills del curso cambiaron */
