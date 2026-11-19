@@ -49,6 +49,23 @@ public final class GoldenSetLevelCoverage {
     return missing;
   }
 
+  /** @param scores nota de referencia por dimensión de un caso
+   * @param anchors puntajes de ancla de cada dimensión (bajo, medio y alto)
+   * @return el nivel del caso (0 bajo, 1 medio, 2 alto), o -1 si la rúbrica
+   *     no trae las tres anclas y no hay escala para ubicarlo */
+  public static int levelOf(Map<String, Integer> scores, List<List<Integer>> anchors) {
+    if (anchors.isEmpty() || anchors.stream().anyMatch(scale -> scale.size() != NAMES.size())) {
+      return -1;
+    }
+    List<Integer> scale = new ArrayList<>();
+    for (int level = 0; level < NAMES.size(); level++) {
+      scale.add(mean(anchors, level));
+    }
+    scale.sort(Integer::compare);
+    int average = (int) Math.round(scores.values().stream().mapToInt(Integer::intValue).average().orElse(0));
+    return CalibrationLevels.levelOf(average, scale);
+  }
+
   private static int mean(List<List<Integer>> anchors, int level) {
     return (int) Math.round(anchors.stream()
         .mapToInt(scale -> scale.stream().sorted().toList().get(level)).average().orElse(0));
