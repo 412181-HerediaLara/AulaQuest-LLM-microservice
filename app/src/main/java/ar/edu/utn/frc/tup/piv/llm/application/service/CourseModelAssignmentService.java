@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
@@ -57,31 +56,15 @@ public class CourseModelAssignmentService {
   /** Proveedores instalados: lo mismo que exige la asignación global (HU 10113). */
   private final ProviderAvailabilityPort providers;
 
-  /** Encola la recalibración del curso cuando vuelve al evaluador global; nulo
-   * en tests. */
-  private final RecalibrationScheduler.RecalibrationTrigger recalibration;
-
   /** @param coursesParam asignaciones por curso
    * @param globalChainsParam cadenas globales
    * @param providersParam proveedores instalados */
   public CourseModelAssignmentService(
       CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
       ProviderAvailabilityPort providersParam) {
-    this(coursesParam, globalChainsParam, providersParam, null);
-  }
-
-  /** @param coursesParam asignaciones por curso
-   * @param globalChainsParam cadenas globales
-   * @param providersParam proveedores instalados
-   * @param recalibrationParam recalibración al volver al evaluador global */
-  @org.springframework.beans.factory.annotation.Autowired
-  public CourseModelAssignmentService(
-      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
-      ProviderAvailabilityPort providersParam, RecalibrationScheduler.RecalibrationTrigger recalibrationParam) {
     this.courses = coursesParam;
     this.globalChains = globalChainsParam;
     this.providers = providersParam;
-    this.recalibration = recalibrationParam;
   }
 
   /** @param course curso
@@ -138,15 +121,10 @@ public class CourseModelAssignmentService {
    * @return la función como queda (global) */
   public FunctionView reset(UUID course, ModelFunction function) {
     requireCourseFunction(function);
-    boolean hadOwn = courses.delete(course, key(function));
-    var global = global(function);
-    // Decisión del 16/10: la calibración del curso se hizo con su evaluador; al
-    // volver al global hay que recalibrar con ese modelo (misma rúbrica y
-    // golden set, motivo MODEL_CHANGED).
-    if (hadOwn && function == ModelFunction.EVALUATOR && recalibration != null && global.principal() != null) {
-      recalibration.enqueueForCourseModelChange(course, global.principal());
-    }
-    return global;
+    courses.delete(course, key(function));
+    // Sin recalibración automática (decisión 7): si cambia el modelo, la
+    // calibración se suspende y el docente recalibra cuando quiere.
+    return global(function);
   }
 
   /** @return qué cursos personalizan cada función (indicador de Modelos LLM) */

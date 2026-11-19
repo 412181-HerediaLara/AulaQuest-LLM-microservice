@@ -80,10 +80,7 @@ class WorkerOrganizationBindingCoverageTest {
       entry("RagDeferredIngestionResumeWorker", "reencola ingestas diferidas: " + NO_MODEL),
       entry("RagHeartbeatScheduler", "renueva leases: " + NO_MODEL),
       entry("RagIngestionObservationWorker", "observa cierres de ingesta: " + NO_MODEL),
-      entry("RagMetrics", "publica métricas: " + NO_MODEL),
-      entry("RecalibrationScheduler",
-          "encola corridas solo de los cursos de la organización dueña del modelo (WorkerOrganizationIsolationIT); "
-              + "cada una fija su organización en CalibrationRunWorker"));
+      entry("RagMetrics", "publica métricas: " + NO_MODEL));
 
   @Test
   void everyClassRunningOutsideARequestBindsItsRowsOrganization() {

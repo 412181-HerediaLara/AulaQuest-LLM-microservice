@@ -3,19 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationExpirationAdapter;
-import ar.edu.utn.frc.tup.piv.llm.application.service.RecalibrationTriggerService;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** The jobs that run without a request act on one organization at a time: expiring by time uses
- * the expiration days of the run's own organization and a model change recalibrates only the
- * courses of the organization that owns the model. */
+/** Another organization's run answers like one that does not exist. */
 class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
   @Autowired CalibrationExpirationAdapter expirations;
-  @Autowired RecalibrationTriggerService recalibrations;
 
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
@@ -74,51 +70,6 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aModelChangeRecalibratesOnlyTheCoursesOfTheOrganizationThatOwnsTheModel() {
-    var a = seed(orgA, null);
-    var b = seed(orgB, null);
-
-    recalibrations.enqueueForModelChange(a.deployment());
-
-    assertThat(recalibrationsOf(a.course(), a.deployment())).isEqualTo(1);
-    assertThat(recalibrationsOf(b.course(), a.deployment())).isZero();
-  }
-
-  /** Un modelo heredado sin key no tiene organización: sus cursos sin dueño se recalibran y los de otra no. */
-  @Test
-  void aLegacyModelWithoutAKeyRecalibratesOnlyTheCoursesWithoutOrganization() {
-    var a = seed(orgA, null);
-    UUID legacy = UUID.randomUUID();
-    UUID unregistered = UUID.randomUUID();
-    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
-        + " model_version, capabilities, evaluator_state) select ?, null, 'fake', '1', ?, 'provider-managed',"
-        + " capabilities, 'CANDIDATE' from llm.model_deployments where id = ?", legacy, "legacy-" + legacy,
-        a.deployment());
-    jdbc.execute("alter table llm.calibration_runs disable trigger a_it_register_course");
-    jdbc.execute("alter table llm.active_calibrations disable trigger a_it_register_course");
-    jdbc.execute("alter table llm.active_calibrations disable trigger zz_require_organization_id");
-    try {
-      UUID run = UUID.randomUUID();
-      jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
-          + " model_deployment_id, state, reason, created_by_user_id, finished_at) select ?, ?, rubric_version_id,"
-          + " golden_set_version_id, model_deployment_id, 'PASSED', 'MANUAL', created_by_user_id, now()"
-          + " from llm.calibration_runs where id = ?", run, unregistered, a.run());
-      jdbc.update("insert into llm.active_calibrations (course_id, calibration_run_id, activated_by_user_id,"
-          + " activated_at) values (?, ?, ?, now())", unregistered, run, TEACHER);
-
-      recalibrations.enqueueForModelChange(legacy);
-
-      assertThat(recalibrationsOf(unregistered, legacy)).isEqualTo(1);
-      assertThat(recalibrationsOf(a.course(), legacy)).isZero();
-    } finally {
-      jdbc.update("delete from llm.active_calibrations where course_id = ?", unregistered);
-      jdbc.execute("alter table llm.active_calibrations enable trigger zz_require_organization_id");
-      jdbc.execute("alter table llm.active_calibrations enable trigger a_it_register_course");
-      jdbc.execute("alter table llm.calibration_runs enable trigger a_it_register_course");
-    }
-  }
-
-  @Test
   void anotherOrganizationsActivationAnswersLikeOneThatDoesNotExist() throws Exception {
     var a = seed(orgA, null);
     var b = seed(orgB, null);
@@ -137,11 +88,5 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
             .MockMvcRequestBuilders.get("/api/llm/courses/" + course + "/calibrations/" + run)
             .header("X-Request-Id", "it-" + run)))
         .andReturn().getResponse().getStatus();
-  }
-
-  private int recalibrationsOf(UUID course, UUID deployment) {
-    Integer total = jdbc.queryForObject("select count(*) from llm.calibration_runs where course_id = ?"
-        + " and model_deployment_id = ? and reason = 'MODEL_CHANGED'", Integer.class, course, deployment);
-    return total == null ? 0 : total;
   }
 }
