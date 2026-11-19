@@ -146,7 +146,9 @@ final class AssistantStreamGuard {
   private String proseLine(String line) {
     boolean ends = line.endsWith(LINE_BREAK);
     String body = ends ? line.substring(0, line.length() - 1) : line;
-    if (!base.looksLikeCode(body, true)) {
+    // AGENT writes code and config in prose too; its blocks keep the cap and every
+    // piece is still checked against the expected solution in emit().
+    if (!review.assistance().hidesCodeShapedProse() || !base.looksLikeCode(body, true)) {
       return line;
     }
     note(GuardAction.TRIMMED);
