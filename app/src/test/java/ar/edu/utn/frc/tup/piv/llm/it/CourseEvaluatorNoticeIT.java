@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentR
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -94,6 +95,45 @@ class CourseEvaluatorNoticeIT extends AbstractIntegrationIT {
     assertThat(refreshed.offered().id()).isEqualTo(c);
     assertThat(notices.resolve(refreshed, "SWITCH", admin)).isTrue();
     assertThat(notices.pending(course)).isEmpty();
+  }
+
+  @Test
+  void archivingTheCandidateACourseIsPinnedToOffersItTheGlobalEvaluator() {
+    UUID archived = deployment();
+    UUID other = deployment();
+    UUID pinned = usingAi();
+    UUID calibrating = usingAi();
+    UUID elsewhere = usingAi();
+    courses.replace(pinned, EVALUATOR, new Assignment(archived, List.of(), "ACTIVE"), admin);
+    courses.replace(calibrating, EVALUATOR, new Assignment(archived, List.of(), PENDING), admin);
+    courses.replace(elsewhere, EVALUATOR, new Assignment(other, List.of(), "ACTIVE"), admin);
+
+    assertThat(notices.notifyCoursesPinnedTo(archived, admin)).isEqualTo(1);
+
+    var notice = notices.pending(pinned).orElseThrow();
+    assertThat(notice.kept().id()).isEqualTo(archived);
+    assertThat(notice.offered().id()).isEqualTo(globalEvaluator());
+    // El que todavía calibra el suyo ya evalúa con el global; el fijado en otro modelo no cambió.
+    assertThat(notices.pending(calibrating)).isEmpty();
+    assertThat(notices.pending(elsewhere)).isEmpty();
+    // Archivar dos veces no abre un segundo aviso.
+    assertThat(notices.notifyCoursesPinnedTo(archived, admin)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.course_evaluator_change_notices"
+        + " where course_cohort_id = ? and resolved_at is null", Integer.class, pinned)).isEqualTo(1);
+  }
+
+  @Test
+  void aCourseAlreadyOnTheGlobalEvaluatorGetsNoNoticeWhenItIsArchived() {
+    UUID course = usingAi();
+    courses.replace(course, EVALUATOR, new Assignment(globalEvaluator(), List.of(), "ACTIVE"), admin);
+
+    assertThat(notices.notifyCoursesPinnedTo(globalEvaluator(), admin)).isZero();
+    assertThat(notices.pending(course)).isEmpty();
+  }
+
+  private UUID globalEvaluator() {
+    return jdbc.queryForObject("select model_deployment_id from llm.function_model_config"
+        + " where function = 'evaluator' and organization_id = ?", UUID.class, TestOrganization.ID);
   }
 
   private UUID usingAi() {

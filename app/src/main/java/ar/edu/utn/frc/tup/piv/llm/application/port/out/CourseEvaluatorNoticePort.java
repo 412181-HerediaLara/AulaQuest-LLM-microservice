@@ -15,6 +15,13 @@ public interface CourseEvaluatorNoticePort {
    * @return cuántos cursos quedaron fijados */
   int pinAndNotify(UUID previous, UUID next, UUID actorId);
 
+  /** Avisa a los cursos fijados en un candidato archivado y les ofrece el global
+   * vigente; no avisa si es el mismo modelo o si el curso todavía calibra.
+   * @param archived candidato archivado
+   * @param actorId quién lo archivó, o null si fue el sistema
+   * @return cuántos cursos recibieron el aviso */
+  int notifyCoursesPinnedTo(UUID archived, UUID actorId);
+
   /** @param courseId curso
    * @return su aviso sin responder, si tiene */
   Optional<Notice> pending(UUID courseId);

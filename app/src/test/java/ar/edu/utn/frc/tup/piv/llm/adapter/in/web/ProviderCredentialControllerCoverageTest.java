@@ -642,13 +642,14 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   @Test
-  void archiveCandidateDelegatesToRepository() {
+  void archiveCandidateDelegatesToTheAdminServiceSoPinnedCoursesAreNotified() {
     var h = Harness.build();
     UUID id = UUID.randomUUID();
 
     h.controller().archiveCandidate(id);
 
-    verify(h.repository()).archiveCandidate(id);
+    verify(h.adminService()).archiveEvaluatorCandidate(org.mockito.ArgumentMatchers.eq(id),
+        org.mockito.ArgumentMatchers.any());
   }
 
   @Test
