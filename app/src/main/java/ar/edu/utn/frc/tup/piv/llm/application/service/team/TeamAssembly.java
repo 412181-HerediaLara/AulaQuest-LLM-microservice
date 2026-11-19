@@ -121,7 +121,7 @@ final class TeamAssembly {
       return null;
     }
     return switch (arbitration.decisions().get(key)) {
-      case ArbiterDecision.Chosen chosen -> new DoubtTeamEvidence.Arbiter("CHOSEN", chosen.ruleId(),
+      case ArbiterDecision.Chosen chosen -> new DoubtTeamEvidence.Arbiter(chosen.side().name(), chosen.ruleId(),
           "Eligió el lado " + chosen.side());
       case ArbiterDecision.Doubt doubt -> new DoubtTeamEvidence.Arbiter("DOUBT", null, doubt.reason());
     };

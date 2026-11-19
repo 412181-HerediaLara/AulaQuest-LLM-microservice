@@ -264,7 +264,7 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.110.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.111.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -274,12 +274,13 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    // La 4.110.0 (alta manual de límites) es la vigente; la 4.109.0 (efecto demostrable), la 4.108.0 (memoria
+    // La 4.111.0 (alineación de contratos) es la vigente; la 4.110.0 (alta manual de límites), la 4.109.0 (efecto demostrable), la 4.108.0 (memoria
     // del docente), la 4.107.0 (notas dudosas),
     // la 4.106.0 (ola 1), la 4.105.0 (retiro del Modo A del curso), la 4.103.0 (corrector de prácticos) y la
     // 4.104.0 (calibración de desafíos) siguen en el historial.
-    assertThat(info.get("version")).isEqualTo("4.110.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.110.0")
+    assertThat(info.get("version")).isEqualTo("4.111.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.111.0")
+        .contains("## Cambios de la 4.110.0")
         .contains("## Cambios de la 4.109.0")
         .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
         .contains("## Cambios de la 4.106.0")

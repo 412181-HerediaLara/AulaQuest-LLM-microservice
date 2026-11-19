@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.110.0
+  version: 4.111.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.111.0 (alineación de contratos del evaluador sostenible)
+
+    Solo cambios aditivos y compatibles. (1) `ai_doubt.team.<dimensión>.arbiter.decision` vale `A`, `B` o `DOUBT` (ahora con `enum`): el servicio emitía `CHOSEN` y el lado quedaba solo en `reason`; las notas dudosas ya guardadas con `CHOSEN` se leen con el lado traducido. (2) `POST /admin/golden-sets/{versionId}/publish` responde 200 con `GoldenSetPublication` (`recalibration_required`, `message`) y deja de expirar en silencio las corridas institucionales vigentes, igual que el golden set de un curso. (3) Cambiar las skills del evaluador sigue sin expirar la calibración: solo marca `skills_outdated` y avisa que hay que recalibrar.
 
     ## Cambios de la 4.110.0 (alta manual de límites de un modelo)
 
@@ -2765,11 +2769,11 @@ paths:
   /admin/golden-sets/{versionId}/publish:
     post:
       summary: Publish an institutional golden set draft
-      description: 'Necesita entre tres y doce casos (409, como el de curso). Al publicar vencen las corridas institucionales de la familia: hay que volver a calibrar.'
+      description: 'Necesita entre tres y doce casos (409, como el de curso). Publicar no expira las corridas institucionales vigentes, igual que en un curso: si una usa la familia del golden set, la respuesta trae `recalibration_required: true` y un `message`, y la evaluación sigue con la calibración actual hasta recalibrar.'
       operationId: publishInstitutionalGoldenSet
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
-      responses: {'200': {description: Publicado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Publicado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetPublication'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}/next-version:
     post:
       summary: Create the next institutional draft from a published version, copying its cases
@@ -11883,7 +11887,7 @@ components:
                 type: object
                 required: [decision]
                 properties:
-                  decision: {type: string, description: '`A`, `B` o `DOUBT`.'}
+                  decision: {type: string, enum: [A, B, DOUBT], description: 'Lado que eligió el árbitro (`A` o `B`) o `DOUBT` si dudó.'}
                   rule: {type: string, description: Regla de la rúbrica que cita el árbitro; ausente si dudó.}
                   reason: {type: string}
     AiTeamMemberVerdict:

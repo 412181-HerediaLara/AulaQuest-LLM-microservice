@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.27.0
+  version: 9.28.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -303,14 +303,6 @@ operations:
     description: >
       PROPUESTO a Tema 05, sin conformidad todavía: el código existe pero está apagado por
       `llm.evaluation.score-corrected-event.enabled` (false por defecto).
-  publishScoreUnderReview:
-    action: send
-    channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: implemented
-    description: >
-      El evaluador dudó de la nota y la retiene hasta que el docente la confirme o la corrija, o venza
-      `review_due_at`. Entonces sale un único `SCORE_CALCULATED` con la nota final (la del docente o, si nadie
-      la revisó, la de la IA).
   publishScoreNotEvaluated:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -328,6 +320,9 @@ operations:
       (evaluador sostenible, R2): se publica en lugar de SCORE_CALCULATED, que sale después con la nota final
       cuando el docente resuelve o vence el plazo (`llm.evaluation.review.hold`, PT20H). Si ya no queda margen
       se publica SCORE_CALCULATED directamente. Key `attempt_id`. Consume Tema 05 (practice-service).
+      El evaluador dudó de la nota y la retiene hasta que el docente la confirme o la corrija, o venza
+      `review_due_at`; entonces sale un único `SCORE_CALCULATED` con la nota final (la del docente o, si nadie
+      la revisó, la de la IA).
   publishAttemptClosedRejected:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -883,6 +878,12 @@ components:
         `dimensions` lleva las claves de la rúbrica aplicada: las 5 institucionales si el curso no tiene rúbrica
         calibrada, o las de la rúbrica modular calibrada del curso o desafío.
         El campo `score` lo calcula el servicio con los pesos de la rúbrica, no el modelo (RF-IA-15).
+
+        SEMÁNTICA DEL `score` (decisión del 2026-11-19). El `score` agregado y las `dimensions` son la evaluación
+        de USO DE IA que hace llm-service sobre la conversación del alumno con el tutor. No son la nota del
+        alumno: la nota del desafío la calculan Desafíos Prácticos (Tema 05) y Motor, que combinan este aporte
+        con el resto de la evaluación. Quien consuma el evento no debe mostrar este `score` como calificación
+        final. El payload no cambia; esta aclaración es solo documental.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -900,7 +901,7 @@ components:
                   type: string
                   enum: [DEFAULT_INSTITUTIONAL, MODULAR_CUSTOM]
                   description: "Clase de rúbrica aplicada (institucional estándar o modular personalizada)."
-                score: { type: integer, minimum: 0, maximum: 100, description: "Agregado ponderado, redondeado." }
+                score: { type: integer, minimum: 0, maximum: 100, description: "Agregado ponderado, redondeado. Es la evaluación de uso de IA de llm-service, no la nota del alumno: esa la calculan Desafíos Prácticos y Motor." }
                 dimensions:
                   type: object
                   minProperties: 1
@@ -2106,6 +2107,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.28.0 (2026-11-19):** correcciones documentales y de contrato, sin cambios de esquema. (1) La clave
+#   `publishScoreUnderReview` estaba duplicada en `operations`: queda una sola, con la descripción unificada
+#   (un validador estricto rechazaba el documento). (2) `SCORE_CALCULATED`: se documenta que `score` y
+#   `dimensions` son la evaluación de uso de IA de llm-service y que la nota del alumno la calculan Desafíos
+#   Prácticos y Motor; el payload no cambia. Los consumidores no se ven afectados.
 # - **v9.27.0 (2026-11-18):** integración final del evaluador sostenible. Unifica en una sola versión los cambios
 #   aditivos de las olas 2 y 3: `SCORE_UNDER_REVIEW` v1 (v9.26.0) y `CALIBRATION_DRIFT_DETECTED` v1 (aviso de
 #   que las correcciones del docente se alejan de la IA, con `sample_bias`). Sin cambios de esquema respecto de
