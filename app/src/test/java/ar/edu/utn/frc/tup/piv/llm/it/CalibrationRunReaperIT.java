@@ -72,9 +72,10 @@ class CalibrationRunReaperIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id,"
         + " published_at) values (?, ?, 1, 'PUBLISHED', ?, now())", golden, goldenFamily, TEACHER);
     jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
-        + " model_deployment_id, state, reason, created_by_user_id, started_at)"
-        + " values (?, ?, ?, ?, ?, ?, 'MANUAL', ?, now() - " + startedAgo + ")",
-        run, course, rubric, golden, deployment, state, TEACHER);
+        + " model_deployment_id, state, reason, created_by_user_id, started_at, finished_at)"
+        + " values (?, ?, ?, ?, ?, cast(? as llm.calibration_state), 'MANUAL', ?, now() - " + startedAgo
+        + ", case when ? = 'PASSED' then now() else null end)",
+        run, course, rubric, golden, deployment, state, TEACHER, state);
     return run;
   }
 }

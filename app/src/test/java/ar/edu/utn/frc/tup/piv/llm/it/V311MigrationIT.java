@@ -28,10 +28,12 @@ class V311MigrationIT {
       JdbcTemplate jdbc = jdbc(postgres);
       UUID actor = UUID.randomUUID();
       UUID course = UUID.randomUUID();
+      jdbc.update("insert into llm.course_organizations(course_id,organization_id) values(?,?::uuid)",
+          course, ORGANIZATION);
 
       // 1. Una política de verificación.
-      jdbc.update("insert into llm.verification_policies(course_cohort_id,interval_seconds,updated_by_user_id)"
-          + " values(?,3600,?)", course, actor);
+      jdbc.update("insert into llm.verification_policies(organization_id,course_cohort_id,interval_seconds,"
+          + "updated_by_user_id) values(?::uuid,?,3600,?)", ORGANIZATION, course, actor);
       assertAborts(postgres, "llm.verification_policies tiene 1 fila");
       jdbc.update("delete from llm.verification_policies");
 

@@ -18,7 +18,7 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
 
   private record Seeded(UUID course, UUID run, UUID deployment, UUID rubricFamily, UUID goldenFamily) { }
 
-  private Seeded seed(UUID org, Integer expirationDays) {
+  private Seeded seed(UUID org) {
     UUID course = UUID.randomUUID();
     UUID credential = UUID.randomUUID();
     UUID deployment = UUID.randomUUID();
@@ -55,8 +55,8 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.active_calibrations (course_id, calibration_run_id, activated_by_user_id,"
         + " activated_at) values (?, ?, ?, now() - interval '2 months')", course, run, TEACHER);
     jdbc.update("insert into llm.institutional_calibration_profiles (organization_id, golden_set_version_id,"
-        + " rubric_version_id, configured_by_user_id, expiration_days) values (?, ?, ?, ?, ?)",
-        org, golden, rubric, TEACHER, expirationDays);
+        + " rubric_version_id, configured_by_user_id) values (?, ?, ?, ?)",
+        org, golden, rubric, TEACHER);
     return new Seeded(course, run, deployment, rubricFamily, goldenFamily);
   }
 
@@ -71,8 +71,8 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
 
   @Test
   void anotherOrganizationsActivationAnswersLikeOneThatDoesNotExist() throws Exception {
-    var a = seed(orgA, null);
-    var b = seed(orgB, null);
+    var a = seed(orgA);
+    var b = seed(orgB);
 
     int foreign = status(orgA, b.course(), b.run());
     int missing = status(orgA, UUID.randomUUID(), UUID.randomUUID());
