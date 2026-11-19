@@ -660,6 +660,11 @@ llm:
       # Cuánto se retiene una nota dudosa, contado desde el cierre del intento. Motor cierra el intento
       # a las 24 h: con 20 h queda margen para que el docente resuelva antes. Sin margen no se retiene.
       hold: ${LLM_EVALUATION_REVIEW_HOLD:PT20H}
+    calibration-gate:
+      # Cuánto espera un intento a que su curso se calibre, contado desde el cierre. Mismo plazo que la
+      # retención de la nota dudosa (decisión 11): Motor cierra a las 24 h, y pasado el plazo se evalúa
+      # igual, marcado "sin calibrar".
+      max-wait: ${LLM_EVALUATION_CALIBRATION_GATE_MAX_WAIT:PT20H}
     # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
     # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
     # generador siguen con 512. Medido en producción con deepseek-v4.1-flash: p50 1081 tokens, p99 4030 y
@@ -1405,12 +1410,17 @@ llm:
     # Cada cuánto se avisa (WARN) de las filas sin publicar que salieron del poll (por defecto, 1 hora).
     outbox-stuck-report-delay-ms: ${LLM_KAFKA_OUTBOX_STUCK_REPORT_DELAY_MS:3600000}
   evaluations:
-    # US #367·CA3: compuerta de calibración. Con `true`, un intento de un desafío sin calibración
-    # PASSED se encola en pending_evaluations en vez de evaluarse. NO ACTIVAR todavía: el
-    # PendingEvaluationWorker solo reclama y marca RUNNING lo encolado, no lo evalúa (la cola guarda
-    # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
-    # tarea aparte (misma raíz que #761).
+    # Compuerta de calibración (decisión 8). APAGADA por defecto. Encendida, un intento cerrado de un
+    # curso sin calibración aprobada y vigente espera (con su transcripción, en la cola diferida) y se
+    # evalúa cuando el curso queda calibrado, con el mismo camino de una evaluación normal. Si espera más
+    # que llm.evaluation.calibration-gate.max-wait, se evalúa igual con la rúbrica vigente y la nota sale
+    # marcada "sin calibrar" para el docente, así Motor no cierra sin nota. `calibration-gate-enabled` la
+    # enciende para toda la plataforma; `calibration-gate-organizations` (ids separados por coma), solo
+    # para esas organizaciones.
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+    calibration-gate-organizations: ${LLM_EVALUATIONS_CALIBRATION_GATE_ORGANIZATIONS:}
+    # Cola vieja por desafío (pending_evaluations), retirada: la compuerta ya no la llena. No encender.
+    pending-queue-enabled: ${LLM_EVALUATIONS_PENDING_QUEUE_ENABLED:false}
   demo:
     # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
     # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo

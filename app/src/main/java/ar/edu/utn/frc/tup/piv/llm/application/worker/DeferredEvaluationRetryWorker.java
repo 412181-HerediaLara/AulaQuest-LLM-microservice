@@ -99,12 +99,28 @@ public class DeferredEvaluationRetryWorker {
     recorder.resumeBudgetParked(policy.batchSize());
     // Y los de cursos que dejaron de ser sin IA: se evalúan con el modelo.
     recorder.resumeRulesParked(policy.batchSize());
+    // Y los que esperaban calibración: la del curso quedó vigente o venció el plazo.
+    resumeCalibrationWaits();
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {
       due.forEach(this::retrySafely);
     }
     recorder.updateQueueCounts(deferred.countsByState());
+  }
+
+  // Cada fila corre con la organización que la guarda.
+  private void resumeCalibrationWaits() {
+    try {
+      recorder.resumeCalibrationParked(policy.batchSize(), (organization, work) -> {
+        try (var ignored = organizationScope.bindOrganization(organization)) {
+          work.run();
+        }
+      });
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudieron revisar los intentos que esperan calibración [tipo={}]",
+          failure.getClass().getSimpleName());
+    }
   }
 
   /** Una fila {@code RUNNING} vieja vuelve a la cola; si ya no le quedaban

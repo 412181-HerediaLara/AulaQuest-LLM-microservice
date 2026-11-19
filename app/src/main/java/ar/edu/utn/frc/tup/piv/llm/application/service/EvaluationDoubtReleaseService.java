@@ -229,6 +229,7 @@ public class EvaluationDoubtReleaseService {
             corrected == null ? evaluation.score() : corrected.score(),
             dimensions,
             justifications,
-            new EvaluatorInfo(rubric.provider(), rubric.model())));
+            new EvaluatorInfo(rubric.provider(), rubric.model()),
+            false));
   }
 }

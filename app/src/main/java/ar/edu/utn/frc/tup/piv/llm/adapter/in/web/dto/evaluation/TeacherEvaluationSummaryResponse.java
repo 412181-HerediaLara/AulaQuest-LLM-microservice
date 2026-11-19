@@ -9,7 +9,8 @@ import java.util.UUID;
 
 // Fila del listado docente en el cable HTTP, en snake_case. Los campos sin
 // valor (nota, historial de diferimiento o señales de revisión) se omiten;
-// needs_review va siempre.
+// needs_review va siempre. uncalibrated solo viaja cuando es verdadero: la nota
+// salió de la rúbrica vigente, sin una calibración del curso que la respalde.
 public record TeacherEvaluationSummaryResponse(
     @JsonProperty("attempt_id") UUID attemptId,
     @JsonProperty("learner_id") UUID learnerId,
@@ -21,7 +22,8 @@ public record TeacherEvaluationSummaryResponse(
     @JsonProperty("last_reason") String lastReason,
     @JsonProperty("needs_review") boolean needsReview,
     @JsonProperty("review_signals") List<String> reviewSignals,
-    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt) {
+    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt,
+    Boolean uncalibrated) {
 
   /** @param summary fila del listado
    * @return el DTO de frontera equivalente */
@@ -37,6 +39,7 @@ public record TeacherEvaluationSummaryResponse(
         summary.deferral().lastReason(),
         !summary.outcome().reviewSignals().isEmpty(),
         summary.outcome().reviewSignals().isEmpty() ? null : summary.outcome().reviewSignals(),
-        AiDoubtResponse.from(summary.outcome().aiDoubt()));
+        AiDoubtResponse.from(summary.outcome().aiDoubt()),
+        summary.outcome().uncalibrated() ? Boolean.TRUE : null);
   }
 }
