@@ -55,7 +55,7 @@ final class CalibrationTeamCases implements AutoCloseable {
     this.rules = rulesParam;
   }
 
-  // Las reglas de la foto congelada al iniciar la corrida, nunca las vigentes del curso.
+  // Las reglas de la foto congelada al iniciar la corrida, no las vigentes.
   private List<FrozenRule> frozenRules(CalibrationRunExecution execution) {
     return rules == null || execution.courseId() == null ? List.of()
         : rules.frozenRulesFor(execution.run().identity().id(), execution.courseId());

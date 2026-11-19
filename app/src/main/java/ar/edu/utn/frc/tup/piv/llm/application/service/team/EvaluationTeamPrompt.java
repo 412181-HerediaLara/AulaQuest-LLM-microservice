@@ -58,7 +58,7 @@ public final class EvaluationTeamPrompt {
   /** @param dimensions dimensiones efectivas de la rúbrica
    * @param skillSection skills del curso, delimitadas; vacío si no hay
    * @param teacherSection instrucciones del docente; vacío si no hay
-   * @param rulesSection reglas del docente de {@link TeacherRulesSection}; vacío si no hay
+   * @param rulesSection reglas del docente; vacío si no hay
    * @return el prompt de sistema del equipo y los pesos */
   public static EvaluatorPrompt.Rendered render(List<EffectiveDimension> dimensions, String skillSection,
       String teacherSection, String rulesSection) {

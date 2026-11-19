@@ -205,7 +205,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
     return updated > 0 ? Optional.of(resolved) : Optional.empty();
   }
 
-  /** La evidencia del equipo como la lee el contrato (a, b y arbiter por dimensión), o nulo. */
+  // La evidencia del equipo como la lee el contrato, o nulo.
   private JsonNode teamNode(EvaluationDoubt doubt) {
     return doubt.team() == null ? null : json.valueToTree(TeamJson.write(doubt.team()));
   }

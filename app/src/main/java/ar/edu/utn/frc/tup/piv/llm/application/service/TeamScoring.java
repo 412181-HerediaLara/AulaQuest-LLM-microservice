@@ -75,7 +75,7 @@ final class TeamScoring {
    *     justificación no es publicable */
   Scored run(ClosedAttempt attempt, JsonNode usable, Inputs inputs) {
     EvaluationProfile profile = choice.profileOf(inputs.chosen(), team.defaultProfile(), legacyTimeout);
-    // Las reglas del docente salen de la foto congelada de la calibración que gobierna.
+    // Las reglas del docente salen de la foto congelada que gobierna.
     var frozen = team.frozenRules(inputs.chosen().runId(), attempt.courseCohortId());
     var rubric = EvaluationTeamPrompt.render(inputs.rubric().dimensions(), inputs.directives().section(),
         ExplainedEvaluatorPrompt.teacherSection(inputs.teacherPrompt()), TeacherRulesSection.of(frozen));

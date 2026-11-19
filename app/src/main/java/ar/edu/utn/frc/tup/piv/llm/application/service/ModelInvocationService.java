@@ -207,8 +207,13 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeWithSettings(
       ModelFunction function, Prompts prompts, InferenceSettings settings, Duration timeout,
       List<String> expectedScoreKeys) {
-    return invokeWithSettings(function, prompts, settings, null, timeout, expectedScoreKeys);
+    return invokeWithSettings(function, prompts, new ProfileSettings(settings, null), timeout, expectedScoreKeys);
   }
+
+  /** Settings del perfil certificado y, para otro modelo, los por defecto.
+   * @param certified settings del perfil certificado
+   * @param defaults settings por defecto, o nulo */
+  public record ProfileSettings(InferenceSettings certified, InferenceSettings defaults) { }
 
   // Los settings del perfil certificado valen para el modelo certificado. Si
   // la llamada sale por la key personal del docente con otro modelo, se aplican
@@ -216,18 +221,17 @@ public class ModelInvocationService {
   // propia versión de política para que quede marcado en el registro de la llamada.
   /** @param function función de IA
    * @param prompts prompts de sistema y de usuario
-   * @param settings settings del perfil certificado
-   * @param defaultSettings settings por defecto para un modelo que no es el
-   *     asignado (y por lo tanto el certificado), o {@code null}
+   * @param settings perfil certificado y el por defecto para otro modelo
    * @param timeout timeout de la llamada
    * @param expectedScoreKeys claves de la rúbrica
    * @return resultado validado */
   public ModelInvocationResult invokeWithSettings(
-      ModelFunction function, Prompts prompts, InferenceSettings settings, InferenceSettings defaultSettings,
-      Duration timeout, List<String> expectedScoreKeys) {
+      ModelFunction function, Prompts prompts, ProfileSettings settings, Duration timeout,
+      List<String> expectedScoreKeys) {
+    Objects.requireNonNull(settings, "settings");
     return invokeInternal(function, prompts.system(), prompts.user(), timeout,
-        InvocationExtras.withProfile(expectedScoreKeys, Objects.requireNonNull(settings, "settings"), defaultSettings),
-        null);
+        InvocationExtras.withProfile(expectedScoreKeys, Objects.requireNonNull(settings.certified(), "settings"),
+            settings.defaults()), null);
   }
 
   /** @param function función de IA solicitada
@@ -824,7 +828,7 @@ public class ModelInvocationService {
 
   // El perfil certificado es el del modelo asignado a la función; la key
   // personal del docente puede traer otro, y a ese no se le aplica.
-  InferenceSettings inferenceForPersonal(
+  final InferenceSettings inferenceForPersonal(
       ModelFunction function, ModelDeploymentSummary deployment, InvocationExtras extras) {
     if (extras == null) {
       return null;

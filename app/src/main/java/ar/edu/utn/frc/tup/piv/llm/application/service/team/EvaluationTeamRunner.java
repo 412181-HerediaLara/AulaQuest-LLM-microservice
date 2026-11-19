@@ -50,7 +50,7 @@ public class EvaluationTeamRunner {
   private static final Logger LOG = LoggerFactory.getLogger(EvaluationTeamRunner.class);
   /** Versión de política que viaja en los settings de las llamadas de A. */
   private static final String POLICY = "evaluator-profile-" + EvaluationProfile.VERSION;
-  /** Política de los settings por defecto, para una llamada que no sale por el modelo certificado. */
+  /** Política de los settings por defecto (otro modelo que el certificado). */
   private static final String DEFAULT_POLICY = "evaluator-default-" + EvaluationProfile.VERSION;
 
   /** Invocación de A, B y el árbitro por el AI Gateway. */
@@ -65,14 +65,13 @@ public class EvaluationTeamRunner {
     this.metrics = metricsParam;
   }
 
-  /** El pedido de evaluación de un intento.
-   * @param rubric prompt de sistema del equipo y pesos por dimensión
+  // El pedido de evaluación de un intento.
+  /** @param rubric prompt de sistema del equipo y pesos
    * @param userPrompt prompt de usuario con la transcripción
-   * @param turnCount cantidad de turnos enviados, para validar las citas
-   * @param profile perfil de evaluación de la calibración que rige
-   * @param rules reglas de la rúbrica y de las skills que el árbitro puede citar
-   * @param defaultProfile perfil por defecto de la configuración, que A usa si
-   *     la llamada sale por un modelo que no es el certificado; nulo: ninguno */
+   * @param turnCount turnos enviados, para validar las citas
+   * @param profile perfil de la calibración que rige
+   * @param rules reglas que el árbitro puede citar
+   * @param defaultProfile perfil por defecto para otro modelo, o nulo */
   public record Request(EvaluatorPrompt.Rendered rubric, String userPrompt, int turnCount,
       EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile) {
     /** Copia defensiva de las reglas. */
@@ -144,8 +143,8 @@ public class EvaluationTeamRunner {
         : settingsOf(request.defaultProfile(), number, DEFAULT_POLICY);
     try {
       ModelInvocationResult result = models.invokeWithSettings(ModelFunction.EVALUATOR,
-          new Prompts(request.rubric().systemPrompt(), request.userPrompt()), settings, defaults,
-          profile.callTimeout(), List.copyOf(request.rubric().keys()));
+          new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
+          new ModelInvocationService.ProfileSettings(settings, defaults), profile.callTimeout(), List.copyOf(request.rubric().keys()));
       TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
       return Call.valid(new ACall(result, evaluation), repetitionOf(request.rubric(), evaluation));
     } catch (InvalidModelResponseException invalid) {

@@ -54,7 +54,7 @@ public class EvaluationDoubtReleaseService {
   private final OrganizationScopeContext organizations;
   /** Reloj del vencimiento. */
   private final Clock clock;
-  /** Casos resueltos por el docente que la próxima calibración puede verificar; nulo sin memoria. */
+  /** Candidatos de verificación; nulo sin memoria. */
   private VerificationCandidatesPort candidates;
 
   /** @param doubtsParam dudas de la IA sobre una nota

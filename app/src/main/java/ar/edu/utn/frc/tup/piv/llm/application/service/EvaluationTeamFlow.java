@@ -71,7 +71,7 @@ public class EvaluationTeamFlow {
     this.rules = rulesParam;
   }
 
-  /** @param calibrationRunId calibración que gobierna, o nulo si la rúbrica no está calibrada
+  /** @param calibrationRunId calibración que gobierna, o nulo
    * @param courseId curso dueño de esa calibración
    * @return las reglas de la foto congelada de esa calibración (nunca las
    *     vigentes del curso); vacío si no hay calibración */

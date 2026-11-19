@@ -67,7 +67,7 @@ public class CalibrationInferencePolicy {
     this.callTimeout = timing.callTimeout();
   }
 
-  /** @param teamParam razonamiento y tope de B y del árbitro, compartidos con el evaluador de intentos */
+  /** @param teamParam razonamiento y tope de B y del árbitro */
   @Autowired(required = false)
   public void setTeamSettings(EvaluationTeamSettings teamParam) {
     this.team = teamParam;
@@ -81,12 +81,10 @@ public class CalibrationInferencePolicy {
     ARBITER
   }
 
-  /** Settings de B o del árbitro: lo certificado es lo que se aplica, así que
-   * el razonamiento y el tope son los de {@code llm.evaluation-team.*}, los
-   * mismos con que los llama el evaluador de intentos; el resto (temperatura,
-   * semilla, JSON) sale de las capacidades como en {@link #resolve}.
-   * @param capabilities capacidades declaradas del modelo del miembro
-   * @param seed semilla determinística
+  /** Settings de B o del árbitro, con el razonamiento y el tope de
+   * {@code llm.evaluation-team.*}, como los llama el evaluador de intentos.
+   * @param capabilities capacidades del modelo del miembro
+   * @param seed semilla
    * @param member B o el árbitro
    * @return settings efectivos del miembro */
   public EffectiveSettings resolveMember(CalibrationModelCapabilities capabilities, long seed, TeamMember member) {

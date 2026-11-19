@@ -85,12 +85,12 @@ final class CalibrationCaseEvaluator {
     return rule.maxCalls();
   }
 
-  /** Una llamada de B o del árbitro, con su modelo y el mismo perfil.
-   * @param run ejecución y uso medido de la corrida
+  // Una llamada de B o del árbitro, con su modelo.
+  /** @param run ejecución de la corrida
    * @param member miembro que responde
    * @param prompt prompt completo
-   * @param call número de llamada del caso, que se suma a la semilla
-   * @param role B o el árbitro: define el razonamiento y el tope con que se lo llama
+   * @param call número de llamada (se suma a la semilla)
+   * @param role B o el árbitro
    * @return respuesta del proveedor */
   CalibrationProviderReply invokeMember(EvaluationRun run, CalibrationTeam.Member member, String prompt,
       int call, CalibrationInferencePolicy.TeamMember role) {

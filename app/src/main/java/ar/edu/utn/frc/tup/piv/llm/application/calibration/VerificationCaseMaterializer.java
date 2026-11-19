@@ -20,13 +20,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Suma al golden set de la calibración que se lanza los casos que el docente
- * resolvió desde la vez anterior (P5): la memoria del curso entra al examen.
- * Respeta el máximo de {@value VerificationCaseSelector#MAX_CASES} casos y la cobertura por nivel. Solo
- * toca un golden set en borrador, y los casos que entraron antes ya están en
- * él, así que siguen en el examen y no se duplican. Una transcripción purgada
- * o una nota que no cubre la rúbrica actual descartan al candidato con un
- * aviso: nunca frenan el lanzamiento. */
+/** Suma al golden set de la calibración que se lanza los casos que el
+ * docente resolvió (P5). Respeta el máximo y la cobertura por nivel, solo
+ * toca un golden set en borrador y no duplica los que ya entraron. Un
+ * candidato sin conversación o sin cobertura de la rúbrica se descarta. */
 @Component
 public class VerificationCaseMaterializer {
   /** Logger de los candidatos descartados. */
@@ -97,7 +94,7 @@ public class VerificationCaseMaterializer {
     return Optional.of(new VerificationCaseSelector.Candidate(candidate.attemptId(), scores));
   }
 
-  // Las claves de la nota salen minúsculas del evaluador; el golden set usa las de la rúbrica.
+  // La nota sale en minúsculas; el golden set usa las claves de la rúbrica.
   private static Map<String, Integer> scoresByRubricKey(Map<String, Integer> scores, List<RubricDimension> dimensions) {
     Map<String, Integer> lowered = new LinkedHashMap<>();
     scores.forEach((key, value) -> lowered.put(key.toLowerCase(java.util.Locale.ROOT), value));

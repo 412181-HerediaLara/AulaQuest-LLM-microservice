@@ -43,7 +43,7 @@ public class CalibrationLaunchPublication implements CalibrationLaunchPort {
   public void publishDraftVersions(UUID courseId, UUID rubricVersionId, UUID goldenSetVersionId,
       CallerIdentity actor) {
     if (DRAFT.equals(goldenSets.get(courseId, goldenSetVersionId).state())) {
-      // Los casos resueltos por el docente entran antes de publicar: después el golden set es inmutable.
+      // Los casos resueltos entran antes de publicar: luego es inmutable.
       if (verification != null) {
         verification.addResolvedCases(courseId, rubricVersionId, goldenSetVersionId);
       }

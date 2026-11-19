@@ -6,17 +6,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Reparte los {@value #MAX_CASES} lugares de una calibración entre los casos
- * que ya tiene su golden set (los del docente y los candidatos que entraron
- * antes) y los casos que el docente resolvió desde la última vez. Los más
- * recientes entran primero; con más de {@value GoldenSetLevelCoverage#FREE_CASES} casos hace falta al menos uno
- * por nivel (D5): si el reparto no lo cubre, se cambia el candidato más viejo
- * por uno del nivel que falta y, si no alcanza, se agregan solo los que no
- * obligan a cubrir niveles. Los casos que ya estaban nunca se sacan: así los
- * casos resueltos antes siguen en el examen y tienen que seguir aprobando. */
+/** Reparte los lugares de una calibración entre los casos que ya tiene su
+ * golden set y los que el docente resolvió. Entran primero los más recientes;
+ * con más de cinco casos hace falta uno por nivel (D5): si falta alguno se
+ * cambia el candidato más viejo por uno de ese nivel. Los casos que ya
+ * estaban nunca se sacan: siguen en el examen y tienen que seguir aprobando. */
 public final class VerificationCaseSelector {
   /** Máximo de casos de una calibración. */
   public static final int MAX_CASES = 12;
+  /** Niveles de ancla: bajo, medio y alto. */
+  private static final int LEVELS = 3;
+  /** Un solo caso en un nivel: sacarlo lo dejaría descubierto. */
+  private static final int ONLY_ONE = 1;
 
   private VerificationCaseSelector() { }
 
@@ -30,7 +31,7 @@ public final class VerificationCaseSelector {
   }
 
   /** @param existing nota de referencia de cada caso que el golden set ya tiene
-   * @param newestFirst candidatos válidos y todavía ausentes, el más reciente primero
+   * @param newestFirst candidatos válidos y ausentes, el más reciente primero
    * @param anchors puntajes de ancla de cada dimensión de la rúbrica
    * @return los candidatos que entran, el más reciente primero */
   public static List<Candidate> select(
@@ -55,7 +56,7 @@ public final class VerificationCaseSelector {
 
   private static void swapForMissingLevels(List<Map<String, Integer>> existing, List<Candidate> chosen,
       List<Candidate> spare, List<List<Integer>> anchors) {
-    for (int level = 0; level < 3; level++) {
+    for (int level = 0; level < LEVELS; level++) {
       if (!missing(existing, chosen, anchors).contains(level)) {
         continue;
       }
@@ -75,12 +76,12 @@ public final class VerificationCaseSelector {
         .findFirst().orElse(null);
   }
 
-  // El candidato elegido más viejo cuyo nivel tiene otro caso: sacarlo no destapa un nivel.
+  // El candidato más viejo cuyo nivel tiene otro caso: no destapa un nivel.
   private static int oldestRedundant(
       List<Map<String, Integer>> existing, List<Candidate> chosen, List<List<Integer>> anchors) {
     for (int i = chosen.size() - 1; i >= 0; i--) {
       int level = GoldenSetLevelCoverage.levelOf(chosen.get(i).scores(), anchors);
-      if (count(existing, chosen, level, anchors) > 1) {
+      if (count(existing, chosen, level, anchors) > ONLY_ONE) {
         return i;
       }
     }
@@ -97,7 +98,7 @@ public final class VerificationCaseSelector {
       List<Map<String, Integer>> existing, List<Candidate> chosen, List<List<Integer>> anchors) {
     List<Map<String, Integer>> all = allScores(existing, chosen);
     List<Integer> missing = new ArrayList<>();
-    for (int level = 0; level < 3; level++) {
+    for (int level = 0; level < LEVELS; level++) {
       int current = level;
       if (all.stream().noneMatch(scores -> GoldenSetLevelCoverage.levelOf(scores, anchors) == current)) {
         missing.add(level);
