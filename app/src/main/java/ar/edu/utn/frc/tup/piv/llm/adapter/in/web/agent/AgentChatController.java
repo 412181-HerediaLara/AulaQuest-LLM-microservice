@@ -80,7 +80,7 @@ public class AgentChatController {
   public ChatView get(@PathVariable UUID courseId) {
     CallerIdentity student = student(courseId);
     boolean available = available(courseId);
-    return new ChatView(available, chat.remainingQuestions(student.delegatedUserId()),
+    return new ChatView(available, chat.remainingQuestions(courseId, student.delegatedUserId()),
         chat.history(courseId, student, null).stream().map(MessageView::of).toList());
   }
 

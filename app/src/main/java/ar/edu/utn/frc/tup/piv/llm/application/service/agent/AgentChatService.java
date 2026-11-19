@@ -82,13 +82,13 @@ public class AgentChatService {
   /** Reglas que aplican solo cuando responde como el cuaderno del alumno. */
   private final NotebookTurn notebookTurn;
 
-  /** @param quota cuota diaria por alumno
+  /** @param allowance interacciones por curso, alumno y período
    * @param budget cobro de créditos del alumno, si el curso lo activa
    * @param guardrail validación de la pregunta antes del RAG, o {@code null}
    * @param metrics métricas de las citas
    * @param clock reloj de los mensajes
    * @param policy policy admission */
-  public record Limits(QuotaRegistry quota, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
+  public record Limits(AgentChatAllowance allowance, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
       AgentMentionMetrics metrics, Clock clock, AgentChatPolicy policy) { }
 
   @Autowired
@@ -132,16 +132,18 @@ public class AgentChatService {
     return materials.list(courseCohortId, student);
   }
 
-  /** @param learnerId alumno
-   * @return preguntas que puede hacer por día, con el cupo que tenga asignado */
-  public int dailyQuota(UUID learnerId) {
-    return limits.quota().getLimit(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId.toString());
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @return interacciones que puede hacer por período en el curso */
+  public int dailyQuota(UUID courseCohortId, UUID learnerId) {
+    return limits.allowance().usage(courseCohortId, learnerId).limit();
   }
 
-  /** @param learnerId alumno
-   * @return preguntas que le quedan hoy */
-  public int remainingQuestions(UUID learnerId) {
-    return limits.quota().getRemaining(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId.toString());
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @return interacciones que le quedan en el período */
+  public int remainingQuestions(UUID courseCohortId, UUID learnerId) {
+    return limits.allowance().usage(courseCohortId, learnerId).remaining();
   }
 
   // Un reintento con la misma clave devuelve el turno ya guardado, sin cuota
@@ -198,7 +200,11 @@ public class AgentChatService {
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     var tracking = notebook && requestKey != null ? notebookTurn.begin(courseCohortId, student, key) : null;
     inputGuard.check(text, learner.toString(), notebook);
-    limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
+    // Con la key del alumno no cuenta interacciones ni cobra créditos.
+    var studentKey = notebook ? notebookTurn.studentKey(courseCohortId, student) : null;
+    if (studentKey == null) {
+      limits.allowance().ensureAvailable(courseCohortId, learner);
+    }
 
     Set<UUID> chosenOwnSources = Set.of();
     AgentChatSources.Selection selection;
@@ -214,19 +220,14 @@ public class AgentChatService {
 
     final Set<UUID> finalOwnSources = chosenOwnSources;
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
-    boolean personal = AiCallScope.with(attribution, () -> limits.policy().personalFirst(courseCohortId));
-    Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
-        LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
-        new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
-            NotebookTurn.stages(personal, notebook)),
-        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text,
-            new Chosen(selection, finalOwnSources, notebook, ask.conversationId(), tracking))));
+    var chosen = new Chosen(selection, finalOwnSources, notebook, ask.conversationId(), tracking, studentKey);
+    Reply reply = studentKey != null
+        ? AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, chosen))
+        : charged(courseCohortId, student, new Charge(attribution, key, text), chosen);
     // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
     // respuesta se descarta y la pregunta vuelve a la cuota.
     if (!notebookTurn.complete(tracking)) {
-      if (reply.chargedDay() != null) {
-        limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString(), reply.chargedDay());
-      }
+      limits.allowance().release(courseCohortId, learner, reply.chargedDay());
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
     }
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
@@ -238,9 +239,28 @@ public class AgentChatService {
    * @param ownSources fuentes propias elegidas
    * @param notebook si responde como el cuaderno del alumno
    * @param conversationId conversación; {@code null}, la de por defecto
-   * @param tracking pregunta que el alumno puede cancelar, o {@code null} */
+   * @param tracking pregunta que el alumno puede cancelar, o {@code null}
+   * @param studentKey key del alumno con la que responde, o {@code null} */
   private record Chosen(AgentChatSources.Selection selection, Set<UUID> ownSources, boolean notebook,
-      UUID conversationId, NotebookTurn.Tracking tracking) { }
+      UUID conversationId, NotebookTurn.Tracking tracking, StudentKeyUse studentKey) { }
+
+  /** @param attribution a quién se imputa la llamada
+   * @param key clave del turno
+   * @param text pregunta del alumno */
+  private record Charge(AiCallAttribution attribution, UUID key, String text) { }
+
+  // Con la key del curso: pasa por el cobro de créditos, si el curso lo activa.
+  private Reply charged(UUID courseCohortId, CallerIdentity student, Charge charge, Chosen chosen) {
+    var attribution = charge.attribution();
+    UUID learner = student.delegatedUserId();
+    boolean personal = AiCallScope.with(attribution, () -> limits.policy().personalFirst(courseCohortId));
+    return limits.budget().invoke(Flow.AGENT_CHAT,
+        LogicalInvocationRequest.agentChat(student, attribution, charge.key(),
+            fingerprint(courseCohortId, learner, charge.key(), charge.text())),
+        new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
+            NotebookTurn.stages(personal, chosen.notebook())),
+        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, charge.text(), chosen)));
+  }
 
   private Reply answer(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen) {
     AgentChatSources.Selection selection = chosen.selection();
@@ -268,13 +288,13 @@ public class AgentChatService {
     if (cut.isPresent()) {
       return new Reply(cut.get(), AgentReply.Kind.OFF_TOPIC, List.of());
     }
-    String learnerId = student.delegatedUserId().toString();
-    var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
+    UUID learner = student.delegatedUserId();
+    LocalDate chargedDay = chosen.studentKey() == null ? limits.allowance().consume(courseCohortId, learner) : null;
     try {
       return generateReply(courseCohortId, student, text, chosen,
           new Retrieved(evidence, nearby, notebook, found)).charged(chargedDay);
     } catch (RuntimeException | Error failure) {
-      limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
+      limits.allowance().release(courseCohortId, learner, chargedDay);
       throw failure;
     }
   }
@@ -308,7 +328,7 @@ public class AgentChatService {
     AgentConversation.Model model = (system, user) -> {
       // Cada llamada al modelo vuelve a mirar si el alumno canceló.
       notebookTurn.checkpoint(chosen.tracking());
-      return generate(student, system, user);
+      return generate(student, system, user, chosen.studentKey());
     };
     AgentReply.Parsed parsed = AgentReply.parse(model.generate(prompts.system(), userPrompt), supported,
         !material.isEmpty());
@@ -350,9 +370,11 @@ public class AgentChatService {
     return notebookTurn.readySources(courseCohortId, student);
   }
 
-  private String generate(CallerIdentity student, String system, String user) {
-    var result = models.invokeWithActor(
-        ModelFunction.AGENT, system, user, modelTimeout, student);
+  private String generate(CallerIdentity student, String system, String user,
+      StudentKeyUse studentKey) {
+    var result = studentKey != null
+        ? StudentKeyReplies.invoke(models, new StudentKeyReplies.Prompt(system, user, modelTimeout), studentKey)
+        : models.invokeWithActor(ModelFunction.AGENT, system, user, modelTimeout, student);
     return result != null && result.text() != null ? result.text() : "";
   }
 

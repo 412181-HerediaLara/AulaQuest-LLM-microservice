@@ -449,6 +449,30 @@ public class ModelInvocationService {
    * @param deploymentId despliegue cuyo modelo fija la llamada */
   public record StudentCall(java.util.UUID credentialId, java.util.UUID deploymentId) { }
 
+  /** @param system instrucciones del sistema
+   * @param user pedido del usuario
+   * @param timeout plazo de la invocación */
+  public record AgentPrompt(String system, String user, Duration timeout) { }
+
+  // El cuaderno con la key del alumno y el modelo que el curso ya usa: un solo
+  // intento, sin key del docente ni respaldo del sistema y fuera de los
+  // créditos. El alcance STUDENT deja ai_call_log como gasto del alumno.
+  /** @param function función que sale (AGENT)
+   * @param prompt instrucciones, pedido y plazo
+   * @param student key del alumno y despliegue que fija el modelo
+   * @return la respuesta validada */
+  public ModelInvocationResult invokeAgentWithStudentKey(ModelFunction function, AgentPrompt prompt,
+      StudentCall student) {
+    Objects.requireNonNull(student, "student");
+    return GatewayPhysicalScope.operation(() -> AiCallScope.withCredentialScope(
+        StudentKeyRouting.Scope.STUDENT.name(), () -> {
+          var deployment = deployments.byId(student.deploymentId()).orElseThrow(
+              () -> configurationFailure(function, "El modelo que fijó el curso ya no existe"));
+          return invokePersonal(function, new ModelCandidateChainPort.ModelCandidate(0, deployment,
+              student.credentialId()), prompt.system(), prompt.user(), prompt.timeout(), InvocationExtras.NONE);
+        }));
+  }
+
   /** Credencial, despliegue y modelo reales con los que el sistema atiende un turno.
    * @param credentialId credencial del despliegue
    * @param deploymentId despliegue elegido

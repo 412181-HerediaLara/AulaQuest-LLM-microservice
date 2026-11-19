@@ -1,0 +1,117 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcNotebookCourseSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy.Overrides;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** Topes de archivos del cuaderno por curso con Postgres real (V293): se
+ * guardan, se pisan, vuelven al default y frenan el alta de archivos. */
+@DisplayName("Topes de archivos del cuaderno por curso")
+class NotebookCourseSettingsIT extends AbstractIntegrationIT {
+  private static final long MB = NotebookFileLimits.BYTES_PER_MB;
+
+  @Autowired JdbcNotebookCourseSettings repository;
+  @Autowired NotebookCourseSettingsService settings;
+  @Autowired NotebookSourceService sources;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcInteractionUsage usage;
+
+  private final UUID course = UUID.randomUUID();
+  private final UUID teacher = UUID.randomUUID();
+  private final UUID student = UUID.randomUUID();
+
+  @BeforeEach
+  void setUp() {
+    ownCourse(course);
+  }
+
+  @AfterEach
+  void cleanUp() {
+    sources.deleteCohort(course);
+    repository.delete(course);
+    jdbc.update("delete from llm.agent_chat_interaction_usage where course_cohort_id = ?", course);
+  }
+
+  private static Overrides files(Long bytes, Integer count) {
+    return new Overrides(new NotebookFileLimits.Overrides(bytes, count), NotebookInteractionRule.Overrides.NONE);
+  }
+
+  @Test
+  void whatTheTeacherSetsIsSavedOverwrittenAndRemoved() {
+    assertThat(repository.find(course)).isEmpty();
+
+    var first = repository.save(course, files(5 * MB, null), teacher);
+    assertThat(first.overrides()).isEqualTo(files(5 * MB, null));
+    assertThat(first.updatedBy()).isEqualTo(teacher);
+    assertThat(first.updatedAt()).isNotNull();
+
+    repository.save(course, new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(3, InteractionPeriod.WEEKLY)), teacher);
+    assertThat(repository.find(course)).get().extracting(stored -> stored.overrides())
+        .isEqualTo(new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(3, InteractionPeriod.WEEKLY)));
+
+    assertThat(repository.delete(course)).isTrue();
+    assertThat(repository.delete(course)).isFalse();
+    assertThat(repository.find(course)).isEmpty();
+  }
+
+  @Test
+  void theFileTopOfTheCourseStopsTheNextFile() {
+    settings.update(course, new NotebookCourseSettingsService.Change(null, 1, null, null), teacher);
+    var actor = CallerIdentity.ofUser(student, "req-it", null);
+
+    sources.addFile(course, actor, "pilas.txt", "Una pila es LIFO. ".repeat(20).getBytes(StandardCharsets.UTF_8));
+
+    assertThatThrownBy(() -> sources.addFile(course, actor, "colas.md",
+        "Una cola es FIFO. ".repeat(20).getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_FILE_LIMIT_REACHED));
+    assertThat(sources.fileLimits(course).maxFiles()).isEqualTo(1);
+  }
+
+  @Test
+  void manyQuestionsAtTheSameTimeNeverGoOverTheLimit() throws Exception {
+    var day = java.time.LocalDate.of(2026, 11, 18);
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+    var scope = organizationScope;
+    try {
+      var tasks = new java.util.ArrayList<java.util.concurrent.Callable<Boolean>>();
+      for (int i = 0; i < 20; i++) {
+        tasks.add(() -> {
+          try (var bound = scope.bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
+            return usage.consume(course, student, day, 5);
+          }
+        });
+      }
+      long granted = 0;
+      for (var result : pool.invokeAll(tasks)) {
+        granted += result.get() ? 1 : 0;
+      }
+      assertThat(granted).isEqualTo(5);
+    } finally {
+      pool.shutdown();
+    }
+    assertThat(usage.used(course, student, day)).isEqualTo(5);
+
+    usage.release(course, student, day);
+    assertThat(usage.used(course, student, day)).isEqualTo(4);
+    assertThat(usage.used(course, student, day.plusDays(1))).isZero();
+  }
+}

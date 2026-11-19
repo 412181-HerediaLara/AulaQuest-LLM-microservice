@@ -72,12 +72,13 @@ public class AgentMentionServiceConfig {
    * @param ragQueryGuardrail validación de la pregunta
    * @param clock reloj del servicio
    * @param policy política del chat
+   * @param allowance interacciones del cuaderno por curso, alumno y período
    * @return límites del chat 1 a 1 del agente */
   @Bean
   public AgentChatService.Limits agentChatLimits(AgentMentionService.UsageTracking tracking,
-      MultidomainBudgetGate budget, RagQueryGuardrail ragQueryGuardrail, Clock clock, AgentChatPolicy policy) {
-    return new AgentChatService.Limits(tracking.quotaRegistry(), budget, ragQueryGuardrail, tracking.metrics(),
-        clock, policy);
+      MultidomainBudgetGate budget, RagQueryGuardrail ragQueryGuardrail, Clock clock, AgentChatPolicy policy,
+      AgentChatAllowance allowance) {
+    return new AgentChatService.Limits(allowance, budget, ragQueryGuardrail, tracking.metrics(), clock, policy);
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función

@@ -1,0 +1,162 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseBounds;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy.Overrides;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+/** El docente ve y cambia los topes de archivos del cuaderno de su curso:
+ * en MB, con los defaults y los techos a la vista, y 422 fuera de rango. */
+class NotebookCourseSettingsControllerTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID TEACHER = UUID.randomUUID();
+  private static final long MB = NotebookFileLimits.BYTES_PER_MB;
+  private static final Overrides FIVE_MB = new Overrides(new NotebookFileLimits.Overrides(5 * MB, null),
+      NotebookInteractionRule.Overrides.NONE);
+  private static final String URL = "/api/llm/courses/" + COURSE + "/agent/notebook/settings";
+
+  private final NotebookCourseSettingsPort port = mock(NotebookCourseSettingsPort.class);
+  private final CourseAuthorization courses = mock(CourseAuthorization.class);
+  private MockMvc mvc;
+
+  @BeforeEach
+  void setUp() {
+    var service = new NotebookCourseSettingsService(port, new NotebookCourseBounds(
+        new NotebookCoursePolicy(new NotebookFileLimits(20 * MB, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
+        new NotebookCoursePolicy(new NotebookFileLimits(25 * MB, 50), new NotebookInteractionRule(1000, InteractionPeriod.MONTHLY))));
+    mvc = MockMvcBuilders.standaloneSetup(
+            new NotebookCourseSettingsController(service, mock(GoldenSetAuthorization.class), courses))
+        .setControllerAdvice(new ApiExceptionHandler())
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .build();
+    var teacher = CallerIdentity.ofUser(TEACHER, "req-1", null);
+    when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(teacher);
+    when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(teacher);
+    var token = UsernamePasswordAuthenticationToken.authenticated(TEACHER.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(TEACHER.toString(), "req-1", null, Set.of(), Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @AfterEach
+  void clearSecurity() {
+    SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void withNothingSetTheTeacherSeesNullsTheDefaultsAndTheCeilingsInMegabytes() throws Exception {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+
+    mvc.perform(get(URL)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.max_file_mb").isEmpty())
+        .andExpect(jsonPath("$.max_files").isEmpty())
+        .andExpect(jsonPath("$.effective.max_file_mb").value(20))
+        .andExpect(jsonPath("$.effective.max_files").value(10))
+        .andExpect(jsonPath("$.defaults.max_files").value(10))
+        .andExpect(jsonPath("$.ceilings.max_file_mb").value(25))
+        .andExpect(jsonPath("$.ceilings.max_files").value(50))
+        .andExpect(jsonPath("$.interaction_limit").isEmpty())
+        .andExpect(jsonPath("$.effective.interaction_limit").value(40))
+        .andExpect(jsonPath("$.effective.interaction_period").value("DAILY"))
+        .andExpect(jsonPath("$.ceilings.interaction_limit").value(1000))
+        .andExpect(jsonPath("$.ceilings.interaction_period").isEmpty())
+        .andExpect(jsonPath("$.updated_at").isEmpty());
+  }
+
+  @Test
+  void theTeacherSetsTheTopsInMegabytesAndTheyAreSavedInBytes() throws Exception {
+    when(port.save(COURSE, FIVE_MB, TEACHER))
+        .thenReturn(new Stored(FIVE_MB, TEACHER, OffsetDateTime.now()));
+
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"max_file_mb\":5,\"max_files\":null}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.max_file_mb").value(5))
+        .andExpect(jsonPath("$.max_files").isEmpty())
+        .andExpect(jsonPath("$.effective.max_file_mb").value(5))
+        .andExpect(jsonPath("$.effective.max_files").value(10))
+        .andExpect(jsonPath("$.updated_by").value(TEACHER.toString()));
+  }
+
+  @Test
+  void aTopOverTheCeilingIsA422AndNothingIsSaved() throws Exception {
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"max_file_mb\":26}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"max_files\":0}"))
+        .andExpect(status().isUnprocessableEntity());
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void theTeacherSetsTheInteractionLimitAndItsPeriod() throws Exception {
+    var overrides = new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(100, InteractionPeriod.WEEKLY));
+    when(port.save(COURSE, overrides, TEACHER)).thenReturn(new Stored(overrides, TEACHER, OffsetDateTime.now()));
+
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"interaction_limit\":100,\"interaction_period\":\"weekly\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.interaction_limit").value(100))
+        .andExpect(jsonPath("$.interaction_period").value("WEEKLY"))
+        .andExpect(jsonPath("$.effective.interaction_limit").value(100))
+        .andExpect(jsonPath("$.effective.max_files").value(10));
+  }
+
+  @Test
+  void anUnknownPeriodOrALimitOverTheCeilingIsA422() throws Exception {
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"interaction_period\":\"YEARLY\"}"))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"interaction_limit\":1001}"))
+        .andExpect(status().isUnprocessableEntity());
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void resettingGoesBackToTheDefaultsWithA204() throws Exception {
+    mvc.perform(delete(URL)).andExpect(status().isNoContent());
+
+    verify(port).delete(COURSE);
+  }
+
+  @Test
+  void withoutAPersonCallingItIsA401() throws Exception {
+    SecurityContextHolder.clearContext();
+
+    mvc.perform(get(URL)).andExpect(status().isUnauthorized());
+    verify(courses, never()).requireCourseManager(any(), any());
+  }
+}

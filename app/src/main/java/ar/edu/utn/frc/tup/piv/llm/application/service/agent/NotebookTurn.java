@@ -188,6 +188,14 @@ final class NotebookTurn {
     return notebook ? replyGuard.review(body, systemPrompt) : Optional.of(body);
   }
 
+  /** @param courseCohortId cohorte
+   * @param student alumno autenticado
+   * @return la key del alumno con la que responde, o {@code null} si es la del curso */
+  StudentKeyUse studentKey(UUID courseCohortId, CallerIdentity student) {
+    NotebookRuntime runtime = runtime();
+    return runtime == null ? null : runtime.studentKey(courseCohortId, student);
+  }
+
   private NotebookRuntime runtime() {
     return runtimeProvider == null ? null : runtimeProvider.getIfAvailable();
   }

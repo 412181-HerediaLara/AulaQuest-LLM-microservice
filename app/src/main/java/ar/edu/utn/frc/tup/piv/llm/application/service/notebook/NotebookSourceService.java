@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.NewSou
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.Trace;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
@@ -44,27 +45,39 @@ public class NotebookSourceService {
   private final Function<String, URI> publicUrls;
   /** Transacción del alta: solo el tramo con lock, nunca la lectura del archivo. */
   private final TransactionOperations transactions;
+  /** Topes de archivos que fija el docente del curso. */
+  private final NotebookFileGate files;
 
   /** @param sourcesParam fuentes propias
    * @param settingsParam límites del cuaderno
-   * @param managerParam transacciones del datasource propio */
+   * @param managerParam transacciones del datasource propio
+   * @param filesParam topes de archivos del curso */
   @Autowired
   public NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
-      PlatformTransactionManager managerParam) {
+      PlatformTransactionManager managerParam, NotebookFileGate filesParam) {
     this(sourcesParam, settingsParam, OutboundUrlGuard::requirePublicHttpUrl,
-        new TransactionTemplate(managerParam));
+        new TransactionTemplate(managerParam), filesParam);
   }
 
   /** @param sourcesParam fuentes propias
    * @param settingsParam límites del cuaderno
    * @param publicUrlsParam validación de direcciones públicas
-   * @param transactionsParam transacción del alta */
+   * @param transactionsParam transacción del alta
+   * @param filesParam topes de archivos del curso */
   NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
-      Function<String, URI> publicUrlsParam, TransactionOperations transactionsParam) {
+      Function<String, URI> publicUrlsParam, TransactionOperations transactionsParam,
+      NotebookFileGate filesParam) {
     this.sources = sourcesParam;
     this.settings = settingsParam;
     this.publicUrls = publicUrlsParam;
     this.transactions = transactionsParam;
+    this.files = filesParam;
+  }
+
+  /** @param courseCohortId curso
+   * @return los topes de archivos que rigen para sus alumnos */
+  public NotebookFileLimits fileLimits(UUID courseCohortId) {
+    return files.limits(courseCohortId);
   }
 
   /** @param courseCohortId curso
@@ -97,10 +110,7 @@ public class NotebookSourceService {
     if (bytes == null || bytes.length == 0) {
       throw unsupported("El archivo está vacío");
     }
-    if (bytes.length > settings.maxFileBytes()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_FILE_TOO_LARGE,
-          "El archivo supera el tamaño máximo", Map.of("maxFileBytes", settings.maxFileBytes()));
-    }
+    files.requireSize(courseCohortId, bytes.length);
     return add(courseCohortId, student, NotebookSourceKind.FILE,
         NotebookUploads.displayName(fileName), null, new Content(sha256(bytes), mediaType, bytes));
   }
@@ -194,6 +204,7 @@ public class NotebookSourceService {
     if (existing.isPresent()) {
       return existing.get();
     }
+    files.requireRoom(courseCohortId, learner, kind);
     if (sources.count(courseCohortId, learner) >= settings.maxOwnSources()) {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
           "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));

@@ -185,7 +185,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.105.0");
+    assertThat(info.get("version")).isEqualTo("4.106.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -276,11 +276,36 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.105.0");
+    assertThat(info.get("version")).isEqualTo("4.106.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("content_id");
+  }
+
+  // Topes de archivos del cuaderno por curso (V293) publican la 4.106.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookFileTopsPublished4106WithTheTeacherRouteTheLimitAndTheNewCode() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> route = (Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/settings");
+    Map<String, Object> limits = (Map<String, Object>) schemas().get("NotebookLimits");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.106.0");
+    assertThat(route).containsKeys("get", "put", "delete");
+    assertThat((Map<String, Object>) limits.get("properties")).containsKey("max_files");
+    assertThat((List<String>) settings.get("required"))
+        .contains("max_file_mb", "max_files", "effective", "defaults", "ceilings");
+    assertThat((List<String>) ((Map<String, Object>) schemas().get("LlmErrorCode")).get("enum"))
+        .contains("LLM_NOTEBOOK_FILE_LIMIT_REACHED", "LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED", "LLM_STUDENT_KEY_FAILED");
+    Map<String, Object> info = (Map<String, Object>) schemas().get("NotebookInfo");
+    assertThat((Map<String, Object>) info.get("properties")).containsKeys("usage", "credits", "key");
+    assertThat((List<String>) settings.get("required")).contains("interaction_limit", "interaction_period");
+    assertThat((Map<String, Object>) ((Map<String, Object>) schemas().get("NotebookKey")).get("properties"))
+        .containsKeys("source", "has_key", "applicable", "reason", "course_providers");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).

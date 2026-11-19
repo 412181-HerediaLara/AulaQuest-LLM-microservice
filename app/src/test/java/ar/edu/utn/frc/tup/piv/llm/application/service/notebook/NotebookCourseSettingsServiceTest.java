@@ -1,0 +1,112 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** El docente fija los topes de archivos y el límite de interacciones del
+ * curso dentro de los techos; sin nada fijado rigen los defaults. */
+class NotebookCourseSettingsServiceTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID TEACHER = UUID.randomUUID();
+  private static final long MB = NotebookFileLimits.BYTES_PER_MB;
+  private static final NotebookCoursePolicy DEFAULTS = new NotebookCoursePolicy(
+      new NotebookFileLimits(20 * MB, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY));
+
+  private final NotebookCourseSettingsPort port = mock(NotebookCourseSettingsPort.class);
+  private final NotebookCourseSettingsService service = new NotebookCourseSettingsService(port,
+      new NotebookCourseBounds(new NotebookSettings(true, true, 10, 20 * MB), 10, 25 * MB, 50, 40, 1000));
+
+  @Test
+  void withoutAnythingSetTheDefaultsRule() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+
+    var view = service.view(COURSE);
+
+    assertThat(view.stored()).isNull();
+    assertThat(view.effective()).isEqualTo(DEFAULTS);
+    assertThat(view.defaults()).isEqualTo(DEFAULTS);
+    assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(25 * MB, 50));
+    assertThat(view.ceilings().interactions().limit()).isEqualTo(1000);
+    assertThat(service.policy(COURSE)).isEqualTo(DEFAULTS);
+  }
+
+  @Test
+  void whatTheTeacherSetsIsSavedAndRules() {
+    var overrides = new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(5 * MB, 3),
+        new NotebookInteractionRule.Overrides(100, InteractionPeriod.WEEKLY));
+    var stored = new Stored(overrides, TEACHER, OffsetDateTime.now());
+    when(port.save(COURSE, overrides, TEACHER)).thenReturn(stored);
+
+    var view = service.update(COURSE, new Change(5 * MB, 3, 100, InteractionPeriod.WEEKLY), TEACHER);
+
+    assertThat(view.stored()).isSameAs(stored);
+    assertThat(view.effective()).isEqualTo(new NotebookCoursePolicy(new NotebookFileLimits(5 * MB, 3),
+        new NotebookInteractionRule(100, InteractionPeriod.WEEKLY)));
+  }
+
+  @Test
+  void onlyThePeriodCanBeSetAndTheLimitStaysTheDefault() {
+    when(port.save(any(), any(), any())).thenAnswer(call -> new Stored(call.getArgument(1), TEACHER, null));
+
+    var view = service.update(COURSE, new Change(null, null, null, InteractionPeriod.MONTHLY), TEACHER);
+
+    assertThat(view.effective().interactions()).isEqualTo(new NotebookInteractionRule(40, InteractionPeriod.MONTHLY));
+  }
+
+  @Test
+  void theCeilingsAreTheMostTheTeacherCanSet() {
+    when(port.save(any(), any(), any())).thenAnswer(call -> new Stored(call.getArgument(1), TEACHER, null));
+
+    var view = service.update(COURSE, new Change(25 * MB, 50, 1000, null), TEACHER);
+
+    assertThat(view.effective().files()).isEqualTo(new NotebookFileLimits(25 * MB, 50));
+    assertThat(view.effective().interactions().limit()).isEqualTo(1000);
+  }
+
+  @Test
+  void aValueOverTheCeilingOrNotPositiveIsRefusedWithTheField() {
+    assertRefused(new Change(25 * MB + 1, null, null, null), "max_file_mb");
+    assertRefused(new Change(0L, null, null, null), "max_file_mb");
+    assertRefused(new Change(null, 51, null, null), "max_files");
+    assertRefused(new Change(null, 0, null, null), "max_files");
+    assertRefused(new Change(null, null, 1001, null), "interaction_limit");
+    assertRefused(new Change(null, null, 0, null), "interaction_limit");
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void resettingDeletesWhatWasSetAndShowsTheDefaults() {
+    var view = service.reset(COURSE);
+
+    verify(port).delete(COURSE);
+    assertThat(view.stored()).isNull();
+    assertThat(view.effective()).isEqualTo(DEFAULTS);
+  }
+
+  private void assertRefused(Change change, String field) {
+    assertThatThrownBy(() -> service.update(COURSE, change, TEACHER))
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+          assertThat(e.errors()).anySatisfy(error -> assertThat(error).containsValue(field));
+        });
+  }
+}

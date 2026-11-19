@@ -1,0 +1,87 @@
+# Cuaderno del alumno: topes por curso, límite de interacciones y key propia
+
+Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas el 2026-11-18. OpenAPI 4.106.0.
+
+## Por qué
+- El tamaño máximo de un archivo propio era global y no había tope de cantidad de archivos.
+- La cuota diaria del cuaderno (`QuotaRegistry.FUNCTION_AGENT_CHAT`) tenía tres problemas: vivía en memoria (se perdía al
+  reiniciar y no servía con varias réplicas), no distinguía curso y no era configurable.
+- El alumno no podía usar su propia key en el cuaderno, así que el uso lo pagaban siempre el docente o el admin.
+
+## Topes de archivos (F1)
+- `V293__notebook_course_settings.sql`: `llm.notebook_course_settings`. Guarda por curso `max_file_bytes`, `max_files`,
+  `interaction_limit` e `interaction_period`; un `NULL` deja el default del servicio.
+- `GET`/`PUT`/`DELETE /courses/{courseId}/agent/notebook/settings` (`NotebookCourseSettingsController`), con los
+  permisos que ya existían `llm.course-agent.read` / `llm.course-agent.write`.
+  - La API habla en MB; la base guarda bytes.
+  - Devuelve lo fijado, `effective`, `defaults` y `ceilings`.
+  - Fuera de rango, 422 `VALIDATION_ERROR` con el campo.
+- `NotebookFileGate` aplica los topes bajo el lock de altas del alumno:
+  - cuenta **cualquier archivo** (`kind = FILE`); los links y las notas siguen bajo `max-own-sources`;
+  - pasar la cantidad da 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED`;
+  - el 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` suma `maxFileMb`.
+- Defaults y techos: `max-files` (10), `max-file-bytes-ceiling` (25 MB, lo que corta el multipart),
+  `max-files-ceiling` (50).
+
+## Límite de interacciones (F2)
+- `V294__agent_chat_interaction_usage.sql`: `llm.agent_chat_interaction_usage (course_cohort_id, learner_id,
+  period_start, organization_id, used)`.
+  - El consumo es una sola sentencia (`INSERT … ON CONFLICT … WHERE used < límite`), así que dos preguntas a la vez no
+    pasan juntas el límite.
+  - Una respuesta que falla o se cancela devuelve la interacción.
+- `NotebookInteractionAllowance` reemplaza a `QuotaRegistry` para el cuaderno y para el chat 1 a 1, que comparten
+  contador. `QuotaRegistry` sigue para el tutor y las menciones.
+- Default: 40 por día (`llm.agent.chat.daily-quota`), sin cambio para un curso que no fija nada. Techo:
+  `interaction-limit-ceiling` (1000).
+- Períodos (`InteractionPeriod`), en `llm.agent.notebook.reset-zone` (`America/Argentina/Cordoba`):
+  - `DAILY`: 00:00;
+  - `WEEKLY`: lunes 00:00;
+  - `MONTHLY`: día 1 a las 00:00.
+- Al agotarse, 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED` con `Retry-After`, `limit`, `period` y `resets_at`.
+  **Cambia**: antes era `LLM_QUOTA_EXCEEDED`.
+- `GET /agent/notebook` suma:
+  - `usage`: `unlimited`, `limit`, `used`, `remaining`, `period`, `resets_at`;
+  - `credits`: `enforcement`, `available_credits` en créditos enteros (`usd * 100000`), `resets_at` siempre null,
+    porque los créditos los recarga el docente.
+
+## Key propia del alumno (F3)
+- `NotebookKeyResolver` responde con la key del alumno solo si se cumplen las tres condiciones:
+  1. el curso lo permite (`NotebookStudentKeySwitch`);
+  2. el alumno tiene una key `ACTIVE`;
+  3. la key es del proveedor del modelo que el curso ya usa para el cuaderno (`AGENT` del curso, o el global).
+
+  Nunca amplía los modelos. Si no responde con la del alumno, dice por qué: `SWITCH_OFF`, `NO_KEY`,
+  `PROVIDER_MISMATCH` o `NO_COURSE_MODEL`.
+- **El interruptor del docente lo hace otra persona.** Mientras tanto, `DefaultNotebookStudentKeySwitch` lee
+  `llm.agent.notebook.student-key-default` (apagado). Al integrar el interruptor real, solo cambia esa clase.
+- `ModelInvocationService.invokeAgentWithStudentKey`: un solo intento con la credencial del alumno y el despliegue
+  del curso, por el AI Gateway y con alcance `STUDENT` en `ai_call_log`.
+- Con la key del alumno:
+  - no se cuentan interacciones ni se pasa por `MultidomainBudgetGate`;
+  - no se usa la key del docente (`personalFirst`) ni la del sistema para generar.
+- Si su key falla, 424 `LLM_STUDENT_KEY_FAILED` (`provider`, `reason`: `timeout` o `provider_error`), sin caer a
+  otra key.
+- `GET /agent/notebook` suma `key`. Con `source: student`, `usage.unlimited` es true, `credits` es null y
+  `remaining_questions`/`daily_quota` van en null. **Cambia**: antes nunca eran null.
+- **Siguen con la key del sistema y no se cobran al alumno**: el embedding de la pregunta (tiene que coincidir con el
+  índice), la moderación y la lectura de las fuentes propias.
+
+## Pruebas
+- Dominio: `NotebookFileLimitsTest`, `InteractionPeriodTest`.
+- Servicios:
+  - `NotebookCourseSettingsServiceTest`;
+  - `NotebookInteractionAllowanceTest` (zona del curso, semana desde el lunes, 429 con `Retry-After`, devolución);
+  - `NotebookKeyResolverTest` (las cuatro razones y que nunca amplía modelos);
+  - `NotebookStatusServiceTest` (créditos ENFORCE/OBSERVE/OFF y nada con key propia);
+  - `NotebookSourceServiceTest`.
+- `AgentChatNotebookGuardsTest`:
+  - con key propia no cuenta interacciones, no consulta la key del docente y no llama al modelo del curso;
+  - responde aunque las interacciones estén agotadas;
+  - una key que falla da 424 sin caer a la del curso;
+  - el chat viejo nunca la usa.
+- Controllers: `NotebookCourseSettingsControllerTest`, `NotebookControllerTest`, `AgentChatControllerTest`.
+- Contrato y permisos: `OpenApiContractTest`, `LlmErrorCodeContractTest`, `PersonRoutePermissionsTest`.
+- IT:
+  - `NotebookCourseSettingsIT` (con concurrencia: 20 consumos simultáneos con límite 5 dejan exactamente 5);
+  - `AgentChatHttpIT` (429 nuevo);
+  - upgrades con V293 y V294.
