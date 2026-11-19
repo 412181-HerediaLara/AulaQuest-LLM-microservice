@@ -60,7 +60,9 @@ class EvaluationTeamChangeNoticeTest {
 
   @Test
   void aGlobalChangeOfBNotifiesEveryCalibratedCourseThatFollowsTheGlobalWithItsChallenges() {
-    when(affected.followingGlobal("evaluator_b")).thenReturn(List.of(new Affected(COURSE, List.of(CHALLENGE))));
+    UUID teacher = UUID.randomUUID();
+    when(affected.followingGlobal("evaluator_b"))
+        .thenReturn(List.of(new Affected(COURSE, List.of(CHALLENGE), List.of(teacher))));
 
     int notified = notifier.globalChanged(ModelFunction.EVALUATOR_B, UUID.randomUUID(), UUID.randomUUID());
 
@@ -68,6 +70,7 @@ class EvaluationTeamChangeNoticeTest {
     var event = emitted(ModelFunction.EVALUATOR_B);
     assertThat(event.courseId()).isEqualTo(COURSE);
     assertThat(event.challengeIds()).containsExactly(CHALLENGE);
+    assertThat(event.teacherIds()).containsExactly(teacher);
   }
 
   @Test

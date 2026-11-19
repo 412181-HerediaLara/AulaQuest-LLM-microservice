@@ -122,6 +122,8 @@ class CalibrationGateEndToEndIT extends AbstractIntegrationIT {
     var rows = teacherQuery.list(attempt.courseCohortId(), new Criteria(null, null, null), 0, 10);
     assertThat(rows.items()).singleElement().satisfies(
         row -> assertThat(row.outcome().uncalibrated()).isTrue());
+    var detail = teacherQuery.detail(attempt.courseCohortId(), attempt.attemptId(), 0, 10).orElseThrow();
+    assertThat(detail.outcome().uncalibrated()).as("el detalle también lo dice").isTrue();
   }
 
   @Test

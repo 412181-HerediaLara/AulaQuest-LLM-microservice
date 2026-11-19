@@ -44,7 +44,7 @@ public interface SkillCatalogPort {
       UUID authorId, String scope) { }
   record CatalogEntry(UUID skillVersionId, UUID artifactId, String skillKey, String name,
       String description, String visibility, String state, UUID authorId, int executionOrder,
-      List<String> tags) { }
+      List<String> tags, int version) { }
   record CloneAuditData(UUID originSkillVersionId, UUID cloneSkillVersionId, UUID originIncidentId,
       UUID markedByUserId, String requestId, String traceparent) { }
 

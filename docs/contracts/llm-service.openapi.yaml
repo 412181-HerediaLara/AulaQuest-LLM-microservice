@@ -1,16 +1,28 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.113.0
+  version: 4.115.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.113.0 (evaluador sostenible: guía base del evaluador por organización, B1)
+    ## Cambios de la 4.115.0 (evaluador sostenible: integración de la ola B)
 
-    Solo cambios aditivos y compatibles (la numeración se ajusta al integrar). (1) Rutas nuevas de administración bajo `/evaluator-base-guide` (ADMIN de la organización): la guía vigente, el historial, una versión, las diferencias entre dos versiones, guardar una versión nueva y volver a una anterior (que crea una versión nueva igual a la elegida). Guardar exige `reason` y la versión leída (`base_version`, 409 `LLM_BASE_GUIDE_VERSION_CONFLICT` si otra persona guardó antes); un cambio que toca el piso exige `confirm_floor_change` (409 `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED` si falta). (2) La guía vigente de la organización va siempre en el prompt del evaluador (A, B y árbitro), con el piso primero; cada calibración congela la versión con la que se certificó y el evaluador usa esa versión. (3) `ActiveCalibration` suma `base_guide_outdated` (boolean, solo aparece en `true`) cuando la organización publicó otra guía desde la calibración vigente; en ese caso `skills_outdated` también aparece en `true` y hay que recalibrar. (4) Códigos nuevos `LLM_BASE_GUIDE_INVALID`, `LLM_BASE_GUIDE_VERSION_NOT_FOUND`, `LLM_BASE_GUIDE_VERSION_CONFLICT` y `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED`.
+    Unifica en una sola versión los cambios de B1 (guía base del evaluador por organización), B2 (equipo de evaluación por organización), B4 (skills versionadas para el front) y los pendientes de la integración (`uncalibrated` en el detalle de un intento). Todos son aditivos y compatibles; las versiones 4.113.0 y 4.114.0 que cada rama publicó por separado quedan unificadas en esta.
 
-    ## Cambios de la 4.113.0 (evaluador sostenible, B2: UI de admin del equipo de evaluación y calibración)
+    **Evaluador sostenible, skills versionadas para el front.**
+
+    Solo cambios aditivos; las rutas `/evaluator-skills*` siguen igual. (1) `GET /evaluator-skill-catalog` suma el query opcional `include_own=true`: sin `course_cohort_id` devuelve las skills públicas más las privadas de quien llama; sin el parámetro nada cambia. `SkillCatalogEntry` suma `version` (número de versión). (2) Nuevo `GET /courses/{courseId}/evaluator-skill-attachments`: las versiones activas del curso en orden de ejecución, sin `content_markdown`. (3) Nuevo `PUT /courses/{courseId}/evaluator-skill-attachments`: reemplaza el conjunto activo del curso por las versiones enviadas, en ese orden (la lista puede ser vacía; un id repetido cuenta una vez). Una versión que no estaba activa tiene que estar disponible; todas juntas tienen que entrar en el tope de tamaño de la sección. Si el conjunto cambió y el curso tiene calibración vigente, responde el encabezado `X-Recalibration-Required: true`; la calibración no se expira.
+
+    **Evaluador sostenible, pendientes de la integración.**
+
+    Solo cambios aditivos. `TeacherAttemptEvaluationResponse` (detalle docente de un intento) suma `uncalibrated`, como ya lo traía el listado (`TeacherEvaluationSummaryResponse`): solo viaja cuando es `true`. Los dos esquemas lo documentan ahora.
+
+    **Evaluador sostenible: guía base del evaluador por organización, B1.**
+
+    Solo cambios aditivos y compatibles (1) Rutas nuevas de administración bajo `/evaluator-base-guide` (ADMIN de la organización): la guía vigente, el historial, una versión, las diferencias entre dos versiones, guardar una versión nueva y volver a una anterior (que crea una versión nueva igual a la elegida). Guardar exige `reason` y la versión leída (`base_version`, 409 `LLM_BASE_GUIDE_VERSION_CONFLICT` si otra persona guardó antes); un cambio que toca el piso exige `confirm_floor_change` (409 `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED` si falta). (2) La guía vigente de la organización va siempre en el prompt del evaluador (A, B y árbitro), con el piso primero; cada calibración congela la versión con la que se certificó y el evaluador usa esa versión. (3) `ActiveCalibration` suma `base_guide_outdated` (boolean, solo aparece en `true`) cuando la organización publicó otra guía desde la calibración vigente; en ese caso `skills_outdated` también aparece en `true` y hay que recalibrar. (4) Códigos nuevos `LLM_BASE_GUIDE_INVALID`, `LLM_BASE_GUIDE_VERSION_NOT_FOUND`, `LLM_BASE_GUIDE_VERSION_CONFLICT` y `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED`.
+
+    **Evaluador sostenible, B2: UI de admin del equipo de evaluación y calibración.**
 
     Aditivo. `GET /model-assignments/evaluation-team` lee, para la organización de la llamada, el modelo de las cuatro funciones del equipo (`evaluator`, `evaluator_b`, `evaluator_arbiter` y `calibration_copilot`) con su credencial, si tienen límites cargados y la advertencia de misma familia entre el evaluador principal y el segundo. Las asignaciones ya eran por organización desde la V218 (`function_model_config` con clave `(organization_id, function)`): no hay migración.
 
@@ -6851,6 +6863,7 @@ paths:
         - {name: visibility, in: query, schema: {type: string, enum: [PUBLIC, PRIVATE]}}
         - {name: state, in: query, schema: {type: string}}
         - {name: author_id, in: query, schema: {type: string, format: uuid}}
+        - {name: include_own, in: query, description: 'Con true y sin course_cohort_id suma las skills privadas de quien llama a las públicas.', schema: {type: boolean, default: false}}
       responses:
         '200': {description: Catálogo visible, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillCatalogEntry'}}}}}
         '403': {$ref: '#/components/responses/Problem'}
@@ -7118,6 +7131,34 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/evaluator-skill-attachments:
+    get:
+      summary: List the active course-level skill versions
+      operationId: listCourseEvaluatorSkillAttachments
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses:
+        '200': {description: Versiones activas del curso en orden de ejecución (sin content_markdown), content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillVersionResponse'}}}}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Replace the active course-level skill versions
+      operationId: replaceCourseEvaluatorSkillAttachments
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SkillAttachmentReplaceRequest'}}}}
+      responses:
+        '200':
+          description: Versiones activas luego del reemplazo, en orden de ejecución y sin content_markdown.
+          headers:
+            X-Recalibration-Required: {description: 'true si el conjunto cambió y el curso tiene calibración vigente; la calibración no se expira.', schema: {type: string, enum: ['true']}}
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillVersionResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
     post:
       summary: Attach exact skill versions to a course or challenge
       operationId: attachEvaluatorSkillVersions
@@ -11699,6 +11740,7 @@ components:
         needs_review: {type: boolean, description: 'true si la transcripción del intento tiene señales de intento de influir en la nota. Es informativo: no cambia la nota ni el estado.'}
         review_signals: {type: array, items: {type: string}, description: 'Señales detectadas; se omite si no hay. Hoy: score_instruction, role_spoofing, block_escape. La lista puede crecer: un valor desconocido se trata como una señal más.'}
         ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
+        uncalibrated: {type: boolean, description: 'Solo viaja si es true: la nota se evaluó sin una calibración vigente del curso que la respalde (la compuerta de calibración esperó y venció el plazo). Se omite si la nota salió de una calibración.'}
     TeacherEvaluationPageResponse:
       type: object
       required: [items, total, page, size]
@@ -11741,6 +11783,7 @@ components:
             page: {type: integer}
             size: {type: integer}
         ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
+        uncalibrated: {type: boolean, description: 'Solo viaja si es true: la nota se evaluó sin una calibración vigente del curso que la respalde (la compuerta de calibración esperó y venció el plazo). Se omite si la nota salió de una calibración.'}
         corrections:
           type: array
           description: Correcciones del docente, de la más antigua a la más reciente. Se omite si no hay ninguna; la nota original (score) no cambia.
@@ -12746,6 +12789,11 @@ components:
       properties:
         challenge_id: {type: string, format: uuid}
         skill_version_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+    SkillAttachmentReplaceRequest:
+      type: object
+      required: [skill_version_ids]
+      properties:
+        skill_version_ids: {type: array, items: {type: string, format: uuid}, description: Versiones que quedan activas, en orden de ejecución. Puede ser vacía; un id repetido cuenta una vez.}
     SkillReplacementRequest:
       type: object
       required: [failed_run_id, old_skill_version_id, replacement_skill_version_id]
@@ -12782,8 +12830,9 @@ components:
         visibility: {type: string, enum: [PUBLIC, PRIVATE]}
     SkillCatalogEntry:
       type: object
-      required: [skill_version_id, artifact_id, skill_key, name, visibility, state, execution_order, tags]
+      required: [skill_version_id, artifact_id, skill_key, name, visibility, state, execution_order, tags, version]
       properties:
+        version: {type: integer, minimum: 1, description: Número de versión de la skill.}
         skill_version_id: {type: string, format: uuid}
         artifact_id: {type: string, format: uuid}
         skill_key: {type: string}

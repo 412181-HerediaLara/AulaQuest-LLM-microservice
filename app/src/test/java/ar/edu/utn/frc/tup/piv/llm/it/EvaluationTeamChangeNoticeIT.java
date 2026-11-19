@@ -123,6 +123,16 @@ class EvaluationTeamChangeNoticeIT extends AbstractIntegrationIT {
         UUID.class, course);
     jdbc.update("insert into llm.challenge_calibration_assignments (challenge_id, course_id, calibration_run_id)"
         + " values (?, ?, ?)", challenge, course, run);
+    // Otro desafío, calibrado por otro docente: también tiene que enterarse.
+    UUID otherTeacher = UUID.randomUUID();
+    UUID otherChallenge = UUID.randomUUID();
+    UUID otherRun = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
+        + " model_deployment_id, state, reason, created_by_user_id, finished_at)"
+        + " select ?, course_id, rubric_version_id, golden_set_version_id, model_deployment_id, state, reason, ?,"
+        + " finished_at from llm.calibration_runs where id = ?", otherRun, otherTeacher, run);
+    jdbc.update("insert into llm.challenge_calibration_assignments (challenge_id, course_id, calibration_run_id)"
+        + " values (?, ?, ?)", otherChallenge, course, otherRun);
 
     global.replaceSingle(ModelFunction.EVALUATOR_ARBITER, deployment("qwen3.8-flash"), admin());
 
@@ -130,7 +140,10 @@ class EvaluationTeamChangeNoticeIT extends AbstractIntegrationIT {
         .toList();
     assertThat(forCourse).singleElement().satisfies(payload -> {
       assertThat(payload.get("function").asText()).isEqualTo("EVALUATOR_ARBITER");
-      assertThat(payload.get("challenge_ids").get(0).asText()).isEqualTo(challenge.toString());
+      assertThat(payload.get("challenge_ids")).extracting(JsonNode::asText)
+          .containsExactlyInAnyOrder(challenge.toString(), otherChallenge.toString());
+      assertThat(payload.get("teacher_ids")).extracting(JsonNode::asText)
+          .containsExactlyInAnyOrder(TEACHER.toString(), otherTeacher.toString());
     });
   }
 

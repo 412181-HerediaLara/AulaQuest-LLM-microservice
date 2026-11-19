@@ -31,7 +31,7 @@ class CopilotSkillCatalogTest {
 
   private static CatalogEntry entry(String key, String visibility, UUID author) {
     return new CatalogEntry(UUID.randomUUID(), UUID.randomUUID(), key, "Nombre " + key, "Descripción " + key,
-        visibility, "AVAILABLE", author, 0, List.of("codigo"));
+        visibility, "AVAILABLE", author, 0, List.of("codigo"), 1);
   }
 
   @BeforeEach

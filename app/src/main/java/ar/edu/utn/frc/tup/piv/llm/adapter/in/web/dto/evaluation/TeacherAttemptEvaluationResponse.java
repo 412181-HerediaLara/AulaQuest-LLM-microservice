@@ -33,7 +33,8 @@ public record TeacherAttemptEvaluationResponse(
     Transcript transcript,
     List<AttemptEvaluationResponse.DimensionResponse> dimensions,
     List<CorrectionResponse> corrections,
-    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt) {
+    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt,
+    Boolean uncalibrated) {
 
   /** @param detail detalle docente del intento
    * @return el DTO de frontera equivalente */
@@ -77,7 +78,8 @@ public record TeacherAttemptEvaluationResponse(
         outcome.corrections().isEmpty()
             ? null
             : outcome.corrections().stream().map(CorrectionResponse::from).toList(),
-        AiDoubtResponse.from(outcome.aiDoubt()));
+        AiDoubtResponse.from(outcome.aiDoubt()),
+        outcome.uncalibrated() ? Boolean.TRUE : null);
   }
 
   /** @param items elementos de la página, tal como se guardaron

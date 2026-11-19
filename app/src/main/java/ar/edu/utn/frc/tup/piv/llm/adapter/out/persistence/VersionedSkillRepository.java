@@ -49,6 +49,8 @@ public class VersionedSkillRepository
   private static final int CATALOG_ORDER = 9;
   /** Catalog tags column. */
   private static final int CATALOG_TAGS = 10;
+  /** Column of the version number in the catalog query. */
+  private static final int CATALOG_VERSION_NUMBER = 11;
   /** Tag identifier column. */
   private static final int TAG_ID = 1;
   /** Tag normalized name column. */
@@ -87,7 +89,8 @@ public class VersionedSkillRepository
         + "coalesce((select string_agg(distinct t.normalized_name, ',' order by t.normalized_name)"
         + " from llm.evaluator_skill_version_tags vt"
         + " join llm.evaluator_skill_catalog_tags t on t.tag_id=vt.tag_id"
-        + " where vt.skill_version_id=v.skill_version_id), '') catalog_tags "
+        + " where vt.skill_version_id=v.skill_version_id), '') catalog_tags,"
+        + "v.version_number "
         + "from llm.evaluator_skill_versions v join llm.evaluator_skill_artifacts a "
         + "on a.artifact_id=v.artifact_id "
         + "left join llm.evaluator_skill_catalog_courses c "
@@ -116,7 +119,7 @@ public class VersionedSkillRepository
         rs.getString(CATALOG_KEY), rs.getString(CATALOG_NAME), rs.getString(CATALOG_DESCRIPTION),
         rs.getString(CATALOG_VISIBILITY), rs.getString(CATALOG_STATE),
         rs.getObject(CATALOG_AUTHOR, UUID.class), rs.getInt(CATALOG_ORDER),
-        splitTags(rs.getString(CATALOG_TAGS))),
+        splitTags(rs.getString(CATALOG_TAGS)), rs.getInt(CATALOG_VERSION_NUMBER)),
         course, course, course, query.scope(), visibility, visibility, author, author, text, text,
         tag, tag, organizations.organizationFilter());
   }
