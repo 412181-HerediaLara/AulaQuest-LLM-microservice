@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationArbiter;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationTeamParser;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.MemberReading;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamResolution;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -67,12 +68,26 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
    * @param keys claves de dimensión de la rúbrica, con su grafía original
    * @param prompt prompt team-1.0 del caso, el mismo para A y para B
    * @param rules reglas que el árbitro puede citar
-   * @param guide guía base de la corrida: la ve también el árbitro */
+   * @param guide guía base de la corrida: la ve también el árbitro
+   * @param bands rangos de puntaje por nivel (clave en minúscula) con que se
+   *     corrige a A y a B; vacío si la rúbrica no los define */
   record Request(CalibrationCase item, List<String> keys, String prompt, List<ArbiterRule> rules,
-      BaseGuideContext guide) {
+      BaseGuideContext guide, Map<String, ScoreBands> bands) {
     // La guía ausente es NONE, nunca nula.
     Request {
       java.util.Objects.requireNonNull(guide, "guide");
+      bands = bands == null ? Map.of() : Map.copyOf(bands);
+    }
+
+    /** Sin rangos de puntaje.
+     * @param itemParam caso del Golden Set
+     * @param keysParam claves de dimensión
+     * @param promptParam prompt del caso
+     * @param rulesParam reglas que el árbitro puede citar
+     * @param guideParam guía base de la corrida */
+    Request(CalibrationCase itemParam, List<String> keysParam, String promptParam, List<ArbiterRule> rulesParam,
+        BaseGuideContext guideParam) {
+      this(itemParam, keysParam, promptParam, rulesParam, guideParam, Map.of());
     }
 
     /** Sin guía base.
@@ -81,7 +96,7 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
      * @param promptParam prompt del caso
      * @param rulesParam reglas que el árbitro puede citar */
     Request(CalibrationCase itemParam, List<String> keysParam, String promptParam, List<ArbiterRule> rulesParam) {
-      this(itemParam, keysParam, promptParam, rulesParam, BaseGuideContext.NONE);
+      this(itemParam, keysParam, promptParam, rulesParam, BaseGuideContext.NONE, Map.of());
     }
   }
 
@@ -117,10 +132,10 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     // B corre en otro hilo y lleva la organización de la llamada, como A:
     // sin ella el gateway rechaza su key y todo caso queda en duda.
     CompletableFuture<TeamEvaluation> evaluationB = CompletableFuture.supplyAsync(
-        AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns)),
+        AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns, request.bands())),
         memberThreads);
     CalibrationCaseEvaluator.TeamRepeated readingsA = evaluator.repeatTeamCase(slot, run, request.prompt(),
-        text -> parse(text, lowered, turns));
+        text -> parse(text, lowered, turns, request.bands()));
     TeamEvaluation b = await(evaluationB);
     AtomicReference<String> arbiterSha = new AtomicReference<>();
     if (readingsA.scores().failed()) {
@@ -136,12 +151,12 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
   }
 
   private TeamEvaluation readB(EvaluationRun run, CalibrationTeam.Member member, String prompt,
-      List<String> keys, int turns) {
+      List<String> keys, int turns, Map<String, ScoreBands> bands) {
     for (int attempt = 0; attempt < B_ATTEMPTS; attempt++) {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt,
             CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
-        return parse(reply.text(), keys, turns);
+        return parse(reply.text(), keys, turns, bands);
       } catch (ProviderException failure) {
         LOG.warn("El evaluador B no respondió en la calibración {} (intento {} de {}) [código={}]",
             run.execution().run().identity().id(), attempt + 1, B_ATTEMPTS, failure.code());
@@ -153,9 +168,9 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     return null;
   }
 
-  private static TeamEvaluation parse(String text, List<String> keys, int turns) {
+  private static TeamEvaluation parse(String text, List<String> keys, int turns, Map<String, ScoreBands> bands) {
     try {
-      return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turns);
+      return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turns, bands);
     } catch (InvalidModelResponseException invalid) {
       throw new IllegalArgumentException(invalid.getMessage(), invalid);
     }

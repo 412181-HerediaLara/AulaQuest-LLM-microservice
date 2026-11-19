@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -44,11 +45,22 @@ public final class EvaluatorPrompt {
 
   /** El prompt de sistema y los pesos por dimensión.
    * @param systemPrompt prompt de sistema
-   * @param weights peso por dimensión */
-  public record Rendered(String systemPrompt, Map<String, BigDecimal> weights) {
+   * @param weights peso por dimensión
+   * @param bands rangos de puntaje por nivel de las dimensiones con tres anclas
+   *     (clave en minúscula); vacío si no hay */
+  public record Rendered(String systemPrompt, Map<String, BigDecimal> weights,
+      Map<String, ScoreBands> bands) {
     /** Constructor de Rendered. */
     public Rendered {
       weights = Collections.unmodifiableMap(new LinkedHashMap<>(weights));
+      bands = bands == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(bands));
+    }
+
+    /** Sin rangos de puntaje.
+     * @param systemPromptParam prompt de sistema
+     * @param weightsParam peso por dimensión */
+    public Rendered(String systemPromptParam, Map<String, BigDecimal> weightsParam) {
+      this(systemPromptParam, weightsParam, Map.of());
     }
 
     /** @return las claves */

@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -159,13 +160,20 @@ final class CalibrationEvaluationPrompts {
   // evaluador de intentos.
   String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
       PromptPackage promptPackage) {
+    return promptTeam(rubric, item, extras, keys, promptPackage, Map.of());
+  }
+
+  // Con los rangos de puntaje por nivel de cada dimensión, derivados de las
+  // notas de referencia de sus anclas.
+  String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
+      PromptPackage promptPackage, Map<String, ScoreBands> bands) {
     StringBuilder extra = new StringBuilder(extras.guide() == null ? "" : extras.guide().section());
     if (promptPackage == PromptPackage.FULL) {
       appendTeacherInstructions(extra, extras.userPrompt());
       appendSkillsAndProfile(extra, extras.skills(), extras.effectiveProfile());
       extra.append(extras.rulesSection() == null ? "" : extras.rulesSection());
     }
-    return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
+    return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString(), bands)
         + "\nConversación: " + transcriptOf(item) + "\nContexto: " + item.challengeContext() + '\n';
   }
 

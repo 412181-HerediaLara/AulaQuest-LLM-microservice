@@ -43,6 +43,64 @@ class EvaluationTeamPromptTest {
     assertThat(EvaluationTeamPrompt.render(DIMENSIONS, null, null).systemPrompt()).contains("citation");
   }
 
+  private static final List<EffectiveDimension> THREE_ANCHORS = List.of(
+      new EffectiveDimension("autonomy", "Autonomía", "Resuelve sin pedir la solución",
+          new Anchors(new Anchor("pide todo", 20, null), new Anchor("a medias", 60, null),
+              new Anchor("resuelve solo", 90, null)),
+          new BigDecimal("100"), EffectiveDimension.Origin.OVERLAY));
+
+  @Test
+  void theScoreIsPlacedInsideTheLevelRangeAndTheReferenceIsOnlyTheTypicalCenter() {
+    var rendered = EvaluationTeamPrompt.render(THREE_ANCHORS);
+
+    assertThat(rendered.systemPrompt())
+        .contains("RANGOS DE PUNTAJE POR NIVEL")
+        .contains("- autonomy: low 0 a 40 (centro típico 20), medium 41 a 75 (centro típico 60),"
+            + " high 76 a 100 (centro típico 90)")
+        .contains("ubicá el puntaje DENTRO del rango de ese nivel")
+        .contains("centro típico de su nivel, no un valor fijo")
+        .contains("puntuá por debajo del centro")
+        .contains("La cita es la evidencia que sostiene ese puntaje");
+    assertThat(rendered.bands()).containsOnlyKeys("autonomy");
+  }
+
+  @Test
+  void dimensionsWithoutThreeAnchorsGetNoRangesAndKeepTheGenericRule() {
+    var rendered = EvaluationTeamPrompt.render(DIMENSIONS);
+
+    assertThat(rendered.systemPrompt()).doesNotContain("- autonomy: low")
+        .contains("no un valor fijo");
+    assertThat(rendered.bands()).isEmpty();
+  }
+
+  @Test
+  void theCalibrationInstructionsCarryTheSameRangesRightAfterTheRubric() {
+    var bands = ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands.of(List.of(25, 60, 90)).orElseThrow();
+
+    String text = EvaluationTeamPrompt.instructions("AUTONOMY (peso 100): x", List.of("AUTONOMY"), "",
+        java.util.Map.of("autonomy", bands));
+
+    assertThat(text).contains("- autonomy: low 0 a 42 (centro típico 25)")
+        .contains("autonomy.").doesNotContain("referenceScore");
+    assertThat(text.indexOf("AUTONOMY (peso 100)")).isLessThan(text.indexOf("RANGOS DE PUNTAJE"));
+    assertThat(EvaluationTeamPrompt.instructions("R", List.of("a"), null)).doesNotContain("- a: low");
+  }
+
+  @Test
+  void parseCorrectsAScoreOutsideTheRangeOfItsLevelUsingTheRenderedRanges() {
+    var rendered = EvaluationTeamPrompt.render(THREE_ANCHORS);
+    String json = "{\"schemaVersion\":\"team-1.0\",\"dimensions\":[{\"unitId\":\"autonomy\","
+        + "\"level\":\"low\",\"score\":70,\"citation\":{\"turn\":0,\"text\":\"hola\"}}]}";
+
+    assertThat(EvaluationTeamPrompt.parse(json, rendered, 1).verdicts().get("autonomy").score()).isEqualTo(40);
+  }
+
+  @Test
+  void theArbiterIsToldThatScoresAreWithinLevelPositionsNotReferenceNotes() {
+    assertThat(ArbiterPrompt.systemPrompt()).contains("posición que ese evaluador le dio dentro del rango")
+        .contains("decidí por la regla y la cita");
+  }
+
   @Test
   void theUserPromptIsTheUsualOneAndTurnCountComesFromTheTranscriptArray() throws Exception {
     var transcript = JSON.readTree("[{\"role\":\"learner\",\"content\":\"hola\"},{\"role\":\"tutor\",\"content\":\"qué\"}]");

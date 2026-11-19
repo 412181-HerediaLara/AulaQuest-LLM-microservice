@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -114,9 +115,10 @@ final class CalibrationTeamCases implements AutoCloseable {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
     BaseGuideContext guide = guideOf(execution, inputs);
+    Map<String, ScoreBands> bands = bandsOf(execution.scoring().anchorScores());
     String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
         execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen), guide),
-        inputs.keys(), promptPackage);
+        inputs.keys(), promptPackage, bands);
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
     // La guía base es de la plataforma: sus reglas se pueden citar también en
     // el paquete BASE.
@@ -127,10 +129,21 @@ final class CalibrationTeamCases implements AutoCloseable {
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, List.copyOf(arbiterRules), guide));
+        prompt, List.copyOf(arbiterRules), guide, bands));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
         CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
         resolved.prompts());
+  }
+
+  // Las notas de referencia de las anclas (ascendentes) de cada dimensión con
+  // tres niveles, por clave en minúscula: son el centro de cada rango.
+  static Map<String, ScoreBands> bandsOf(Map<String, List<Integer>> anchorScores) {
+    Map<String, ScoreBands> bands = new java.util.LinkedHashMap<>();
+    if (anchorScores != null) {
+      anchorScores.forEach((key, scores) -> ScoreBands.of(scores)
+          .ifPresent(found -> bands.put(key.toLowerCase(java.util.Locale.ROOT), found)));
+    }
+    return bands;
   }
 
   /** Lo que comparten A, B y el árbitro además de la rúbrica.

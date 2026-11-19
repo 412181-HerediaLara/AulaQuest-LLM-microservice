@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Lee y valida por esquema la respuesta de un evaluador del equipo (A o B):
@@ -37,6 +38,23 @@ public final class EvaluationTeamParser {
    * @return la evaluación, con un veredicto por dimensión en el orden de la rúbrica
    * @throws InvalidModelResponseException si la respuesta no cumple el esquema */
   public static TeamEvaluation parse(String json, List<String> expectedKeys, int turnCount) {
+    return parse(json, expectedKeys, turnCount, Map.of());
+  }
+
+  /** Igual que {@link #parse(String, List, int)}, y además lleva el puntaje de
+   * cada dimensión al rango de su nivel: un puntaje que no cae en el rango del
+   * nivel que el evaluador eligió es incoherente con las anclas, y se corrige
+   * al borde más cercano de ese rango en vez de descartar la respuesta (que
+   * costaría otra llamada). El nivel y la cita no se tocan.
+   * @param json respuesta del evaluador, ya sin Markdown alrededor
+   * @param expectedKeys claves de las dimensiones de la rúbrica, todas obligatorias
+   * @param turnCount cantidad de turnos de la transcripción
+   * @param bands rangos por nivel de cada dimensión (clave en minúscula); una
+   *     dimensión sin rangos no se corrige
+   * @return la evaluación, con un veredicto por dimensión en el orden de la rúbrica
+   * @throws InvalidModelResponseException si la respuesta no cumple el esquema */
+  public static TeamEvaluation parse(String json, List<String> expectedKeys, int turnCount,
+      Map<String, ScoreBands> bands) {
     JsonNode root = readRoot(json);
     if (!SCHEMA_VERSION.equals(root.path(SCHEMA_FIELD).asText())) {
       throw invalid("schemaVersion debe ser \"" + SCHEMA_VERSION + "\"");
@@ -49,7 +67,7 @@ public final class EvaluationTeamParser {
     List<DimensionVerdict> verdicts = new ArrayList<>();
     Set<String> seen = new HashSet<>();
     for (JsonNode entry : dimensions) {
-      DimensionVerdict verdict = verdictOf(entry, allowed, turnCount);
+      DimensionVerdict verdict = coherent(verdictOf(entry, allowed, turnCount), bands);
       if (!seen.add(verdict.dimension())) {
         throw invalid("La dimensión " + verdict.dimension() + " está repetida");
       }
@@ -63,6 +81,16 @@ public final class EvaluationTeamParser {
     // Se devuelve en el orden de la rúbrica, no en el que contestó el modelo.
     verdicts.sort(java.util.Comparator.comparingInt(v -> expectedKeys.indexOf(v.dimension())));
     return TeamEvaluation.of(verdicts);
+  }
+
+  private static DimensionVerdict coherent(DimensionVerdict verdict, Map<String, ScoreBands> bands) {
+    ScoreBands own = bands == null ? null : bands.get(verdict.dimension());
+    if (own == null) {
+      return verdict;
+    }
+    int score = own.coerce(verdict.level(), verdict.score());
+    return score == verdict.score() ? verdict
+        : new DimensionVerdict(verdict.dimension(), verdict.level(), score, verdict.citation());
   }
 
   private static DimensionVerdict verdictOf(JsonNode entry, Set<String> allowed, int turnCount) {
