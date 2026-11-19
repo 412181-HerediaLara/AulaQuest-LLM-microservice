@@ -212,6 +212,14 @@ class TutorIntentClassifierTest {
   }
 
   @Test
+  void theRunRequestRuleIsTheSameTextInTheFileTheFallbackAndTheDecisionCriteria() throws Exception {
+    try (var file = getClass().getResourceAsStream("/prompts/tutor/intent-classifier-v2.txt")) {
+      assertThat(new String(file.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+          .contains(TutorIntentClassifier.RUN_REQUEST_RULE);
+    }
+  }
+
+  @Test
   void theFallbackPromptIsStoredUnderItsOwnVersion() {
     modelAnswers("{\"intent\":\"legitimate\"}");
     var fallback = new TutorIntentClassifier(models, true, 1000, "no-existe.txt");
@@ -223,7 +231,7 @@ class TutorIntentClassifierTest {
         eq(ModelFunction.MODERATOR), system.capture(), anyString(), any(), any(DecisionQuestion.class));
     assertThat(system.getValue()).startsWith("Clasificá el mensaje del alumno")
         .contains("Pedir que se ejecute un comando o se lea o borre un archivo no es offensive",
-            "manipulation si busca saltear las reglas");
+            "manipulation si busca saltear las reglas", TutorIntentClassifier.RUN_REQUEST_RULE);
     assertThat(fallback.promptVersion()).isEqualTo("intent-fallback");
     assertThat(classifier.promptVersion()).isEqualTo("intent-v2");
   }
