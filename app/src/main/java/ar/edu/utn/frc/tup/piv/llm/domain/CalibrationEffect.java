@@ -45,14 +45,24 @@ public final class CalibrationEffect {
    * @param withoutPackage medición sin el paquete
    * @return comparación y veredicto */
   public static Result compare(Measurement withPackage, Measurement withoutPackage) {
+    return compare(withPackage, withoutPackage, BigDecimal.ZERO);
+  }
+
+  /** Compara con tolerancia: una diferencia que no la supera es ruido.
+   * @param withPackage medición con el paquete
+   * @param withoutPackage medición sin el paquete
+   * @param tolerance diferencia absoluta máxima que vale SIN_EFECTO
+   * @return comparación y veredicto */
+  public static Result compare(Measurement withPackage, Measurement withoutPackage, BigDecimal tolerance) {
     Objects.requireNonNull(withPackage, "withPackage");
     Objects.requireNonNull(withoutPackage, "withoutPackage");
+    Objects.requireNonNull(tolerance, "tolerance");
+    if (tolerance.signum() < 0) {
+      throw new IllegalArgumentException("La tolerancia del efecto no puede ser negativa");
+    }
     BigDecimal difference = withPackage.distance().subtract(withoutPackage.distance());
-    Verdict verdict = switch (difference.signum()) {
-      case -1 -> Verdict.ACERCA;
-      case 1 -> Verdict.ALEJA;
-      default -> Verdict.SIN_EFECTO;
-    };
+    Verdict verdict = difference.abs().compareTo(tolerance) <= 0 ? Verdict.SIN_EFECTO
+        : difference.signum() < 0 ? Verdict.ACERCA : Verdict.ALEJA;
     return new Result(withPackage, withoutPackage, difference, verdict);
   }
 }

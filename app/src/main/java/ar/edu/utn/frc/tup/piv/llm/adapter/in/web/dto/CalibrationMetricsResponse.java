@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.TeamSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterReading;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationLevel;
@@ -15,11 +16,13 @@ import java.util.UUID;
 /** Métricas de una corrida de calibración, por caso y dimensión.
  * @param runId corrida
  * @param metrics un ítem por caso y dimensión
- * @param team equipo que certificó la corrida; ausente si no usó equipo */
+ * @param team equipo que certificó la corrida; ausente si no usó equipo
+ * @param effect efecto del paquete docente (con y sin); ausente si no se midió */
 public record CalibrationMetricsResponse(
     @JsonProperty("run_id") UUID runId,
     List<MetricItem> metrics,
-    @JsonInclude(JsonInclude.Include.NON_NULL) TeamRun team) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) TeamRun team,
+    @JsonInclude(JsonInclude.Include.NON_NULL) EffectRun effect) {
   /** Copies metrics defensively. */
   public CalibrationMetricsResponse {
     metrics = List.copyOf(metrics);
@@ -29,7 +32,15 @@ public record CalibrationMetricsResponse(
    * @param runIdParam corrida
    * @param metricsParam un ítem por caso y dimensión */
   public CalibrationMetricsResponse(UUID runIdParam, List<MetricItem> metricsParam) {
-    this(runIdParam, metricsParam, null);
+    this(runIdParam, metricsParam, null, null);
+  }
+
+  /** Respuesta de una corrida con equipo y sin efecto medido.
+   * @param runIdParam corrida
+   * @param metricsParam un ítem por caso y dimensión
+   * @param teamParam equipo que certificó la corrida, o nulo */
+  public CalibrationMetricsResponse(UUID runIdParam, List<MetricItem> metricsParam, TeamRun teamParam) {
+    this(runIdParam, metricsParam, teamParam, null);
   }
 
   // Un ítem por caso y dimensión. modelScore es la nota del equipo (la de A en
@@ -120,6 +131,35 @@ public record CalibrationMetricsResponse(
       Map<String, Member> members = new java.util.LinkedHashMap<>();
       summary.models().forEach((role, model) -> members.put(role, new Member(model)));
       return new TeamRun(summary.complete(), summary.missing(), summary.doubtfulCases(), members);
+    }
+  }
+
+  /** Efecto del paquete docente: las mismas referencias con y sin él.
+   * @param with medición con el paquete (la corrida normal)
+   * @param without medición sin skills, instrucciones ni reglas del docente
+   * @param difference distancia con menos distancia sin: negativa si acerca
+   * @param verdict ACERCA, SIN_EFECTO o ALEJA */
+  public record EffectRun(Measurement with, Measurement without,
+      BigDecimal difference, String verdict) {
+    /** @param effect efecto guardado con la corrida
+     * @return su vista en el contrato */
+    public static EffectRun of(CalibrationEffect.Result effect) {
+      return new EffectRun(Measurement.of(effect.withPackage()), Measurement.of(effect.withoutPackage()),
+          effect.difference(), effect.verdict().name());
+    }
+  }
+
+  /** Una medición contra la referencia.
+   * @param distance error medio de la nota final contra la referencia
+   * @param levelAgreement fracción (0-1) de notas con el nivel de la
+   *     referencia; ausente sin anclas */
+  public record Measurement(
+      BigDecimal distance,
+      @JsonProperty("level_agreement") @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal levelAgreement) {
+    /** @param measurement medición de dominio
+     * @return su vista en el contrato */
+    static Measurement of(CalibrationEffect.Measurement measurement) {
+      return new Measurement(measurement.distance(), measurement.levelAgreement());
     }
   }
 

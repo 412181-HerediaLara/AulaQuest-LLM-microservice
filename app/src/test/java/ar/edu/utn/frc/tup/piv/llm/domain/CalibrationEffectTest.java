@@ -31,4 +31,19 @@ class CalibrationEffectTest {
     assertThatThrownBy(() -> measurement("1", "1.1")).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> measurement("1", "-0.1")).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void aDifferenceInsideTheToleranceIsNoiseAndOutsideItKeepsTheDirection() {
+    var tolerance = new BigDecimal("0.5");
+    assertThat(CalibrationEffect.compare(measurement("3.0", null), measurement("3.4", null), tolerance).verdict())
+        .isEqualTo(CalibrationEffect.Verdict.SIN_EFECTO);
+    assertThat(CalibrationEffect.compare(measurement("3.5", null), measurement("3.0", null), tolerance).verdict())
+        .isEqualTo(CalibrationEffect.Verdict.SIN_EFECTO);
+    assertThat(CalibrationEffect.compare(measurement("3.0", null), measurement("3.6", null), tolerance).verdict())
+        .isEqualTo(CalibrationEffect.Verdict.ACERCA);
+    assertThat(CalibrationEffect.compare(measurement("3.6", null), measurement("3.0", null), tolerance).verdict())
+        .isEqualTo(CalibrationEffect.Verdict.ALEJA);
+    assertThatThrownBy(() -> CalibrationEffect.compare(measurement("1", null), measurement("1", null),
+        new BigDecimal("-0.1"))).isInstanceOf(IllegalArgumentException.class);
+  }
 }

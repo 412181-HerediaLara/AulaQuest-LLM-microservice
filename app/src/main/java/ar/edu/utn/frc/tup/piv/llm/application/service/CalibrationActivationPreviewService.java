@@ -34,6 +34,14 @@ public class CalibrationActivationPreviewService {
     return metrics == null ? java.util.Optional.empty() : metrics.findTeam(next);
   }
 
+  /** @param next calibración candidata a activar
+   * @return el efecto del paquete medido en esa calibración; vacío si no se
+   *     midió. Un paquete sin efecto o que aleja se informa sin impedir
+   *     activar */
+  public java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result> effect(UUID next) {
+    return metrics == null ? java.util.Optional.empty() : metrics.findEffect(next);
+  }
+
   /** @param course id del curso/cohorte
    * @param next id de la calibración candidata a activar
    * @return desafíos afectados si se activara {@code next} en lugar */

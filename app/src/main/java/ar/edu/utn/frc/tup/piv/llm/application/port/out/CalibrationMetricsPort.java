@@ -35,6 +35,12 @@ public interface CalibrationMetricsPort {
     return java.util.Optional.empty();
   }
 
+  /** @param runId corrida de calibración
+   * @return el efecto del paquete docente medido en la corrida; vacío si no se midió */
+  default java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result> findEffect(UUID runId) {
+    return java.util.Optional.empty();
+  }
+
   /**
    * @param runId calibration run
    * @return whether it is an institutional (platform) run

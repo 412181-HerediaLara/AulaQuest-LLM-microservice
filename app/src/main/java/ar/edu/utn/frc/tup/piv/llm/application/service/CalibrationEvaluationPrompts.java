@@ -15,7 +15,18 @@ import java.util.Map;
 final class CalibrationEvaluationPrompts {
 
   /** Selecciona si se incluye el paquete docente en el prompt. */
-  enum PromptPackage { FULL, BASE }
+  enum PromptPackage {
+    /** Con instrucciones docentes, skills y perfil. */
+    FULL,
+    /** Solo la rúbrica base y sus anclas. */
+    BASE;
+
+    /** @param withPackage si el prompt lleva el paquete docente
+     * @return el modo del prompt */
+    static PromptPackage of(boolean withPackage) {
+      return withPackage ? FULL : BASE;
+    }
+  }
 
   /** Initial builder capacity for modular evaluation prompts. */
   private static final int MODULAR_PROMPT_INITIAL_CAPACITY = 700;

@@ -101,6 +101,18 @@ public final class CalibrationMetricsService {
     return metrics.findTeam(runId);
   }
 
+  /** Efecto del paquete docente medido en una corrida del curso.
+   * @param courseId owning course
+   * @param runId calibration run
+   * @return el efecto; vacío si la corrida no lo midió */
+  public java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result> findEffect(UUID courseId,
+      UUID runId) {
+    if (!metrics.belongsToCourse(courseId, runId)) {
+      throw resourceNotFound(runId);
+    }
+    return metrics.findEffect(runId);
+  }
+
   /** Reads the safe metrics of an institutional run.
    * @param runId institutional calibration run
    * @return safe metrics

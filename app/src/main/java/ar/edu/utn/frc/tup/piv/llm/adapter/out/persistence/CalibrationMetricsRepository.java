@@ -129,6 +129,16 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
             rs.getString("model")), runId).stream().findFirst();
   }
 
+  /** @param runId corrida de calibración
+   * @return el efecto del paquete docente medido en la corrida; vacío si no se midió */
+  @Override
+  public java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result> findEffect(UUID runId) {
+    return jdbcTemplate.query("select (inference_policy->'effect')::text as effect from llm.calibration_runs"
+        + " where id=? and inference_policy->'effect' is not null",
+        (rs, row) -> CalibrationEffectRepository.readEffect(rs.getString("effect")), runId).stream()
+        .filter(java.util.Objects::nonNull).findFirst();
+  }
+
   private static ar.edu.utn.frc.tup.piv.llm.domain.calibration.TeamSummary teamSummary(String stored, String modelA) {
     try {
       JsonNode team = JSON.readTree(stored);

@@ -53,6 +53,29 @@ class CalibrationActivationControllerTest {
   }
 
   @Test
+  void previewWarnsThatThePackageHasNoEffectWithoutBlockingTheActivation() {
+    var previews = mock(CalibrationActivationPreviewService.class);
+    var confirmations = new CalibrationMigrationConfirmation();
+    var controller = new CalibrationActivationController(previews, confirmations,
+        mock(CalibrationActivationService.class), mock(CourseEvaluationStatusService.class),
+        mock(GoldenSetAuthorization.class), mock(CourseAuthorization.class));
+    UUID courseId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    when(previews.preview(courseId, runId)).thenReturn(new CalibrationMigrationPreview(List.of(), List.of()));
+    assertThat(controller.preview(courseId, runId).effect()).isNull();
+
+    when(previews.effect(runId)).thenReturn(java.util.Optional.of(
+        ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.compare(
+            new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(new java.math.BigDecimal("6.0"), null),
+            new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Measurement(new java.math.BigDecimal("6.0"),
+                null))));
+    var result = controller.preview(courseId, runId);
+
+    assertThat(result.effect().verdict()).isEqualTo("SIN_EFECTO");
+    assertThat(result.previewToken()).isNotBlank();
+  }
+
+  @Test
   void activateRequiresCourseMutation() {
     var previews = mock(CalibrationActivationPreviewService.class);
     var confirmations = new CalibrationMigrationConfirmation();
