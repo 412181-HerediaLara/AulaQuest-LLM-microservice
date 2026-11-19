@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -17,7 +18,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ManagedCreditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.ManagedRolloutEligibility;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings;
+import ar.edu.utn.frc.tup.piv.llm.configuration.CreditBalanceSettings;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -48,6 +51,9 @@ class ManagedCreditHttpTest {
   private final IndividualBudgetSettings settings = mock(IndividualBudgetSettings.class);
   private final CreditProvenancePort provenance = mock(CreditProvenancePort.class);
   private Set<String> grants = Set.of("llm.budget-admin.write");
+  private static final CreditBalanceSettings LEDGER = new CreditBalanceSettings(CreditBalanceSettings.BalanceMode.LEDGER);
+  private static final CreditBalanceSettings COSMETIC = new CreditBalanceSettings(CreditBalanceSettings.BalanceMode.COSMETIC);
+  private CreditEconomyAuthorization guardian;
   private MockMvc mvc;
 
   @BeforeEach
@@ -56,12 +62,63 @@ class ManagedCreditHttpTest {
     props.setMode(AuthzProperties.Mode.ON);
     var guard = new CreditEconomyAuthorization(id -> new PermissionSnapshot(id, tenant, 1, grants),
         props, organizations, id -> id.equals(course) ? Optional.of(tenant) : Optional.empty(), mock(CourseMembershipPort.class));
+    guardian = guard;
     var gateway = mock(GatewayEconomicSettings.class);
     when(gateway.enabled(ModelFunction.TUTOR)).thenReturn(true);
     when(gateway.protection()).thenReturn(true);
     when(settings.enforces(course)).thenReturn(true);
-    mvc = MockMvcBuilders.standaloneSetup(new ManagedCreditController(guard, provenance, managed,
-        settings, gateway, Set.of())).setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
+    mvc = build(gateway, LEDGER, Set.of());
+  }
+
+  private MockMvc build(GatewayEconomicSettings gateway, CreditBalanceSettings balance, Set<UUID> excluded) {
+    return MockMvcBuilders.standaloneSetup(new ManagedCreditController(guardian, provenance, managed,
+        new ManagedRolloutEligibility(settings, gateway, balance, excluded)))
+        .setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
+  }
+
+  @Test
+  void cosmeticCreditsMakeTheCohortEligibleWithoutEnforceOrCharging() throws Exception {
+    authenticate("ADMIN");
+    when(settings.enforces(course)).thenReturn(false);
+    var off = mock(GatewayEconomicSettings.class);
+    mvc = build(off, COSMETIC, Set.of());
+    when(managed.readiness(any())).thenReturn(new ManagedCreditPort.Readiness("TRACKING", 1, true, true, true));
+    UUID command = UUID.randomUUID();
+    when(managed.activate(any())).thenReturn(command);
+    try (var ignored = organizations.bindOrganization(tenant)) {
+      mvc.perform(readiness(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.configured").value(true));
+      mvc.perform(activation(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(command.toString()));
+    }
+  }
+
+  @Test
+  void cosmeticCreditsStillRespectTheExcludedCohorts() throws Exception {
+    authenticate("ADMIN");
+    mvc = build(mock(GatewayEconomicSettings.class), COSMETIC, Set.of(course));
+    when(managed.readiness(any())).thenReturn(new ManagedCreditPort.Readiness("TRACKING", 1, true, true, true));
+    try (var ignored = organizations.bindOrganization(tenant)) {
+      mvc.perform(readiness(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.configured").value(false));
+      mvc.perform(activation(tenant)).andExpect(status().isConflict());
+    }
+    verify(managed, org.mockito.Mockito.never()).activate(any());
+  }
+
+  @Test
+  void ledgerCreditsWithoutChargingKeepTheCohortIneligible() throws Exception {
+    authenticate("ADMIN");
+    mvc = build(mock(GatewayEconomicSettings.class), LEDGER, Set.of());
+    when(managed.readiness(any())).thenReturn(new ManagedCreditPort.Readiness("TRACKING", 1, true, true, true));
+    try (var ignored = organizations.bindOrganization(tenant)) {
+      mvc.perform(readiness(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.configured").value(false));
+      mvc.perform(activation(tenant)).andExpect(status().isConflict());
+    }
+    verify(managed, org.mockito.Mockito.never()).activate(any());
+  }
+
+  private MockHttpServletRequestBuilder readiness(UUID organization) {
+    return get("/api/llm/v2/credits/courses/" + course + "/economy/activation")
+        .header("X-Principal-Type", "user").header("X-User-Id", user).header("X-Organization-Id", organization)
+        .header("X-Request-Id", "request-http").header("traceparent", TRACE);
   }
 
   @AfterEach

@@ -28,7 +28,7 @@ class BulkCreditTopUpsTest {
   void restrictedCapacityPreservesAccountingAvailableAndLegacyReplay() throws Exception {
     var pool = new CoursePoolSnapshot(BigDecimal.ONE, new BigDecimal("0.10"), new BigDecimal("0.80"),
         new BigDecimal("0.10"), 1, Instant.EPOCH, new BigDecimal("0.02"));
-    var response = ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse.from(UUID.randomUUID(), pool);
+    var response = ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse.from(UUID.randomUUID(), pool, false);
     assertThat(response.distributableCredits()).isEqualTo("2000");
     assertThat(pool.availableUsd()).isEqualByComparingTo("0.10");
     var stored = SPRING_LIKE.valueToTree(pool);

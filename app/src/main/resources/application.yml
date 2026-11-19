@@ -177,6 +177,9 @@ llm:
   # identity and scopes published in tpi-system-compose (market-service needs both llm.credit-*
   # scopes); an empty value still denies every call with 403.
   credits:
+    # LEDGER: economía real (reservas, liquidación, bloqueo por saldo). COSMETIC: los créditos solo
+    # descuentan hasta 0 y nunca bloquean; una cohorte MANAGED despacha sin puerta económica.
+    balance-mode: ${LLM_CREDITS_BALANCE_MODE:LEDGER}
     http-enabled: ${LLM_CREDITS_HTTP_ENABLED:false}
     managed-activation-enabled: ${LLM_CREDITS_MANAGED_ACTIVATION_ENABLED:false}
     managed-activation:

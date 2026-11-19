@@ -3353,20 +3353,20 @@ paths:
       description: 'Solo ADMIN (permiso `llm.catalog.read`) de la organización del curso; otra organización, el 404 uniforme.'
       operationId: getCoursePracticalGraderBudget
       security: [{gatewayUser: []}]
-      responses: {'200': {description: The budget, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The budget, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     put:
       summary: Override the practical grading budget of a course
       description: 'Solo ADMIN (permiso `llm.budget-admin.write`). `cap_usd` >= 0 y `window_days` entre 1 y 3650; si no, 422.'
       operationId: putCoursePracticalGraderBudget
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [cap_usd, window_days], properties: {cap_usd: {type: number, minimum: 0}, window_days: {type: integer, minimum: 1, maximum: 3650}}}}}}
-      responses: {'200': {description: The budget as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The budget as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Drop the override of a course (the platform default rules again)
       description: 'Solo ADMIN (permiso `llm.budget-admin.write`).'
       operationId: deleteCoursePracticalGraderBudget
       security: [{gatewayUser: []}]
-      responses: {'200': {description: The budget that rules now, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The budget that rules now, content: {application/json: {schema: {$ref: '#/components/schemas/CoursePracticalGraderBudget'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /assistant/student-key-mode:
     get:
       summary: Student-key practice mode of a course (practical-challenge-service only)
@@ -5279,7 +5279,7 @@ paths:
     get:
       tags: [AI consumption]
       summary: Capacidad distribuible de la cohorte en Créditos CREDITS_V1
-      description: 'Misma autorización del GET monetario. Snapshot financiero autoritativo; available puede ser negativo. distributable_credits es la capacidad no negativa en múltiplos de diez admisibles para escritura.'
+      description: 'Misma autorización del GET monetario. Snapshot financiero autoritativo; available puede ser negativo. distributable_credits es la capacidad no negativa en múltiplos de diez admisibles para escritura. market_sales_enabled indica si Mercado puede vender Créditos de la cohorte.'
       operationId: getCourseAiBudgetCredits
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
@@ -12372,6 +12372,7 @@ components:
         committed_outside_allocations: {$ref: '#/components/schemas/CreditAmount'}
         available: {$ref: '#/components/schemas/CreditAmount'}
         distributable_credits: {type: string, pattern: '^[0-9]+$', example: '90000'}
+        market_sales_enabled: {type: boolean, description: 'Aditivo. true si la cohorte está en modo MANAGED y el canal de Mercado está habilitado (llm.credits.market.enabled=true): Mercado puede vender paquetes de Créditos de esta cohorte. Es una pista de presentación; el canal M2M sigue rechazando una cohorte que no esté en MANAGED.'}
     CreditBulkTopUpInput:
       type: object
       required: [student_ids, credits, reason]
