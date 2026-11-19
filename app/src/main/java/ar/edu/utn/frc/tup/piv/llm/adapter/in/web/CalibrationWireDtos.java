@@ -3,8 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /** DTOs de cable compartidos por la API de curso de calibración. */

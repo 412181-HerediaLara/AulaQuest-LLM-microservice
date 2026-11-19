@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;

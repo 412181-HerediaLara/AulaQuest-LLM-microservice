@@ -245,7 +245,7 @@ final class CalibrationEffectMeasurer {
   }
 
   /** @param overall efecto sobre todos los casos
-   * @param newCases efecto de la corrida si entraron reglas nuevas en la versión, o nulo */
+   * @param newCases efecto de la corrida si entraron reglas nuevas, o nulo */
   private record Measured(CalibrationEffect.Result overall, CalibrationEffect.Result newCases) { }
 
   private Measured measure(UUID runId,

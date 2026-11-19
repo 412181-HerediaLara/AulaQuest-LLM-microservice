@@ -30,7 +30,7 @@ class ArchitectureTest {
 
   private static final String PR_174_PENDING_CLASSES =
       ".*(CalibrationDraftService|CalibrationActivationService|CalibrationEvaluationPrompts|"
-          + "CalibrationEvaluationRunner|CalibrationExpirationService|CalibrationRunService|"
+          + "CalibrationExpirationService|CalibrationRunService|"
           + "CourseGoldenSetService|CourseRubricPackService|DeferredEvaluationRetryWorker|"
           + "EvaluationOutcomeRecorder|EvaluatorSkillsService|"
           + "ModelInvocationService|RealCalibrationExecutor).*";
