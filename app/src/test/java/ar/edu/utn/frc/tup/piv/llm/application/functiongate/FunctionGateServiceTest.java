@@ -8,6 +8,9 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
@@ -22,7 +25,7 @@ import org.junit.jupiter.api.Test;
 class FunctionGateServiceTest {
   private final FunctionModePort modes = mock(FunctionModePort.class);
   private final FunctionModelAssignmentPort assignments = mock(FunctionModelAssignmentPort.class);
-  private final FunctionGate gate = new FunctionGateService(modes, assignments, new OrganizationScopeContext());
+  private final FunctionGateService gate = new FunctionGateService(modes, assignments, new OrganizationScopeContext());
   private final UUID org = UUID.randomUUID();
 
   @Test
@@ -119,9 +122,27 @@ class FunctionGateServiceTest {
         new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
     when(assignments.findConfiguration(any(), any())).thenReturn(
         Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
+    var personalKeys = mock(PersonalKeyRouting.class);
+    when(personalKeys.resolve(any(), any())).thenReturn(Optional.of(mock(ModelCandidate.class)));
+    gate.setPersonalKeys(personalKeys);
     assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.STUDENT));
     assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.TEACHER));
     assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, inspectCodeAgent(FunctionGate.Source.SYSTEM));
+  }
+
+  @Test
+  void underTeacherKeyOnlyWithoutPersonalKeysWiredTheOrganizationRouteDecides() {
+    when(modes.find(any(), any())).thenReturn(Optional.empty());
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    when(assignments.findConfiguration(any(), any())).thenReturn(
+        Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
+    // Sin claves personales cableadas decide la organización, como en la invocación.
+    assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.TEACHER));
+    when(assignments.findConfiguration(ModelFunction.CODE_AGENT, null)).thenReturn(Optional.empty());
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, inspectCodeAgent(FunctionGate.Source.TEACHER));
+    // La key del alumno se comprueba aparte, al elegir la del turno.
+    assertEquals(FunctionGate.Reason.ALLOWED, inspectCodeAgent(FunctionGate.Source.STUDENT));
   }
 
   @Test
@@ -130,6 +151,9 @@ class FunctionGateServiceTest {
     when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
         new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
     when(assignments.findConfiguration(ModelFunction.MODERATOR, null)).thenReturn(Optional.empty());
+    var personalKeys = mock(PersonalKeyRouting.class);
+    when(personalKeys.resolve(any(), any())).thenReturn(Optional.of(mock(ModelCandidate.class)));
+    gate.setPersonalKeys(personalKeys);
     assertEquals(FunctionGate.Reason.MODERATOR_UNAVAILABLE, inspectCodeAgent(FunctionGate.Source.TEACHER));
     assertEquals(FunctionGate.Reason.MODERATOR_UNAVAILABLE, inspectCodeAgent(FunctionGate.Source.STUDENT));
     when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
@@ -137,6 +161,35 @@ class FunctionGateServiceTest {
     for (FunctionGate.Source source : FunctionGate.Source.values()) {
       assertEquals(FunctionGate.Reason.FUNCTION_DISABLED, inspectCodeAgent(source));
     }
+  }
+
+  @Test
+  void theTeacherRouteIsAskedOfTheSameChainTheInvocationUses() {
+    when(modes.find(any(), any())).thenReturn(Optional.empty());
+    when(modes.find(org, ModelFunction.CODE_AGENT)).thenReturn(Optional.of(
+        new FunctionModePort.Entry(ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY, org, null)));
+    when(assignments.findConfiguration(any(), any())).thenReturn(
+        Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
+    var personalKeys = mock(PersonalKeyRouting.class);
+    when(personalKeys.resolve(any(), any())).thenReturn(Optional.empty());
+    gate.setPersonalKeys(personalKeys);
+    var chains = mock(ModelCandidateChainPort.class);
+    gate.setChains(chains);
+    // The course chain is off: the flat assignment that still serves does not admit the step.
+    when(chains.loadRuntime(any(), any())).thenReturn(
+        new ModelCandidateChainPort.RuntimeChain(ModelFunction.CODE_AGENT, false, List.of()));
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, inspectCodeAgent(FunctionGate.Source.TEACHER));
+    var course = new FunctionGate.Request(ModelFunction.CODE_AGENT, org, UUID.randomUUID(),
+        AiCallDomain.ASSISTANT, FunctionGate.Source.TEACHER);
+    assertEquals(FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY, gate.inspect(course).reason());
+    // Without a course chain the global one rules; the flat assignment is not read.
+    when(assignments.findConfiguration(ModelFunction.CODE_AGENT, null)).thenReturn(Optional.empty());
+    when(assignments.findConfiguration(ModelFunction.CODE_AGENT, course.courseCohortId()))
+        .thenReturn(Optional.empty());
+    when(chains.loadRuntime(any(), any())).thenReturn(null);
+    when(chains.loadRuntime(ModelFunction.CODE_AGENT)).thenReturn(
+        new ModelCandidateChainPort.RuntimeChain(ModelFunction.CODE_AGENT, true, List.of()));
+    assertEquals(FunctionGate.Reason.ALLOWED, gate.inspect(course).reason());
   }
 
   private FunctionGate.Reason inspectCodeAgent(FunctionGate.Source source) {

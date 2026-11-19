@@ -56,6 +56,9 @@ public final class AssistanceGuard {
     if (base.revealsExpectedSolution(response, review.expectedSolution(), review.studentMessage())) {
       return new Verdict(OutputAntiLeakGuard.safeReplacement(review.language()), Reason.SOLUTION);
     }
+    if (!review.assistance().hidesCodeShapedProse()) {
+      return reviewAgent(review, response, allowed);
+    }
     List<String> kept = new ArrayList<>();
     String masked = mask(response, allowed, kept);
     if (kept.isEmpty()) {
@@ -68,6 +71,24 @@ public final class AssistanceGuard {
     return verdict.reason() == Reason.CODE_HIDDEN
         ? new Verdict(unmask(verdict.message(), kept), Reason.CODE_HIDDEN)
         : verdict;
+  }
+
+  // AGENT is the level meant to write code and config: prose is not filtered by
+  // its shape (the solution check above still runs); only a block over the cap
+  // is hidden, as a whole.
+  private static Verdict reviewAgent(Review review, String response, Predicate<FencedCode.Block> allowed) {
+    String marker = OutputAntiLeakGuard.hiddenCode(review.language());
+    StringBuilder out = new StringBuilder();
+    int cursor = 0;
+    boolean hidden = false;
+    for (FencedCode.Block block : FencedCode.blocks(response)) {
+      if (!allowed.test(block)) {
+        out.append(response, cursor, block.start()).append(marker);
+        cursor = block.end();
+        hidden = true;
+      }
+    }
+    return hidden ? new Verdict(out.append(response.substring(cursor)).toString(), Reason.CODE_HIDDEN) : null;
   }
 
   private static String riskFor(Review review) {
