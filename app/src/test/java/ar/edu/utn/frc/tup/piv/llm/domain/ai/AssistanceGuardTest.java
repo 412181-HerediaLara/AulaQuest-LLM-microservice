@@ -107,8 +107,10 @@ class AssistanceGuardTest {
   }
 
   @Test
-  void assistedProsePassesUntouched() {
-    assertThat(guard.review(review(Assistance.AGENT, 1, null), "Revisá el caso base de tu recursión.")).isNull();
+  void plainProsePassesUntouchedAtEveryCodeLevel() {
+    for (Assistance level : List.of(Assistance.ASSISTED, Assistance.AGENT)) {
+      assertThat(guard.review(review(level, 1, null), "Revisá el caso base de tu recursión.")).isNull();
+    }
   }
 
   private static final String CONFIG_PROSE = "Add this to application.properties:\nserver.port=8081\n"

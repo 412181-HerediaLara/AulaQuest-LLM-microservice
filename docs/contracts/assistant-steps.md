@@ -99,7 +99,7 @@ V236, nullable para los pasos anteriores). Sirve para armar el perfil de uso de 
 
 - `NONE`: la respuesta llegó sin cambios. También en un paso rechazado por el clasificador o por el filtro de
   entrada (no hubo llamada al modelo).
-- `TRIMMED`: se enmascaró código (bloques largos o líneas con forma de código).
+- `TRIMMED`: se enmascaró código (bloques largos y, en `ASSISTED` y `SOCRATIC_TUTOR`, líneas con forma de código; en `AGENT` solo bloques por encima del tope de líneas).
 - `SOLUTION_HIDDEN`: la respuesta revelaba `expected_solution` y se reemplazó por el aviso fijo.
 
 Precedencia si ocurren varias: `SOLUTION_HIDDEN` > `TRIMMED` > `NONE`. En SSE viene en el evento `end`.
@@ -113,8 +113,9 @@ Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_
   (con `Retry-After`) son respuestas HTTP normales, sin eventos.
 - El paso se registra para poder cancelarlo antes del evento `step`; un `DELETE` desde ese momento lo detiene.
 - El texto llega en vivo desde el proveedor, filtrado por partes (`AssistantStreamGuard`):
-  - la prosa sale de a una línea completa; una línea con forma de código se reemplaza por el aviso de código
-    oculto;
+  - la prosa sale de a una línea completa; en `ASSISTED` y `SOCRATIC_TUTOR` una línea con forma de código se
+    reemplaza por el aviso de código oculto; en `AGENT` no (escribe código y configuración también en prosa: sus
+    bloques mantienen el tope de líneas y la comparación con `expected_solution` sigue igual);
   - un bloque de código sale recién cuando cerró y pasó por `AssistanceGuard` (tope de líneas y solución
     esperada);
   - **antes de liberar cualquier pieza** se comprueba, junto con todo lo ya emitido, contra `expected_solution`:

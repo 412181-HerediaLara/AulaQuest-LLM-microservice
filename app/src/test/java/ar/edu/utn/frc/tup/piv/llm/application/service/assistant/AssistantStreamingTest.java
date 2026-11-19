@@ -324,6 +324,32 @@ class AssistantStreamingTest {
   }
 
   @Test
+  void agentSolutionWrittenAsProseAcrossLinesNeverReachesTheClient() {
+    providerSays(List.of("Here is the idea.\nFirst accumulate every value\n", "and return the total.\nBye.\n"));
+    var out = new Collector();
+
+    var result = service.stream(command(Assistance.AGENT, List.of(), PROSE_SOLUTION), actor, out);
+
+    assertThat(out.text.toString()).doesNotContain("return the total").contains("Here is the idea.")
+        .contains(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.safeReplacement("en"))
+        .doesNotContain("Bye.");
+    assertThat(result.content()).isEqualTo(out.text.toString());
+    assertThat(result.finishReason()).isEqualTo("content_filter");
+  }
+
+  @Test
+  void agentSolutionSplitInTwoBlocksUnderTheLineCapIsStoppedAtTheSecondBlock() {
+    providerSays(List.of("Start:\n```java\nint total = 0;\nfor (int v : values) {\n```\n",
+        "Then:\n```java\ntotal += v;\n}\nreturn total;\n```\nDone.\n"));
+    var out = new Collector();
+
+    var result = service.stream(command(Assistance.AGENT, List.of(), SOLUTION), actor, out);
+
+    assertThat(out.text.toString()).doesNotContain("return total;").doesNotContain("Done.");
+    assertThat(result.finishReason()).isEqualTo("content_filter");
+  }
+
+  @Test
   void aCancelAfterABlockWentOutKeepsItsFingerprintAndIsNotTheAnswerOfTheKey() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {

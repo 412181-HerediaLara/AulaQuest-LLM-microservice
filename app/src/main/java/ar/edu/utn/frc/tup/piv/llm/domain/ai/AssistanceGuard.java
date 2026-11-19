@@ -56,7 +56,7 @@ public final class AssistanceGuard {
     if (base.revealsExpectedSolution(response, review.expectedSolution(), review.studentMessage())) {
       return new Verdict(OutputAntiLeakGuard.safeReplacement(review.language()), Reason.SOLUTION);
     }
-    if (review.assistance() == Assistance.AGENT) {
+    if (!review.assistance().hidesCodeShapedProse()) {
       return reviewAgent(review, response, allowed);
     }
     List<String> kept = new ArrayList<>();
