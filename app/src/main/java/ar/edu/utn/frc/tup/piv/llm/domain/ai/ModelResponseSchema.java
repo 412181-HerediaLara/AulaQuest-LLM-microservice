@@ -51,6 +51,15 @@ public final class ModelResponseSchema {
     return new ModelResponseSchema(strict);
   }
 
+  /** Validador del evaluador de intentos cuando responde en el formato del
+   * equipo (nivel, puntaje y cita): solo comprueba el sobre JSON, porque el
+   * esquema completo lo valida el parser, que conoce las dimensiones y los
+   * turnos de la transcripción.
+   * @return validador del sobre del formato del equipo */
+  public static ModelResponseSchema teamEnvelope() {
+    return new ModelResponseSchema(TeamEnvelopeValidator::validate);
+  }
+
   private ModelResponseSchema(Consumer<String> evaluatorValidationParam) {
     evaluatorValidation = evaluatorValidationParam;
   }

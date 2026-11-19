@@ -228,10 +228,12 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     // defecto (medium) gpt-oss-20b a veces no llega.
     var sampling = request.function() == ModelFunction.PRACTICAL_GRADER
         ? supportedSampling(providerKey, modelId) : PracticalGraderSampling.NONE;
-    var settings = new InferenceSettings(
-        "runtime-v2", sampling.temperature(), null, null, sampling.seed(), structuredJson,
-        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
-        reasoningEffort(request.function(), modelId, sampling));
+    var settings = invocation.inference() != null
+        ? explicitSettings(invocation.inference(), providerKey, modelId)
+        : new InferenceSettings(
+            "runtime-v2", sampling.temperature(), null, null, sampling.seed(), structuredJson,
+            outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
+            reasoningEffort(request.function(), modelId, sampling));
     ProviderInvocation providerInvocation = withRoles(request,
         new ProviderInvocation(modelId, prompt, settings, timeout, remaining, request.providerRetriesAllowed()));
     if (request.decision() != null && DecisionModels.isDecision(modelId)) {
@@ -240,6 +242,21 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
     return providerInvocation.withSessionId(ProviderSessionScope.current());
+  }
+
+  // El perfil de evaluación de la calibración manda tal cual, salvo lo que el
+  // modelo declara no aceptar (el mismo criterio de capacidades que usa la
+  // calibración); un proveedor que no informa nada conserva todo.
+  private InferenceSettings explicitSettings(InferenceSettings requested, String providerKey, String modelId) {
+    var capabilities = gateway.capabilitiesFor(providerKey, modelId);
+    if (capabilities == null) {
+      return requested;
+    }
+    return new InferenceSettings(requested.policyVersion(),
+        capabilities.temperature() ? requested.temperature() : null,
+        capabilities.topP() ? requested.topP() : null, requested.topK(),
+        capabilities.seed() ? requested.seed() : null, requested.structuredJson(),
+        requested.maxOutputTokens(), requested.reasoningEffort());
   }
 
   // El moderador pide "low" solo a gpt-oss, como siempre; el copiloto, el valor

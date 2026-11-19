@@ -65,7 +65,7 @@ class FallbackInvocationExecutorDecisionTest {
   void invocationInputConstructorsPreserveCompatibility() {
     var question = createQuestion();
     var withDecision = new FallbackInvocationExecutor.InvocationInput(
-        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question);
+        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question, null);
     assertThat(withDecision.decision()).isEqualTo(question);
 
     var withoutDecision = new FallbackInvocationExecutor.InvocationInput(
@@ -77,7 +77,7 @@ class FallbackInvocationExecutorDecisionTest {
   void invokeWithFallbackPropagatesDecisionToPrimaryDeployment() {
     var question = createQuestion();
     var input = new FallbackInvocationExecutor.InvocationInput(
-        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question);
+        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question, null);
     when(adapter.invoke(any(ResolvedModelInvocation.class)))
         .thenReturn(new ModelInvocationResult("ok", "openrouter", "typesafe/jev-1.13"));
 
@@ -96,7 +96,7 @@ class FallbackInvocationExecutorDecisionTest {
   void invokeWithFallbackPropagatesDecisionToFallbackDeployment() {
     var question = createQuestion();
     var input = new FallbackInvocationExecutor.InvocationInput(
-        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question);
+        ModelFunction.MODERATOR, primaryDeployment, "system", TIMEOUT, "user", null, question, null);
     when(fallbacks.findFallbackDeployments(ModelFunction.MODERATOR)).thenReturn(List.of(FALLBACK_ID));
 
     when(adapter.invoke(any(ResolvedModelInvocation.class)))

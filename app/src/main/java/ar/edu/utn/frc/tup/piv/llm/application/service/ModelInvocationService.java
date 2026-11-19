@@ -38,6 +38,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -189,6 +190,27 @@ public class ModelInvocationService {
         new InvocationExtras(expectedScoreKeys, null, null), null);
   }
 
+  /** Prompts de una invocación.
+   * @param system prompt de sistema
+   * @param user prompt de usuario, siempre dato */
+  public record Prompts(String system, String user) { }
+
+  // Con los settings del perfil de evaluación (razonamiento, tope de salida,
+  // temperatura, semilla), por el AI Gateway: presupuesto, ai_call_log y
+  // breaker. La respuesta es la del formato del equipo.
+  /** @param function función de IA
+   * @param prompts prompts de sistema y de usuario
+   * @param settings settings de inferencia explícitos
+   * @param timeout timeout de la llamada
+   * @param expectedScoreKeys claves de la rúbrica
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithSettings(
+      ModelFunction function, Prompts prompts, InferenceSettings settings, Duration timeout,
+      List<String> expectedScoreKeys) {
+    return invokeInternal(function, prompts.system(), prompts.user(), timeout,
+        new InvocationExtras(expectedScoreKeys, Objects.requireNonNull(settings, "settings")), null);
+  }
+
   /** @param function función de IA solicitada
    * @param systemPrompt instrucciones del sistema
    * @param userPrompt contenido del usuario
@@ -318,20 +340,39 @@ public class ModelInvocationService {
   private record InvocationOptions(String profileHash, TutorOperation operation,
       boolean requireExplanation) { }
 
-  /** Opciones accesorias de la invocación interna.
-   * @param expectedScoreKeys claves de rúbrica esperadas, o {@code null}
-   * @param outputCapOverride tope de tokens de salida, o {@code null}
-   * @param decision pregunta de decisión tipada, o {@code null}
-   * @param systemKeyOnly si va siempre con la key del sistema
-   * @param conversation conversation sent by native roles, or {@code null} */
+  // Opciones accesorias de la invocación interna: claves de rúbrica esperadas,
+  // tope de salida, pregunta de decisión, si va solo con la key del sistema,
+  // conversación con roles nativos y settings de inferencia explícitos del
+  // perfil de evaluación (todos null salvo lo que la llamada necesite).
+  // `//` y no Javadoc: PMD CommentSize.
   private record InvocationExtras(
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
       DecisionQuestion decision,
       boolean systemKeyOnly,
-      AssistantConversation conversation) {
+      AssistantConversation conversation,
+      InferenceSettings inference) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
+
+    /** Con los settings de inferencia del perfil de evaluación, que la
+     * respuesta del equipo valida con su propio esquema.
+     * @param keysParam claves de rúbrica esperadas
+     * @param inferenceParam settings explícitos */
+    InvocationExtras(List<String> keysParam, InferenceSettings inferenceParam) {
+      this(keysParam, null, null, false, null, inferenceParam);
+    }
+
+    /** Sin settings explícitos.
+     * @param keysParam claves de rúbrica esperadas, o {@code null}
+     * @param capParam tope de tokens de salida, o {@code null}
+     * @param decisionParam pregunta de decisión tipada, o {@code null}
+     * @param systemKeyOnlyParam si va siempre con la key del sistema
+     * @param conversationParam conversación con roles nativos, o {@code null} */
+    InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam,
+        boolean systemKeyOnlyParam, AssistantConversation conversationParam) {
+      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null);
+    }
 
     /** Con la key personal cuando el uso la admite.
      * @param keysParam claves de rúbrica esperadas, o {@code null}
@@ -629,17 +670,14 @@ public class ModelInvocationService {
             function, systemPrompt, userPrompt, timeout, deployment.modelId())
             .withDecision(extras.decision()).withConversation(extras.conversation());
     var invocation = new ResolvedModelInvocation(request, deployment, null, null,
-        extras.outputCapOverride());
+        extras.outputCapOverride()).withInference(extras.inference());
     int estimatedIn = ConversationInvocations.estimatedInput(systemPrompt, userPrompt, extras.conversation());
-    var callSchema =
-        extras.expectedScoreKeys() != null
-            ? new ModelResponseSchema(extras.expectedScoreKeys())
-            : new ModelResponseSchema();
+    var callSchema = schemaOf(extras);
     if (globalFallbacks(function)) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt,
-              extras.expectedScoreKeys(), extras.decision()));
+              extras.expectedScoreKeys(), extras.decision(), extras.inference()));
     }
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
@@ -677,6 +715,16 @@ public class ModelInvocationService {
         ? executor.runTutor(spec, operation,
             observation -> TutorFailureLog.failure(function, deployment, observation, operation))
         : executor.run(spec);
+  }
+
+  // Con settings explícitos la respuesta es la del formato del equipo; si no,
+  // la nota explicada de siempre.
+  private static ModelResponseSchema schemaOf(InvocationExtras extras) {
+    if (extras != null && extras.inference() != null) {
+      return ModelResponseSchema.teamEnvelope();
+    }
+    return extras != null && extras.expectedScoreKeys() != null
+        ? new ModelResponseSchema(extras.expectedScoreKeys()) : new ModelResponseSchema();
   }
 
   // Solo con la key personal del docente, sin caer a la del sistema (sirve con
@@ -727,10 +775,10 @@ public class ModelInvocationService {
         .withDecision(extras != null ? extras.decision() : null);
     var invocation = new ResolvedModelInvocation(
         request, deployment, null, null,
-        extras != null ? extras.outputCapOverride() : null);
+        extras != null ? extras.outputCapOverride() : null)
+        .withInference(extras != null ? extras.inference() : null);
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    var schema = extras != null && extras.expectedScoreKeys() != null
-        ? new ModelResponseSchema(extras.expectedScoreKeys()) : new ModelResponseSchema();
+    var schema = schemaOf(extras);
     return executor.run(new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(function, providerKey, deployment.modelId(), candidate.credentialId()),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
