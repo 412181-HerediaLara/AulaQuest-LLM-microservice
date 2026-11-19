@@ -6,18 +6,24 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.AppealPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** El alumno apela su nota y el docente lista las apelaciones (US #4424).
- * Una por evaluación, dentro del plazo desde su publicación. */
+ * Una por evaluación, dentro del plazo desde su publicación. Una nota
+ * retenida no se puede apelar y el plazo corre desde su liberación. */
 @Service
 public class EvaluationAppealService {
   /** Mismo mensaje para un intento inexistente y uno ajeno. */
@@ -35,6 +41,9 @@ public class EvaluationAppealService {
   /** Apelaciones registradas. */
   private final EvaluationAppealPort appeals;
 
+  /** Dudas de la IA: una nota retenida no se apela. */
+  private final EvaluationDoubtPort doubts;
+
   /** Reloj para medir el plazo. */
   private final Clock clock;
 
@@ -43,15 +52,18 @@ public class EvaluationAppealService {
 
   /** @param publishedParam evaluaciones publicadas
    * @param appealsParam apelaciones registradas
+   * @param doubtsParam dudas de la IA sobre una nota
    * @param clockParam reloj para medir el plazo
    * @param windowDays días de plazo desde la publicación */
   public EvaluationAppealService(
       PublishedEvaluationQueryPort publishedParam,
       EvaluationAppealPort appealsParam,
+      EvaluationDoubtPort doubtsParam,
       Clock clockParam,
       @Value("${llm.evaluation.appeal-window-days:14}") int windowDays) {
     this.published = publishedParam;
     this.appeals = appealsParam;
+    this.doubts = doubtsParam;
     this.clock = clockParam;
     this.window = Duration.ofDays(windowDays);
   }
@@ -60,8 +72,8 @@ public class EvaluationAppealService {
    * @param learnerId alumno que apela
    * @param reason motivo, obligatorio
    * @return la apelación registrada
-   * @throws CodedException 400 sin motivo, 404 si no existe o es
-   *     ajeno, 409 si ya fue apelada, 422 si venció el plazo */
+   * @throws CodedException 400 sin motivo, 404 si no existe o es ajeno,
+   *     409 si ya fue apelada o sigue retenida, 422 si venció el plazo */
   @Transactional
   public EvaluationAppeal submit(UUID attemptId, UUID learnerId, String reason) {
     String cleaned = requireReason(reason);
@@ -75,7 +87,17 @@ public class EvaluationAppealService {
                         CatalogCodes.LLM_EVALUATION_NOT_FOUND,
                         NOT_FOUND,
                         Map.of("attemptId", attemptId.toString())));
-    if (clock.instant().isAfter(evaluation.publishedAt().plus(window))) {
+    Optional<EvaluationDoubt> doubt = doubts.findByAttempt(attemptId);
+    if (doubt.filter(d -> d.state() == EvaluationDoubtState.UNDER_REVIEW).isPresent()) {
+      throw new CodedException(
+          CatalogCodes.LLM_GRADE_UNDER_REVIEW,
+          "La nota todavía está en revisión: se puede apelar cuando se publique",
+          Map.of("attemptId", attemptId.toString()));
+    }
+    // La ventana corre desde que la nota llegó al alumno.
+    Instant visibleSince =
+        doubt.map(EvaluationDoubt::resolution).map(r -> r.resolvedAt()).orElse(evaluation.publishedAt());
+    if (clock.instant().isAfter(visibleSince.plus(window))) {
       throw new CodedException(
           CatalogCodes.LLM_APPEAL_WINDOW_EXPIRED,
           "Venció el plazo de " + window.toDays() + " días para apelar esta nota",

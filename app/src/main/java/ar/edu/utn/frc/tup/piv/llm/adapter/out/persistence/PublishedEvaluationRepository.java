@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForRelease;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
@@ -391,8 +392,35 @@ public class PublishedEvaluationRepository
             row.score(),
             row.dimensions().stream()
                 .map(dimension -> new PublishedEvaluationForCorrection.DimensionScore(
-                    dimension.dimensionKey(), dimension.displayOrder(), dimension.score()))
+                    dimension.dimensionKey(),
+                    dimension.displayOrder(),
+                    dimension.score(),
+                    dimension.weight()))
                 .toList()));
+  }
+
+  /** Reads what releasing a held score needs: versions, scores, weights
+   * and justifications.
+   * @param attemptId evaluated attempt identifier
+   * @return the evaluation when it exists in the current scope */
+  @Override
+  public Optional<PublishedEvaluationForRelease> findForRelease(UUID attemptId) {
+    return findByAttempt(attemptId)
+        .map(row -> new PublishedEvaluationForRelease(
+            row.learnerId(),
+            new PublishedEvaluationForRelease.Rubric(
+                row.versions().rubricVersionId(),
+                row.versions().rubricKind(),
+                row.versions().provider(),
+                row.versions().modelVersionId()),
+            row.score(),
+            row.dimensions().stream()
+                .map(dimension -> new PublishedEvaluationForRelease.Dimension(
+                    dimension.dimensionKey(), dimension.weight(), dimension.score()))
+                .toList(),
+            findExplanation(row.id())
+                .map(EvaluationExplanation::justifications)
+                .orElse(Map.of())));
   }
 
   /** Finds the published score and explanation visible to the learner.

@@ -20,7 +20,8 @@ public record TeacherEvaluationSummaryResponse(
     @JsonProperty("retry_count") Integer retryCount,
     @JsonProperty("last_reason") String lastReason,
     @JsonProperty("needs_review") boolean needsReview,
-    @JsonProperty("review_signals") List<String> reviewSignals) {
+    @JsonProperty("review_signals") List<String> reviewSignals,
+    @JsonProperty("ai_doubt") AiDoubtResponse aiDoubt) {
 
   /** @param summary fila del listado
    * @return el DTO de frontera equivalente */
@@ -35,6 +36,7 @@ public record TeacherEvaluationSummaryResponse(
         summary.deferral().retryCount(),
         summary.deferral().lastReason(),
         !summary.outcome().reviewSignals().isEmpty(),
-        summary.outcome().reviewSignals().isEmpty() ? null : summary.outcome().reviewSignals());
+        summary.outcome().reviewSignals().isEmpty() ? null : summary.outcome().reviewSignals(),
+        AiDoubtResponse.from(summary.outcome().aiDoubt()));
   }
 }
