@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +18,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Lo que el evaluador de intentos necesita para trabajar con el equipo: el
@@ -39,8 +37,8 @@ public class EvaluationTeamFlow {
   private final CalibrationInferencePolicy policy;
   /** Registro de las dudas. */
   private final EvaluationDoubtPort doubts;
-  /** Cuánto se retiene una nota dudosa, contado desde el cierre del intento. */
-  private final Duration holdPeriod;
+  /** Hasta cuándo se retiene una nota dudosa, según el plazo de Motor. */
+  private final ReviewHoldPolicy holdPolicy;
   /** Organización de la operación en curso, dueña de la duda. */
   private final OrganizationScopeContext organizationScope;
   /** Reglas del docente congeladas con la calibración; nulo si no hay memoria. */
@@ -49,18 +47,15 @@ public class EvaluationTeamFlow {
   /** @param runnerParam ejecutor del equipo
    * @param policyParam fuente del perfil por defecto
    * @param doubtsParam registro de las dudas
-   * @param holdParam plazo de retención ({@code llm.evaluation.review.hold})
+   * @param holdPolicyParam política de retención de la nota dudosa
    * @param organizationScopeParam organización de la operación en curso */
   public EvaluationTeamFlow(EvaluationTeamRunner runnerParam, CalibrationInferencePolicy policyParam,
-      EvaluationDoubtPort doubtsParam, @Value("${llm.evaluation.review.hold:PT20H}") Duration holdParam,
+      EvaluationDoubtPort doubtsParam, ReviewHoldPolicy holdPolicyParam,
       OrganizationScopeContext organizationScopeParam) {
-    if (holdParam == null || holdParam.isNegative() || holdParam.isZero()) {
-      throw new IllegalArgumentException("llm.evaluation.review.hold debe ser positivo");
-    }
     this.runner = runnerParam;
     this.policy = policyParam;
     this.doubts = doubtsParam;
-    this.holdPeriod = holdParam;
+    this.holdPolicy = holdPolicyParam;
     this.organizationScope = organizationScopeParam;
   }
 
@@ -90,17 +85,6 @@ public class EvaluationTeamFlow {
     return policy.defaultProfile();
   }
 
-  /** @param closedAt cierre del intento, o nulo si no se conoce
-   * @param now instante de la evaluación
-   * @return hasta cuándo se retiene la nota, o vacío si ya no queda margen
-   *     (el intento cerró hace más del plazo, por ejemplo porque la evaluación
-   *     estuvo diferida): ahí se publica sin retener */
-  Optional<Instant> reviewDueAt(Instant closedAt, Instant now) {
-    // A microsegundos, como se guarda: el evento y la fila dicen lo mismo.
-    Instant due = (closedAt == null ? now : closedAt).plus(holdPeriod).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-    return due.isAfter(now) ? Optional.of(due) : Optional.empty();
-  }
-
   /** La duda de una evaluación recién publicada.
    * @param doubt lo que dejó el equipo
    * @param evaluationId evaluación publicada que se retiene
@@ -108,12 +92,12 @@ public class EvaluationTeamFlow {
   record Held(TeamResult.Doubt doubt, UUID evaluationId, UUID calibrationRunId) { }
 
   // Registra la duda en la misma transacción que la evaluación publicada:
-  // UNDER_REVIEW con su plazo o, si ya no queda margen, NOT_HELD.
+  // UNDER_REVIEW con su plazo o, sin dato de cierre o sin margen, NOT_HELD.
   /** @param attempt intento evaluado
    * @param held la duda y la evaluación que la origina
    * @param deferredSince cuándo se difirió por primera vez, o nulo
    * @param now instante de la evaluación
-   * @return hasta cuándo se retiene la nota, o vacío si hay que publicarla ya */
+   * @return hasta cuándo se retiene la nota, o vacío si se publica ya */
   Optional<Instant> hold(ClosedAttempt attempt, Held held, Instant deferredSince, Instant now) {
     var identity = new EvaluationDoubt.Identity(attempt.attemptId(), held.evaluationId());
     var scope = new EvaluationDoubt.Scope(organizationScope.organizationForWrite(), attempt.courseCohortId(),
@@ -123,7 +107,9 @@ public class EvaluationTeamFlow {
             .map(r -> new EvaluationDoubt.Repetition(r.finalScore(), r.dimensions()))
             .toList(),
         held.doubt().dimensions(), held.doubt().team());
-    Optional<Instant> due = reviewDueAt(attempt.closedAt() != null ? attempt.closedAt() : deferredSince, now);
+    // Un diferido no trae el cierre: vale cuándo entró en la cola.
+    Optional<Instant> due = holdPolicy.dueAt(scope.organizationId(),
+        attempt.closedAt() != null ? attempt.closedAt() : deferredSince, now);
     doubts.insert(due.isPresent()
         ? EvaluationDoubt.underReview(identity, scope, evidence, new EvaluationDoubt.Timing(now, due.get()))
         : EvaluationDoubt.notHeld(identity, scope, evidence, now));

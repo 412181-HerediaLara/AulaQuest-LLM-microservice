@@ -57,24 +57,41 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
           + " disagreeing_dimensions, release_due_at, resolved_at, resolved_by, correction_id,"
           + " created_at, team::text AS team";
 
+  /** Lectura de las dudas con todas sus columnas. */
+  private static final String SELECT_DOUBTS =
+      "SELECT " + COLUMNS + " FROM llm.evaluation_doubts";
+
   /** Duda de un intento dentro de la organización activa. */
   private static final String SELECT_BY_ATTEMPT =
-      "SELECT " + COLUMNS + " FROM llm.evaluation_doubts"
-          + " WHERE attempt_id = ? AND organization_id = ?";
+      SELECT_DOUBTS + " WHERE attempt_id = ? AND organization_id = ?";
 
   /** La misma lectura, con el lock de fila. */
   private static final String LOCK_BY_ATTEMPT = SELECT_BY_ATTEMPT + " FOR UPDATE";
 
+  /** Abierta y vencida a un instante. */
+  private static final String OPEN_AND_DUE =
+      " WHERE state = 'UNDER_REVIEW' AND release_due_at <= ?";
+
   /** Toma las vencidas más antiguas que nadie más tiene bloqueadas. */
-  private static final String LOCK_DUE_SQL =
-      "SELECT " + COLUMNS + " FROM llm.evaluation_doubts"
-          + " WHERE state = 'UNDER_REVIEW' AND release_due_at <= ?"
-          + " ORDER BY release_due_at, attempt_id LIMIT ? FOR UPDATE SKIP LOCKED";
+  private static final String LOCK_DUE_SQL = SELECT_DOUBTS + OPEN_AND_DUE
+      + " ORDER BY release_due_at, attempt_id LIMIT ? FOR UPDATE SKIP LOCKED";
+
+  /** Intentos con duda vencida, sin bloquear, sin los excluidos. */
+  private static final String DUE_IDS_SQL =
+      "SELECT attempt_id FROM llm.evaluation_doubts" + OPEN_AND_DUE
+          + " AND NOT (attempt_id = ANY(?)) ORDER BY release_due_at, attempt_id LIMIT ?";
+
+  /** Una duda abierta y vencida, con lock que salta a la tomada. */
+  private static final String LOCK_DUE_BY_ATTEMPT_SQL =
+      SELECT_DOUBTS + OPEN_AND_DUE + " AND attempt_id = ? FOR UPDATE SKIP LOCKED";
+
+  /** Dudas abiertas vencidas a un instante. */
+  private static final String COUNT_DUE_SQL =
+      "SELECT count(*) FROM llm.evaluation_doubts" + OPEN_AND_DUE;
 
   /** Dudas de varios intentos, con la evidencia del equipo (V304) en COLUMNS. */
   private static final String SELECT_VIEWS =
-      "SELECT " + COLUMNS + " FROM llm.evaluation_doubts"
-          + " WHERE attempt_id = ANY(?) AND organization_id = ?";
+      SELECT_DOUBTS + " WHERE attempt_id = ANY(?) AND organization_id = ?";
 
   /** Resuelve solo si la duda sigue abierta: un único ganador. */
   private static final String RESOLVE_SQL =
@@ -185,6 +202,33 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
   @Transactional(propagation = Propagation.MANDATORY)
   public List<EvaluationDoubt> lockDue(Instant now, int limit) {
     return jdbc.query(LOCK_DUE_SQL, (rs, row) -> map(rs), Timestamp.from(now), limit);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<UUID> dueAttemptIds(Instant now, Collection<UUID> excluded, int limit) {
+    return jdbc.query(
+        DUE_IDS_SQL,
+        (rs, row) -> rs.getObject("attempt_id", UUID.class),
+        Timestamp.from(now),
+        (Object) excluded.toArray(UUID[]::new),
+        limit);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Optional<EvaluationDoubt> lockDueByAttempt(UUID attemptId, Instant now) {
+    return jdbc.query(LOCK_DUE_BY_ATTEMPT_SQL, (rs, row) -> map(rs), Timestamp.from(now), attemptId)
+        .stream()
+        .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public long countDueBefore(Instant dueBefore) {
+    Long count = jdbc.queryForObject(COUNT_DUE_SQL, Long.class, Timestamp.from(dueBefore));
+    return count == null ? 0 : count;
   }
 
   /** {@inheritDoc} */

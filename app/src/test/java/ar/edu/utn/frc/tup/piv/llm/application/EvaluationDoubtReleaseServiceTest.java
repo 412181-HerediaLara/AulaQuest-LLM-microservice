@@ -102,9 +102,9 @@ class EvaluationDoubtReleaseServiceTest {
     var candidates = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort.class);
     service.setCandidates(candidates);
     stored();
-    when(doubts.lockDue(NOW, 1)).thenReturn(List.of(doubt));
+    when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));
 
-    service.releaseNextDue();
+    service.releaseDue(doubt.attemptId());
     when(doubts.resolve(eq(doubt), any(), any())).thenReturn(Optional.empty());
     service.resolveAndPublish(doubt, EvaluationDoubtState.CONFIRMED,
         new EvaluationDoubt.Resolution(NOW, UUID.randomUUID(), null), null);
@@ -113,10 +113,42 @@ class EvaluationDoubtReleaseServiceTest {
   }
 
   @Test
-  void withNothingDueThereIsNothingToRelease() {
-    when(doubts.lockDue(NOW, 1)).thenReturn(List.of());
+  void aDoubtResolvedByAnotherTransactionBeforeTheLockIsNotReleasedNorPublishedAgain() {
+    stored();
+    when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));
+    when(doubts.resolve(eq(doubt), any(), any())).thenReturn(Optional.empty());
 
-    assertThat(service.releaseNextDue()).isFalse();
+    assertThat(service.releaseDue(doubt.attemptId())).isFalse();
+
+    verify(events, never()).enqueueForCourse(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aDoubtWithoutItsPublishedEvaluationFailsSoThatItsTransactionRollsBack() {
+    when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));
+    when(doubts.resolve(eq(doubt), any(), any())).thenReturn(Optional.of(doubt));
+    when(published.findForRelease(doubt.attemptId())).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.releaseDue(doubt.attemptId())).isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void theDueAttemptsAreListedFromTheClockSkippingTheExcludedOnes() {
+    var excluded = List.of(UUID.randomUUID());
+    var listed = List.of(UUID.randomUUID());
+    when(doubts.dueAttemptIds(NOW, excluded, 7)).thenReturn(listed);
+    when(doubts.countDueBefore(NOW)).thenReturn(3L);
+
+    assertThat(service.dueAttempts(excluded, 7)).isEqualTo(listed);
+    assertThat(service.overdueCount(NOW)).isEqualTo(3L);
+  }
+
+  @Test
+  void withNothingDueThereIsNothingToRelease() {
+    UUID attempt = UUID.randomUUID();
+    when(doubts.lockDueByAttempt(attempt, NOW)).thenReturn(Optional.empty());
+
+    assertThat(service.releaseDue(attempt)).isFalse();
 
     verify(events, never()).enqueueForCourse(any(), any(), any(), any(), any());
   }
@@ -124,9 +156,9 @@ class EvaluationDoubtReleaseServiceTest {
   @Test
   void anExpiredDoubtIsReleasedWithTheAiScoreAsAutoReleased() {
     stored();
-    when(doubts.lockDue(NOW, 1)).thenReturn(List.of(doubt));
+    when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));
 
-    assertThat(service.releaseNextDue()).isTrue();
+    assertThat(service.releaseDue(doubt.attemptId())).isTrue();
 
     var resolution = ArgumentCaptor.forClass(EvaluationDoubt.Resolution.class);
     verify(doubts).resolve(eq(doubt), eq(EvaluationDoubtState.AUTO_RELEASED), resolution.capture());
