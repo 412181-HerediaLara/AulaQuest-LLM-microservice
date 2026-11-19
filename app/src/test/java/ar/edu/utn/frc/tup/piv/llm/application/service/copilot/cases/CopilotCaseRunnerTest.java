@@ -14,13 +14,21 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyTurnResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseTeamScorer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCaseDrafter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnTask;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterReading;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterSide;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationLevel;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.MemberReading;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamResolution;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
@@ -62,9 +70,11 @@ class CopilotCaseRunnerTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final EvaluatorAuthoringModelPort model = mock(EvaluatorAuthoringModelPort.class);
   private final ProposedCaseScorer scorer = mock(ProposedCaseScorer.class);
+  private final ProposedCaseTeamScorer teamScorer = mock(ProposedCaseTeamScorer.class);
+  private final CopilotRehearsalSetup setup = mock(CopilotRehearsalSetup.class);
   private final CopilotSessionStore store = mock(CopilotSessionStore.class);
   private final CopilotCaseRunner runner = new CopilotCaseRunner(
-      new GoldenCaseDrafter(model, scorer, mapper, 2, 10, 20), scorer, store, mapper,
+      new GoldenCaseDrafter(model, scorer, mapper, 2, 10, 20), teamScorer, setup, store, mapper,
       Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
@@ -73,6 +83,9 @@ class CopilotCaseRunnerTest {
     when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON));
     when(store.applyTurnResult(any())).thenAnswer(inv -> new ApplyOutcome.Applied(null, null));
     when(scorer.score(any(), any(), any(), any())).thenReturn(Map.of("claridad", 70, "autonomia", 40));
+    when(teamScorer.score(any(), any(), any(), any(), any())).thenReturn(
+        new ProposedCaseTeamScorer.Result(Map.of("claridad", 70, "autonomia", 40), List.of()));
+    when(setup.of(any())).thenReturn(ProposedCaseTeamScorer.Package.NONE);
   }
 
   @Test
@@ -191,7 +204,7 @@ class CopilotCaseRunnerTest {
   void enModoLevelsElCasoSeEscribeConLaPlantillaV6YLaReferenciaEsLaNotaDelAncla() {
     CopilotCaseRunner levels = new CopilotCaseRunner(
         new GoldenCaseDrafter(model, scorer, mapper,
-            new GoldenCaseDrafter.Options(2, 10, 20, 1, TargetMode.LEVELS)), scorer, store, mapper,
+            new GoldenCaseDrafter.Options(2, 10, 20, 1, TargetMode.LEVELS)), teamScorer, setup, store, mapper,
         Clock.fixed(NOW, ZoneOffset.UTC));
     when(scorer.score(any(), any(), any(), any())).thenReturn(Map.of("claridad", 90, "autonomia", 25));
     CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);
@@ -220,7 +233,7 @@ class CopilotCaseRunnerTest {
   void conVariosEnsayosElFiltroUsaLaMedianaYUnEnsayoCaidoNoInvalidaElCaso() {
     CopilotCaseRunner repeated = new CopilotCaseRunner(
         new GoldenCaseDrafter(model, scorer, mapper,
-            new GoldenCaseDrafter.Options(2, 10, 20, 3, TargetMode.EXACT)), scorer, store, mapper,
+            new GoldenCaseDrafter.Options(2, 10, 20, 3, TargetMode.EXACT)), teamScorer, setup, store, mapper,
         Clock.fixed(NOW, ZoneOffset.UTC));
     var turnCount = new java.util.concurrent.atomic.AtomicInteger();
     when(scorer.score(any(), any(), any(), any())).thenAnswer(call -> {
@@ -278,7 +291,7 @@ class CopilotCaseRunnerTest {
     assertThat(first.rehearsal()).isEqualTo(RehearsalState.DONE);
     assertThat(first.rehearsalScores()).containsEntry("claridad", 70).containsEntry("autonomia", 40);
     assertThat(meta(saved).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.STALE);
-    verify(scorer, times(1)).score(any(), any(), any(), any());
+    verify(teamScorer, times(1)).score(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -288,7 +301,7 @@ class CopilotCaseRunnerTest {
     runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
 
     var captor = ArgumentCaptor.forClass(List.class);
-    verify(scorer).score(captor.capture(), any(), any(), any());
+    verify(teamScorer).score(captor.capture(), any(), any(), any(), any());
     @SuppressWarnings("unchecked")
     List<RubricDimensionSpec> dimensions = captor.getValue();
     assertThat(dimensions).extracting(RubricDimensionSpec::key).containsExactly("claridad", "autonomia");
@@ -310,7 +323,7 @@ class CopilotCaseRunnerTest {
 
     assertThat(outcome.succeeded()).isFalse();
     assertThat(outcome.errorCode()).isEqualTo("COPILOT_VALIDATION");
-    verify(scorer, never()).score(any(), any(), any(), any());
+    verify(teamScorer, never()).score(any(), any(), any(), any(), any());
     verify(store, never()).applyTurnResult(any());
   }
 
@@ -322,14 +335,14 @@ class CopilotCaseRunnerTest {
 
     runner.run(session, turn);
 
-    verify(scorer, times(1)).score(any(), any(), any(), any());
+    verify(teamScorer, times(1)).score(any(), any(), any(), any(), any());
     assertThat(meta(applied()).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.DONE);
     assertThat(meta(applied()).caseStatus().get(0).rehearsal()).isEqualTo(RehearsalState.SKIPPED);
   }
 
   @Test
   void sinModeloDeCalibracionElEnsayoFallaConUnCodigoClaro() {
-    when(scorer.score(any(), any(), any(), any()))
+    when(teamScorer.score(any(), any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("No hay modelo de calibración disponible"));
     CopilotSession session = session(CopilotStage.CASES, bundleWithCases(1), null, null);
     CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]");
@@ -353,6 +366,119 @@ class CopilotCaseRunnerTest {
 
     assertThat(outcome.succeeded()).isTrue();
     verify(store, times(2)).applyTurnResult(any());
+  }
+
+  @Test
+  void ensayoConAcuerdoGuardaElDetalleSinDiferencias() {
+    when(teamScorer.score(any(), any(), any(), any(), any())).thenReturn(result(
+        outcome("claridad", TeamResolution.AGREED, 70, null), outcome("autonomia", TeamResolution.AGREED, 40, null)));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]"));
+
+    CaseStatus status = meta(applied()).caseStatus().get(0);
+    assertThat(status.rehearsalScores()).containsEntry("claridad", 70).containsEntry("autonomia", 40);
+    assertThat(status.teamRehearsal().path("has_differences").asBoolean()).isFalse();
+    assertThat(status.teamRehearsal().path("dimensions").get(0).path("outcome").asText()).isEqualTo("AGREED");
+  }
+
+  @Test
+  void ensayoConArbitroGuardaElLadoElegidoYLaNotaFinalDeEseLado() {
+    var chosen = new ArbiterReading(ArbiterReading.CHOSEN, ArbiterSide.B, "R3", null);
+    when(teamScorer.score(any(), any(), any(), any(), any())).thenReturn(result(
+        outcome("claridad", TeamResolution.ARBITER_B, 80, chosen), outcome("autonomia", TeamResolution.AGREED, 40, null)));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]"));
+
+    CaseStatus status = meta(applied()).caseStatus().get(0);
+    assertThat(status.rehearsalScores()).containsEntry("claridad", 80);
+    JsonNode claridad = status.teamRehearsal().path("dimensions").get(0);
+    assertThat(status.teamRehearsal().path("has_differences").asBoolean()).isTrue();
+    assertThat(claridad.path("outcome").asText()).isEqualTo("ARBITER_RESOLVED");
+    assertThat(claridad.path("chosen").asText()).isEqualTo("SECONDARY");
+    assertThat(claridad.path("rule").asText()).isEqualTo("R3");
+    assertThat(claridad.path("final").asInt()).isEqualTo(80);
+  }
+
+  @Test
+  void ensayoConDudaOmiteElCriterioDeLasNotasYLoMarcaEnElDetalle() {
+    var doubt = new ArbiterReading(ArbiterReading.DOUBT, null, null, "duda");
+    when(teamScorer.score(any(), any(), any(), any(), any())).thenReturn(result(
+        outcome("claridad", TeamResolution.DOUBT, null, doubt), outcome("autonomia", TeamResolution.AGREED, 40, null)));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]"));
+
+    CaseStatus status = meta(applied()).caseStatus().get(0);
+    assertThat(status.rehearsalScores()).containsOnlyKeys("autonomia");
+    JsonNode claridad = status.teamRehearsal().path("dimensions").get(0);
+    assertThat(claridad.path("outcome").asText()).isEqualTo("DOUBT");
+    assertThat(claridad.has("final")).isFalse();
+  }
+
+  @Test
+  void ensayoSinEquipoCompletoGuardaSoloLasNotasSinDetalle() {
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]"));
+
+    CaseStatus status = meta(applied()).caseStatus().get(0);
+    assertThat(status.rehearsal()).isEqualTo(RehearsalState.DONE);
+    assertThat(status.teamRehearsal()).isNull();
+  }
+
+  @Test
+  void elEnsayoReservaLaCuotaDelTurnoYLaLiquidaConLoGastado() {
+    var reservation = new ProposedCaseTeamScorer.Reservation(UUID.randomUUID());
+    when(teamScorer.reserve(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenReturn(reservation);
+    when(teamScorer.score(any(), any(), any(), any(), any())).thenReturn(new ProposedCaseTeamScorer.Result(
+        Map.of("claridad", 70, "autonomia", 40), List.of(), new GatewayBudgetPort.Usage(6, 1000L, 0.06)));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(2), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    verify(teamScorer).reserve(TURN, COURSE, 2);
+    verify(teamScorer).settle(reservation, 12, 2000L);
+  }
+
+  @Test
+  void siLaCuotaNoAlcanzaElEnsayoFallaConElCodigoDeCuotaYNoPuntua() {
+    when(teamScorer.reserve(any(), any(), org.mockito.ArgumentMatchers.anyInt()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.EVALUATOR, "tope"));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    var outcome = runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo(CopilotTurnTask.QUOTA_EXCEEDED);
+    verify(teamScorer, never()).score(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void unaSkillQueNoSePuedeResolverFallaConCopilotValidationAntesDePuntuar() {
+    when(setup.of(any())).thenThrow(new CopilotRehearsalSetup.SetupException("sin versión publicada"));
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    var outcome = runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    assertThat(outcome.errorCode()).isEqualTo("COPILOT_VALIDATION");
+    verify(teamScorer, never()).score(any(), any(), any(), any(), any());
+  }
+
+  private static ProposedCaseTeamScorer.Result result(TeamDimensionOutcome... outcomes) {
+    var list = List.of(outcomes);
+    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    list.forEach(o -> scores.put(o.dimension(), o.score() == null ? o.a().score() : o.score()));
+    return new ProposedCaseTeamScorer.Result(scores, list);
+  }
+
+  private static TeamDimensionOutcome outcome(String key, TeamResolution resolution, Integer score,
+      ArbiterReading arbiter) {
+    var a = new MemberReading(EvaluationLevel.LOW, 40, 0, "a");
+    var b = new MemberReading(EvaluationLevel.HIGH, 80, 0, "b");
+    return new TeamDimensionOutcome(key, resolution, EvaluationLevel.LOW, score, a, b, arbiter, null);
   }
 
   private ApplyTurnResult applied() {

@@ -200,7 +200,8 @@ public class CourseGoldenSetService {
             input.referenceScores(),
             input.scoreJustifications(),
             input.scoreSources(),
-            input.rehearsalScores());
+            input.rehearsalScores(),
+            input.rehearsalTeam());
     GoldenSetCaseSummary created =
         goldenSets
             .addDraftCase(courseId, versionId, sanitized)
@@ -351,7 +352,8 @@ public class CourseGoldenSetService {
             input.referenceScores(),
             input.scoreJustifications(),
             input.scoreSources(),
-            input.rehearsalScores());
+            input.rehearsalScores(),
+            input.rehearsalTeam());
     GoldenSetCaseSummary updated =
         goldenSets
             .updateDraftCase(courseId, versionId, caseId, sanitized)

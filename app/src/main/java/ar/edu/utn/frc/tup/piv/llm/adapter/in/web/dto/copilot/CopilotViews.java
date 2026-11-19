@@ -94,7 +94,8 @@ public final class CopilotViews {
       String status,
       String rehearsal,
       @JsonProperty("rehearsal_scores") Map<String, Integer> rehearsalScores,
-      GenerationView generation) {
+      GenerationView generation,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("team_rehearsal") JsonNode teamRehearsal) {
   }
 
   /**
@@ -214,7 +215,7 @@ public final class CopilotViews {
       var generation = status.generation() == null ? null
           : new GenerationView(status.generation().attempts(), status.generation().outsideTolerance());
       return new CaseStatusView(index, status.status().name(), status.rehearsal().name(), status.rehearsalScores(),
-          generation);
+          generation, status.teamRehearsal());
     }).toList();
   }
 

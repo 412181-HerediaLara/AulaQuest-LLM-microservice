@@ -47,6 +47,34 @@ class CopilotViewsGenerationTest {
   }
 
   @Test
+  void theViewCarriesTeamRehearsalWithoutReplacingTheReference() throws Exception {
+    var mapper = new ObjectMapper();
+    ObjectNode bundle = mapper.createObjectNode();
+    bundle.putArray("golden_cases").addObject().putObject("reference_scores").put("claridad", 60);
+    var team = mapper.readTree("""
+        {"has_differences":true,"dimensions":[{"key":"claridad",
+         "outcome":"ARBITER_RESOLVED","primary":60,"secondary":75,
+         "chosen":"SECONDARY","rule":"R1","final":75}]}
+        """);
+    var status = new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.DONE,
+        java.util.Map.of("claridad", 75), null, team);
+    var meta = new CopilotDraftMeta(List.of(status), CopilotDraftMeta.SkillsDecision.SKIP,
+        false, false, List.of());
+    var session = new CopilotSession(UUID.randomUUID(), TestOrganization.ID, UUID.randomUUID(), null,
+        UUID.randomUUID(), CopilotStage.REHEARSAL, bundle, CopilotDraftJson.toJson(meta, null, List.of()),
+        1, 1, NOW, NOW, NOW.plusSeconds(60));
+
+    var view = CopilotViews.session(new SessionSnapshot(session, List.of(), null));
+    var wire = mapper.valueToTree(view);
+
+    assertThat(wire.path("case_status").get(0).path("team_rehearsal")).isEqualTo(team);
+    assertThat(wire.path("case_status").get(0).path("rehearsal_scores").path("claridad").asInt())
+        .isEqualTo(75);
+    assertThat(bundle.path("golden_cases").get(0).path("reference_scores").path("claridad").asInt())
+        .isEqualTo(60);
+  }
+
+  @Test
   void theViewExposesTheInheritDecisionOfAChallengeSession() {
     ObjectNode bundle = new ObjectMapper().createObjectNode();
     bundle.putArray("golden_cases");

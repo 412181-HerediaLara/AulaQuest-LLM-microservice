@@ -21,7 +21,8 @@ public record GoldenSetDetailCaseResponse(
     @JsonProperty("review_state") String reviewState,
     @JsonProperty("score_justifications") JsonNode scoreJustifications,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("score_sources") JsonNode scoreSources,
-    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("rehearsal_scores") JsonNode rehearsalScores) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("rehearsal_scores") JsonNode rehearsalScores,
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("rehearsal_team") JsonNode rehearsalTeam) {
 
   /** @param source caso de detalle de dominio
    * @return el DTO de frontera equivalente */
@@ -29,6 +30,6 @@ public record GoldenSetDetailCaseResponse(
     return new GoldenSetDetailCaseResponse(
         source.id(), source.order(), source.transcript(), source.referenceScores(),
         source.challengeContext(), source.metadata(), source.author(), source.reviewState(),
-        source.scoreJustifications(), source.scoreSources(), source.rehearsalScores());
+        source.scoreJustifications(), source.scoreSources(), source.rehearsalScores(), source.rehearsalTeam());
   }
 }

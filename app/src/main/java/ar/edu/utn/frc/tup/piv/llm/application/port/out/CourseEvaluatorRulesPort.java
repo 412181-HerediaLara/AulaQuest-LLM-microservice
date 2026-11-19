@@ -13,6 +13,15 @@ public interface CourseEvaluatorRulesPort {
    */
   List<FrozenRule> frozenRulesFor(UUID calibrationRunId, UUID courseId);
 
+  /**
+   * @param courseId course whose rules are read
+   * @return the rules of the course's latest version, for a rehearsal that is
+   *     not a run and so has no frozen snapshot; empty when there are none
+   */
+  default List<FrozenRule> currentRulesFor(UUID courseId) {
+    return List.of();
+  }
+
   /** Records the current version for a run inside the caller's transaction.
    * @param organizationId owning organization
    * @param courseId owning course

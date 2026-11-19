@@ -104,6 +104,10 @@ class CopilotHandoffServiceTest {
     var input = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
     verify(goldenSets, times(1)).updateCase(eq(COURSE), eq(GOLDEN_SET), eq(caseId(0)), input.capture(), eq(ACTOR));
     assertThat(input.getValue().rehearsalScores().path("claridad").asInt()).isEqualTo(70);
+    assertThat(input.getValue().rehearsalScores().has("autonomia")).isFalse();
+    assertThat(input.getValue().rehearsalTeam().path("has_differences").asBoolean()).isTrue();
+    assertThat(input.getValue().rehearsalTeam().path("dimensions").get(0).path("outcome").asText())
+        .isEqualTo("DOUBT");
     assertThat(input.getValue().referenceScores()).isEqualTo(item(0).referenceScores());
     assertThat(input.getValue().scoreSources()).isEqualTo(item(0).scoreSources());
 
@@ -465,6 +469,12 @@ class CopilotHandoffServiceTest {
 
   // Sesión en SUMMARY con el resumen aprobado: caso 0 ensayado, caso 1 salteado con un ensayo viejo y caso 2 salteado. El caso 0
   // es generado y intacto (TARGET), el 1 lo cambió el docente en claridad y el 2 no trae procedencia.
+  private static ObjectNode teamRehearsal() {
+    ObjectNode team = MAPPER.createObjectNode().put("has_differences", true);
+    team.putArray("dimensions").addObject().put("key", "autonomia").put("outcome", "DOUBT");
+    return team;
+  }
+
   private static CopilotSession ready(long revision) {
     ObjectNode draft = CopilotPatchFixtures.completeDraft();
     JsonNode cases = draft.get("golden_cases");
@@ -474,7 +484,8 @@ class CopilotHandoffServiceTest {
     ((ObjectNode) cases.get(1).get("score_source")).put("autonomia", "TARGET");
     ((ObjectNode) cases.get(2)).remove("score_source");
     return session(CopilotStage.SUMMARY, revision, draft, CopilotDraftJson.toJson(meta(true, List.of(
-        new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.DONE, Map.of("autonomia", 55, "claridad", 70)),
+        new CaseStatus(0, ReviewStatus.CONFIRMED, RehearsalState.DONE, Map.of("claridad", 70),
+            null, teamRehearsal()),
         new CaseStatus(1, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, Map.of("claridad", 5, "autonomia", 5)),
         new CaseStatus(2, ReviewStatus.CONFIRMED, RehearsalState.SKIPPED, null))), null, List.of()));
   }

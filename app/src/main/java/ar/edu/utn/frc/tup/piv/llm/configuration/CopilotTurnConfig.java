@@ -5,18 +5,22 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProper
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagRetrievalService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseTeamScorer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCaseDrafter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCases;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotRehearsalSetup;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnRuntime;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
@@ -189,7 +193,8 @@ public class CopilotTurnConfig {
   }
 
   /** @param drafter generador de casos del copiloto
-   * @param scorer ensayo del curso
+   * @param scorer ensayo con el equipo del curso
+   * @param setup skills y reglas del docente del ensayo
    * @param store sesiones y turnos
    * @param mapper serializador JSON
    * @param clock reloj del sistema
@@ -197,11 +202,26 @@ public class CopilotTurnConfig {
   @Bean
   public CopilotCaseRunner copilotCaseRunner(
       GoldenCaseDrafter drafter,
-      ProposedCaseScorer scorer,
+      ProposedCaseTeamScorer scorer,
+      CopilotRehearsalSetup setup,
       CopilotSessionStore store,
       ObjectMapper mapper,
       Clock clock) {
-    return new CopilotCaseRunner(drafter, scorer, store, mapper, clock);
+    return new CopilotCaseRunner(drafter, scorer, setup, store, mapper, clock);
+  }
+
+  /** @param skillCatalog skills que rigen al curso o al desafío
+   * @param versions versiones de skills del catálogo
+   * @param sanitizer sanitizador del alta de skills
+   * @param rules reglas del docente
+   * @return skills y reglas que ve el ensayo del equipo */
+  @Bean
+  public CopilotRehearsalSetup copilotRehearsalSetup(
+      CopilotSkillCatalog skillCatalog,
+      SkillVersionPort versions,
+      SkillMarkdownSanitizer sanitizer,
+      CourseEvaluatorRulesPort rules) {
+    return new CopilotRehearsalSetup(skillCatalog, versions, sanitizer, rules);
   }
 
   /**

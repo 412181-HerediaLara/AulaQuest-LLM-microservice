@@ -231,10 +231,10 @@ public class CopilotHandoffService {
   // del caso se reenvía tal como quedó, para que la actualización no lo cambie.
   private void writeRehearsals(UUID courseId, UUID goldenSetVersionId, CopilotSession session,
       CallerIdentity actor) {
-    Map<Integer, Map<String, Integer>> rehearsals = new TreeMap<>();
+    Map<Integer, CaseStatus> rehearsals = new TreeMap<>();
     for (CaseStatus status : CopilotDraftJson.metaOf(session.draftMeta()).caseStatus()) {
       if (status.rehearsal() == RehearsalState.DONE && status.rehearsalScores() != null) {
-        rehearsals.put(status.index(), status.rehearsalScores());
+        rehearsals.put(status.index(), status);
       }
     }
     if (rehearsals.isEmpty()) {
@@ -242,14 +242,15 @@ public class CopilotHandoffService {
     }
     List<CaseItem> stored = goldenSets.get(courseId, goldenSetVersionId).cases().stream()
         .sorted(Comparator.comparingInt(CaseItem::order)).toList();
-    rehearsals.forEach((index, scores) -> {
+    rehearsals.forEach((index, status) -> {
       if (index >= 0 && index < stored.size()) {
         CaseItem item = stored.get(index);
         ObjectNode node = JsonNodeFactory.instance.objectNode();
-        new TreeMap<>(scores).forEach(node::put);
+        new TreeMap<>(status.rehearsalScores()).forEach(node::put);
         goldenSets.updateCase(courseId, goldenSetVersionId, item.id(),
             new GoldenSetCaseInput(item.transcript(), item.challengeContext(), item.metadata(), item.author(),
-                item.referenceScores(), item.scoreJustifications(), item.scoreSources(), node), actor);
+                item.referenceScores(), item.scoreJustifications(), item.scoreSources(), node,
+                status.teamRehearsal()), actor);
       }
     });
   }
