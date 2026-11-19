@@ -18,6 +18,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionPro
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort.GoverningCalibration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
@@ -74,6 +76,7 @@ class AttemptEvaluationTeamTest {
   private final DeferredEvaluationPort deferredQueue = mock(DeferredEvaluationPort.class);
   private final EvaluationDoubtPort doubts = mock(EvaluationDoubtPort.class);
   private final EvaluationTeamRunner runner = mock(EvaluationTeamRunner.class);
+  private final CourseEvaluatorRulesPort rules = mock(CourseEvaluatorRulesPort.class);
   private final OrganizationScopeContext organizations = new OrganizationScopeContext();
   private OrganizationScopeContext.Binding binding;
   private final UUID evaluationId = UUID.randomUUID();
@@ -113,6 +116,7 @@ class AttemptEvaluationTeamTest {
   private AttemptEvaluationService service() {
     var policy = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(5));
     var flow = new EvaluationTeamFlow(runner, policy, doubts, Duration.ofHours(20), organizations);
+    flow.setRules(rules);
     var service = new AttemptEvaluationService(new PromptSources(rubrics, skills, calibrated), models, published,
         mapper, new EvaluationConfig(configuredVersion, TIMEOUT, Duration.ofMinutes(30), 40), outcomes, null);
     service.setTeam(flow);
@@ -203,6 +207,72 @@ class AttemptEvaluationTeamTest {
     assertThat(rules.get(0).dimension()).isEqualTo("design");
     assertThat(rules.get(2).dimension()).isNull();
     assertThat(requestSent().rubric().systemPrompt()).contains("SKILLS").contains("team-1.0");
+  }
+
+  @Test
+  void theTeacherRulesOfTheFrozenSnapshotReachThePromptAndTheArbiterWithCitableIds() {
+    governedBy(governing(null));
+    var rule = new FrozenRule(UUID.randomUUID(), "design", "Si el alumno justifica el diseño con un caso, vale el nivel alto.");
+    when(rules.frozenRulesFor(RUN, attempt.courseCohortId())).thenReturn(List.of(rule));
+    when(runner.evaluate(any())).thenReturn(firm());
+
+    service().evaluate(attempt);
+
+    var sent = requestSent();
+    assertThat(sent.rubric().systemPrompt()).contains("REGLAS DEL DOCENTE")
+        .contains("[docente:" + rule.id() + "] (design) Si el alumno justifica el diseño");
+    assertThat(sent.rules()).extracting(ArbiterRule::id)
+        .containsExactly("rubric:design", "rubric:tests", "docente:" + rule.id());
+    assertThat(sent.rules().get(2).dimension()).isEqualTo("design");
+    verify(rules).frozenRulesFor(RUN, attempt.courseCohortId());
+  }
+
+  @Test
+  void withoutRulesInTheSnapshotThePromptHasNoTeacherRulesSection() {
+    governedBy(governing(null));
+    when(rules.frozenRulesFor(RUN, attempt.courseCohortId())).thenReturn(List.of());
+    when(runner.evaluate(any())).thenReturn(firm());
+
+    service().evaluate(attempt);
+
+    assertThat(requestSent().rubric().systemPrompt()).doesNotContain("REGLAS DEL DOCENTE");
+  }
+
+  @Test
+  void withoutACalibrationNoRulesAreRead() {
+    when(calibrated.governingOf(any(), any())).thenReturn(Optional.empty());
+    when(rubrics.rubricKindOf(configuredVersion)).thenReturn("MODULAR_CUSTOM");
+    var dimensions = rubrics.effectiveDimensions(calibratedVersion);
+    when(rubrics.effectiveDimensions(configuredVersion)).thenReturn(dimensions);
+    when(runner.evaluate(any())).thenReturn(firm());
+
+    service().evaluate(attempt);
+
+    verify(rules, never()).frozenRulesFor(any(), any());
+  }
+
+  @Test
+  void theTeamAlsoReceivesTheDefaultProfileForACallThatIsNotTheCertifiedModel() {
+    governedBy(governing(null));
+    when(runner.evaluate(any())).thenReturn(firm());
+
+    service().evaluate(attempt);
+
+    assertThat(requestSent().defaultProfile())
+        .isEqualTo(new CalibrationInferencePolicy(new CalibrationRepetitionProperties(5)).defaultProfile());
+  }
+
+  @Test
+  void aRetainedNoteAlsoFreezesTheCalibrationOfTheChallengeOnTheFirstGradedAttempt() {
+    governedBy(governing(null));
+    when(calibrated.freezeOnFirstGradedAttempt(any(), any(), any(), any())).thenReturn(true);
+    when(runner.evaluate(any())).thenReturn(doubtful());
+
+    service().evaluate(attempt);
+
+    verify(events).enqueueForCourse(any(), anyString(), eq("SCORE_UNDER_REVIEW"), any(), any());
+    verify(calibrated).freezeOnFirstGradedAttempt(attempt.courseCohortId(), attempt.challengeId(),
+        attempt.attemptId(), RUN);
   }
 
   @Test

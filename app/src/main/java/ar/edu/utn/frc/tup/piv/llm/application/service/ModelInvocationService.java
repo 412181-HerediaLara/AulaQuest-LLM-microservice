@@ -364,7 +364,7 @@ public class ModelInvocationService {
   // conversación con roles nativos y settings de inferencia explícitos del
   // perfil de evaluación (todos null salvo lo que la llamada necesite).
   // `//` y no Javadoc: PMD CommentSize.
-  private record InvocationExtras(
+  record InvocationExtras(
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
       DecisionQuestion decision,
@@ -824,7 +824,7 @@ public class ModelInvocationService {
 
   // El perfil certificado es el del modelo asignado a la función; la key
   // personal del docente puede traer otro, y a ese no se le aplica.
-  private InferenceSettings inferenceForPersonal(
+  InferenceSettings inferenceForPersonal(
       ModelFunction function, ModelDeploymentSummary deployment, InvocationExtras extras) {
     if (extras == null) {
       return null;

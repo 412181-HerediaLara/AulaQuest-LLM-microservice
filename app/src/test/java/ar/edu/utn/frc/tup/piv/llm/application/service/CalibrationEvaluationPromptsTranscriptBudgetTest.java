@@ -56,4 +56,17 @@ class CalibrationEvaluationPromptsTranscriptBudgetTest {
 
     assertThat(defaults.prompt("rubric", longConversation())).doesNotContain("recortado");
   }
+
+  @Test
+  void theTeamPromptTrimsTheConversationAndCarriesTheTeacherRulesSectionWhenThereIsOne() {
+    String rules = "\nREGLAS DEL DOCENTE:\n- [docente:r1] Criterio.\n";
+
+    String prompt = prompts.promptTeam("rubric", longConversation(), null, List.of(), null, List.of("design"), rules);
+
+    assertThat(prompt).contains("mi respuesta de alumno, completa").contains("recortado")
+        .contains("[docente:r1] Criterio.");
+    assertThat(prompt.length()).isLessThan(6_000);
+    assertThat(prompts.promptTeam("rubric", longConversation(), null, List.of(), null, List.of("design")))
+        .doesNotContain("REGLAS DEL DOCENTE");
+  }
 }

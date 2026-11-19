@@ -78,6 +78,9 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
     assertThat(published.get(0).get("dimensions").get("clarity").asInt()).isEqualTo(80);
     assertThat(published.get(0).get("justifications").get("clarity").asText()).isEqualTo("Se entiende");
     assertThat(outbox("SCORE_CORRECTED", attempt)).isEmpty();
+    // R3 deja el caso como candidato de la próxima calibración, en la misma transacción.
+    assertThat(jdbc.queryForObject("select count(*) from llm.resolved_verification_candidates"
+        + " where attempt_id = ?", Integer.class, attempt)).isEqualTo(1);
   }
 
   @Test

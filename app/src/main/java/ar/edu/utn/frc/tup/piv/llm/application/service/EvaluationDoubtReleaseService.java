@@ -77,7 +77,7 @@ public class EvaluationDoubtReleaseService {
 
   /** @param candidatesParam candidatos de verificación del curso */
   @Autowired(required = false)
-  void setCandidates(VerificationCandidatesPort candidatesParam) {
+  public void setCandidates(VerificationCandidatesPort candidatesParam) {
     this.candidates = candidatesParam;
   }
 

@@ -282,6 +282,42 @@ class RealCalibrationExecutorTeamTest {
   }
 
   @Test
+  void theTeacherRulesOfTheFrozenSnapshotReachABAndTheArbiterOfTheCalibration() throws Exception {
+    var rules = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.class);
+    var rule = new ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule(
+        UUID.randomUUID(), "autonomy", "Si pide la solución completa, no sube de nivel.");
+    when(rules.frozenRulesFor(runId, courseId)).thenReturn(List.of(rule));
+    executor.setTeacherRules(rules);
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+
+    run(List.of(caseOf("case-dispute", 60)));
+
+    String citable = "[docente:" + rule.id() + "]";
+    assertThat(promptsOfA).allSatisfy(prompt -> assertThat(prompt).contains("REGLAS DEL DOCENTE").contains(citable));
+    assertThat(promptsOfB).allSatisfy(prompt -> assertThat(prompt).contains("REGLAS DEL DOCENTE").contains(citable));
+    assertThat(promptsOfArbiter).hasSize(1);
+    assertThat(promptsOfArbiter.get(0)).contains("docente:" + rule.id());
+  }
+
+  @Test
+  void withoutRulesInTheSnapshotThePromptsOfTheCalibrationDoNotChange() throws Exception {
+    var rules = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.class);
+    when(rules.frozenRulesFor(runId, courseId)).thenReturn(List.of());
+    executor.setTeacherRules(rules);
+    completeTeam();
+    script.a.put("case-agree", team("high:90", Map.of()));
+    script.b.put("case-agree", team("high:85", Map.of()));
+
+    run(List.of(caseOf("case-agree", 90)));
+
+    assertThat(promptsOfA).allSatisfy(prompt -> assertThat(prompt).doesNotContain("REGLAS DEL DOCENTE"));
+    assertThat(promptsOfB).allSatisfy(prompt -> assertThat(prompt).doesNotContain("REGLAS DEL DOCENTE"));
+  }
+
+  @Test
   void aCaseInDoubtCountsAsDoubtAndNotAsAHitAndTheTeamIsRecordedWithTheRun() throws Exception {
     completeTeam();
     script.a.put("case-agree", team("high:90", Map.of()));

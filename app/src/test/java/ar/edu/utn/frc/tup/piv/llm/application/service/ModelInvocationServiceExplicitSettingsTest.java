@@ -111,4 +111,28 @@ class ModelInvocationServiceExplicitSettingsTest {
     verify(adapter).invoke(captor.capture());
     assertThat(captor.getValue().inference()).isNull();
   }
+
+  @Test
+  void aPersonalKeyWithAnotherModelThanTheCertifiedOneGetsTheDefaultSettingsMarkedAsSuch() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    var defaults = new InferenceSettings("evaluator-default-v3", 0d, null, null, 7L, true, 2048, null);
+    var other = new ModelDeploymentSummary(UUID.randomUUID(), "openai", "gpt-otro", "1", "ENABLED");
+    var assigned = new ModelDeploymentSummary(DEPLOYMENT_ID, "opencode", "deepseek-v4.1-flash", "1", "ENABLED");
+    var extras = ModelInvocationService.InvocationExtras.withProfile(List.of("clarity"), SETTINGS, defaults);
+
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, other, extras)).isEqualTo(defaults);
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, assigned, extras)).isEqualTo(SETTINGS);
+  }
+
+  @Test
+  void withoutDefaultSettingsOrWithoutExplicitOnesThePersonalKeyKeepsWhatItWasGiven() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    var other = new ModelDeploymentSummary(UUID.randomUUID(), "openai", "gpt-otro", "1", "ENABLED");
+
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, other,
+        ModelInvocationService.InvocationExtras.withProfile(List.of("clarity"), SETTINGS, null))).isEqualTo(SETTINGS);
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, other,
+        ModelInvocationService.InvocationExtras.NONE)).isNull();
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, other, null)).isNull();
+  }
 }
