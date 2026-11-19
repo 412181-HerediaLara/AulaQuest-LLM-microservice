@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.29.0
+  version: 9.30.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -938,6 +938,13 @@ components:
                   properties:
                     provider: { type: string, description: "`fake` en modo test." }
                     model: { type: string, description: "`fake-evaluator-v1` en modo test." }
+                uncalibrated:
+                  type: boolean
+                  description: >
+                    Aditivo (v9.30.0). Solo viaja si es `true`: la nota se evaluó sin una calibración vigente del
+                    curso porque la compuerta de calibración esperó y venció el plazo. Vale también cuando la nota
+                    sale de la liberación de una duda (confirmada, corregida o vencida). Se omite si la nota salió de
+                    una calibración.
     ScoreCorrectedEvent:
       description: >
         PROPUESTO (US #4424), sin conformidad de Tema 05 todavía: apagado por defecto. Se publica cuando el docente
@@ -1371,6 +1378,12 @@ components:
                 course_id: { type: string, format: uuid, description: "Curso-cohorte con la calibración vigente. También es la key del mensaje." }
                 function: { type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER], description: "Miembro del equipo que cambió." }
                 challenge_ids: { type: array, items: { type: string, format: uuid } }
+                teacher_ids:
+                  type: array
+                  items: { type: string, format: uuid }
+                  description: >
+                    Aditivo (v9.30.0), opcional. Docentes que calibraron los desafíos de `challenge_ids`, sin repetir.
+                    Notificaciones les avisa además del titular del curso. Un consumidor que no lo conoce lo ignora.
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
@@ -2141,6 +2154,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.30.0 (2026-11-19):** pendientes de la integración, ambos aditivos. (1) `SCORE_CALCULATED` documenta `uncalibrated`
+#   (solo viaja si es `true`) y lo emite también la liberación de una duda cuando la nota original salió sin calibración
+#   estando la compuerta encendida. (2) `CALIBRATION_TEAM_CHANGED` suma `teacher_ids` (opcional): los docentes que
+#   calibraron los desafíos del curso, para que Notificaciones les avise además del titular.
 # - **v9.29.0 (2026-11-19):** integra las dos 9.28.0. (1) `llm.events` suma `CALIBRATION_TEAM_CHANGED` v1 (Key `course_id`; `course_id`,
 #   `function` —`EVALUATOR_B` o `EVALUATOR_ARBITER`— y `challenge_ids`). Avisa a los docentes del curso y de sus
 #   desafíos que el equipo que certificó la calibración cambió y conviene recalibrar; no suspende la calibración.

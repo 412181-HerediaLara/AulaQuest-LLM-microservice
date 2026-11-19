@@ -9,10 +9,14 @@ import java.util.UUID;
 /** Payload de {@code CALIBRATION_TEAM_CHANGED} v1; solo avisa.
  * @param courseId curso-cohorte con la calibración vigente
  * @param function {@code EVALUATOR_B} o {@code EVALUATOR_ARBITER}
- * @param challengeIds desafíos del curso, para avisar a sus docentes */
-public record CalibrationTeamChangedEvent(UUID courseId, String function, List<UUID> challengeIds) {
+ * @param challengeIds desafíos del curso con calibración asignada
+ * @param teacherIds docentes que calibraron esos desafíos: quien los recibe
+ *     avisa a cada uno además del titular del curso */
+public record CalibrationTeamChangedEvent(
+    UUID courseId, String function, List<UUID> challengeIds, List<UUID> teacherIds) {
   /** Copia defensiva. */
   public CalibrationTeamChangedEvent {
     challengeIds = List.copyOf(challengeIds);
+    teacherIds = List.copyOf(teacherIds);
   }
 }

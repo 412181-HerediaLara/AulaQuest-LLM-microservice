@@ -21,6 +21,12 @@ public class EvaluationTeamChangeRepository implements EvaluationTeamChangePort 
   private static final String CHALLENGES = "select challenge_id from llm.challenge_calibration_assignments"
       + " where course_id = ? order by challenge_id";
 
+  /** Docentes que calibraron los desafíos del curso, sin repetir. */
+  private static final String CHALLENGE_TEACHERS = "select distinct r.created_by_user_id"
+      + " from llm.challenge_calibration_assignments a"
+      + " join llm.calibration_runs r on r.id = a.calibration_run_id"
+      + " where a.course_id = ? order by r.created_by_user_id";
+
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
   /** Organización del admin que cambia el equipo. */
@@ -50,6 +56,9 @@ public class EvaluationTeamChangeRepository implements EvaluationTeamChangePort 
   }
 
   private Affected affected(UUID courseId) {
-    return new Affected(courseId, jdbc.queryForList(CHALLENGES, UUID.class, courseId));
+    return new Affected(
+        courseId,
+        jdbc.queryForList(CHALLENGES, UUID.class, courseId),
+        jdbc.queryForList(CHALLENGE_TEACHERS, UUID.class, courseId));
   }
 }

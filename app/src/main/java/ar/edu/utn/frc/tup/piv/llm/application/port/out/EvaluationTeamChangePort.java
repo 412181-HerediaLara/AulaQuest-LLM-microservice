@@ -18,11 +18,20 @@ public interface EvaluationTeamChangePort {
   List<Affected> followingGlobal(String function);
 
   /** @param courseId curso con calibración vigente
-   * @param challengeIds desafíos del curso */
-  record Affected(UUID courseId, List<UUID> challengeIds) {
+   * @param challengeIds desafíos del curso con calibración asignada
+   * @param teacherIds docentes que calibraron esos desafíos, sin repetir */
+  record Affected(UUID courseId, List<UUID> challengeIds, List<UUID> teacherIds) {
     /** Copia defensiva. */
     public Affected {
       challengeIds = List.copyOf(challengeIds);
+      teacherIds = List.copyOf(teacherIds);
+    }
+
+    /** Curso sin docentes de desafío conocidos.
+     * @param courseParam curso con calibración vigente
+     * @param challengesParam desafíos del curso con calibración asignada */
+    public Affected(UUID courseParam, List<UUID> challengesParam) {
+      this(courseParam, challengesParam, List.of());
     }
   }
 }

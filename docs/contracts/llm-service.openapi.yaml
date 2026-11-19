@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.112.0
+  version: 4.113.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.113.0 (evaluador sostenible, pendientes de la integración)
+
+    Solo cambios aditivos. `TeacherAttemptEvaluationResponse` (detalle docente de un intento) suma `uncalibrated`, como ya lo traía el listado (`TeacherEvaluationSummaryResponse`): solo viaja cuando es `true`. Los dos esquemas lo documentan ahora.
 
     ## Cambios de la 4.112.0 (evaluador sostenible: integración de la ola A y del camino 2)
 
@@ -11610,6 +11614,7 @@ components:
         needs_review: {type: boolean, description: 'true si la transcripción del intento tiene señales de intento de influir en la nota. Es informativo: no cambia la nota ni el estado.'}
         review_signals: {type: array, items: {type: string}, description: 'Señales detectadas; se omite si no hay. Hoy: score_instruction, role_spoofing, block_escape. La lista puede crecer: un valor desconocido se trata como una señal más.'}
         ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
+        uncalibrated: {type: boolean, description: 'Solo viaja si es true: la nota se evaluó sin una calibración vigente del curso que la respalde (la compuerta de calibración esperó y venció el plazo). Se omite si la nota salió de una calibración.'}
     TeacherEvaluationPageResponse:
       type: object
       required: [items, total, page, size]
@@ -11652,6 +11657,7 @@ components:
             page: {type: integer}
             size: {type: integer}
         ai_doubt: {$ref: '#/components/schemas/AiDoubt'}
+        uncalibrated: {type: boolean, description: 'Solo viaja si es true: la nota se evaluó sin una calibración vigente del curso que la respalde (la compuerta de calibración esperó y venció el plazo). Se omite si la nota salió de una calibración.'}
         corrections:
           type: array
           description: Correcciones del docente, de la más antigua a la más reciente. Se omite si no hay ninguna; la nota original (score) no cambia.

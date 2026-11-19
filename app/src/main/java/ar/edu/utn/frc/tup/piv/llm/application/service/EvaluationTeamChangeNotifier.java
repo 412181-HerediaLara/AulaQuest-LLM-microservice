@@ -116,7 +116,7 @@ public class EvaluationTeamChangeNotifier {
 
   private void emit(ModelFunction function, Affected course) {
     events.enqueueForCourse(KafkaTopics.LLM_EVENTS, course.courseId().toString(), CALIBRATION_TEAM_CHANGED,
-        new CalibrationTeamChangedEvent(course.courseId(), function.name(), course.challengeIds()),
+        new CalibrationTeamChangedEvent(course.courseId(), function.name(), course.challengeIds(), course.teacherIds()),
         course.courseId());
   }
 
