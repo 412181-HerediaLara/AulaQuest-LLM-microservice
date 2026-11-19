@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditEconomyModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
@@ -41,18 +40,19 @@ public final class IndividualBudgetInvocation {
   private final CourseAiModePort modes;
   /** Métricas sin etiquetas de alumno o cuenta. */
   private final MeterRegistry meters;
-  /** Modo económico persistido: MANAGED nunca despacha sin débito. */
-  private final CreditEconomyModePort economies;
+  /** Modo económico persistido: MANAGED nunca despacha sin débito, salvo
+   * con créditos cosméticos. */
+  private final CohortEconomyModes economies;
 
   /** @param budgetsParam crédito
    * @param ledgerParam ledger canónico
    * @param quotesParam precios
    * @param modesParam modo de cohorte
    * @param metersParam observabilidad
-   * @param economiesParam modo TRACKING/MANAGED de la cohorte */
+   * @param economiesParam modo TRACKING/MANAGED y modo de saldo */
   public IndividualBudgetInvocation(IndividualBudgetService budgetsParam, ProviderCostLedgerPort ledgerParam,
       ProviderCostQuotes quotesParam, CourseAiModePort modesParam, MeterRegistry metersParam,
-      CreditEconomyModePort economiesParam) {
+      CohortEconomyModes economiesParam) {
     budgets = budgetsParam;
     ledger = ledgerParam;
     quotes = quotesParam;
@@ -117,6 +117,12 @@ public final class IndividualBudgetInvocation {
     var course = request.attribution().courseCohortId();
     if (!budgets.settings().enforces(course)) {
       if (!managed(course)) {
+        return body.get();
+      }
+      if (economies.cosmetic()) {
+        // Créditos cosméticos: el saldo se calcula al leer y nunca bloquea.
+        // La economía real está apagada, así que no hay reserva ni débito.
+        meters.counter("llm.gateway.economy.managed.cosmetic").increment();
         return body.get();
       }
       // Fail-closed: MANAGED salió de ENFORCE por configuración. Sin admisión

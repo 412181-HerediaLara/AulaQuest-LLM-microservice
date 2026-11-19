@@ -791,7 +791,7 @@ class CreditProvenanceIT {
     var pool = ledger.coursePool(course);
     assertThat(pool.availableUsd()).isEqualByComparingTo("0.05");
     assertThat(pool.distributableUsd()).isZero();
-    assertThat(ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse.from(course, pool).distributableCredits())
+    assertThat(ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse.from(course, pool, true).distributableCredits())
         .isEqualTo("0");
     var caller = new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("test-service", actor, "debt-recharge", "trace");
     var single = new ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.TopUp(

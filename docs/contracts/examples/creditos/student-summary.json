@@ -85,5 +85,6 @@
     "partial_attempts": 1,
     "unknown_attempts": 0,
     "pending_attempts": 1
-  }
+  },
+  "usage_by_category": []
 }

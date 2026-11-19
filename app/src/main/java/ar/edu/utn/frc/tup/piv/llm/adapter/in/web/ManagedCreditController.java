@@ -7,17 +7,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CreditEconomyAuthoriza
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ManagedCreditPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.ManagedRolloutEligibility;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,34 +32,25 @@ public class ManagedCreditController {
   private static final int MAX_TEXT = 200;
   /** Effective administrative budget permission. */
   private static final String ADMIN = "llm.budget-admin.write";
-  /** Cohorts excluded from this rollout. */
-  private final Set<UUID> excludedCohorts;
   /** Gateway and Courses authorization. */
   private final CreditEconomyAuthorization authorization;
   /** Checkpoint operations. */
   private final CreditProvenancePort provenance;
   /** Cohort transition. */
   private final ManagedCreditPort managed;
-  /** Existing inference protection configuration. */
-  private final IndividualBudgetSettings settings;
-  /** Existing runtime charging and protection switches. */
-  private final GatewayEconomicSettings gateway;
+  /** Excluded cohorts, economic writers and credit balance mode. */
+  private final ManagedRolloutEligibility eligibility;
 
   /** @param authorizationParam fresh human authorization
    * @param provenanceParam checkpoint writer
    * @param managedParam transition writer
-   * @param settingsParam configured inference protection
-   * @param gatewayParam runtime financial protection
-   * @param excludedCohortsParam cohorts excluded from rollout */
+   * @param eligibilityParam rollout eligibility under the current configuration */
   public ManagedCreditController(CreditEconomyAuthorization authorizationParam, CreditProvenancePort provenanceParam,
-      ManagedCreditPort managedParam, IndividualBudgetSettings settingsParam, GatewayEconomicSettings gatewayParam,
-      @Value("${llm.credits.managed-activation.excluded-cohorts}") Set<UUID> excludedCohortsParam) {
+      ManagedCreditPort managedParam, ManagedRolloutEligibility eligibilityParam) {
     authorization = authorizationParam;
     provenance = provenanceParam;
     managed = managedParam;
-    settings = settingsParam;
-    gateway = gatewayParam;
-    excludedCohorts = Set.copyOf(excludedCohortsParam);
+    eligibility = eligibilityParam;
   }
 
   /** @param course verified cohort
@@ -105,7 +92,7 @@ public class ManagedCreditController {
   }
 
   private boolean configured(UUID course) {
-    return !excludedCohorts.contains(course) && settings.enforces(course) && gateway.enabled(ModelFunction.TUTOR) && gateway.protection();
+    return eligibility.eligible(course);
   }
 
   private static CreditProvenancePort.Checkpoint checkpoint(CreditEconomyAuthorization.Access access, String reference) {
