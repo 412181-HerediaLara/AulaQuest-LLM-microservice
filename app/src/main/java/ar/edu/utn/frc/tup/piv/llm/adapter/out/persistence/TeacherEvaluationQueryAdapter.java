@@ -69,7 +69,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
       "select p.id, p.attempt_id, p.course_cohort_id, p.learner_id, p.created_at,"
           + " p.evaluated_content_hash, p.score::int as score, p.confidence, p.request_id,"
           + " p.traceparent, p.rubric_version_id, p.rubric_kind, p.provider, p.model_version_id,"
-          + " p.prompt_version, p.policy_version from llm.published_evaluations p"
+          + " p.prompt_version, p.policy_version, (p.calibration_run_id is null) as uncalibrated"
+          + " from llm.published_evaluations p"
           + " where p.attempt_id = ? and p.course_cohort_id = ? and p.organization_id"
           + " is not distinct from coalesce(?::uuid, p.organization_id)";
 
@@ -260,7 +261,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             rs.getBigDecimal("confidence"),
             rs.getString("request_id"),
             rs.getString("traceparent"),
-            corrections.findAll(evaluationId));
+            corrections.findAll(evaluationId),
+            new TeacherEvaluationDetail.Review(null, rs.getBoolean("uncalibrated")));
     var versions =
         new TeacherEvaluationDetail.Versions(
             rs.getObject("rubric_version_id", UUID.class),

@@ -121,6 +121,27 @@ class TeacherEvaluationJsonTest {
   }
 
   @Test
+  void anUncalibratedDetailSaysSoAndACalibratedOneOmitsTheField() throws Exception {
+    JsonNode uncalibrated = json(TeacherAttemptEvaluationResponse.from(detailWithUncalibrated(true)));
+    JsonNode calibrated = json(TeacherAttemptEvaluationResponse.from(detailWithUncalibrated(false)));
+
+    assertThat(uncalibrated.get("uncalibrated").asBoolean()).isTrue();
+    assertThat(calibrated.has("uncalibrated")).isFalse();
+  }
+
+  private TeacherEvaluationDetail detailWithUncalibrated(boolean uncalibrated) {
+    return new TeacherEvaluationDetail(
+        new TeacherEvaluationDetail.Header(
+            attempt, UUID.randomUUID(), UUID.randomUUID(), TeacherEvaluationState.PUBLISHED, Instant.now(), "h"),
+        new TeacherEvaluationDetail.Outcome(80, new BigDecimal("0.90"), "req", "tp", List.of(),
+            new TeacherEvaluationDetail.Review(null, uncalibrated)),
+        new TeacherEvaluationDetail.Versions(UUID.randomUUID(), "MODULAR_CUSTOM", "fake", "m1", "p1", "pol1"),
+        new TeacherEvaluationDetail.Deferral(null, null, null),
+        new TeacherEvaluationDetail.Transcript(List.of(), 0, 0, 20),
+        List.of());
+  }
+
+  @Test
   void anExhaustedDetailKeepsOnlyIdentityHistoryAndAnEmptyTranscript() throws Exception {
     UUID incident = UUID.randomUUID();
     var detail =

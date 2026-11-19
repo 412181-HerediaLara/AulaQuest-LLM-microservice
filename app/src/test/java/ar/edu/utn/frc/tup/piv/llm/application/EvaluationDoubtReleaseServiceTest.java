@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationDoubtReleaseService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -45,8 +46,9 @@ class EvaluationDoubtReleaseServiceTest {
   private final EvaluationDoubtPort doubts = mock(EvaluationDoubtPort.class);
   private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final CalibrationGate gate = mock(CalibrationGate.class);
   private final EvaluationDoubtReleaseService service = new EvaluationDoubtReleaseService(
-      doubts, published, events, new OrganizationScopeContext(), Clock.fixed(NOW, ZoneOffset.UTC));
+      doubts, published, events, new OrganizationScopeContext(), gate, Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID organization = UUID.randomUUID();
   private final UUID course = UUID.randomUUID();
   private final UUID learner = UUID.randomUUID();
@@ -308,5 +310,48 @@ class EvaluationDoubtReleaseServiceTest {
 
     when(doubts.lockByAttempt(doubt.attemptId())).thenReturn(Optional.empty());
     assertThat(service.lockForCorrection(doubt.attemptId(), CorrectionOrigin.APPEAL)).isEmpty();
+  }
+
+  private void storedWithoutCalibration() {
+    when(published.findForRelease(doubt.attemptId())).thenReturn(Optional.of(
+        new PublishedEvaluationForRelease(
+            learner,
+            new PublishedEvaluationForRelease.Rubric(rubric, "MODULAR_CUSTOM", "opencode", "deepseek"),
+            50, List.of(new PublishedEvaluationForRelease.Dimension("clarity", new BigDecimal("100"), 50)),
+            Map.of(), true)));
+    when(doubts.resolve(eq(doubt), any(), any())).thenAnswer(call -> Optional.of(doubt));
+  }
+
+  @Test
+  void aReleasedNoteWithoutCalibrationUnderAnActiveGateTravelsAsUncalibrated() {
+    when(gate.enabled()).thenReturn(true);
+    storedWithoutCalibration();
+
+    service.resolveAndPublish(
+        doubt, EvaluationDoubtState.AUTO_RELEASED, new EvaluationDoubt.Resolution(NOW, null, null), null);
+
+    assertThat(published().uncalibrated()).isTrue();
+  }
+
+  @Test
+  void aReleasedNoteWithoutCalibrationIsNotMarkedWhenTheGateIsOff() {
+    when(gate.enabled()).thenReturn(false);
+    storedWithoutCalibration();
+
+    service.resolveAndPublish(
+        doubt, EvaluationDoubtState.AUTO_RELEASED, new EvaluationDoubt.Resolution(NOW, null, null), null);
+
+    assertThat(published().uncalibrated()).isFalse();
+  }
+
+  @Test
+  void aReleasedNoteBackedByACalibrationIsNeverMarked() {
+    when(gate.enabled()).thenReturn(true);
+    stored();
+
+    service.resolveAndPublish(
+        doubt, EvaluationDoubtState.AUTO_RELEASED, new EvaluationDoubt.Resolution(NOW, null, null), null);
+
+    assertThat(published().uncalibrated()).isFalse();
   }
 }

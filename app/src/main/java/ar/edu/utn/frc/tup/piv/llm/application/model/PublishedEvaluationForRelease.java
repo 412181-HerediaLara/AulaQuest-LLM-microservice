@@ -9,18 +9,35 @@ import java.util.UUID;
  * @param rubric rúbrica y evaluador con que se evaluó
  * @param score nota original de la IA
  * @param dimensions dimensiones en el orden de la rúbrica
- * @param justifications justificación por clave de dimensión */
+ * @param justifications justificación por clave de dimensión
+ * @param withoutCalibrationRun sin calibración vigente que la respalde */
 public record PublishedEvaluationForRelease(
     UUID learnerId,
     Rubric rubric,
     int score,
     List<Dimension> dimensions,
-    Map<String, String> justifications) {
+    Map<String, String> justifications,
+    boolean withoutCalibrationRun) {
 
   /** Copia las colecciones para que la vista sea inmutable. */
   public PublishedEvaluationForRelease {
     dimensions = List.copyOf(dimensions);
     justifications = Map.copyOf(justifications);
+  }
+
+  /** Evaluación respaldada por una calibración.
+   * @param learnerParam alumno evaluado
+   * @param rubricParam rúbrica y evaluador con que se evaluó
+   * @param scoreParam nota original de la IA
+   * @param dimensionsParam dimensiones en el orden de la rúbrica
+   * @param justificationsParam justificación por clave de dimensión */
+  public PublishedEvaluationForRelease(
+      UUID learnerParam,
+      Rubric rubricParam,
+      int scoreParam,
+      List<Dimension> dimensionsParam,
+      Map<String, String> justificationsParam) {
+    this(learnerParam, rubricParam, scoreParam, dimensionsParam, justificationsParam, false);
   }
 
   /** @param versionId versión de rúbrica aplicada

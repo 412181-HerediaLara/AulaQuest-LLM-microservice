@@ -51,6 +51,8 @@ public class EvaluationDoubtReleaseService {
   private final KafkaEventProducer events;
   /** Organización con que se leen y se publican los datos de la duda. */
   private final OrganizationScopeContext organizations;
+  /** Compuerta de calibración: dice si "sin calibrar" aplica a la organización. */
+  private final CalibrationGate gate;
   /** Reloj del vencimiento. */
   private final Clock clock;
 
@@ -58,17 +60,20 @@ public class EvaluationDoubtReleaseService {
    * @param publishedParam evaluaciones publicadas
    * @param eventsParam outbox transaccional de eventos
    * @param organizationsParam contexto de organización de la operación
+   * @param gateParam compuerta de calibración de la organización
    * @param clockParam reloj del vencimiento */
   public EvaluationDoubtReleaseService(
       EvaluationDoubtPort doubtsParam,
       PublishedEvaluationQueryPort publishedParam,
       KafkaEventProducer eventsParam,
       OrganizationScopeContext organizationsParam,
+      CalibrationGate gateParam,
       Clock clockParam) {
     this.doubts = doubtsParam;
     this.published = publishedParam;
     this.events = eventsParam;
     this.organizations = organizationsParam;
+    this.gate = gateParam;
     this.clock = clockParam;
   }
 
@@ -195,13 +200,16 @@ public class EvaluationDoubtReleaseService {
         KafkaTopics.LLM_EVENTS,
         attemptKey,
         AttemptEvaluationService.SCORE_CALCULATED,
-        scoreOf(doubt, evaluation, corrected),
+        scoreOf(doubt, evaluation, corrected, evaluation.withoutCalibrationRun() && gate.enabled()),
         doubt.scope().courseCohortId());
     return true;
   }
 
   private static ScoreCalculated scoreOf(
-      EvaluationDoubt doubt, PublishedEvaluationForRelease evaluation, ScoreSnapshot corrected) {
+      EvaluationDoubt doubt,
+      PublishedEvaluationForRelease evaluation,
+      ScoreSnapshot corrected,
+      boolean uncalibrated) {
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     Map<String, String> justifications = new LinkedHashMap<>();
     evaluation.dimensions().forEach(dimension -> {
@@ -226,6 +234,6 @@ public class EvaluationDoubtReleaseService {
             dimensions,
             justifications,
             new EvaluatorInfo(rubric.provider(), rubric.model()),
-            false));
+            uncalibrated));
   }
 }

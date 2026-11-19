@@ -420,7 +420,16 @@ public class PublishedEvaluationRepository
                 .toList(),
             findExplanation(row.id())
                 .map(EvaluationExplanation::justifications)
-                .orElse(Map.of())));
+                .orElse(Map.of()),
+            withoutCalibrationRun(row.id())));
+  }
+
+  private boolean withoutCalibrationRun(UUID evaluationId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT calibration_run_id IS NULL FROM llm.published_evaluations WHERE id = ?",
+            Boolean.class,
+            evaluationId));
   }
 
   /** Finds the published score and explanation visible to the learner.
