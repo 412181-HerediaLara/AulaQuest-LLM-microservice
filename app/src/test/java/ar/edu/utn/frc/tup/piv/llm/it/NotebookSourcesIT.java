@@ -240,13 +240,26 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aStudentCannotKeepMoreThanTheLimitOfOwnSources() throws Exception {
+  void aStudentCannotKeepMoreThanTheLimitOfLinksAndNotes() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      mvc.perform(post(base() + "/links").contentType("application/json")
+              .content("{\"url\":\"https://example.com/pagina-" + i + "\"}"))
+          .andExpect(status().isAccepted());
+    }
+
+    mvc.perform(post(base() + "/links").contentType("application/json")
+            .content("{\"url\":\"https://example.com/pagina-once\"}"))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+  }
+
+  @Test
+  void aStudentCannotKeepMoreFilesThanTheFileLimitOfTheCourse() throws Exception {
     for (int i = 0; i < 10; i++) {
       upload("f" + i + ".txt", TEXT + i);
     }
 
     mvc.perform(multipart(base() + "/files").file(new MockMultipartFile("file", "once.txt", "text/plain",
             (TEXT + "once").getBytes(StandardCharsets.UTF_8))))
-        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_FILE_LIMIT_REACHED"));
   }
 }
