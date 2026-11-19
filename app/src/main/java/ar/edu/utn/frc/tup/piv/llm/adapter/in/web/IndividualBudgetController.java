@@ -199,7 +199,7 @@ public class IndividualBudgetController {
     CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseTeacher(course, actor);
     service.auditPoolRead(course, actor);
-    return CreditCoursePoolResponse.from(course, service.coursePool(course));
+    return CreditCoursePoolResponse.from(course, service.coursePool(course), service.marketSalesEnabled(course));
   }
 
   /** @param courseId cohorte
@@ -286,7 +286,7 @@ public class IndividualBudgetController {
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
         body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return CreditBulkTopUpResponse.from(service.topUpBulk(course, ids, input, actor,
-        administration.holds()));
+        administration.holds()), service.marketSalesEnabled(course));
   }
 
   /** @param courseId cohorte
