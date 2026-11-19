@@ -297,10 +297,8 @@ public class CourseGoldenSetService {
     }
   }
 
-  /** Publica la versión derivada de corregir las notas de una corrida terminada.
-   * No exige la cobertura de niveles: el docente cambió la nota de un caso ya
-   * calibrado y esa decisión no puede bloquearse por la regla de armado del
-   * set (la cobertura se sigue exigiendo al lanzar una calibración nueva).
+  /** Publica la versión derivada de corregir notas, sin exigir cobertura de niveles
+   * (se sigue exigiendo al lanzar una calibración nueva).
    * @param courseId id del curso/cohorte
    * @param versionId id de la versión derivada
    * @param actor docente que corrige */
