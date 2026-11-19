@@ -22,7 +22,7 @@ class RequestIdAsyncApiContractTest {
   void proposedCalibrationActivationEventsKeepTheirDurableIdsAndWireNames() throws IOException {
     Map<?, ?> document = loadContract();
     Map<?, ?> info = (Map<?, ?>) document.get("info");
-    assertThat(info.get("version")).isEqualTo("9.29.0");
+    assertThat(info.get("version")).isEqualTo("9.30.0");
 
     Map<?, ?> channels = (Map<?, ?>) document.get("channels");
     Map<?, ?> llmEvents = (Map<?, ?>) channels.get("llm.events");

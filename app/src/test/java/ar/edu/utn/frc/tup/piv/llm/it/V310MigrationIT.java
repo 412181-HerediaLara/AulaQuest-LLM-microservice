@@ -82,7 +82,7 @@ class V310MigrationIT {
       assertThat(jdbc.queryForObject("select count(*) from pg_constraint where conrelid ="
           + " 'llm.calibration_subcriterion_metrics'::regclass and contype='f'"
           + " and conname like '%subcriterion_id%'", Integer.class)).isZero();
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("310");
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("311");
     }
   }
 
