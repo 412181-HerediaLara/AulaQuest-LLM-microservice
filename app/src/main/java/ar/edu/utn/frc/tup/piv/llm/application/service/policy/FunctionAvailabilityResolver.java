@@ -383,10 +383,16 @@ public final class FunctionAvailabilityResolver {
    * @param dependency función que falta, o null
    * @param routingReason por dónde sale la llamada, o null
    * @param byPolicy si la política de la organización la corta
-   * @param cap tope de respaldo a reservar si sale por la organización, o null */
-  public record Detail(ModelFunction dependency, RoutingReason routingReason, boolean byPolicy, FallbackCap cap) {
-    /** Sin política. */
+   * @param cap tope de respaldo a reservar si sale por la organización, o null
+   * @param coursePolicy whether the effective policy belongs to the course */
+  public record Detail(ModelFunction dependency, RoutingReason routingReason, boolean byPolicy, FallbackCap cap,
+      boolean coursePolicy) {
+    /** No policy. */
     static final Detail NONE = new Detail(null, null, false, null);
+
+    Detail(ModelFunction dependencyParam, RoutingReason routingReasonParam, boolean byPolicyParam, FallbackCap capParam) {
+      this(dependencyParam, routingReasonParam, byPolicyParam, capParam, false);
+    }
 
     /** @param dependencyParam función que falta, o null
      * @param routingReasonParam por dónde sale la llamada, o null

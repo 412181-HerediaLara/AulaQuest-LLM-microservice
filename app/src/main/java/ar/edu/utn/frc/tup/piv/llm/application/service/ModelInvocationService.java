@@ -596,6 +596,22 @@ public class ModelInvocationService {
     return personalUse(function).flatMap(use -> policyRouting.personal(decision, use, personalFunction, call));
   }
 
+  /** Checks the tutor policy before any paid preparation for the turn. */
+  void requireTutorPolicy() {
+    if (!policyRouting.active()) {
+      return;
+    }
+    if (!usesTutorChain(ModelFunction.TUTOR)) {
+      policyDecision(ModelFunction.TUTOR);
+      return;
+    }
+    var routing = tutorRouting.orElseThrow();
+    var course = AiCallScope.current().courseCohortId();
+    var courseChain = course == null ? null : routing.chains().loadRuntime(ModelFunction.TUTOR, course);
+    var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(ModelFunction.TUTOR);
+    policyRouting.decide(FunctionAvailabilityResolver.tutorQuery(() -> chain));
+  }
+
   private boolean usesTutorChain(ModelFunction function) {
     return function.tutorProfile() && tutorRouting.isPresent();
   }

@@ -66,7 +66,7 @@ public class CourseAiFunctionsController {
             state.activation().suspendedReason(), state.activation().studentCapUsd(),
             state.activation().studentCapPeriod(), state.activation().termsVersion(),
             state.activation().acceptedAt());
-    return new Item(state.function().name(), state.effectiveStatus(), state.effectiveMode(), pending,
+    return new Item(state.function().name(), state.effectiveStatus(), state.unavailableReason(), state.effectiveMode(), pending,
         new FallbackItem(fallback.enabled(), fallback.capUsd(), fallback.capPeriod(), fallback.remainingUsd()),
         activation, state.ragIndexModel(), state.calibratedModel());
   }
@@ -79,7 +79,8 @@ public class CourseAiFunctionsController {
   // activación de quien mira (nunca la de otro docente). El modelo del índice
   // RAG va solo en EMBEDDING y el calibrado solo en EVALUATOR.
   public record Item(String function, @JsonProperty("effective_status") String effectiveStatus,
-      @JsonProperty("effective_mode") String effectiveMode, @JsonProperty("pending_change") Pending pendingChange,
+      @JsonProperty("unavailable_reason") String unavailableReason, @JsonProperty("effective_mode") String effectiveMode,
+      @JsonProperty("pending_change") Pending pendingChange,
       FallbackItem fallback, ActivationItem activation, @JsonProperty("rag_index_model") String ragIndexModel,
       @JsonProperty("calibrated_model") String calibratedModel) { }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RequestCorrelationFilter;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
@@ -151,7 +152,7 @@ class RequestCorrelationFilterTest {
       filter.doFilter(
           request, new MockHttpServletResponse(), (req, res) -> spanId.set(MDC.get("spanId")));
 
-      assertThat(spanId.get()).isNull();
+      assertThat(spanId.get()).matches("[0-9a-f]{16}").isNotEqualTo("0000000000000000");
     }
   }
 
@@ -184,6 +185,14 @@ class RequestCorrelationFilterTest {
         new MockHttpServletResponse(),
         (req, res) -> duringChain.set(MDC.get("traceparent")));
 
-    assertThat(duringChain.get()).isNull();
+    assertThat(TraceContext.isValidTraceparent(duringChain.get())).isTrue();
+  }
+
+  @Test
+  void absentTraceparentStartsRoot() throws ServletException, IOException {
+    AtomicReference<String> trace = new AtomicReference<>();
+    filter.doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(),
+        (req, res) -> trace.set(MDC.get("traceparent")));
+    assertThat(TraceContext.isValidTraceparent(trace.get())).isTrue();
   }
 }

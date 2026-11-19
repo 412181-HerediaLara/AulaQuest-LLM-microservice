@@ -44,6 +44,18 @@ class FunctionUnavailableExceptionTest {
   }
 
   @Test
+  void offDetailIdentifiesThePolicyOrigin() {
+    var global = unavailable(Reason.FUNCTION_OFF, null, null);
+    var outcome = global.outcome();
+    var course = Decision.of(global.status(), global.primary(), global.secondary(), global.reason(),
+        new Outcome(outcome.effectiveMode(), outcome.pending(), outcome.retryAfter(), outcome.chosen(),
+            new Detail(null, null, true, null, true)));
+    assertThat(FunctionUnavailableException.of(global).getMessage()).contains("organización");
+    assertThat(FunctionUnavailableException.of(course).getMessage()).contains("curso");
+    assertThat(FunctionUnavailableException.of(course).code()).isEqualTo(CatalogCodes.LLM_FUNCTION_OFF);
+  }
+
+  @Test
   void retryAfterAndTheMissingDependencyTravelInTheParams() {
     var failure = FunctionUnavailableException.of(unavailable(Reason.DEPENDENCY, ModelFunction.MODERATOR, LATER));
 
