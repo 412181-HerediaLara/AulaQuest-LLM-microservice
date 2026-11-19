@@ -340,7 +340,8 @@ public final class StudentKeyDtos {
       @JsonProperty("admitted_providers") List<String> admittedProviders,
       @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("updated_by") UUID updatedBy,
       List<EffectiveItem> effective, @JsonProperty("organization_enabled") boolean organizationEnabled,
-      @JsonProperty("organization_locked_reason") String organizationLockedReason) {
+      @JsonProperty("organization_locked_reason")
+      @JsonInclude(JsonInclude.Include.ALWAYS) String organizationLockedReason) {
     static PolicyResponse from(PolicyView view) {
       var policy = view.policy();
       return new PolicyResponse(view.courseId(), view.configured(), view.practiceMode(), "SYSTEM_ONLY",

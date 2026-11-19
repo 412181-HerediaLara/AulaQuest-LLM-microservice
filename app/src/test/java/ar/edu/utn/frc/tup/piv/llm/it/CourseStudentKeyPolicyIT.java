@@ -226,15 +226,21 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
 
   @Test
   void onlyWhatTheAdminEnabledForCodeAgentIsOfferedAndPinned() throws Exception {
-    enable(geminiDeployment, false, false);
+    enable(geminiDeployment, false, true);
     enable(openAiDeployment, false, true);
+    UUID unmarkedGemini = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-unmarked");
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
-    assertThat(policy.get("available_models")).hasSize(1);
-    assertThat(policy.get("available_models").findValuesAsText("function")).containsExactly("code_agent");
-    assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).contains("openai");
+    assertThat(policy.get("available_models")).hasSize(2);
+    assertThat(policy.get("available_models").findValuesAsText("function")).containsOnly("code_agent");
+    assertThat(values(policy.get("available_models"), "deployment_id"))
+        .containsExactlyInAnyOrder(geminiDeployment.toString(), openAiDeployment.toString())
+        .doesNotContain(unmarkedGemini.toString());
+    assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).contains("openai", "gemini");
 
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
+    JsonNode problem = asProfessor(put(policyUri()).content(
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", unmarkedGemini)), 422);
+    assertThat(problem.toString()).contains("BYOK_MODEL_NOT_ENABLED");
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", openAiDeployment)), 200);
     // Sin ningún modelo habilitado el proveedor deja de estar admitido en la organización.
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);

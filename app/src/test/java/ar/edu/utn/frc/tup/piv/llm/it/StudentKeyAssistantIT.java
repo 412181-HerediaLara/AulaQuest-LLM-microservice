@@ -433,7 +433,17 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(ask.get("model").asText()).isEqualTo("pinned-model");
     assertThat(agent.get("credential_scope").asText()).isEqualTo("STUDENT");
     assertThat(agent.get("model").asText()).isEqualTo("pinned-model");
-    assertThat(calls(STUDENT_SECRET)).hasSize(2);
+    // The platform key pays the classifier of each turn (three) and the tutor's answer; the student
+    // key pays Ask and Agent only, never the classifier.
+    List<String> systemModels = new java.util.ArrayList<>();
+    for (LoggedRequest sent : calls(SYSTEM_SECRET)) {
+      systemModels.add(json.readTree(sent.getBodyAsString()).get("model").asText());
+    }
+    assertThat(systemModels).hasSize(4);
+    assertThat(systemModels).filteredOn(CLASSIFIER_MODEL::equals).hasSize(3);
+    assertThat(systemModels).containsOnlyOnce("sys-model");
+    assertThat(calls(STUDENT_SECRET)).hasSize(2).allSatisfy(sent ->
+        assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isNotEqualTo(CLASSIFIER_MODEL));
     assertThat(turnRows()).isEqualTo(3);
   }
 

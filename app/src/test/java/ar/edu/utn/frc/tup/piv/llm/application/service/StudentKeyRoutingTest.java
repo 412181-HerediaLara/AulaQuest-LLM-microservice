@@ -929,16 +929,21 @@ class StudentKeyRoutingTest {
   // Tests: retention of the pinned model (any provider)
 
   @Test
-  void aModelWithUnknownRetentionIsSkippedForTheCodeAgentUnlessTheAdminAcceptedIt() {
+  void aModelWithUnknownRetentionIsSkippedForTheCodeAgentAndTheTutorResolvesBySystem() {
     policy(THEN, pin("openai", CODE_AGENT));
     key("openai", 1);
     UUID codeAgentModel = deployment("openai", CODE_AGENT);
     retention.put(codeAgentModel, new ModelRetention(RetentionClass.UNKNOWN, false));
 
     CredentialChoice assisted = routing.choose(practice(THEN, "turn-1"));
+    CredentialChoice tutor = routing.choose(tutorPractice(THEN, "turn-2"));
 
     assertThat(assisted.student()).isFalse();
     assertThat(assisted.skipped()).containsExactly(new SkippedKey("openai", "retention_not_allowed"));
+    assertThat(tutor.student()).isFalse();
+    assertThat(tutor.routingReason()).isEqualTo("ORG");
+    assertThat(tutor.deploymentId()).isEqualTo(SYSTEM_DEPLOYMENT);
+    assertThat(tutor.skipped()).isEmpty();
   }
 
   @Test
