@@ -77,6 +77,28 @@ class ModelInvocationServiceExplicitSettingsTest {
   }
 
   @Test
+  void aFunctionWithoutModelFailsWithTheTypeThatTellsItIsNotAssignedNotACrash() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+
+    assertThatThrownBy(() -> service.invokeWithSettings(ModelFunction.EVALUATOR_B, new Prompts("s", "u"),
+        SETTINGS, TIMEOUT, List.of("clarity")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException.class)
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException.class)
+        .hasMessageContaining("evaluator_b no tiene modelo asignado");
+  }
+
+  @Test
+  void aFunctionTheOrganizationTurnedOffIsAlsoNotAssignedForTheTeam() {
+    when(configs.findConfiguration(ModelFunction.EVALUATOR_B))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(DEPLOYMENT_ID, false)));
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+
+    assertThatThrownBy(() -> service.invokeWithSettings(ModelFunction.EVALUATOR_B, new Prompts("s", "u"),
+        SETTINGS, TIMEOUT, List.of("clarity")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException.class);
+  }
+
+  @Test
   void withGlobalFallbacksTheSettingsAlsoReachTheAdapter() {
     var fallbacks = mock(FunctionFallbackPort.class);
     var gateway = GatewayExecutor.disabled();

@@ -34,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -60,6 +61,10 @@ import org.springframework.stereotype.Service;
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */
   private static final String FUNCTION_LABEL_PREFIX = "La función ";
+  /** Sufijo del motivo cuando la función no tiene modelo asignado. */
+  private static final String NOT_ASSIGNED_SUFFIX = " no tiene modelo asignado";
+  /** Sufijo del motivo cuando la organización deshabilitó la función. */
+  private static final String DISABLED_SUFFIX = " está deshabilitada";
   /** Cantidad de puertos runtime esperada en producción. */
   private static final int EXPECTED_RUNTIME_ADAPTERS = 1;
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
@@ -292,7 +297,7 @@ public class ModelInvocationService {
     String label = FUNCTION_LABEL_PREFIX + name(function);
     return availability.organization(
         FunctionAvailabilityResolver.query(function, null, () -> configurationFor(function)))
-        .configOrThrow(label + " no tiene modelo asignado", label + " está deshabilitada",
+        .configOrThrow(label + NOT_ASSIGNED_SUFFIX, label + DISABLED_SUFFIX,
             message -> configurationFailure(function, message));
   }
 
@@ -1148,7 +1153,9 @@ public class ModelInvocationService {
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
       TutorFailureLog.failure(function, null, new GatewayExecutor.FailureObservation(facts, decision, 0), null);
     }
-    return new ModelUnavailableException(message);
+    // Sin modelo asignado o función apagada: no es una caída, se distingue.
+    boolean configured = message.endsWith(NOT_ASSIGNED_SUFFIX) || message.endsWith(DISABLED_SUFFIX);
+    return configured ? new ModelNotAssignedException(message) : new ModelUnavailableException(message);
   }
 
   /** El tutor no reintenta: el plazo del turno se usa en pasar al modelo de

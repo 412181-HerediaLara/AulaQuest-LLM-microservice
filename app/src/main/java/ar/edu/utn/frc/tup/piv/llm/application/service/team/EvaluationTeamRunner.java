@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.team;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy.TeamMember;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -8,11 +11,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.Pro
 import ar.edu.utn.frc.tup.piv.llm.application.service.StagedRepetitionRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StagedRepetitionRunner.Call;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement;
@@ -35,15 +41,20 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.IntFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** Evalúa un intento con el equipo: A con la regla escalonada del perfil, B en
- * paralelo con una sola llamada y, donde difieren de nivel, el árbitro. Los
- * tres usan el mismo prompt (formato {@code team-1.0}), así se comparan niveles.
- * Si B o el árbitro no están asignados o fallan de forma técnica, la nota sale
- * de A sola y queda registrado: un miembro caído nunca bloquea la nota. */
+// A con la regla escalonada del perfil, B en paralelo y, donde difieren de
+// nivel, el árbitro. Los tres usan el mismo prompt (team-1.0) y los mismos
+// settings con que la calibración los certificó. Si B o el árbitro fallan se
+// reintenta una vez; si siguen fallando la nota queda en duda y se retiene (como
+// en la calibración): nunca se publica la nota de A sola. Si B o el árbitro no
+// están asignados no hay equipo en ese curso y la nota sale de A, como certificó
+// la calibración; queda registrado.
+/** Evalúa un intento con el equipo (A, B y el árbitro). */
 @Service
 public class EvaluationTeamRunner {
   /** Logger de las degradaciones. */
@@ -57,12 +68,26 @@ public class EvaluationTeamRunner {
   private final ModelInvocationService models;
   /** Cuenta las degradaciones. */
   private final EvaluationMetrics metrics;
+  /** Razonamiento y tope de B y del árbitro; nulo: los del perfil. */
+  private final EvaluationTeamSettings team;
 
   /** @param modelsParam invocación de los modelos por el AI Gateway
-   * @param metricsParam métricas del evaluador */
-  public EvaluationTeamRunner(ModelInvocationService modelsParam, EvaluationMetrics metricsParam) {
+   * @param metricsParam métricas del evaluador
+   * @param teamParam razonamiento y tope de B y del árbitro, los mismos con que los
+   *     llama la calibración */
+  @Autowired
+  public EvaluationTeamRunner(ModelInvocationService modelsParam, EvaluationMetrics metricsParam,
+      EvaluationTeamSettings teamParam) {
     this.models = modelsParam;
     this.metrics = metricsParam;
+    this.team = teamParam;
+  }
+
+  /** Con los settings de B y del árbitro del perfil.
+   * @param modelsParam invocación de los modelos por el AI Gateway
+   * @param metricsParam métricas del evaluador */
+  public EvaluationTeamRunner(ModelInvocationService modelsParam, EvaluationMetrics metricsParam) {
+    this(modelsParam, metricsParam, null);
   }
 
   // El pedido de evaluación de un intento.
@@ -138,9 +163,9 @@ public class EvaluationTeamRunner {
 
   private Call<ACall> callA(Request request, int number, Queue<RuntimeException> invalids) {
     EvaluationProfile profile = request.profile();
-    var settings = settingsOf(profile, number, POLICY);
+    var settings = TeamCallSettings.ofA(profile, number, POLICY);
     var defaults = request.defaultProfile() == null ? null
-        : settingsOf(request.defaultProfile(), number, DEFAULT_POLICY);
+        : TeamCallSettings.ofA(request.defaultProfile(), number, DEFAULT_POLICY);
     try {
       ModelInvocationResult result = models.invokeWithSettings(ModelFunction.EVALUATOR,
           new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
@@ -153,19 +178,48 @@ public class EvaluationTeamRunner {
     }
   }
 
-  private static InferenceSettings settingsOf(EvaluationProfile profile, int number, String policy) {
-    return new InferenceSettings(policy, profile.temperatureZero() ? 0d : null, null, null,
-        profile.seedBase() + number, true, profile.maxOutputTokens(), profile.reasoningEffort());
-  }
-
+  // B, con los settings certificados. Una falla se reintenta una vez (con la
+  // semilla siguiente, como la calibración); un B sin asignar no se reintenta.
   private BOutcome callB(Request request) {
     try {
-      var result = models.invoke(ModelFunction.EVALUATOR_B, request.rubric().systemPrompt(),
-          request.userPrompt(), request.profile().callTimeout());
-      return new BOutcome(EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount()), null);
+      return new BOutcome(retrying(TeamCallSettings.B_ATTEMPTS, "El evaluador B",
+          attempt -> askB(request, attempt)), null);
     } catch (RuntimeException failure) {
       return new BOutcome(null, failure);
     }
+  }
+
+  private TeamEvaluation askB(Request request, int attempt) {
+    InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.EVALUATOR_B, attempt,
+        POLICY);
+    var result = models.invokeWithSettings(ModelFunction.EVALUATOR_B,
+        new Prompts(request.rubric().systemPrompt(), request.userPrompt()), settings,
+        request.profile().callTimeout(), List.copyOf(request.rubric().keys()));
+    return EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
+  }
+
+  // Sin modelo asignado (o función apagada) no hay equipo: no es una caída.
+  private static boolean isNotAssigned(RuntimeException failure) {
+    return failure instanceof FunctionModelNotAssignedException || failure instanceof ModelNotAssignedException;
+  }
+
+  // Hasta `attempts` llamadas; una función sin asignar corta de entrada (repetir
+  // no la arregla) y, agotadas, se relanza la última falla.
+  private static <T> T retrying(int attempts, String member, IntFunction<T> call) {
+    RuntimeException last = null;
+    for (int attempt = 0; attempt < attempts && !Thread.currentThread().isInterrupted(); attempt++) {
+      try {
+        return call.apply(attempt);
+      } catch (FunctionModelNotAssignedException | ModelNotAssignedException notAssigned) {
+        last = notAssigned;
+        break;
+      } catch (RuntimeException failure) {
+        last = failure;
+        LOG.warn("{} falló en la evaluación (intento {} de {}) [error={}]", member, attempt + 1, attempts,
+            failure.getClass().getSimpleName());
+      }
+    }
+    throw last == null ? new IllegalStateException(member + " no llegó a responder") : last;
   }
 
   private static BOutcome awaitB(Future<BOutcome> b) {
@@ -207,6 +261,8 @@ public class EvaluationTeamRunner {
     ModelInvocationResult model = valid.get(valid.size() - 1).result();
     List<String> degraded = new ArrayList<>();
     TeamEvaluation bEvaluation = b.evaluation();
+    // Sin asignar no hay equipo; asignado y caído, la nota va a duda.
+    boolean bFailed = bEvaluation == null && !isNotAssigned(b.failure());
     if (bEvaluation == null) {
       degrade(degraded, "EVALUATOR_B", b.failure());
     }
@@ -220,7 +276,7 @@ public class EvaluationTeamRunner {
     var scoring = new TeamAssembly.Scoring(medians, finalScore, repetitions,
         doubtfulA ? ((Doubtful) decision).disagreeingDimensions() : List.of(), doubtfulA);
     return TeamAssembly.assemble(new TeamAssembly.Input(rubric, scoring,
-        new TeamAssembly.Members(a, bEvaluation, arbitration)), model, degraded);
+        new TeamAssembly.Members(a, bEvaluation, arbitration, bFailed)), model, degraded);
   }
 
   private ArbitrationResult arbitrate(Request request, List<Disagreement> disagreements, List<String> degraded) {
@@ -228,19 +284,31 @@ public class EvaluationTeamRunner {
       return EvaluationArbiter.decide(disagreements, Map.of());
     }
     try {
-      var result = models.invoke(ModelFunction.EVALUATOR_ARBITER, ArbiterPrompt.systemPrompt(),
-          ArbiterPrompt.userPrompt(disagreements), request.profile().callTimeout());
-      return EvaluationArbiter.decide(disagreements, ArbiterPrompt.parse(result.text()));
+      return EvaluationArbiter.decide(disagreements, retrying(TeamCallSettings.ARBITER_ATTEMPTS, "El árbitro",
+          attempt -> askArbiter(request, disagreements, attempt)));
+    } catch (FunctionModelNotAssignedException | ModelNotAssignedException notAssigned) {
+      degrade(degraded, "EVALUATOR_ARBITER", notAssigned);
+      return null;
     } catch (RuntimeException failure) {
       degrade(degraded, "EVALUATOR_ARBITER", failure);
-      return null;
+      // Un árbitro que no responde no decide: los desacuerdos quedan en duda.
+      return EvaluationArbiter.decide(disagreements, Map.of());
     }
+  }
+
+  private Map<String, ArbiterDecision> askArbiter(Request request, List<Disagreement> disagreements, int attempt) {
+    InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.ARBITER,
+        TeamCallSettings.ARBITER_FIRST_CALL + attempt, POLICY);
+    var result = models.invokeWithSettings(ModelFunction.EVALUATOR_ARBITER,
+        new Prompts(ArbiterPrompt.systemPrompt(), ArbiterPrompt.userPrompt(disagreements)), settings,
+        request.profile().callTimeout(), List.copyOf(request.rubric().keys()));
+    return ArbiterPrompt.parse(result.text());
   }
 
   private void degrade(List<String> degraded, String member, RuntimeException failure) {
     String cause = failure == null ? "UNKNOWN" : failure.getClass().getSimpleName();
     degraded.add(member + ":" + cause);
     metrics.recordTeamDegraded(member.toLowerCase(Locale.ROOT) + "_" + cause);
-    LOG.warn("La evaluación sigue sin {}: se publica la nota de A [error={}]", member, cause);
+    LOG.warn("La evaluación quedó sin {} [error={}]", member, cause);
   }
 }

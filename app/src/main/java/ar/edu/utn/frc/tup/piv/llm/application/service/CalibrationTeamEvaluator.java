@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
@@ -44,10 +45,8 @@ import org.slf4j.LoggerFactory;
 final class CalibrationTeamEvaluator implements AutoCloseable {
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationTeamEvaluator.class);
-  /** Llamadas que se le dan a B por caso: la segunda reintenta un formato inválido. */
-  private static final int B_ATTEMPTS = 2;
-  /** Número de llamada del árbitro, para su semilla. */
-  private static final int ARBITER_CALL = B_ATTEMPTS;
+  /** Llamadas a B por caso, las mismas que al corregir un intento. */
+  private static final int B_ATTEMPTS = TeamCallSettings.B_ATTEMPTS;
   /** Motivo cuando B no devolvió una evaluación válida. */
   static final String B_UNAVAILABLE = "El evaluador B no devolvió una evaluación válida";
 
@@ -115,9 +114,8 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
             CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
         return parse(reply.text(), keys, turns);
       } catch (ProviderException failure) {
-        LOG.warn("El evaluador B no respondió en la calibración {} [código={}]", run.execution().run().identity().id(),
-            failure.code());
-        return null;
+        LOG.warn("El evaluador B no respondió en la calibración {} (intento {} de {}) [código={}]",
+            run.execution().run().identity().id(), attempt + 1, B_ATTEMPTS, failure.code());
       } catch (IllegalArgumentException invalid) {
         LOG.warn("El evaluador B devolvió un formato inválido en la calibración {} (intento {} de {})",
             run.execution().run().identity().id(), attempt + 1, B_ATTEMPTS);
@@ -165,18 +163,28 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
         EvaluationArbiter.disagreements(a, b, request.rules());
     Map<String, ArbiterDecision> proposals = Map.of();
     if (EvaluationArbiter.needsModel(disagreements)) {
-      try {
-        CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(),
-            ArbiterPrompt.systemPrompt() + "\n\n" + ArbiterPrompt.userPrompt(disagreements), ARBITER_CALL,
-            CalibrationInferencePolicy.TeamMember.ARBITER);
-        proposals = ArbiterPrompt.parse(reply.text());
-      } catch (ProviderException | InvalidModelResponseException failure) {
-        // Un árbitro que no responde no decide: las dimensiones quedan en duda.
-        LOG.warn("El árbitro no resolvió los desacuerdos de la calibración {} [tipo={}]",
-            run.execution().run().identity().id(), failure.getClass().getSimpleName());
-      }
+      proposals = askArbiter(run, team, disagreements);
     }
     return EvaluationArbiter.decide(disagreements, proposals);
+  }
+
+  // Una falla se reintenta una vez, como al corregir un intento. Un árbitro que
+  // no responde no decide: las dimensiones quedan en duda.
+  private Map<String, ArbiterDecision> askArbiter(EvaluationRun run, CalibrationTeam team,
+      List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements) {
+    for (int attempt = 0; attempt < TeamCallSettings.ARBITER_ATTEMPTS; attempt++) {
+      try {
+        CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(),
+            ArbiterPrompt.systemPrompt() + "\n\n" + ArbiterPrompt.userPrompt(disagreements),
+            TeamCallSettings.ARBITER_FIRST_CALL + attempt, CalibrationInferencePolicy.TeamMember.ARBITER);
+        return ArbiterPrompt.parse(reply.text());
+      } catch (ProviderException | InvalidModelResponseException failure) {
+        LOG.warn("El árbitro no resolvió los desacuerdos de la calibración {} (intento {} de {}) [tipo={}]",
+            run.execution().run().identity().id(), attempt + 1, TeamCallSettings.ARBITER_ATTEMPTS,
+            failure.getClass().getSimpleName());
+      }
+    }
+    return Map.of();
   }
 
   private static List<TeamDimensionOutcome> unavailableB(TeamEvaluation a) {
