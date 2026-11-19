@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.115.0
+  version: 4.116.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.116.0 (edición cómoda en la revisión, antes de calibrar)
+
+    Aditivo y compatible. Dos operaciones nuevas permiten corregir el borrador de calibración sin volver a cargar el archivo: `PUT /courses/{courseId}/calibration-drafts/{draftId}/review/rubric` (nombre, descripción, peso y niveles de cada criterio; las claves no cambian) y `PUT /courses/{courseId}/calibration-drafts/{draftId}/review/cases/{caseId}` (conversación turno por turno, notas y justificaciones). Cada guardado valida con los mismos lectores y límites que `POST /calibration-bundles:validate`, y avanza la `revision` del borrador (el cuerpo trae la que el cliente conoce; un guardado desactualizado responde 409). Los errores son `422` con `errors[]` por campo (ruta JSON pointer). Con el borrador ya calibrado (la rúbrica y los casos quedaron publicados) responden `409`. La cobertura por criterio (decisión 13) no rechaza el guardado: se sigue leyendo en `level_coverage` del detalle del golden set y sigue bloqueando el inicio de la calibración.
 
     ## Cambios de la 4.115.0 (evaluador sostenible: integración de la ola B)
 
@@ -6682,6 +6686,83 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/calibration-drafts/{draftId}/review/rubric:
+    put:
+      tags: [Calibration]
+      summary: Save the criteria of a draft before calibrating
+      description: Replaces name, description, weight and levels of each criterion with the bundle v2 rules and limits. Keys cannot change. Weights must add up to 100. Advances the draft revision. 409 when the revision is stale or the draft was already calibrated; 422 with one error per field.
+      operationId: saveCalibrationDraftRubric
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {$ref: '#/components/parameters/CalibrationDraftId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, dimensions]
+              properties:
+                revision: {type: integer, format: int64, minimum: 0, description: Revision of the draft the client knows}
+                dimensions:
+                  type: array
+                  items:
+                    type: object
+                    required: [key, name, description, weight, levels]
+                    properties:
+                      key: {type: string}
+                      name: {type: string, maxLength: 120}
+                      description: {type: string, maxLength: 1000}
+                      weight: {type: number}
+                      levels:
+                        type: object
+                        required: [low, medium, high]
+                        additionalProperties: {$ref: '#/components/schemas/CalibrationDraftReviewLevel'}
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationDraftReviewSaved'}}}}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/calibration-drafts/{draftId}/review/cases/{caseId}:
+    put:
+      tags: [Calibration]
+      summary: Save a test case of a draft before calibrating
+      description: Replaces the conversation (2 to 12 turns, roles STUDENT and TUTOR, up to 2000 characters each), the reference score of every criterion and its justification, with the bundle v2 rules. A score that changes becomes the teacher's. Advances the draft revision. 409 when the revision is stale or the draft was already calibrated; 422 with one error per field.
+      operationId: saveCalibrationDraftCase
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {$ref: '#/components/parameters/CalibrationDraftId'}
+        - {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, transcript, reference_scores]
+              properties:
+                revision: {type: integer, format: int64, minimum: 0}
+                transcript:
+                  type: array
+                  minItems: 2
+                  maxItems: 12
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: {type: string, enum: [STUDENT, TUTOR]}
+                      content: {type: string, maxLength: 2000}
+                reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+                score_justifications: {type: object, additionalProperties: {type: string, maxLength: 2000}}
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationDraftReviewSaved'}}}}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-drafts/{draftId}/skills:
     post:
       tags: [Calibration]
@@ -12644,6 +12725,27 @@ components:
         golden_set_version_id: {type: string, format: uuid}
         challenge_id: {type: string, format: uuid}
         skill_version_ids: {type: array, items: {type: string, format: uuid}}
+    CalibrationDraftReviewLevel:
+      type: object
+      required: [behavior, example, reference_score]
+      properties:
+        behavior: {type: string, maxLength: 1000}
+        example: {type: string, maxLength: 1000}
+        reference_score: {type: integer, minimum: 0, maximum: 100}
+    CalibrationDraftReviewSaved:
+      type: object
+      required: [revision, warnings]
+      properties:
+        revision: {type: integer, format: int64, description: New revision of the draft; the next save sends it}
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [path, code, message]
+            properties:
+              path: {type: string}
+              code: {type: string}
+              message: {type: string}
     CalibrationDraft:
       type: object
       required: [draft_id, course_id, target_type, revision, state, baseline, created_at, updated_at]
