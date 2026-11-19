@@ -90,9 +90,10 @@ final class CalibrationCaseEvaluator {
    * @param member miembro que responde
    * @param prompt prompt completo
    * @param call número de llamada del caso, que se suma a la semilla
+   * @param role B o el árbitro: define el razonamiento y el tope con que se lo llama
    * @return respuesta del proveedor */
   CalibrationProviderReply invokeMember(EvaluationRun run, CalibrationTeam.Member member, String prompt,
-      int call) {
+      int call, CalibrationInferencePolicy.TeamMember role) {
     CalibrationUsage measuredUsage = run.usage();
     if (measuredUsage.budgetSpent()) {
       throw new ProviderException(FAILURE_TIME_BUDGET_EXCEEDED,
@@ -100,7 +101,7 @@ final class CalibrationCaseEvaluator {
           ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
     }
     measuredUsage.startInvocation();
-    var settings = policy.resolve(member.capabilities(), seedOf(run.execution()) + call);
+    var settings = policy.resolveMember(member.capabilities(), seedOf(run.execution()) + call, role);
     Supplier<CalibrationProviderReply> invoke = () -> AiCallScope.with(
         new AiCallAttribution(AiCallDomain.PLATFORM, run.execution().courseId(), null), () -> provider.invoke(
         member.deploymentId(), member.credential(),

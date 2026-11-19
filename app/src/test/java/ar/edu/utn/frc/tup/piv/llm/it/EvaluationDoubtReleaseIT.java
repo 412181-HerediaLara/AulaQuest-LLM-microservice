@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationDoubtReleaseService;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.DoubtTeamEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -256,7 +257,7 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
     assertThat(doubt.get("repetitions").get(1).get("dimensions").get("clarity").asInt()).isEqualTo(85);
     assertThat(doubt.get("disagreeing_dimensions").get(0).asText()).isEqualTo("clarity");
     assertThat(doubt.get("review_due_at").asText()).endsWith("Z");
-    assertThat(doubt.has("team")).as("sin V304 o sin equipo el campo se omite").isFalse();
+    assertThat(doubt.has("team")).as("sin equipo el campo se omite").isFalse();
     assertThat(unfiltered.get("total").asInt()).isEqualTo(2);
     assertThat(unfiltered.get("items").findValues("ai_doubt")).hasSize(1);
     mvc.perform(teacher(get("/api/llm/courses/{c}/evaluations", course).param("doubt", "NOPE")))
@@ -264,27 +265,22 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theTeamVerdictStoredWithTheDoubtIsReturnedPerDimension() throws Exception {
-    UUID attempt = held(Instant.now().plus(10, ChronoUnit.HOURS));
-    if (!hasTeamColumn()) {
-      // V304 la agrega core-eval; hasta integrarla no hay dónde guardarlo y el campo se omite.
-      JsonNode detail = body(mvc.perform(teacher(
-              get("/api/llm/courses/{c}/attempts/{a}/evaluation", course, attempt)))
-          .andExpect(status().isOk()));
-      assertThat(detail.get("ai_doubt").has("team")).isFalse();
-      return;
-    }
-    jdbc.update("update llm.evaluation_doubts set team = ?::jsonb where attempt_id = ?",
-        "{\"clarity\":{\"a\":{\"level\":\"L3\",\"score\":80,\"quote\":\"x\"},"
-            + "\"b\":{\"level\":\"L2\",\"score\":60,\"quote\":\"y\"},"
-            + "\"arbiter\":{\"decision\":\"A\",\"rule\":\"R2\",\"reason\":\"z\"}}}", attempt);
+  void theTeamVerdictSavedByTheEvaluatorIsReturnedPerDimensionInTheShapeTheFrontReads() throws Exception {
+    // La evidencia viaja por el mismo camino que usa el evaluador de intentos: dominio tipado, V304 y lectura.
+    var team = new DoubtTeamEvidence(Map.of("clarity", new DoubtTeamEvidence.Dimension(
+        new DoubtTeamEvidence.Side("high", 80, "x"), new DoubtTeamEvidence.Side("medium", 60, "y"),
+        new DoubtTeamEvidence.Arbiter("DOUBT", null, "z"))));
+    UUID attempt = held(Instant.now().plus(10, ChronoUnit.HOURS), team);
 
     JsonNode detail = body(mvc.perform(teacher(
             get("/api/llm/courses/{c}/attempts/{a}/evaluation", course, attempt)))
         .andExpect(status().isOk()));
 
-    assertThat(detail.get("ai_doubt").get("team").get("clarity").get("arbiter").get("decision").asText())
-        .isEqualTo("A");
+    JsonNode clarity = detail.get("ai_doubt").get("team").get("clarity");
+    assertThat(clarity.get("a").get("level").asText()).isEqualTo("high");
+    assertThat(clarity.get("b").get("score").asInt()).isEqualTo(60);
+    assertThat(clarity.get("b").get("quote").asText()).isEqualTo("y");
+    assertThat(clarity.get("arbiter").get("decision").asText()).isEqualTo("DOUBT");
   }
 
   // ---------------------------------------------------------------- seguridad: el alumno
@@ -363,15 +359,12 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
     }
   }
 
-  private boolean hasTeamColumn() {
-    Integer found = jdbc.queryForObject(
-        "select count(*) from information_schema.columns where table_schema = 'llm'"
-            + " and table_name = 'evaluation_doubts' and column_name = 'team'", Integer.class);
-    return found != null && found > 0;
-  }
-
   /** Nota retenida: evaluación publicada (72) más una duda abierta con vencimiento dado. */
   private UUID held(Instant dueAt) {
+    return held(dueAt, null);
+  }
+
+  private UUID held(Instant dueAt, DoubtTeamEvidence team) {
     UUID attempt = published(course, learner, 72, Instant.now().minus(1, ChronoUnit.HOURS));
     doubts.insert(EvaluationDoubt.underReview(
         new EvaluationDoubt.Identity(attempt, evaluationOf(attempt)),
@@ -380,7 +373,7 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
             List.of(
                 new EvaluationDoubt.Repetition(40, Map.of("clarity", 30, "efficiency", 55)),
                 new EvaluationDoubt.Repetition(80, Map.of("clarity", 85, "efficiency", 60))),
-            List.of("clarity")),
+            List.of("clarity"), team),
         new EvaluationDoubt.Timing(Instant.now().minus(1, ChronoUnit.HOURS), dueAt)));
     return attempt;
   }

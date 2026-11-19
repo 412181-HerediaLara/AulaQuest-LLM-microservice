@@ -50,6 +50,8 @@ public class EvaluationTeamRunner {
   private static final Logger LOG = LoggerFactory.getLogger(EvaluationTeamRunner.class);
   /** Versión de política que viaja en los settings de las llamadas de A. */
   private static final String POLICY = "evaluator-profile-" + EvaluationProfile.VERSION;
+  /** Política de los settings por defecto, para una llamada que no sale por el modelo certificado. */
+  private static final String DEFAULT_POLICY = "evaluator-default-" + EvaluationProfile.VERSION;
 
   /** Invocación de A, B y el árbitro por el AI Gateway. */
   private final ModelInvocationService models;
@@ -68,12 +70,25 @@ public class EvaluationTeamRunner {
    * @param userPrompt prompt de usuario con la transcripción
    * @param turnCount cantidad de turnos enviados, para validar las citas
    * @param profile perfil de evaluación de la calibración que rige
-   * @param rules reglas de la rúbrica y de las skills que el árbitro puede citar */
+   * @param rules reglas de la rúbrica y de las skills que el árbitro puede citar
+   * @param defaultProfile perfil por defecto de la configuración, que A usa si
+   *     la llamada sale por un modelo que no es el certificado; nulo: ninguno */
   public record Request(EvaluatorPrompt.Rendered rubric, String userPrompt, int turnCount,
-      EvaluationProfile profile, List<ArbiterRule> rules) {
+      EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile) {
     /** Copia defensiva de las reglas. */
     public Request {
       rules = List.copyOf(rules);
+    }
+
+    /** Sin perfil por defecto: A usa siempre el certificado.
+     * @param rubricParam prompt de sistema y pesos
+     * @param userPromptParam prompt de usuario
+     * @param turnCountParam turnos enviados
+     * @param profileParam perfil certificado
+     * @param rulesParam reglas que el árbitro puede citar */
+    public Request(EvaluatorPrompt.Rendered rubricParam, String userPromptParam, int turnCountParam,
+        EvaluationProfile profileParam, List<ArbiterRule> rulesParam) {
+      this(rubricParam, userPromptParam, turnCountParam, profileParam, rulesParam, null);
     }
   }
 
@@ -124,11 +139,12 @@ public class EvaluationTeamRunner {
 
   private Call<ACall> callA(Request request, int number, Queue<RuntimeException> invalids) {
     EvaluationProfile profile = request.profile();
-    var settings = new InferenceSettings(POLICY, profile.temperatureZero() ? 0d : null, null, null,
-        profile.seedBase() + number, true, profile.maxOutputTokens(), profile.reasoningEffort());
+    var settings = settingsOf(profile, number, POLICY);
+    var defaults = request.defaultProfile() == null ? null
+        : settingsOf(request.defaultProfile(), number, DEFAULT_POLICY);
     try {
       ModelInvocationResult result = models.invokeWithSettings(ModelFunction.EVALUATOR,
-          new Prompts(request.rubric().systemPrompt(), request.userPrompt()), settings,
+          new Prompts(request.rubric().systemPrompt(), request.userPrompt()), settings, defaults,
           profile.callTimeout(), List.copyOf(request.rubric().keys()));
       TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
       return Call.valid(new ACall(result, evaluation), repetitionOf(request.rubric(), evaluation));
@@ -136,6 +152,11 @@ public class EvaluationTeamRunner {
       invalids.add(invalid);
       return Call.invalid(null);
     }
+  }
+
+  private static InferenceSettings settingsOf(EvaluationProfile profile, int number, String policy) {
+    return new InferenceSettings(policy, profile.temperatureZero() ? 0d : null, null, null,
+        profile.seedBase() + number, true, profile.maxOutputTokens(), profile.reasoningEffort());
   }
 
   private BOutcome callB(Request request) {

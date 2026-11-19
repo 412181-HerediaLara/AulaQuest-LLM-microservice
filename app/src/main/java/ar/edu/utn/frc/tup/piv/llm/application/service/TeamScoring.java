@@ -85,7 +85,7 @@ final class TeamScoring {
     var request = new EvaluationTeamRunner.Request(rubric, userPrompt,
         EvaluationTeamPrompt.turnCount(screened.sanitized()), profile,
         withTeacherRules(EvaluationTeamFlow.rulesOf(inputs.rubric().dimensions(),
-            inputs.directives().instructions()), frozen));
+            inputs.directives().instructions()), frozen), team.defaultProfile());
     TeamResult result = AiCallScope.with(
         new AiCallAttribution(AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
         () -> team.teamRunner().evaluate(request));

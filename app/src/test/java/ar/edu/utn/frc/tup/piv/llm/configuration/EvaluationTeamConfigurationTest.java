@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EvaluationTeamSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import org.junit.jupiter.api.Test;

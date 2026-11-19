@@ -27,6 +27,9 @@ public class CalibrationInferencePolicy {
   private final StagedScoringProperties staged;
   /** Tope de la conversación que ve el modelo, igual al del evaluador. */
   private final int transcriptLimit;
+  /** Razonamiento y tope de B y del árbitro ({@code llm.evaluation-team.*}),
+   * los mismos con que los llama el evaluador de intentos; nulo: los del perfil. */
+  private EvaluationTeamSettings team;
 
   /** Crea la política con el tope de salida propio de la calibración
    * ({@code llm.calibration.max-output-tokens}), separado del del evaluador de
@@ -62,6 +65,41 @@ public class CalibrationInferencePolicy {
     this.maxOutputTokens = propertiesParam.maxOutputTokens();
     this.reasoningEffort = propertiesParam.reasoningEffort();
     this.callTimeout = timing.callTimeout();
+  }
+
+  /** @param teamParam razonamiento y tope de B y del árbitro, compartidos con el evaluador de intentos */
+  @Autowired(required = false)
+  public void setTeamSettings(EvaluationTeamSettings teamParam) {
+    this.team = teamParam;
+  }
+
+  /** Miembro del equipo que se llama con su propia configuración. */
+  public enum TeamMember {
+    /** Evaluador B. */
+    EVALUATOR_B,
+    /** Árbitro. */
+    ARBITER
+  }
+
+  /** Settings de B o del árbitro: lo certificado es lo que se aplica, así que
+   * el razonamiento y el tope son los de {@code llm.evaluation-team.*}, los
+   * mismos con que los llama el evaluador de intentos; el resto (temperatura,
+   * semilla, JSON) sale de las capacidades como en {@link #resolve}.
+   * @param capabilities capacidades declaradas del modelo del miembro
+   * @param seed semilla determinística
+   * @param member B o el árbitro
+   * @return settings efectivos del miembro */
+  public EffectiveSettings resolveMember(CalibrationModelCapabilities capabilities, long seed, TeamMember member) {
+    EffectiveSettings base = resolve(capabilities, seed);
+    if (team == null) {
+      return base;
+    }
+    boolean b = member == TeamMember.EVALUATOR_B;
+    var s = base.settings();
+    var settings = new InferenceSettings(s.policyVersion(), s.temperature(), s.topP(), s.topK(), s.seed(),
+        s.structuredJson(), b ? team.evaluatorBMaxOutputTokens() : team.arbiterMaxOutputTokens(),
+        b ? team.evaluatorBReasoningEffort() : team.arbiterReasoningEffort());
+    return new EffectiveSettings(settings, capabilities, base.profile());
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el

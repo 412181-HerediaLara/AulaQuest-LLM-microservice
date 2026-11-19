@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
@@ -106,7 +107,8 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
       List<String> keys, int turns) {
     for (int attempt = 0; attempt < B_ATTEMPTS; attempt++) {
       try {
-        CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt);
+        CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt,
+            CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
         return parse(reply.text(), keys, turns);
       } catch (ProviderException failure) {
         LOG.warn("El evaluador B no respondió en la calibración {} [código={}]", run.execution().run().identity().id(),
@@ -161,7 +163,8 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     if (EvaluationArbiter.needsModel(disagreements)) {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(),
-            ArbiterPrompt.systemPrompt() + "\n\n" + ArbiterPrompt.userPrompt(disagreements), ARBITER_CALL);
+            ArbiterPrompt.systemPrompt() + "\n\n" + ArbiterPrompt.userPrompt(disagreements), ARBITER_CALL,
+            CalibrationInferencePolicy.TeamMember.ARBITER);
         proposals = ArbiterPrompt.parse(reply.text());
       } catch (ProviderException | InvalidModelResponseException failure) {
         // Un árbitro que no responde no decide: las dimensiones quedan en duda.

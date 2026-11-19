@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
+package ar.edu.utn.frc.tup.piv.llm.application;
 
 import java.util.Locale;
 import java.util.Set;

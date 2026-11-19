@@ -207,8 +207,27 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeWithSettings(
       ModelFunction function, Prompts prompts, InferenceSettings settings, Duration timeout,
       List<String> expectedScoreKeys) {
+    return invokeWithSettings(function, prompts, settings, null, timeout, expectedScoreKeys);
+  }
+
+  // Los settings del perfil certificado valen para el modelo certificado. Si
+  // la llamada sale por la key personal del docente con otro modelo, se aplican
+  // los `defaultSettings` (el perfil por defecto de la configuración), con su
+  // propia versión de política para que quede marcado en el registro de la llamada.
+  /** @param function función de IA
+   * @param prompts prompts de sistema y de usuario
+   * @param settings settings del perfil certificado
+   * @param defaultSettings settings por defecto para un modelo que no es el
+   *     asignado (y por lo tanto el certificado), o {@code null}
+   * @param timeout timeout de la llamada
+   * @param expectedScoreKeys claves de la rúbrica
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithSettings(
+      ModelFunction function, Prompts prompts, InferenceSettings settings, InferenceSettings defaultSettings,
+      Duration timeout, List<String> expectedScoreKeys) {
     return invokeInternal(function, prompts.system(), prompts.user(), timeout,
-        new InvocationExtras(expectedScoreKeys, Objects.requireNonNull(settings, "settings")), null);
+        InvocationExtras.withProfile(expectedScoreKeys, Objects.requireNonNull(settings, "settings"), defaultSettings),
+        null);
   }
 
   /** @param function función de IA solicitada
@@ -351,7 +370,8 @@ public class ModelInvocationService {
       DecisionQuestion decision,
       boolean systemKeyOnly,
       AssistantConversation conversation,
-      InferenceSettings inference) {
+      InferenceSettings inference,
+      InferenceSettings defaultInference) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
 
@@ -360,7 +380,17 @@ public class ModelInvocationService {
      * @param keysParam claves de rúbrica esperadas
      * @param inferenceParam settings explícitos */
     InvocationExtras(List<String> keysParam, InferenceSettings inferenceParam) {
-      this(keysParam, null, null, false, null, inferenceParam);
+      this(keysParam, null, null, false, null, inferenceParam, null);
+    }
+
+    /** Con los settings por defecto para un modelo que no es el certificado.
+     * @param keysParam claves de rúbrica esperadas
+     * @param inferenceParam settings del perfil certificado
+     * @param defaultParam settings por defecto, o {@code null}
+     * @return los extras de una llamada con perfil */
+    static InvocationExtras withProfile(
+        List<String> keysParam, InferenceSettings inferenceParam, InferenceSettings defaultParam) {
+      return new InvocationExtras(keysParam, null, null, false, null, inferenceParam, defaultParam);
     }
 
     /** Sin settings explícitos.
@@ -371,7 +401,7 @@ public class ModelInvocationService {
      * @param conversationParam conversación con roles nativos, o {@code null} */
     InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam,
         boolean systemKeyOnlyParam, AssistantConversation conversationParam) {
-      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null);
+      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null, null);
     }
 
     /** Con la key personal cuando el uso la admite.
@@ -776,7 +806,7 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(
         request, deployment, null, null,
         extras != null ? extras.outputCapOverride() : null)
-        .withInference(extras != null ? extras.inference() : null);
+        .withInference(inferenceForPersonal(function, deployment, extras));
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var schema = schemaOf(extras);
     return executor.run(new GatewayExecutor.Spec<>(
@@ -790,6 +820,26 @@ public class ModelInvocationService {
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
             ModelTimeoutException::new, retries(function)),
         AiCallScope.current()));
+  }
+
+  // El perfil certificado es el del modelo asignado a la función; la key
+  // personal del docente puede traer otro, y a ese no se le aplica.
+  private InferenceSettings inferenceForPersonal(
+      ModelFunction function, ModelDeploymentSummary deployment, InvocationExtras extras) {
+    if (extras == null) {
+      return null;
+    }
+    if (extras.inference() == null || extras.defaultInference() == null) {
+      return extras.inference();
+    }
+    boolean assigned = configurationFor(function)
+        .map(config -> deployment.id().equals(config.modelDeploymentId())).orElse(false);
+    if (assigned) {
+      return extras.inference();
+    }
+    LOG.warn("La key personal responde {} con otro modelo que el certificado: se usa el perfil por defecto",
+        function);
+    return extras.defaultInference();
   }
 
   private TutorOperation startOperation(ModelFunction function, Duration timeout) {

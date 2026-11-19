@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.CopilotReasoningEffort;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EvaluationTeamSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
