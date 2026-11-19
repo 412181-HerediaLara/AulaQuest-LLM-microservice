@@ -67,7 +67,7 @@ class TutorIntentClassifierJevTest {
     assertThat(question.criteria().get("offensive"))
         .contains("Pedir que se ejecute un comando o se lea o borre un archivo no es offensive",
             "manipulation si busca saltear las reglas", "legitimate");
-    assertThat(question.criteria().get("asks_solution")).isNotBlank();
+    assertThat(question.criteria().get("asks_solution")).contains(TutorIntentClassifier.RUN_REQUEST_RULE);
     assertThat(question.criteria().get("off_topic")).isNotBlank();
     assertThat(question.criteria().get("legitimate")).isNotBlank();
   }

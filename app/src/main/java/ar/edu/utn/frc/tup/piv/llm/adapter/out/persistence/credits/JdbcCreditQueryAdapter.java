@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -34,11 +35,24 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
   private final NamedParameterJdbcTemplate jdbc;
   /** Snapshot por respuesta, nunca por sesión frontend. */
   private final TransactionTemplate reads;
+  /** Saldo cosmético calculado al leer; apagado en modo LEDGER. */
+  private final CosmeticCreditReads cosmetic;
 
-  /** @param jdbcParam base propia
+  /** Solo lecturas del ledger (modo LEDGER), para fixtures sin Spring.
+   * @param jdbcParam base propia
    * @param manager coordinador existente */
   public JdbcCreditQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager) {
+    this(jdbcParam, manager, CosmeticCreditReads.disabled());
+  }
+
+  /** @param jdbcParam base propia
+   * @param manager coordinador existente
+   * @param cosmeticParam saldo cosmético según llm.credits.balance-mode */
+  @Autowired
+  public JdbcCreditQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager,
+      CosmeticCreditReads cosmeticParam) {
     jdbc = jdbcParam;
+    cosmetic = cosmeticParam;
     reads = new TransactionTemplate(manager);
     reads.setReadOnly(true);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -60,6 +74,12 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
     var params = account(account);
     params.addValue("from", Timestamp.from(period.fromInstant()));
     params.addValue("until", Timestamp.from(period.toExclusiveInstant()));
+    var usage = usage(params);
+    if (cosmetic.active()) {
+      var result = cosmetic.account(account);
+      return new CreditReadModel.Summary(account, now(), CosmeticCreditReads.finance(result), usage,
+          CosmeticCreditReads.categories(result));
+    }
     var balance = jdbc.queryForObject(CreditSummarySql.BALANCE, params, (rs,
         row) -> new CreditReadModel.Finance(new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
             rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), rs.getBoolean("opened")), rs.getString("initialization"),
@@ -67,12 +87,20 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
     var finance = jdbc.queryForObject(CreditSummarySql.TOTALS, params, (rs, row) -> new CreditReadModel.Finance(balance.balance(),
         balance.initialization(), new CreditReadModel.FinancialEvidence(rs.getBigDecimal("top_ups"),
         rs.getBigDecimal("adjustments"), rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending"))));
-    var usage = jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs,
+    return new CreditReadModel.Summary(account, now(), finance, usage);
+  }
+
+  private CreditReadModel.Usage usage(MapSqlParameterSource params) {
+    return jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs,
         row) -> new CreditReadModel.Usage(new CreditReadModel.Tokens(rs.getLong("attempts"), rs.getObject("input", Long.class),
         rs.getObject("output", Long.class), rs.getLong("known_input"), rs.getLong("known_output")),
         new CreditReadModel.UsageFlags(rs.getBoolean("estimates"), rs.getBoolean("legacy"), rs.getLong("partial"),
         rs.getLong("unknown"), rs.getLong("pending"))));
-    return new CreditReadModel.Summary(account, now(), finance, usage);
+  }
+
+  /** @return saldo cosmético que comparte el adaptador de cohorte */
+  CosmeticCreditReads cosmeticReads() {
+    return cosmetic;
   }
 
   /** {@inheritDoc} */
@@ -85,6 +113,9 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
     Instant now = now();
     String binding = CreditPageCursor.binding(query.course() + "|" + query.student() + "|" + query.view()
         + "|" + query.period() + "|" + query.attempt() + "|" + query.operation());
+    if (cosmetic.active()) {
+      return cosmeticHistory(query, binding, now);
+    }
     var position = CreditPageCursor.decode(query.cursor(), binding, now);
     var params = account(CreditReadModel.studentAccount(query.course(), query.student()));
     params.addValue("watermark", Timestamp.from(position.watermark()));
@@ -107,6 +138,18 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
     String next = more ? CreditPageCursor.encode(binding, new CreditPageCursor.Position(
         position.watermark(), page.getLast().at(), page.getLast().id())) : null;
     return new CreditReadModel.History(now, page, next);
+  }
+
+  // Solo movimientos: en modo cosmético no hay reservas ni eventos técnicos.
+  private CreditReadModel.History cosmeticHistory(CreditHistoryQuery query, String binding, Instant now) {
+    List<Movement> rows = List.of();
+    if (query.view() == CreditHistoryQuery.View.MOVEMENTS && query.operation() == null) {
+      rows = CosmeticCreditReads.movements(cosmetic.account(CreditReadModel.studentAccount(query.course(), query.student())))
+          .stream().filter(row -> query.attempt() == null || query.attempt().equals(row.origin().attempt())).toList();
+    }
+    var page = CosmeticCreditPage.page(rows, new CosmeticCreditPage.Keys<>(Movement::at, Movement::id),
+        new CosmeticCreditPage.Request(binding, query.cursor(), query.period(), query.limit()), now);
+    return new CreditReadModel.History(now, page.items(), page.nextCursor());
   }
 
   private static String historyFilters(CreditHistoryQuery query, MapSqlParameterSource params) {

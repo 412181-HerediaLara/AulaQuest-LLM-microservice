@@ -39,10 +39,18 @@ class AssistancePromptCatalogTest {
     var agent = catalog.assistant(Assistance.AGENT);
     var socratic = catalog.assistant(Assistance.SOCRATIC_TUTOR);
     assertThat(assisted.version()).isEqualTo("assisted-v1");
-    assertThat(agent.version()).isEqualTo("agent-v1");
+    assertThat(agent.version()).isEqualTo("agent-v2");
     assertThat(assisted.system()).isNotEqualTo(agent.system()).contains("<contexto_alumno>");
     assertThat(agent.system()).contains("herramientas");
     assertThat(socratic.system()).isEqualTo(TutorPromptTemplate.readPrompt("system-v1.txt").strip());
+  }
+
+  @Test
+  void agentPromptAsksForOneReasonPerProposedChange() {
+    // The IDE shows each reason next to its change; the client's own system prompt never reaches the model.
+    assertThat(catalog.assistant(Assistance.AGENT).system())
+        .contains("apply_patch", "create_file", "\"reasons\"", "una frase corta por cambio", "idioma del alumno");
+    assertThat(catalog.assistant(Assistance.ASSISTED).system()).doesNotContain("\"reasons\"");
   }
 
   @Test

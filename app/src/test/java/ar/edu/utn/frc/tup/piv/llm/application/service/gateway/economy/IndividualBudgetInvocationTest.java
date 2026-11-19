@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditEconomyModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.CreditBalanceSettings;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -36,6 +37,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class IndividualBudgetInvocationTest {
+  private static final CreditBalanceSettings LEDGER = new CreditBalanceSettings(CreditBalanceSettings.BalanceMode.LEDGER);
+  private static final CreditBalanceSettings COSMETIC = new CreditBalanceSettings(CreditBalanceSettings.BalanceMode.COSMETIC);
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final IndividualBudgetService budgets = mock(IndividualBudgetService.class);
@@ -51,7 +54,7 @@ class IndividualBudgetInvocationTest {
 
   @BeforeEach
   void fixture() {
-    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters, economies);
+    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters, new CohortEconomyModes(economies, LEDGER));
     var binding = new IndividualBudgetSettings.PriceBinding(
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -259,6 +262,33 @@ class IndividualBudgetInvocationTest {
     assertFalse(invocation.enforces(null));
     assertFalse(invocation.managed(null));
     verifyNoInteractions(economies);
+  }
+
+  @Test
+  void cosmeticManagedCohortOutsideEnforceDispatchesWithoutAnyEconomicGate() {
+    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters,
+        new CohortEconomyModes(economies, COSMETIC));
+    when(budgets.settings()).thenReturn(offSettings());
+    when(economies.managed(course)).thenReturn(true);
+    var calls = new AtomicInteger();
+    assertTrue(invocation.enforces(course));
+    assertEquals(1, invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(2, invocation.invokeMultidomain(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR),
+        calls::incrementAndGet));
+    verifyNoInteractions(ledger, quotes, modes);
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    assertEquals(2.0, meters.counter("llm.gateway.economy.managed.cosmetic").count());
+    assertEquals(0.0, meters.counter("llm.gateway.economy.managed.unenforced", "reason", "MANAGED").count());
+  }
+
+  @Test
+  void cosmeticManagedCohortInsideEnforceKeepsTheProtectedAdmission() {
+    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters,
+        new CohortEconomyModes(economies, COSMETIC));
+    when(economies.managed(course)).thenReturn(true);
+    assertEquals("reply", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "reply"));
+    verify(ledger).finish(claim);
+    assertEquals(0.0, meters.counter("llm.gateway.economy.managed.cosmetic").count());
   }
 
   private static IndividualBudgetSettings offSettings() {

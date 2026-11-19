@@ -60,7 +60,25 @@ public final class CreditResponseMapper {
     return new CreditResponses.StudentSummary(new CreditResponses.SummaryMetadata(summary.account().course(), summary.asOf(),
         policy()), new CreditResponses.StudentFinance(project(balance(summary), CreditResponseMapper::studentAmount),
         project(totals(summary), CreditResponseMapper::studentAmount), quality(summary.finance()), availability(summary)),
-        physicalUsage(summary.usage(), period));
+        physicalUsage(summary.usage(), period), summary.categories().stream().map(category -> new CreditResponses.CategoryUsage(
+            category.domain(), CreditResponses.studentAmount(category.usedUsd(), RoundingMode.DOWN))).toList());
+  }
+
+  /** Origen público de una entrada, sacado de student_ai_allocation.source;
+   * null para usos, reservas y asientos del ledger.
+   * @param source origen persistido
+   * @return INITIAL, PROFESSOR, ADMIN, MARKET o null */
+  static String movementSource(String source) {
+    if (source == null) {
+      return null;
+    }
+    return switch (source) {
+      case "AUTO_INITIAL" -> "INITIAL";
+      case "PROFESSOR_ASSIGNMENT", "PROFESSOR_TOP_UP" -> "PROFESSOR";
+      case "ADMIN_POOL", "ADMIN_TOP_UP" -> "ADMIN";
+      case "MARKET_PURCHASE", "MARKET_WITHDRAWAL" -> "MARKET";
+      default -> null;
+    };
   }
 
   /** @param summary modelo interno
@@ -198,7 +216,8 @@ public final class CreditResponseMapper {
         "RELEASE_AMOUNT_NOT_RECORDED", row.posting().reservationState());
     return new CreditResponses.StudentMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
         new CreditResponses.StudentPosting(CreditPresentationPolicy.direction(row.posted()), studentAmount(POSTED, row.posted()),
-        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()), row.domain());
+        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()), row.domain(),
+        movementSource(row.origin().source()));
   }
 
   private static CreditResponses.AdminMovement adminMovement(CreditReadModel.Movement row) {

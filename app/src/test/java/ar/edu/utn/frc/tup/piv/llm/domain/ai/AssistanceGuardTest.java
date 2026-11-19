@@ -107,7 +107,37 @@ class AssistanceGuardTest {
   }
 
   @Test
-  void assistedProsePassesUntouched() {
-    assertThat(guard.review(review(Assistance.AGENT, 1, null), "Revisá el caso base de tu recursión.")).isNull();
+  void plainProsePassesUntouchedAtEveryCodeLevel() {
+    for (Assistance level : List.of(Assistance.ASSISTED, Assistance.AGENT)) {
+      assertThat(guard.review(review(level, 1, null), "Revisá el caso base de tu recursión.")).isNull();
+    }
+  }
+
+  private static final String CONFIG_PROSE = "Add this to application.properties:\nserver.port=8081\n"
+      + "spring.profiles.active=dev;\nThen run `int port = 8081;` again.";
+
+  @Test
+  void agentDoesNotHideCodeShapedProseButStillCapsBlocks() {
+    assertThat(guard.review(review(Assistance.AGENT, 1, null), CONFIG_PROSE)).isNull();
+    var verdict = guard.review(review(Assistance.AGENT, 1, null), LONG_BLOCK);
+    assertThat(verdict).isNotNull();
+    assertThat(verdict.reason()).isEqualTo(Reason.CODE_HIDDEN);
+    assertThat(verdict.message()).doesNotContain("int a = 1;").contains("Todo:").contains("Listo.")
+        .contains(OutputAntiLeakGuard.hiddenCode("es"));
+  }
+
+  @Test
+  void agentStillNeverRevealsTheExpectedSolutionInProse() {
+    var verdict = guard.review(review(Assistance.AGENT, 1, SOLUTION), "Listo: " + SOLUTION);
+    assertThat(verdict).isNotNull();
+    assertThat(verdict.reason()).isEqualTo(Reason.SOLUTION);
+  }
+
+  @Test
+  void assistedAndSocraticStillHideCodeShapedProse() {
+    for (Assistance level : List.of(Assistance.ASSISTED, Assistance.SOCRATIC_TUTOR)) {
+      var verdict = guard.review(review(level, 1, null), CONFIG_PROSE);
+      assertThat(verdict).as(level.name()).isNotNull();
+    }
   }
 }

@@ -1,6 +1,6 @@
 # Cuaderno del alumno: topes por curso, límite de interacciones y key propia
 
-Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas el 2026-11-18. OpenAPI 4.106.0.
+Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas el 2026-11-18. OpenAPI 4.107.0.
 
 ## Por qué
 - El tamaño máximo de un archivo propio era global y no había tope de cantidad de archivos.

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketSalesAvailability;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
@@ -17,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.math.BigDecimal;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Administración financiera aditiva, separada de los DTO informativos. */
@@ -32,17 +34,39 @@ public final class IndividualBudgetService {
   private final IndividualBudgetSettings budgetSettings;
   /** Auditoría obligatoria de consultas administrativas. */
   private final AuditLoggingPort audit;
+  /** Venta de Créditos en Mercado habilitada por cohorte. */
+  private final MarketSalesAvailability marketSales;
 
-  /** @param budgetsParam crédito existente
+  /** Sin canal de Mercado, para fixtures sin Spring.
+   * @param budgetsParam crédito existente
    * @param memberships inscripción en Courses
    * @param settingsParam modo
    * @param auditParam auditoría */
   public IndividualBudgetService(IndividualBudgetPort budgetsParam, CourseMembershipPort memberships,
       IndividualBudgetSettings settingsParam, AuditLoggingPort auditParam) {
+    this(budgetsParam, memberships, settingsParam, auditParam, new MarketSalesAvailability(course -> false, false));
+  }
+
+  /** @param budgetsParam crédito existente
+   * @param memberships inscripción en Courses
+   * @param settingsParam modo
+   * @param auditParam auditoría
+   * @param marketSalesParam venta de Créditos en Mercado */
+  @Autowired
+  public IndividualBudgetService(IndividualBudgetPort budgetsParam, CourseMembershipPort memberships,
+      IndividualBudgetSettings settingsParam, AuditLoggingPort auditParam, MarketSalesAvailability marketSalesParam) {
     budgets = budgetsParam;
     students = new ActiveStudentCheck(memberships);
     budgetSettings = settingsParam;
     audit = auditParam;
+    marketSales = marketSalesParam;
+  }
+
+  /** @param course cohorte
+   * @return si Mercado puede vender Créditos de la cohorte (MANAGED y canal
+   *     habilitado) */
+  public boolean marketSalesEnabled(UUID course) {
+    return marketSales.enabled(course);
   }
 
   /** @param course cohorte
