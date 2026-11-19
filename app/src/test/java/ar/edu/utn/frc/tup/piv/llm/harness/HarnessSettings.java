@@ -37,7 +37,60 @@ record HarnessSettings(
     FakeBehavior fake,
     int generatedSets,
     int proposalTimeoutMinutes,
-    GeneratorOptions generator) {
+    GeneratorOptions generator,
+    Team team) {
+
+  /**
+   * Equipo de evaluación de la tanda: evaluador B y árbitro además de A ({@code harness.model}).
+   *
+   * @param enabled si la tanda mide al equipo completo
+   * @param modelB modelo del evaluador B
+   * @param modelArbiter modelo del árbitro
+   * @param disagreePercent solo proveedor falso: porcentaje de dimensiones en que B lee otro nivel que A
+   * @param doubtPercent solo proveedor falso: porcentaje de desacuerdos en que el árbitro declara duda
+   */
+  record Team(boolean enabled, String modelB, String modelArbiter, int disagreePercent, int doubtPercent) {
+
+    /** Modelo de B por defecto del stack ({@code llm.evaluation-team.evaluator-b.model-id}). */
+    static final String DEFAULT_MODEL_B = "gpt-6-luna";
+    /** Modelo del árbitro por defecto del stack ({@code llm.evaluation-team.arbiter.model-id}). */
+    static final String DEFAULT_MODEL_ARBITER = "qwen3.8-flash";
+    /** Nombre de B con el proveedor falso. */
+    static final String FAKE_MODEL_B = "harness-fake-evaluator-b";
+    /** Nombre del árbitro con el proveedor falso. */
+    static final String FAKE_MODEL_ARBITER = "harness-fake-arbiter";
+    /** Porcentaje de desacuerdos de nivel del B falso por defecto. */
+    static final int DEFAULT_DISAGREE = 20;
+    /** Porcentaje de duda del árbitro falso por defecto. */
+    static final int DEFAULT_DOUBT = 25;
+
+    /** Valida los porcentajes y los nombres. */
+    Team {
+      if (disagreePercent < 0 || disagreePercent > 100 || doubtPercent < 0 || doubtPercent > 100) {
+        throw new IllegalStateException("harness.fake.teamDisagree y harness.fake.teamDoubt van de 0 a 100");
+      }
+    }
+
+    /** @return la tanda sin equipo: solo A */
+    static Team off() {
+      return new Team(false, "", "", DEFAULT_DISAGREE, DEFAULT_DOUBT);
+    }
+  }
+
+  /** @return los modelos que responden en la tanda: A y, con equipo, B y el árbitro (en ese orden) */
+  List<String> models() {
+    return team.enabled() ? List.of(model, team.modelB(), team.modelArbiter()) : List.of(model);
+  }
+
+  /**
+   * Etiqueta del modelo en las claves del checkpoint: sin equipo es {@code harness.model} (las claves de siempre);
+   * con equipo suma B y el árbitro, para no mezclar mediciones de un equipo con las de A solo.
+   *
+   * @return etiqueta de la configuración medida
+   */
+  String modelLabel() {
+    return team.enabled() ? model + "+" + team.modelB() + "+" + team.modelArbiter() : model;
+  }
 
   /**
    * Cómo genera los casos la propuesta asistida durante la tanda: son propiedades del servicio
@@ -221,6 +274,7 @@ record HarnessSettings(
     int runs = positiveInt("harness.runs", 3);
     long maxCalls = positiveInt("harness.maxCalls", 9000);
     String rawVariant = property("harness.variant", "all");
+    Team team = parseTeam(provider, model);
     Path reportDir = Path.of(property("harness.reportDir",
         provider == Provider.FAKE ? DEFAULT_FAKE_REPORT_DIR : REAL_REPORT_DIR));
     return new HarnessSettings(
@@ -242,7 +296,42 @@ record HarnessSettings(
             nonNegativeInt("harness.fake.length", 3)),
         positiveInt("harness.generatedSets", DEFAULT_GENERATED_SETS),
         positiveInt("harness.proposalTimeoutMinutes", DEFAULT_PROPOSAL_TIMEOUT_MINUTES),
-        GeneratorOptions.fromSystemProperties(rawVariant));
+        GeneratorOptions.fromSystemProperties(rawVariant),
+        team);
+  }
+
+  /**
+   * Lee {@code harness.team}, {@code harness.modelB} y {@code harness.modelArbiter}. Los tres modelos tienen que
+   * ser distintos: las llamadas de cada miembro se cuentan por modelo.
+   *
+   * @param provider proveedor de la tanda
+   * @param model modelo del evaluador A
+   * @return el equipo de la tanda; {@link Team#off()} con {@code harness.team=no}
+   */
+  static Team parseTeam(Provider provider, String model) {
+    if (!parseYesNo("harness.team", property("harness.team", "no"))) {
+      return Team.off();
+    }
+    boolean fake = provider == Provider.FAKE;
+    String modelB = property("harness.modelB", fake ? Team.FAKE_MODEL_B : Team.DEFAULT_MODEL_B).trim();
+    String arbiter = property("harness.modelArbiter", fake ? Team.FAKE_MODEL_ARBITER : Team.DEFAULT_MODEL_ARBITER).trim();
+    if (modelB.isEmpty() || arbiter.isEmpty()) {
+      throw new IllegalStateException("harness.modelB y harness.modelArbiter no pueden estar vacíos");
+    }
+    if (model.equals(modelB) || model.equals(arbiter) || modelB.equals(arbiter)) {
+      throw new IllegalStateException("Con harness.team=si, A (" + model + "), B (" + modelB + ") y el árbitro ("
+          + arbiter + ") tienen que ser tres modelos distintos: las llamadas se cuentan por modelo");
+    }
+    return new Team(true, modelB, arbiter, nonNegativeInt("harness.fake.teamDisagree", Team.DEFAULT_DISAGREE),
+        nonNegativeInt("harness.fake.teamDoubt", Team.DEFAULT_DOUBT));
+  }
+
+  private static boolean parseYesNo(String key, String raw) {
+    return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+      case "si", "sí", "yes", "true" -> true;
+      case "no", "false" -> false;
+      default -> throw new IllegalStateException(key + " debe ser si o no");
+    };
   }
 
   /**

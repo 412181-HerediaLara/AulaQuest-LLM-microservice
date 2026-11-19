@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Cali
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.RepeatedScores;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -87,8 +88,11 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
   Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationTeam team, Request request) {
     List<String> lowered = request.keys().stream().map(key -> key.toLowerCase(Locale.ROOT)).toList();
     int turns = EvaluationTeamPrompt.turnCount(request.item().transcript());
+    // B corre en otro hilo y lleva la organización de la llamada, como A:
+    // sin ella el gateway rechaza su key y todo caso queda en duda.
     CompletableFuture<TeamEvaluation> evaluationB = CompletableFuture.supplyAsync(
-        () -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns), memberThreads);
+        AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns)),
+        memberThreads);
     CalibrationCaseEvaluator.TeamRepeated readingsA = evaluator.repeatTeamCase(slot, run, request.prompt(),
         text -> parse(text, lowered, turns));
     TeamEvaluation b = await(evaluationB);

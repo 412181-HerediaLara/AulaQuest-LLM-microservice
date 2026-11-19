@@ -42,8 +42,8 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 
 ## Cómo correrlo
 
-- IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta.
-- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`; con `golden=generated` también `rehearsal=N` y `targets=exact|levels`, ver «Mejoras del generador de casos»), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher|generated`), `harness.generatedSets`, `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
+- IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta. La lógica está en `CalibrationHarnessSupport`, que también usa `HarnessTeamFakeIT` (el equipo con el proveedor falso, sin `-Dharness`).
+- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`; con `golden=generated` también `rehearsal=N` y `targets=exact|levels`, ver «Mejoras del generador de casos»), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher|generated`), `harness.generatedSets`, `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`. Para medir al equipo completo: `harness.team`, `harness.modelB` y `harness.modelArbiter` (ver «Equipo completo: A, B y árbitro»).
 - Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/checkpoint.json` (ignorado por git). Nunca en `/tmp`. Reanudar es volver a lanzar con el mismo checkpoint: cada variante sigue desde su última corrida.
 - Un 429 sostenido (los reintentos agotados en 2 corridas seguidas) detiene la tanda, deja el checkpoint y escribe el motivo en el reporte.
 - Estado de una corrida: `PASSED`, `FAILED_VERDICT` (la run termina `FAILED` con `PAR14_NOT_MET`) o `FAILED_TECHNICAL` (`FAILED` con cualquier otro código). Un `FAILED_VERDICT` sobre set de ruido cuenta como falso negativo.
@@ -52,6 +52,72 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 - Con `provider=real` la credencial sale de `OPENCODE_API_KEY` y el endpoint es `https://opencode.ai/inference/go/openai/v1` con header `x-opencode-session`.
 
 **Sin verificar contra el servicio vivo:** la URL y el header `x-opencode-session` de `provider=real` vienen de la documentación del contrato.
+
+## Equipo completo: A, B y árbitro (`harness.team=si`)
+
+Con `harness.team=si` el arnés mide lo que certifica la calibración de un curso: el **equipo** (A = `harness.model`, B = `harness.modelB`, árbitro = `harness.modelArbiter`) y no solo A. Los tres modelos tienen que ser distintos, porque las llamadas de cada miembro se cuentan **por modelo** en `llm.ai_call_log`; el arnés lo valida al arrancar.
+
+| Propiedad | Por defecto | Qué hace |
+|---|---|---|
+| `harness.team` | `no` | `si` mide al equipo; `no` mide a A solo (las tandas de siempre). |
+| `harness.modelB` | `gpt-6-luna` (`fake`: `harness-fake-evaluator-b`) | Modelo del evaluador B. |
+| `harness.modelArbiter` | `qwen3.8-flash` (`fake`: `harness-fake-arbiter`) | Modelo del árbitro. |
+| `harness.fake.teamDisagree` | `20` | Solo `fake`: % de dimensiones en que B lee otro nivel que A. |
+| `harness.fake.teamDoubt` | `25` | Solo `fake`: % de desacuerdos en que el árbitro declara duda. |
+
+**Qué hace el arnés con `team=si`.** Antes de cada corrida da de alta tres despliegues con la **misma credencial** de OpenCode Go y la misma base URL (candidatos en los slots 3, 1 y 2, para que ninguno archive a otro). A queda activo y objetivo de calibración, como siempre. B y el árbitro se asignan a `EVALUATOR_B` y `EVALUATOR_ARBITER` con una fila de `function_model_config` habilitada, que es lo que escribe el alta de un admin (`FunctionModelConfigRepository.upsert`); no se activan como evaluador porque el evaluador activo y el objetivo son únicos. Con `team=no` el arnés borra esas dos asignaciones para que la corrida sea de A solo. Los límites de contexto certificados de los tres vienen del mismo snapshot que ya usaba A (`deployment-capabilities/1`). El alta manual de límites (`feature/tema-07-limites-manuales-modelo`) no está en esta rama: cuando se integre se reemplaza el snapshot por esa alta.
+
+**Razonamiento.** Rigen los defaults de `llm.evaluation-team.*`: B en `medium` y el árbitro en `none`. El reporte los imprime (`razonamiento medium`); para otra cosa se pasa `-Dllm.evaluation-team.evaluator-b.reasoning-effort=...`. A sigue sin razonamiento, como en la calibración.
+
+**Claves del checkpoint.** Con equipo el modelo de la clave es `A+B+árbitro`, así que una tanda con equipo nunca reanuda ni mezcla corridas de A solo. Las llamadas de B y del árbitro cuentan en `harness.maxCalls` y en el cálculo de la referencia de ruido.
+
+**Presupuesto.** Una corrida de 5 casos con acuerdo gasta unas 17 llamadas (A 2 por caso, B 1 y el árbitro 0,4 por caso con el guion del fake); el peor caso son unas 40 (A 5 por caso, B 2 con el reintento por formato y el árbitro 1). Fijar `harness.maxCalls` con eso a la vista.
+
+### Qué suma el reporte
+
+Además de la tabla de siempre, una sección `## Equipo de evaluación` con, **por corrida** (y el total por variante):
+
+- casos con **acuerdo A–B** (`AGREEMENT`): coincidieron de nivel en todas las dimensiones y vale A;
+- casos **resueltos por el árbitro** (`CHOSEN`): hubo desacuerdo y decidió citando una regla;
+- casos en **duda** (`DOUBT`): alguna dimensión quedó sin decidir y el caso se retiene; también cuenta si B no respondió;
+- casos **solo A** (equipo incompleto o sin evidencia; debería ser 0 en estas tandas);
+- **llamadas por caso** de A, de B y del árbitro;
+- el **efecto** del paquete docente (`ACERCA`, `SIN_EFECTO` o `ALEJA`) si el servicio lo midió en la corrida (`inference_policy.effect.verdict`); sale `—` si la rama no lo trae todavía;
+- la **duración** de la corrida.
+
+Las cifras salen de la evidencia que el servicio guarda por caso (`calibration_case_results.output_artifact.team`), no de contar a mano. Cada corrida con equipo deja sus cifras también en el checkpoint (`runs[].team`); las corridas anteriores no las tienen.
+
+### `cases-*.json`: la decisión del equipo por caso
+
+Por cada corrida el arnés escribe en `harness.reportDir` un `cases-<fecha>-<clave>-<n>.json` con `key`, `run`, `set`, `team` y la lista `cases`. De cada caso guarda `modelScores` (la nota final por dimensión) y, con equipo, `status` (`AGREEMENT`, `CHOSEN`, `DOUBT` o `SOLO_A`) y `dimensions`: por dimensión, `resolution` (`AGREED`, `ARBITER_A`, `ARBITER_B`, `DOUBT`), el nivel y el puntaje finales (nulos en duda), la lectura de A y de B (`level`, `score`, `turn`), la decisión del árbitro (`decision`, `side`, `rule`, `reason`) y el `referenceLevel` del docente. No guarda la conversación ni las citas.
+
+### Proveedor falso con equipo
+
+`harness.provider=fake` también soporta el equipo. El fake responde según el modelo del pedido: A y B en el formato `team-1.0` (nivel, puntaje y cita) y el árbitro en `arbiter-1.0`. B se aparta de A por un hash de la dimensión y del caso, no por azar, así que el guion es el mismo en cada corrida; el árbitro declara duda en `teamDoubt` % de los desacuerdos y en el resto da la razón a A (dos de cada tres) o a B citando `rubrica`. Al terminar, el arnés comprueba que las tres funciones respondieron llamadas y que cada corrida trae sus cifras; si no, falla.
+
+Pruebas: `HarnessTeamSupportTest` (propiedades, evidencia, cifras, reporte y checkpoint), `HarnessFakeProviderTeamTest` (el guion del fake contra los parsers del servicio) y `HarnessTeamFakeIT`, que corre el camino completo con `team=si` en fake y verifica el reporte y el `cases-*.json`:
+
+```bash
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test failsafe:verify -Dit.test='HarnessTeamFakeIT' -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+La misma verificación con el comando del arnés (sin credencial, 2 sets, con skills):
+
+```bash
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test failsafe:verify -Dit.test='CalibrationHarnessRunner' -Dharness=true -Dharness.provider=fake -Dharness.team=si -Dharness.golden=teacher -Dharness.runs=2 -Dharness.sets=course-recursion,challenge-pila -Dharness.variant='skills=si' -Dharness.fake.rateLimit=0 -Dharness.fake.empty=0 -Dharness.fake.length=0 -Dharness.checkpoint=$PWD/.harness/checkpoint-equipo-fake.json -Dharness.reportDir=$PWD/.harness -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+### Tanda real con el equipo
+
+Con `OPENCODE_API_KEY` exportada en la shell (A, B y el árbitro van por OpenCode Go). Sin `harness.checkpoint` ni `harness.reportDir` los defaults apuntan a `ws-j`, así que se fijan:
+
+```bash
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test failsafe:verify -Dit.test='CalibrationHarnessRunner' -Dharness=true -Dharness.provider=real -Dharness.team=si -Dharness.model=deepseek-v4.1-flash -Dharness.modelB=gpt-6-luna -Dharness.modelArbiter=qwen3.8-flash -Dharness.golden=noise -Dharness.variant='skills=no' -Dharness.runs=20 -Dharness.maxCalls=3000 -Dharness.checkpoint=$PWD/.harness/checkpoint-equipo.json -Dharness.reportDir=/home/rcoleman/Compartido-Mac/analisis-calibracion -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Gasta cuota real: no se corre sin una tanda aprobada. Para medir la calibración con las notas del docente en vez de la referencia de ruido, `-Dharness.golden=teacher`.
+
+**Nota sobre el código del servicio.** Armar este arnés destapó un defecto: la calibración con equipo llamaba a B desde otro hilo sin llevar la organización de la llamada, y el gateway rechazaba su key como ajena (`FOREIGN_CREDENTIAL`), por lo que todo caso quedaba en duda con «El evaluador B no devolvió una evaluación válida». `CalibrationTeamEvaluator` ahora propaga el contexto con `AiCallScope.propagate`, igual que las repeticiones de A. `HarnessTeamFakeIT` lo cubre.
 
 ## Resultados del screening
 
@@ -344,6 +410,7 @@ Si aparece una única falla, se extiende a 160 corridas relanzando el mismo coma
 
 - Archivo: `Compartido-Mac/analisis-calibracion/harness-medicion-<fecha>.md`, generado con `HarnessReportWriter`.
 - Columnas: fallas técnicas por causa, falsos negativos, cota superior, duración p50/p95 contra 3 min, llamadas, tokens.
+- Con `harness.team=si`, una sección por variante con el acuerdo A–B, los casos del árbitro, las dudas, las llamadas por caso, el efecto y la duración de cada corrida; y un `cases-*.json` por corrida con la decisión del equipo por caso (ver «Equipo completo: A, B y árbitro»).
 
 ## Qué queda manual
 

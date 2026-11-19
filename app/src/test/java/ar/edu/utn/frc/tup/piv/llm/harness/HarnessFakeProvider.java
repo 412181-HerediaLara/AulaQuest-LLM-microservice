@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.harness;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterResponseParser;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationTeamParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -10,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.regex.Matcher;
@@ -22,6 +26,12 @@ import java.util.regex.Pattern;
  * fracción de pedidos responde 429 (el gateway lo reintenta), con contenido vacío o con {@code
  * finish_reason} {@code length}. Las fracciones vienen de {@link HarnessSettings.FakeBehavior}. Es
  * determinista con la semilla dada.
+ *
+ * <p>Con equipo ({@link HarnessSettings.Team}) responde según el modelo del pedido. Los evaluadores (A y B) usan el
+ * formato {@code team-1.0} con nivel, puntaje y cita. B lee otro nivel que A en el porcentaje de dimensiones que
+ * fija {@code teamDisagree}, elegido por un hash de la dimensión y del caso (no por azar): así el guion es el mismo
+ * en cada corrida. El árbitro, que solo recibe las dimensiones en desacuerdo, declara duda en el porcentaje
+ * {@code teamDoubt} de ellas y en las otras da la razón a A (dos de cada tres) o a B citando la primera regla.
  */
 final class HarnessFakeProvider implements AutoCloseable {
 
@@ -53,6 +63,9 @@ final class HarnessFakeProvider implements AutoCloseable {
   private final HttpServer server;
   private final Random random;
   private final HarnessSettings.FakeBehavior behavior;
+  private final HarnessSettings.Team team;
+  private final List<Boolean> arbiterFlags = new ArrayList<>();
+  private final Map<Role, Integer> roleRequests = new java.util.EnumMap<>(Role.class);
   private final List<String> finishReasons = new ArrayList<>();
   private final List<Boolean> skillFlags = new ArrayList<>();
   private final Map<String, Map<String, Integer>> truths = new LinkedHashMap<>();
@@ -63,9 +76,32 @@ final class HarnessFakeProvider implements AutoCloseable {
   /** Sesgo con el que el evaluador falso puntúa los casos generados; K7 lo baja a 0 para que calibren. */
   private volatile int bias = GENERATED_BIAS;
 
+  /** Quién responde un pedido, según el modelo con que llega. */
+  enum Role { EVALUATOR_A, EVALUATOR_B, ARBITER }
+
+  /** Nivel con el que el B falso lee una dimensión en que se aparta de A, según el nivel de A. */
+  private static final int LOW_MAX_SCORE = 40;
+  private static final int MEDIUM_MAX_SCORE = 75;
+  private static final int LOW_SCORE = 22;
+  private static final int MEDIUM_SCORE = 58;
+  private static final int HIGH_SCORE = 88;
+  private static final int PERCENT = 100;
+  private static final int ARBITER_B_ONE_IN = 3;
+  /** Cita del turno 0 que ponen los evaluadores falsos. */
+  private static final String FAKE_CITATION = "Cita del alumno (proveedor falso)";
+  private static final Pattern DISAGREEMENT_PATTERN =
+      Pattern.compile("(?m)^## (\\S+)\\nEvaluador A:(.*?)(?=^## \\S+\\nEvaluador A:|\\z)", Pattern.DOTALL);
+  private static final Pattern RULE_PATTERN = Pattern.compile("(?m)^- \\[([^\\]]+)\\] ");
+
   HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior) throws IOException {
+    this(seed, behavior, HarnessSettings.Team.off());
+  }
+
+  HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior, HarnessSettings.Team team)
+      throws IOException {
     this.random = new Random(seed);
     this.behavior = behavior;
+    this.team = team;
     this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     this.server.createContext("/v1/chat/completions", this::chat);
     this.server.start();
@@ -108,8 +144,21 @@ final class HarnessFakeProvider implements AutoCloseable {
    * @return par {con skill, total} de pedidos desde la marca
    */
   synchronized int[] skillPromptsSince(int from) {
-    List<Boolean> flags = skillFlags.subList(Math.min(from, skillFlags.size()), skillFlags.size());
-    return new int[] {(int) flags.stream().filter(Boolean::booleanValue).count(), flags.size()};
+    int withSkill = 0;
+    int total = 0;
+    for (int i = Math.min(from, skillFlags.size()); i < skillFlags.size(); i++) {
+      // El árbitro recibe las reglas de las dimensiones en desacuerdo, no la skill: no entra en la cuenta.
+      if (!arbiterFlags.get(i)) {
+        total++;
+        withSkill += skillFlags.get(i) ? 1 : 0;
+      }
+    }
+    return new int[] {withSkill, total};
+  }
+
+  /** @return pedidos recibidos por rol; solo hay B y árbitro con equipo */
+  synchronized Map<Role, Integer> requestsByRole() {
+    return Map.copyOf(roleRequests);
   }
 
   /** @return cantidad de pedidos recibidos hasta ahora */
@@ -140,7 +189,10 @@ final class HarnessFakeProvider implements AutoCloseable {
     requests++;
     String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
     String request = promptText(raw);
+    Role role = roleOf(modelOf(raw));
+    roleRequests.merge(role, 1, Integer::sum);
     skillFlags.add(request.contains(SKILL_TOKEN));
+    arbiterFlags.add(role == Role.ARBITER);
     int roll = random.nextInt(100);
     int rateLimit = behavior.rateLimitPercent();
     int empty = rateLimit + behavior.emptyPercent();
@@ -155,7 +207,7 @@ final class HarnessFakeProvider implements AutoCloseable {
       content = "";
     } else {
       content = copilot != null && request.contains(K7FakeCopilot.TASK) ? copilot.apply(request)
-          : request.contains(GENERATOR_TASK) ? generatedCase(request) : evaluatorEnvelope(request);
+          : request.contains(GENERATOR_TASK) ? generatedCase(request) : evaluatorReply(request, role);
       if (roll < empty + behavior.lengthPercent()) {
         finishReason = "length";
       }
@@ -203,6 +255,100 @@ final class HarnessFakeProvider implements AutoCloseable {
     transcript.addObject().put("role", "TUTOR").put("content", "Pensá en qué pasa con el caso más chico.");
     reply.set("score_justifications", reasons);
     return reply.toString();
+  }
+
+  private Role roleOf(String model) {
+    if (!team.enabled()) {
+      return Role.EVALUATOR_A;
+    }
+    if (model.equals(team.modelArbiter())) {
+      return Role.ARBITER;
+    }
+    return model.equals(team.modelB()) ? Role.EVALUATOR_B : Role.EVALUATOR_A;
+  }
+
+  /** Respuesta de un evaluador o del árbitro: el árbitro y el formato del equipo tienen su guion; el resto, el sobre de siempre. */
+  private String evaluatorReply(String request, Role role) throws IOException {
+    if (role == Role.ARBITER) {
+      return arbiterReply(request);
+    }
+    if (request.contains("\"schemaVersion\":\"" + EvaluationTeamParser.SCHEMA_VERSION + "\"")) {
+      return teamEvaluation(request, role == Role.EVALUATOR_B);
+    }
+    return evaluatorEnvelope(request);
+  }
+
+  /** Evaluación en el formato del equipo: la nota de referencia con ruido y, en B, otro nivel en el guion. */
+  private String teamEvaluation(String request, boolean divergent) throws IOException {
+    Map.Entry<String, Map<String, Integer>> matched = truthOf(request);
+    ObjectNode envelope = JSON.createObjectNode();
+    envelope.put("schemaVersion", EvaluationTeamParser.SCHEMA_VERSION);
+    ArrayNode dimensions = envelope.putArray("dimensions");
+    for (Map.Entry<String, Integer> reference : matched.getValue().entrySet()) {
+      int noise = behavior.noise();
+      int score = Math.max(0, Math.min(PERCENT, reference.getValue() + random.nextInt(2 * noise + 1) - noise));
+      String key = reference.getKey().toLowerCase(Locale.ROOT);
+      String seed = matched.getKey() + "|" + key;
+      if (divergent && percentOf(seed) < team.disagreePercent()) {
+        score = otherLevelScore(score, seed);
+      }
+      ObjectNode entry = dimensions.addObject();
+      entry.put("unitId", key).put("level", levelOf(score)).put("score", score);
+      entry.putObject("citation").put("turn", 0).put("text", FAKE_CITATION);
+    }
+    return envelope.toString();
+  }
+
+  /** Árbitro falso: una decisión por cada dimensión en desacuerdo del prompt, con el guion de la clase. */
+  private String arbiterReply(String request) {
+    ObjectNode reply = JSON.createObjectNode();
+    reply.put("schemaVersion", ArbiterResponseParser.SCHEMA_VERSION);
+    ArrayNode decisions = reply.putArray("decisions");
+    Matcher sections = DISAGREEMENT_PATTERN.matcher(request);
+    while (sections.find()) {
+      String dimension = sections.group(1);
+      int roll = percentOf(dimension + sections.group(2));
+      ObjectNode decision = decisions.addObject().put("dimension", dimension);
+      Matcher rule = RULE_PATTERN.matcher(sections.group(2));
+      if (roll < team.doubtPercent() || !rule.find()) {
+        decision.put("decision", "DOUBT").put("reason", "Ninguna regla resuelve el desacuerdo (proveedor falso)");
+      } else {
+        decision.put("decision", "CHOSEN").put("side", roll % ARBITER_B_ONE_IN == 0 ? "B" : "A")
+            .put("rule", rule.group(1));
+      }
+    }
+    return reply.toString();
+  }
+
+  /** Nota que lee B cuando se aparta de A: un nivel contiguo al de la nota de A. */
+  private static int otherLevelScore(int scoreOfA, String seed) {
+    return switch (levelOf(scoreOfA)) {
+      case "low", "high" -> MEDIUM_SCORE;
+      default -> percentOf("other|" + seed) % 2 == 0 ? HIGH_SCORE : LOW_SCORE;
+    };
+  }
+
+  private static String levelOf(int score) {
+    return score < LOW_MAX_SCORE ? "low" : score < MEDIUM_MAX_SCORE ? "medium" : "high";
+  }
+
+  /** @return número de 0 a 99 que depende solo del texto: el guion no depende del azar ni del orden de los pedidos */
+  private static int percentOf(String text) {
+    return Math.floorMod(text.hashCode(), PERCENT);
+  }
+
+  /** Verdad registrada del caso que nombra el pedido, con la clave que lo identificó. */
+  private Map.Entry<String, Map<String, Integer>> truthOf(String request) {
+    return truths.entrySet().stream().filter(entry -> request.contains(entry.getKey())).findFirst()
+        .orElse(Map.entry("referencia", REFERENCE_SCORES));
+  }
+
+  private static String modelOf(String raw) {
+    try {
+      return JSON.readTree(raw).path("model").asText("");
+    } catch (IOException notJson) {
+      return "";
+    }
   }
 
   private String evaluatorEnvelope(String request) throws IOException {
