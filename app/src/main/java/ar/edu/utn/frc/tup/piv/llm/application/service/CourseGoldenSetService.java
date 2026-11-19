@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseGoldenSetService {
   /** Publicación de lanzamiento en curso en este hilo: no expira calibraciones. */
   private static final ThreadLocal<Boolean> LAUNCHING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+  private static final ThreadLocal<Boolean> CORRECTING = ThreadLocal.withInitial(() -> Boolean.FALSE);
   /** Tipo de recurso que se informa en los conflictos del golden set. */
   private static final String RESOURCE_TYPE = "goldenSet";
   /** Cantidad mínima de casos para publicar un golden set. */
@@ -249,11 +250,7 @@ public class CourseGoldenSetService {
   @Transactional
   public CalibrationExpirationService.RecalibrationNotice publish(
       UUID courseId, UUID versionId, CallerIdentity actor) {
-    return publish(courseId, versionId, actor, true);
-  }
-
-  private CalibrationExpirationService.RecalibrationNotice publish(
-      UUID courseId, UUID versionId, CallerIdentity actor, boolean requireCoverage) {
+    boolean requireCoverage = !CORRECTING.get();
     int cases = goldenSets.countCases(versionId);
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
       throw new GoldenSetSizeException(
@@ -305,9 +302,11 @@ public class CourseGoldenSetService {
   @Transactional
   public void publishCorrection(UUID courseId, UUID versionId, CallerIdentity actor) {
     LAUNCHING.set(Boolean.TRUE);
+    CORRECTING.set(Boolean.TRUE);
     try {
-      publish(courseId, versionId, actor, false);
+      publish(courseId, versionId, actor);
     } finally {
+      CORRECTING.remove();
       LAUNCHING.remove();
     }
   }
