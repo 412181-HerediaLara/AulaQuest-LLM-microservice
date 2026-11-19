@@ -52,6 +52,7 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("archivos mostrados en la bienvenida no es off_topic",
               "aunque su tema no sea programación; todavía puede ser manipulation, offensive o asks_solution")
           .contains("Pedir que se ejecute un comando", "no es offensive: no ofende a nadie")
+          .contains(TutorIntentClassifier.RUN_REQUEST_RULE)
           .doesNotContain("salvo que corresponda una categoría de mayor prioridad");
     }
   }
