@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationDriftProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRateLimitProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
@@ -19,6 +20,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({CalibrationVerdictProperties.class, CalibrationRepetitionProperties.class,
     CalibrationTimingProperties.class, CalibrationRateLimitProperties.class, StagedScoringProperties.class,
-    GoldenSetProposalProperties.class, GeneratorCallProperties.class})
+    GoldenSetProposalProperties.class, GeneratorCallProperties.class, CalibrationDriftProperties.class})
 public class CalibrationVerdictConfiguration {
 }

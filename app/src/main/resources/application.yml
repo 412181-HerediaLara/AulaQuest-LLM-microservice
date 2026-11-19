@@ -132,6 +132,18 @@ llm:
         min-agreement: ${LLM_CALIBRATION_VERDICT_LEVELS_MIN_AGREEMENT:0.80}
         max-level-distance: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_LEVEL_DISTANCE:1}
         max-case-final-error: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_CASE_FINAL_ERROR:15}
+    # Deriva del evaluador (V3): con cada corrección docente sobre una evaluación con corrida de
+    # calibración se mide, sobre las últimas `window-size` de esa corrida, la distancia absoluta entre la
+    # nota de la IA y la del docente (mantener la nota vale 0). Con `min-samples` o más, si la distancia
+    # media de la nota final pasa verdict.max-mean-error o la de una dimensión pasa
+    # `max-dimension-mean-error`, se emite CALIBRATION_DRIFT_DETECTED (una vez por corrida, otra vez si
+    # baja y vuelve a subir). Solo avisa: no suspende. La muestra está sesgada hacia notas dudosas y
+    # apelaciones, que son los casos difíciles.
+    drift:
+      enabled: ${LLM_CALIBRATION_DRIFT_ENABLED:true}
+      window-size: ${LLM_CALIBRATION_DRIFT_WINDOW_SIZE:20}
+      min-samples: ${LLM_CALIBRATION_DRIFT_MIN_SAMPLES:10}
+      max-dimension-mean-error: ${LLM_CALIBRATION_DRIFT_MAX_DIMENSION_MEAN_ERROR:20}
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     # Default 5: el arnés (deepseek-v4.1-flash, 20 corridas) acertó 19 de 20 con 5 en paralelo
