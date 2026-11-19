@@ -418,6 +418,83 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(status).isIn(401, 403);
   }
 
+  @Test
+  void aCourseWithAiRequestedAndPendingCalibrationRunsTheWholeCopilot() throws Exception {
+    // IA pedida y calibración PENDING: ai_enabled sigue apagado, pero Cursos autoriza calibrar.
+    lenient().when(modes.modeOf(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode.NO_AI);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+    UUID course = UUID.randomUUID();
+
+    var created = call(post(base(course) + "/sessions").content("{}"), course, 201);
+    String sid = created.path("id").asText();
+    long revision = created.path("revision").asLong();
+
+    var queued = call(post(base(course) + "/sessions/" + sid + "/turns")
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .content(turnBody("Quiero una evaluación rigurosa de la claridad", revision, null)), course, 202);
+    drain();
+    var answered = call(get(base(course) + "/sessions/" + sid + "/turns/" + queued.path("id").asText()), course, 200);
+    assertThat(answered.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
+    revision = answered.path("session").path("revision").asLong();
+
+    ArrayNode setup = json.createArrayNode();
+    upsert(setup, "claridad", "Claridad", 40);
+    upsert(setup, "autonomia", "Autonomía", 30);
+    upsert(setup, "rigor", "Rigor", 30);
+    setup.addObject().put("op", "set_skills_decision").put("use_skills", false);
+    for (String key : DIMENSIONS) {
+      ObjectNode op = setup.addObject().put("op", "set_levels").put("key", key);
+      for (String level : List.of("low", "medium", "high")) {
+        op.putObject(level).put("behavior", "Conducta " + level + " de " + key)
+            .put("example", "Ejemplo " + level + " de " + key);
+      }
+    }
+    revision = patchDraft(course, sid, revision, setup, 200).path("revision").asLong();
+    for (String next : List.of("FOCUS", "CRITERIA", "SKILLS", "CASES")) {
+      revision = stage(course, sid, next, revision, 200).path("revision").asLong();
+    }
+
+    var generate = call(post(base(course) + "/sessions/" + sid + "/cases:generate")
+        .header("Idempotency-Key", UUID.randomUUID().toString()).content(casesBody(revision)), course, 202);
+    drain();
+    var generated = call(get(base(course) + "/sessions/" + sid + "/turns/" + generate.path("id").asText()),
+        course, 200);
+    assertThat(generated.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
+    assertThat(generated.path("session").path("bundle_draft").path("golden_cases")).hasSize(6);
+    revision = generated.path("session").path("revision").asLong();
+
+    ArrayNode confirm = json.createArrayNode();
+    for (int index = 0; index < 6; index++) {
+      confirm.addObject().put("op", "confirm_case_notes").put("case", index);
+    }
+    revision = patchDraft(course, sid, revision, confirm, 200).path("revision").asLong();
+    revision = stage(course, sid, "REHEARSAL", revision, 200).path("revision").asLong();
+
+    var rehearse = call(post(base(course) + "/sessions/" + sid + "/cases:rehearse")
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .content("{\"revision\":" + revision + "}"), course, 202);
+    drain();
+    var rehearsed = call(get(base(course) + "/sessions/" + sid + "/turns/" + rehearse.path("id").asText()),
+        course, 200);
+    assertThat(rehearsed.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
+    for (JsonNode status : rehearsed.path("session").path("case_status")) {
+      assertThat(status.path("rehearsal").asText()).isEqualTo("DONE");
+    }
+  }
+
+  @Test
+  void theCopilotMapsTheCalibrationPermissionToHttpErrors() throws Exception {
+    UUID course = UUID.randomUUID();
+    lenient().when(modes.modeOf(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode.NO_AI);
+
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.DENIED);
+    call(post(base(course) + "/sessions").content("{}"), course, 403);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.NOT_FOUND);
+    call(post(base(course) + "/sessions").content("{}"), course, 404);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.UNAVAILABLE);
+    call(post(base(course) + "/sessions").content("{}"), course, 503);
+  }
+
   // ---- ayudas ----
 
   private String base(UUID course) {
