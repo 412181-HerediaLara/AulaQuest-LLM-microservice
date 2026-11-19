@@ -39,6 +39,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 // asume que son las del primer caso, o sea casos en serie.
 @TestPropertySource(properties = {"llm.calibration.parallel-cases=1", "llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8",
     "llm.calibration.repetitions=3", "llm.calibration.parallel-repetitions=3",
+    // Esta prueba cuenta las llamadas al proveedor del evaluador; la corrida "sin paquete" del efecto tiene las suyas.
+    "llm.calibration.effect.enabled=false",
     // El proveedor guionizado espera tres llamadas por caso: sin escalón (modo fijo equivalente).
     "llm.calibration.staged.initial-calls=3", "llm.calibration.staged.max-calls=3"})
 class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
