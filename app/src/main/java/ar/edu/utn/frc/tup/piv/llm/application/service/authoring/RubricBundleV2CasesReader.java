@@ -53,7 +53,13 @@ final class RubricBundleV2CasesReader {
     return cases;
   }
 
-  private static GoldenCase goldenCase(BundleIssues issues, JsonNode node, String path, int number,
+  /** @param issues colector de errores y avisos
+   * @param node el caso
+   * @param path ruta del caso en los errores
+   * @param number número del caso, para los mensajes
+   * @param declared claves de las dimensiones
+   * @return el caso válido, o {@code null} si tuvo errores */
+  static GoldenCase goldenCase(BundleIssues issues, JsonNode node, String path, int number,
       List<String> declared) {
     JsonNode item = issues.object(path, node, RubricBundleV2Reader.CASE_FIELDS);
     if (item == null) {
