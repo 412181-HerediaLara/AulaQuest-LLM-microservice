@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseGoldenSetService {
   /** Publicación de lanzamiento en curso en este hilo: no expira calibraciones. */
   private static final ThreadLocal<Boolean> LAUNCHING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+  /** Corrección de notas en curso en este hilo: no exige cobertura de niveles. */
   private static final ThreadLocal<Boolean> CORRECTING = ThreadLocal.withInitial(() -> Boolean.FALSE);
   /** Tipo de recurso que se informa en los conflictos del golden set. */
   private static final String RESOURCE_TYPE = "goldenSet";

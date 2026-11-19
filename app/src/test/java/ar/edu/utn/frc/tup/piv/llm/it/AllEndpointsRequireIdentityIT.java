@@ -159,7 +159,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // historial, una versión, las diferencias, guardar una versión nueva y volver a una anterior), ADMIN, con
   // @RequirePermission y documentadas en el contrato, más GET /model-assignments/evaluation-team (lectura del
   // equipo de evaluación por organización).
-  private static final int INVENTARIO_ESPERADO = 455;
+  // 458: las 455 más 2 rutas de la edición del borrador en la revisión (PUT .../review/rubric y
+  // PUT .../review/cases/{caseId}, B5) y GET /calibration-glossary (glosario único del docente, B7).
+  private static final int INVENTARIO_ESPERADO = 458;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

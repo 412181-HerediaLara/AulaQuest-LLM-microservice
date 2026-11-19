@@ -170,7 +170,7 @@ class TeacherPackageResourcesTest {
         .contains("contexto.json").contains("descargue el paquete desde la calibración")
         .doesNotContain("pedí el identificador del desafío");
     assertThat(prompt).contains("Nunca le pidas al docente un identificador ni un UUID");
-    assertThat(TeacherPackageResources.pegable()).contains("Nunca le pidas al docente un identificador");
+    assertThat(TeacherPackageResources.pegable("# Glosario del docente\n")).contains("Nunca le pidas al docente un identificador");
   }
 
   @Test
