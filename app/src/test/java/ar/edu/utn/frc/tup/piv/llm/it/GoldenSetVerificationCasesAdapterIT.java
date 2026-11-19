@@ -29,7 +29,7 @@ class GoldenSetVerificationCasesAdapterIT extends AbstractIntegrationIT {
         + "organization_id) values (?,'COURSE',?,?,2,?,?::uuid)", family, course, "verif-" + family, TEACHER,
         ORGANIZATION);
     jdbc.update("insert into llm.golden_set_versions(id,family_id,version_no,state,created_by_user_id,published_at)"
-        + " values (?,?,1,?,?," + ("DRAFT".equals(state) ? "null" : "now()") + ")", version, family, state, TEACHER);
+        + " values (?,?,1,?::llm.version_state,?," + ("DRAFT".equals(state) ? "null" : "now()") + ")", version, family, state, TEACHER);
     jdbc.update("insert into llm.golden_set_cases(golden_set_version_id,case_order,transcript,challenge_context,"
         + "author,reference_scores) values (?,0,'[{}]'::jsonb,'{}'::jsonb,'Doc',?::jsonb)", version, SCORES);
     return version;
