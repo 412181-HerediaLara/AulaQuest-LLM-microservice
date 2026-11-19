@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ResolvedDeploymentUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
@@ -142,7 +143,11 @@ class LangChain4jModelAdapterTest {
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(ModelUnavailableException.class)
-        .hasMessageContaining("deployment resuelto");
+        .hasMessageContaining("deployment resuelto")
+        .isInstanceOfSatisfying(ResolvedDeploymentUnavailableException.class, failure -> {
+          assertThat(failure.reason()).isEqualTo(ResolvedDeploymentUnavailableException.Reason.DEPLOYMENT_MISSING);
+          assertThat(failure.deploymentId()).isEqualTo(deploymentId);
+        });
   }
 
   @Test
@@ -164,7 +169,9 @@ class LangChain4jModelAdapterTest {
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(ModelUnavailableException.class)
-        .hasMessageContaining("no está activa");
+        .hasMessageContaining("no está activa")
+        .isInstanceOfSatisfying(ResolvedDeploymentUnavailableException.class, failure ->
+            assertThat(failure.reason()).isEqualTo(ResolvedDeploymentUnavailableException.Reason.CREDENTIAL_INACTIVE));
   }
 
   @Test
@@ -225,12 +232,12 @@ class LangChain4jModelAdapterTest {
   }
 
   @Test
-  void nonTutorInvocationKeepsTheStandardDeploymentLookup() {
+  void nonTutorInvocationUsesTheRuntimeLookupThatIgnoresTheCalibrationArchive() {
     var deployments = mock(ProviderCredentialRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
-    when(deployments.forId(deploymentId))
+    when(deployments.runtimeDeployment(deploymentId))
         .thenReturn(Optional.of(deployment(deploymentId, credentialId, "ACTIVE")));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "openai", "API"),
@@ -249,8 +256,9 @@ class LangChain4jModelAdapterTest {
     assertThat(adapter.invoke(invocation).text())
         .isEqualTo("respuesta");
 
-    verify(deployments).forId(deploymentId);
-    verify(deployments, org.mockito.Mockito.never()).runtimeDeployment(deploymentId);
+    // Un evaluador o un generador fijado en un candidato archivado sigue respondiendo: el
+    // archivado es de la calibración, no del runtime.
+    verify(deployments).runtimeDeployment(deploymentId);
   }
 
 
@@ -414,7 +422,6 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     activeDeployment(deployments, deploymentId);
-    when(deployments.forId(deploymentId)).thenAnswer(invocation -> deployments.runtimeDeployment(deploymentId));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class))).thenReturn(reply);
     var result = new LangChain4jModelAdapter(
         deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS).invoke(
@@ -439,7 +446,6 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     activeDeployment(deployments, deploymentId);
-    when(deployments.forId(deploymentId)).thenAnswer(call -> deployments.runtimeDeployment(deploymentId));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
     new LangChain4jModelAdapter(

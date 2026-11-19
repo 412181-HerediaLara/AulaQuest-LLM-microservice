@@ -44,7 +44,7 @@ class DeploymentEmbeddingAdapterTest {
       new ModelDeploymentSummary(deploymentId, "onnx-local", MODEL, "1", "ENABLED");
 
   private void registered(String credentialState) {
-    when(deployments.forId(deploymentId))
+    when(deployments.runtimeDeployment(deploymentId))
         .thenReturn(
             Optional.of(
                 new Deployment(
@@ -121,7 +121,7 @@ class DeploymentEmbeddingAdapterTest {
 
   @Test
   void failsWhenTheDeploymentNoLongerExists() {
-    when(deployments.forId(deploymentId)).thenReturn(Optional.empty());
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> adapter.embedQuery(onnx, "x"))
         .isInstanceOf(ModelUnavailableException.class)
@@ -174,7 +174,7 @@ class DeploymentEmbeddingAdapterTest {
   @Test
   void aHelpDeploymentThatIsNotInTheDatabaseIsUnavailableThroughTheOrganizationPort() {
     // Caracterización (no prueba el arreglo): sin fila este puerto falla, por eso ayuda no lo usa.
-    when(deployments.forId(deploymentId)).thenReturn(Optional.empty());
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> adapter.embedQuery(onnx, "hola"))
         .isInstanceOf(ModelUnavailableException.class);

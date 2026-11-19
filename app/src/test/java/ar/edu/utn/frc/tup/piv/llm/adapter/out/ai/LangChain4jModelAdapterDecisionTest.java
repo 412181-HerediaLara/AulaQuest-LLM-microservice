@@ -61,7 +61,7 @@ class LangChain4jModelAdapterDecisionTest {
     var deployment = new Deployment(
         new DeploymentIdentity(DEPLOYMENT_ID, CREDENTIAL_ID, "openrouter", "OpenRouter", modelId),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
-    when(deployments.forId(DEPLOYMENT_ID)).thenReturn(Optional.of(deployment));
+    when(deployments.runtimeDeployment(DEPLOYMENT_ID)).thenReturn(Optional.of(deployment));
   }
 
   private DecisionQuestion createQuestion() {
