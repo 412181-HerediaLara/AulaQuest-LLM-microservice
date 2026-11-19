@@ -130,7 +130,7 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
   }
 
   /** @param runId corrida de calibración
-   * @return el efecto sin los casos de origen de las reglas nuevas; vacío si no se midió */
+   * @return el efecto sin los casos de origen de las reglas; vacío si no */
   @Override
   public java.util.Optional<ar.edu.utn.frc.tup.piv.llm.domain.CalibrationEffect.Result> findNewCasesEffect(
       UUID runId) {

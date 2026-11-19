@@ -23,16 +23,15 @@ public class CourseEvaluationStatusService {
 
   /** Detecta skills cambiadas, o {@code null}. */
   private CalibrationSkillsVersions skillsVersions;
+  /** Efecto medido de la calibración, o {@code null}. */
+  private CalibrationMetricsPort metrics;
+  /** Reglas del docente congeladas con la calibración, o {@code null}. */
+  private CourseEvaluatorRulesPort teacherRules;
 
   /** @param repositoryParam repositorio de estado de calibración/evaluación */
   public CourseEvaluationStatusService(CourseEvaluationStatusPort repositoryParam) {
     this.repository = repositoryParam;
   }
-
-  /** Efecto medido de la calibración, o {@code null}. */
-  private CalibrationMetricsPort metrics;
-  /** Reglas del docente congeladas con la calibración, o {@code null}. */
-  private CourseEvaluatorRulesPort teacherRules;
 
   /** @param metricsParam efecto medido de la calibración
    * @param rulesParam reglas del docente congeladas */

@@ -83,8 +83,9 @@ final class CalibrationTeamCases implements AutoCloseable {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
     List<FrozenRule> frozen = frozenRules(execution);
-    String prompt = prompts.promptTeam(rubric, item, execution.content().userPrompt(), inputs.skills(),
-        inputs.effective(), inputs.keys(), promptPackage, TeacherRulesSection.of(frozen));
+    String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
+        execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen)),
+        inputs.keys(), promptPackage);
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
     List<ArbiterRule> arbiterRules = new ArrayList<>(
         CalibrationArbiterRules.of(rubric, full ? inputs.skills() : List.of()));

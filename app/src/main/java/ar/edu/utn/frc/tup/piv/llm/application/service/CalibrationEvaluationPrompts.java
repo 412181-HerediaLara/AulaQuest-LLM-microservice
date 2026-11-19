@@ -123,20 +123,27 @@ final class CalibrationEvaluationPrompts {
   String promptTeam(String rubric, CalibrationCase item, String userPrompt,
       List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys,
       PromptPackage promptPackage) {
-    return promptTeam(rubric, item, userPrompt, skills, effectiveProfile, keys, promptPackage, "");
+    return promptTeam(rubric, item, new TeamExtras(userPrompt, skills, effectiveProfile, ""), keys, promptPackage);
   }
+
+  /** Lo que se suma a la rúbrica en el prompt del equipo.
+   * @param userPrompt instrucciones docentes
+   * @param skills skills activas
+   * @param effectiveProfile perfil compilado, o nulo
+   * @param rulesSection reglas del docente ya armadas, o vacío */
+  record TeamExtras(String userPrompt, List<CalibrationEvaluatorSkill> skills, String effectiveProfile,
+      String rulesSection) { }
 
   // BASE omite todo el paquete, incluida la sección de reglas del docente (ya
   // armada por TeacherRulesSection); la conversación se recorta como la del
   // evaluador de intentos.
-  String promptTeam(String rubric, CalibrationCase item, String userPrompt,
-      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys,
-      PromptPackage promptPackage, String rulesSection) {
+  String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
+      PromptPackage promptPackage) {
     StringBuilder extra = new StringBuilder();
     if (promptPackage == PromptPackage.FULL) {
-      appendTeacherInstructions(extra, userPrompt);
-      appendSkillsAndProfile(extra, skills, effectiveProfile);
-      extra.append(rulesSection == null ? "" : rulesSection);
+      appendTeacherInstructions(extra, extras.userPrompt());
+      appendSkillsAndProfile(extra, extras.skills(), extras.effectiveProfile());
+      extra.append(extras.rulesSection() == null ? "" : extras.rulesSection());
     }
     return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
         + "\nConversación: " + transcriptOf(item) + "\nContexto: " + item.challengeContext() + '\n';
