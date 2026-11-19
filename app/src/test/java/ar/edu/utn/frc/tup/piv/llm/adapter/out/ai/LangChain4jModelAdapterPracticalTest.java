@@ -49,10 +49,9 @@ class LangChain4jModelAdapterPracticalTest {
   private InferenceSettings sent(ModelFunction function, PracticalGraderSampling sampling, int practicalCap,
       ProviderCapabilities capabilities) {
     UUID credentialId = UUID.randomUUID();
-    when(deployments.forId(deploymentId)).thenReturn(Optional.of(new Deployment(
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(new Deployment(
         new DeploymentIdentity(deploymentId, credentialId, PROVIDER, "API", MODEL),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()))));
-    when(deployments.runtimeDeployment(deploymentId)).thenAnswer(call -> deployments.forId(deploymentId));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, PROVIDER, "API"), new CredentialSecrets(new byte[] {}, new byte[] {}, "m"),
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
