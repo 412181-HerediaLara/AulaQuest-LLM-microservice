@@ -21,6 +21,8 @@ import java.util.Map;
  * que eligió el árbitro donde difirieron), su justificación y, si la hay, la
  * duda con lo que dijo cada miembro. */
 final class TeamAssembly {
+  /** Por qué no hay lectura de B cuando B no respondió. */
+  static final String B_UNAVAILABLE = "El segundo evaluador no respondió";
   /** Confianza cuando el equipo no estuvo completo: solo opinó A. */
   private static final BigDecimal SOLO_CONFIDENCE = new BigDecimal("0.50");
   /** Decimales de la confianza. */
@@ -40,8 +42,17 @@ final class TeamAssembly {
   /** Lo que dijo cada miembro.
    * @param a veredicto representativo de A por dimensión
    * @param b evaluación de B, o nulo si no respondió
-   * @param arbitration decisiones del árbitro, o nulo si no intervino o no pudo */
-  record Members(TeamEvaluation a, TeamEvaluation b, ArbitrationResult arbitration) { }
+   * @param arbitration decisiones del árbitro, o nulo si no intervino
+   * @param bFailed si B no respondió ni al reintentar: todo queda en duda */
+  record Members(TeamEvaluation a, TeamEvaluation b, ArbitrationResult arbitration, boolean bFailed) {
+    /** Miembros sin falla de B.
+     * @param aParam veredicto de A
+     * @param bParam evaluación de B, o nulo si no está asignado
+     * @param arbitrationParam decisiones del árbitro, o nulo */
+    Members(TeamEvaluation aParam, TeamEvaluation bParam, ArbitrationResult arbitrationParam) {
+      this(aParam, bParam, arbitrationParam, false);
+    }
+  }
 
   /** Lo que se junta para armar el resultado.
    * @param rubric claves y pesos de la rúbrica
@@ -64,7 +75,7 @@ final class TeamAssembly {
       justifications.put(key, "Turno " + verdict.citation().turnIndex() + ": «" + verdict.citation().text() + "»");
     }
     boolean unresolved = members.arbitration() != null && members.arbitration().hasDoubt();
-    TeamResult.Doubt doubt = input.scoring().doubtful() || unresolved ? doubtOf(input) : null;
+    TeamResult.Doubt doubt = input.scoring().doubtful() || unresolved || members.bFailed() ? doubtOf(input) : null;
     return new TeamResult(published, fromB ? null : input.scoring().finalScore(),
         new TeamResult.Explanation(justifications, confidence(input, degraded)), model, doubt, degraded);
   }
@@ -84,7 +95,7 @@ final class TeamAssembly {
           .anyMatch(name -> TeamScores.lower(name).equals(TeamScores.lower(key)));
       ArbitrationResult arbitration = input.members().arbitration();
       boolean unresolved = arbitration != null && arbitration.doubtful().contains(TeamScores.lower(key));
-      if (spread || unresolved) {
+      if (spread || unresolved || input.members().bFailed()) {
         dimensions.add(TeamScores.lower(key));
       }
     }
@@ -108,8 +119,9 @@ final class TeamAssembly {
 
   private static DoubtTeamEvidence.Dimension dimensionOf(Members members, String key) {
     DoubtTeamEvidence.Side b = members.b() == null ? null : side(members.b().verdicts().get(key));
-    return new DoubtTeamEvidence.Dimension(side(members.a().verdicts().get(key)), b,
-        arbiterOf(members.arbitration(), key));
+    DoubtTeamEvidence.Arbiter arbiter = members.bFailed()
+        ? new DoubtTeamEvidence.Arbiter("DOUBT", null, B_UNAVAILABLE) : arbiterOf(members.arbitration(), key);
+    return new DoubtTeamEvidence.Dimension(side(members.a().verdicts().get(key)), b, arbiter);
   }
 
   private static DoubtTeamEvidence.Side side(DimensionVerdict verdict) {

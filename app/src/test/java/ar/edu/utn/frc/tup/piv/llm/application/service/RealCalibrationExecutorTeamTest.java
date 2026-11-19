@@ -82,7 +82,15 @@ class RealCalibrationExecutorTeamTest {
     final Map<String, String> b = new LinkedHashMap<>();
     final Map<String, String> arbiter = new LinkedHashMap<>();
     final java.util.Set<String> bDown = new java.util.HashSet<>();
+    /** Casos en que B falla en la primera llamada y responde en la segunda. */
+    final java.util.Set<String> bFlaky = new java.util.HashSet<>();
+    /** El árbitro falla en la primera llamada y responde en la segunda. */
+    boolean arbiterFlaky;
+    /** El árbitro nunca responde. */
+    boolean arbiterDown;
   }
+
+  private final java.util.Set<String> failedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
   private static String reading(String level, int score) {
     return level + ":" + score;
@@ -130,13 +138,18 @@ class RealCalibrationExecutorTeamTest {
         }
         if (deploymentId.equals(deploymentB)) {
           promptsOfB.add(prompt);
-          if (script.bDown.contains(markerOf(prompt))) {
+          if (script.bDown.contains(markerOf(prompt))
+              || script.bFlaky.contains(markerOf(prompt)) && failedOnce.add("B:" + markerOf(prompt))) {
             throw new ProviderException("PROVIDER_DOWN", "caído", null,
                 ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
           }
           return reply(script.b.get(markerOf(prompt)), "fp-b");
         }
         promptsOfArbiter.add(prompt);
+        if (script.arbiterDown || script.arbiterFlaky && failedOnce.add("ARBITER")) {
+          throw new ProviderException("PROVIDER_DOWN", "caído", null,
+              ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+        }
         // El prompt del árbitro no lleva la conversación: cada test tiene un solo desacuerdo.
         return reply(script.arbiter.values().iterator().next(), "fp-arbiter");
       }
@@ -379,6 +392,53 @@ class RealCalibrationExecutorTeamTest {
     assertThat(autonomy.path("resolution").asText()).isEqualTo("DOUBT");
     assertThat(autonomy.path("arbiter").path("reason").asText()).isEqualTo(CalibrationTeamEvaluator.B_UNAVAILABLE);
     assertThat(promptsOfArbiter).isEmpty();
+  }
+
+  @Test
+  void aBThatFailsOnceIsRetriedOnceAndTheCaseIsNotADoubt() throws Exception {
+    completeTeam();
+    script.a.put("case-agree", team("high:90", Map.of()));
+    script.b.put("case-agree", team("high:85", Map.of()));
+    script.bFlaky.add("case-agree");
+
+    run(List.of(caseOf("case-agree", 90)));
+
+    assertThat(promptsOfB).hasSize(2);
+    assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("AGREED");
+  }
+
+  @Test
+  void anArbiterThatFailsOnceIsRetriedOnceAndStillDecides() throws Exception {
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    script.arbiterFlaky = true;
+
+    run(List.of(caseOf("case-dispute", 60)));
+
+    assertThat(promptsOfArbiter).hasSize(2);
+    assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("ARBITER_B");
+  }
+
+  @Test
+  void anArbiterThatNeverAnswersLeavesTheDisagreementInDoubtAfterTheRetry() throws Exception {
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    script.arbiterDown = true;
+
+    run(List.of(caseOf("case-dispute", 60)));
+
+    assertThat(promptsOfArbiter).hasSize(2);
+    assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("DOUBT");
+  }
+
+  @Test
+  void theTeamCallsOfTheCalibrationUseTheSeedsOfTheEvaluationRetries() {
+    assertThat(ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings.ARBITER_FIRST_CALL)
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings.B_ATTEMPTS);
   }
 
   @Test

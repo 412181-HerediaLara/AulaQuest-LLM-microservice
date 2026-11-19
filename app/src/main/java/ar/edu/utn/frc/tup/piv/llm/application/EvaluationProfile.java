@@ -25,6 +25,9 @@ public record EvaluationProfile(String reasoningEffort, int maxOutputTokens, Dur
   public static final int LEGACY_MAX_OUTPUT_TOKENS = 4096;
   /** Llamadas fijas de las corridas anteriores al perfil. */
   public static final int LEGACY_CALLS = 5;
+  /** Dispersión que vuelve dudosa la nota en las corridas anteriores al perfil: es
+   * lo que certificaron, así que no sigue el umbral actual. */
+  public static final int LEGACY_DOUBT_SPREAD = 15;
 
   /** Valores admitidos para el esfuerzo de razonamiento. */
   private static final Set<String> EFFORTS = Set.of("none", "low", "medium", "high");
@@ -60,7 +63,7 @@ public record EvaluationProfile(String reasoningEffort, int maxOutputTokens, Dur
    * @return el perfil legacy */
   public static EvaluationProfile legacy(Duration callTimeout) {
     return new EvaluationProfile(null, LEGACY_MAX_OUTPUT_TOKENS, callTimeout, true, 0L,
-        StagedScoringRule.fixed(LEGACY_CALLS, StagedScoringRule.DEFAULT_DOUBT_SPREAD));
+        StagedScoringRule.fixed(LEGACY_CALLS, LEGACY_DOUBT_SPREAD));
   }
 
   /** @return vista plana para el JSONB, con claves estables y versión */

@@ -111,7 +111,7 @@ public class CalibrationInferencePolicy {
         new InferenceSettings(
             "v2",
             capabilities.inference().temperature() ? 0d : null,
-            capabilities.inference().topP() ? 1d : null,
+            capabilities.inference().topP() ? TeamCallSettings.TOP_P : null,
             null,
             capabilities.inference().seed() ? seed : null,
             capabilities.features() != null && capabilities.features().structuredJson(),

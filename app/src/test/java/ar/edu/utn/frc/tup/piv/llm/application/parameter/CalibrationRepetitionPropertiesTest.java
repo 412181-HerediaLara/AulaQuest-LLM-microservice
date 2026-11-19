@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test;
 class CalibrationRepetitionPropertiesTest {
 
   @Test
-  void theUnstableSpreadDefaultsToFifteen() {
-    assertThat(new CalibrationRepetitionProperties(3).unstableSpread()).isEqualTo(15);
+  void theUnstableSpreadDefaultsToTwenty() {
+    assertThat(new CalibrationRepetitionProperties(3).unstableSpread()).isEqualTo(20);
   }
 
   @Test

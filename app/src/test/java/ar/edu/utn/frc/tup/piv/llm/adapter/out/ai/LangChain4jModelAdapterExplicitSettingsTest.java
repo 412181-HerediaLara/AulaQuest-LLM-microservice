@@ -116,4 +116,23 @@ class LangChain4jModelAdapterExplicitSettingsTest {
     assertThat(sent.settings().temperature()).isEqualTo(0d);
     assertThat(sent.settings().seed()).isEqualTo(7L);
   }
+
+  @Test
+  void aModelThatDeclaresNoStructuredJsonDoesNotReceiveIt() {
+    when(gateway.capabilitiesFor("opencode-go", LUNA)).thenReturn(
+        new ProviderCapabilities(true, false, false, true, true, true, false, false, false));
+
+    assertThat(sent(PROFILE).settings().structuredJson()).isFalse();
+  }
+
+  @Test
+  void aModelThatDeclaresStructuredJsonReceivesIt() {
+    when(gateway.capabilitiesFor("opencode-go", LUNA)).thenReturn(
+        new ProviderCapabilities(true, false, true, true, true, true, false, false, false));
+
+    var sent = sent(PROFILE);
+
+    assertThat(sent.settings().structuredJson()).isTrue();
+    assertThat(sent.settings().topP()).isEqualTo(1d);
+  }
 }
