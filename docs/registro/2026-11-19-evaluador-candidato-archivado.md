@@ -40,12 +40,24 @@ Incidente en producción, curso `1c07cc86`:
 
 Sin migraciones ni cambios de contrato: el endpoint de archivado responde igual.
 
+4. **Aviso al agotar.** Cuando una evaluación agota los reintentos, el LLM registra un `ERROR` con el intento, los
+   reintentos, el curso y el incidente. Antes nada avisaba que el intento quedaba sin puntaje para siempre.
+
+## Decisión sobre las evaluaciones ya agotadas
+
+No se recuperan. Un agotado es terminal y neutro por diseño en los tres servicios:
+
+- **LLM:** borra la transcripción.
+- **Practical:** deja la corrección en `ERROR`, y un `SCORE_CALCULATED` posterior queda como `CONFLICT` sin
+  reenviarse.
+- **Motor:** responde 409 a un terminal distinto y nunca recalcula una recompensa publicada.
+
+Las 16 del incidente son intentos de práctica de cuentas del equipo. El Motor las cerró sin bonus ni penalidad de IA.
+
 ## Pendiente (fuera de este cambio)
 
-- **Las 16 evaluaciones agotadas.** No hay endpoint para reanudar las que quedaron en `RETRY_EXHAUSTED` por
-  `MODEL_UNAVAILABLE`. Además falta confirmar que Practical y el Motor acepten un puntaje de uso de IA tardío sobre un
-  intento ya cerrado.
 - **El motivo en el incidente.** `evaluator_incidents.error_details` sigue sin escribirse.
+- **Alerta.** Falta una alerta sobre el gauge de `RETRY_EXHAUSTED` cuando haya Grafana.
 
 ## Evidencia de prueba
 
