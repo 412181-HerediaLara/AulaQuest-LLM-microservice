@@ -33,7 +33,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionServ
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
@@ -120,7 +124,7 @@ class CopilotSessionServiceTest {
     assertThat(created.bundleDraft().path("schema_version").asInt()).isEqualTo(2);
     assertThat(created.bundleDraft().path("kind").asText()).isEqualTo("COURSE");
     assertThat(created.bundleDraft().has("challenge_id")).isFalse();
-    verify(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+    verify(guard).requireCalibration(COURSE, AiCallDomain.CALIBRATION_COPILOT);
   }
 
   @Test
@@ -163,7 +167,7 @@ class CopilotSessionServiceTest {
   @Test
   void cursoSinIARechazaAntesDeCrear() {
     doThrow(new CourseAiDisabledException(COURSE, AiCallDomain.CALIBRATION_COPILOT))
-        .when(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+        .when(guard).requireCalibration(COURSE, AiCallDomain.CALIBRATION_COPILOT);
 
     assertThatThrownBy(() -> service.createOrResume(COURSE, null, ACTOR))
         .isInstanceOf(CourseAiDisabledException.class);
@@ -231,7 +235,7 @@ class CopilotSessionServiceTest {
   void sinIAElCursoRechazaAntesDeEncolar() {
     stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
     doThrow(new CourseAiDisabledException(COURSE, AiCallDomain.CALIBRATION_COPILOT))
-        .when(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+        .when(guard).requireCalibration(COURSE, AiCallDomain.CALIBRATION_COPILOT);
 
     assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
         .isInstanceOf(CourseAiDisabledException.class);
@@ -616,6 +620,73 @@ class CopilotSessionServiceTest {
 
     assertThatThrownBy(() -> service.abandon(COURSE, SESSION, ACTOR)).isInstanceOf(NotFound.class);
     verify(store, never()).delete(any(), any(), any());
+  }
+
+  // Guard real: curso con IA pedida (ai_enabled apagado, calibración PENDING) y permiso de calibración de Cursos.
+  private CopilotSessionService withCalibrationPermission(CalibrationPermission permission) {
+    CourseAiGuard real = new CourseAiGuard(courseCohortId -> CourseAiMode.NO_AI, courseCohortId -> permission);
+    return new CopilotSessionService(store, queue, real, clock, skillCatalog, courseRubric);
+  }
+
+  @Test
+  void conIaPedidaYCalibracionPendienteCreaLaSesion() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    var resumed = withCalibrationPermission(CalibrationPermission.ALLOWED).createOrResume(COURSE, null, ACTOR);
+
+    assertThat(resumed.created()).isTrue();
+  }
+
+  @Test
+  void conIaPedidaYCalibracionPendienteEncolaElTurno() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class))).thenReturn(Optional.empty());
+    when(store.addTeacherTurn(eq(ORG), eq(COURSE), eq(SESSION), any(CopilotTurn.class)))
+        .thenAnswer(call -> Optional.of(new CopilotSessionStore.TurnInsert(call.getArgument(3), true)));
+
+    var queued = withCalibrationPermission(CalibrationPermission.ALLOWED)
+        .submitTurn(ref(), turn(0L, "Hola", null, KEY));
+
+    assertThat(queued).isNotNull();
+    verify(queue).submit(any(Submission.class), any(CallerIdentity.class));
+  }
+
+  @Test
+  void sinPermisoDeCalibracionLaSesionYElTurnoDan403() {
+    var denied = withCalibrationPermission(CalibrationPermission.DENIED);
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> denied.createOrResume(COURSE, null, ACTOR))
+        .isInstanceOf(CourseAiDisabledException.class);
+    assertThatThrownBy(() -> denied.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOf(CourseAiDisabledException.class);
+    verify(store, never()).createOrGetActive(any());
+    verify(queue, never()).submit(any(), any());
+  }
+
+  @Test
+  void conLaCohorteInexistenteLaSesionYElTurnoDan404() {
+    var missing = withCalibrationPermission(CalibrationPermission.NOT_FOUND);
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> missing.createOrResume(COURSE, null, ACTOR))
+        .isInstanceOf(CourseCohortNotFoundException.class);
+    assertThatThrownBy(() -> missing.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOf(CourseCohortNotFoundException.class);
+    verify(queue, never()).submit(any(), any());
+  }
+
+  @Test
+  void conCursosCaidoLaSesionYElTurnoDan503() {
+    var down = withCalibrationPermission(CalibrationPermission.UNAVAILABLE);
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> down.createOrResume(COURSE, null, ACTOR))
+        .isInstanceOf(CalibrationDependencyUnavailableException.class);
+    assertThatThrownBy(() -> down.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOf(CalibrationDependencyUnavailableException.class);
+    verify(queue, never()).submit(any(), any());
   }
 
   private static Ref ref() {

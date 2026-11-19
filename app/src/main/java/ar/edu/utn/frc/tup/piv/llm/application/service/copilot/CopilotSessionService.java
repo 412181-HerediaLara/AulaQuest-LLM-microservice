@@ -175,7 +175,7 @@ public class CopilotSessionService {
 public Resumed createOrResume(UUID courseId, UUID challengeId, CallerIdentity actor) {
     UUID organization = organization();
     UUID owner = owner(actor);
-    guard.requireAi(courseId, AiCallDomain.CALIBRATION_COPILOT);
+    guard.requireCalibration(courseId, AiCallDomain.CALIBRATION_COPILOT);
     Instant now = clock.instant();
     CopilotInheritedRubric inherited = challengeId == null ? null : courseRubric.inheritable(courseId);
     ObjectNode freshMeta = CopilotDraftJson.toJson(initialMeta(challengeId, inherited), null, List.of());
@@ -249,7 +249,7 @@ public CopilotSession owned(UUID courseId, UUID sessionId, CallerIdentity actor)
       return findTurn(session, turnId).orElse(existing.get());
     }
     requireOpen(session);
-    guard.requireAi(courseId, AiCallDomain.CALIBRATION_COPILOT);
+    guard.requireCalibration(courseId, AiCallDomain.CALIBRATION_COPILOT);
     String message = requireText(text);
     String path = requireFocus(focus);
     requireNoTurnInFlight(session);
