@@ -67,7 +67,7 @@ public class ProposedCaseScorer {
     this.policy = policyParam;
     this.targets = targetsParam;
     this.mapper = mapperParam;
-    this.prompts = new CalibrationEvaluationPrompts(mapperParam);
+    this.prompts = new CalibrationEvaluationPrompts(mapperParam, policyParam.transcriptMaxChars());
   }
 
   /** @param dimensions rúbrica 1..N del docente

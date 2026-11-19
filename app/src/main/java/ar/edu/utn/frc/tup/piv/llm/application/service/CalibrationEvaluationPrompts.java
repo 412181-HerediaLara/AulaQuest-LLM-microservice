@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,8 +33,24 @@ final class CalibrationEvaluationPrompts {
   /** Structured parser used by standard and modular evaluation callers. */
   private final CalibrationScoreResponseParser scoreParser;
 
+  /** Tope de caracteres de la conversación, el mismo del evaluador de intentos. */
+  private final int transcriptMaxChars;
+
   CalibrationEvaluationPrompts(ObjectMapper jsonParam) {
+    this(jsonParam, EvaluatorTranscriptBudget.DEFAULT_MAX_CHARS);
+  }
+
+  /** @param jsonParam serializador JSON
+   * @param transcriptMaxCharsParam tope de la conversación
+   *     ({@code llm.evaluation.transcript.max-chars}): lo que se certifica es
+   *     lo que el evaluador recibe, así que la calibración recorta igual */
+  CalibrationEvaluationPrompts(ObjectMapper jsonParam, int transcriptMaxCharsParam) {
     this.scoreParser = new CalibrationScoreResponseParser(jsonParam);
+    this.transcriptMaxChars = transcriptMaxCharsParam;
+  }
+
+  private Object transcriptOf(CalibrationCase item) {
+    return EvaluatorTranscriptBudget.apply(item.transcript(), transcriptMaxChars).transcript();
   }
 
   /** @param rubric rúbrica estándar aplicable
@@ -71,7 +88,7 @@ final class CalibrationEvaluationPrompts {
             + " uno por dimensión, sin repetir) y score ser entero entre 0 y 100. Sin otras"
             + " claves ni Markdown.")
         .formatted(
-            rubric, teacher, item.transcript(), item.challengeContext(), STANDARD_UNIT_IDS);
+            rubric, teacher, transcriptOf(item), item.challengeContext(), STANDARD_UNIT_IDS);
   }
 
   /** @param rubric rúbrica aplicable
@@ -100,7 +117,7 @@ final class CalibrationEvaluationPrompts {
     appendTeacherInstructions(sb, userPrompt);
     appendSkillsAndProfile(sb, skills, effectiveProfile);
     sb.append("\nConversación: ")
-        .append(item.transcript())
+        .append(transcriptOf(item))
         .append("\nContexto: ")
         .append(item.challengeContext())
         .append('\n')
