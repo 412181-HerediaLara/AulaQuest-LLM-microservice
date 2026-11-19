@@ -390,13 +390,19 @@ public class AssistantStepService {
   // here, before it spends quota or the classifier.
   private void requireTeacherOrStudentKey(Command command, UUID organization, FunctionGateException rejected) {
     var context = command.context();
-    if (teacherRouteAdmits(context.courseId(), organization)) {
+    // STUDENT_ONLY never moves to the teacher: the student key is asked first and
+    // fails here with its own 424 when nothing serves.
+    boolean studentOnly = StudentKeyRouting.STUDENT_ONLY.equals(context.studentKeyMode());
+    if (!studentOnly && teacherRouteAdmits(context.courseId(), organization)) {
       return;
     }
     boolean ownKey = studentKeys != null
         && studentKeys.offersStudentKey(new StudentKeyRouting.ChoiceRequest(organization, AiCallDomain.ASSISTANT,
             command.assistance(), ModelFunction.CODE_AGENT, context.studentId(), context.attemptId(),
             context.courseId(), context.attemptMode(), context.studentKeyMode(), context.turnId()));
+    if (!ownKey && studentOnly && teacherRouteAdmits(context.courseId(), organization)) {
+      return;
+    }
     if (!ownKey) {
       throw rejected;
     }
