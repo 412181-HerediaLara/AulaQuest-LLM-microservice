@@ -565,7 +565,13 @@ public class ModelInvocationService {
       Duration timeout,
       InvocationExtras extras,
       CallerIdentity actor) {
-    InvocationExtras safeExtras = extras == null ? InvocationExtras.NONE : extras;
+    InvocationExtras given = extras == null ? InvocationExtras.NONE : extras;
+    // Un turno con la key del alumno marca sus controles (clasificador) para
+    // que nunca salgan con la key personal del docente.
+    InvocationExtras safeExtras = AiCallScope.systemKeyOnly() && !given.systemKeyOnly()
+        ? new InvocationExtras(given.expectedScoreKeys(), given.outputCapOverride(), given.decision(), true,
+            given.conversation())
+        : given;
     return GatewayPhysicalScope.operation(() ->
         invokeInternalScoped(function, systemPrompt, userPrompt, timeout, safeExtras, actor));
   }

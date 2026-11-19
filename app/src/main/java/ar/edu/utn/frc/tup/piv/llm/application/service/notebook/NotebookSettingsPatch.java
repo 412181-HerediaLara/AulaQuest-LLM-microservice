@@ -22,8 +22,10 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
     var files = stored == null ? new NotebookFileLimits.Overrides(null, null) : stored.files();
     var interactions = stored == null ? null : stored.interactions();
     Long bytes = maxFileMb.present() ? bytesOf(maxFileMb.value()) : files.maxFileBytes();
-    return new Change(bytes, maxFiles.or(files.maxFiles()),
-        interactionLimit.or(interactions == null ? null : interactions.limit()),
+    // Cambiar el período sin mandar límite toma el default del período nuevo:
+    // un límite pensado para otro período no se arrastra.
+    Integer storedLimit = interactions == null || interactionPeriod.present() ? null : interactions.limit();
+    return new Change(bytes, maxFiles.or(files.maxFiles()), interactionLimit.or(storedLimit),
         interactionPeriod.or(interactions == null ? null : interactions.period()));
   }
 

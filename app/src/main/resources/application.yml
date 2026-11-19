@@ -640,6 +640,8 @@ llm:
       max-files-ceiling: ${LLM_NOTEBOOK_MAX_FILES_CEILING:50}
       # Límite de interacciones (V294): techo por período que el docente no puede pasar,
       # zona en la que se restablece y techo antiabuso diario de quien usa su propia key.
+      # Límite por defecto de cada período, el que rige si el docente solo cambia el período.
+      interaction-limit-defaults: ${LLM_NOTEBOOK_INTERACTION_LIMIT_DEFAULTS:DAILY=${llm.agent.chat.daily-quota:40},WEEKLY=200,MONTHLY=800}
       interaction-limit-ceilings: ${LLM_NOTEBOOK_INTERACTION_LIMIT_CEILINGS:DAILY=200,WEEKLY=1000,MONTHLY=3000}
       reset-zone: ${LLM_NOTEBOOK_RESET_ZONE:America/Argentina/Cordoba}
       student-key-daily-ceiling: ${LLM_NOTEBOOK_STUDENT_KEY_DAILY_CEILING:300}

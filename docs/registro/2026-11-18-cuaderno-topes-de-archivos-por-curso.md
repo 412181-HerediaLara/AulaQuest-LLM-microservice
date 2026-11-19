@@ -87,9 +87,7 @@ Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas 
   `agent_chat` vivía en memoria. Ninguna ruta de producción lo usaba.
 
 ## Segunda revisión del PR #528
-- **Tope total de fuentes.** Nunca queda por debajo de `max_files`: `NotebookFileGate.maxOwnSources` es
-  `max(max-own-sources, max_files)`. Lo usan las altas de archivos, links y notas, y se informa en
-  `limits.max_own_sources`.
+- **Tope total de fuentes.** Reemplazado en la tercera revisión por topes separados (ver abajo).
 - **`PUT /settings`.**
   - Rechaza con 422 los campos desconocidos y un `max_file_mb` que desborda al pasar a bytes (`Math.multiplyExact`).
   - Lee, combina y guarda dentro de una transacción con `pg_advisory_xact_lock` del curso (`NotebookSettingsPatch`),
@@ -104,6 +102,27 @@ Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas 
 - **`InfoView`** marca con `@JsonIgnore` sus accesores de compatibilidad.
 - **Organización en otro hilo:** no aplica. `MultidomainBudgetGate` e `IndividualBudgetInvocation` ejecutan el
   cuerpo en el mismo hilo (`body.get()`), así que el alcance de organización del pedido sigue vigente.
+
+## Tercera revisión del PR #528
+- **Clasificador de intención con key propia.** En esos turnos sale con la key del sistema y nunca con la key personal
+  del docente: `AiCallScope.withSystemKeyOnly` marca el turno y `ModelInvocationService` lo respeta.
+  - Por turno, lo único que llama a un modelo fuera de la key del alumno es el clasificador (`MODERATOR`) y el
+    embedding de la pregunta. Los dos son costo de plataforma, acotado por el techo de 300 por día.
+  - La revisión de fugas es determinística y la búsqueda solo usa el embedding: ninguna de las dos llama a un modelo.
+- **Topes separados.** Los archivos cuentan contra `max_files`; los links y notas, contra `max-own-sources`. Esto
+  reemplaza el `max()` de la vuelta anterior: 30 PDFs ya no dejan sin lugar a una nota.
+- **El 424** queda solo para causas de la credencial: `invalid_key`, `rate_limited` y `quota_exhausted`. Un plazo
+  vencido, una caída del proveedor o un despliegue retirado siguen como cualquier falla del modelo.
+- **`consume`** devuelve la fila (`Slot`) que cobró, y `release` libera esa misma, aunque el docente haya
+  cambiado el período.
+- **Defaults de interacciones por período** (`interaction-limit-defaults`: 40 por día, 200 por semana, 800 por mes).
+  Cambiar solo el período toma el default del período nuevo, nunca arrastra un límite pensado para otro y no da 422
+  sobre un campo no enviado. La respuesta suma `defaults.interaction_limits`.
+- **`usage` con key propia** informa el carril `STUDENT_KEY` (techo diario, usadas, `resets_at`) con `lane`.
+- **Merge de `origin/develop`** (25 commits): no sumó migraciones, así que V293 y V294 siguen libres. `develop` ya
+  había usado la 4.106.0 del contrato, por eso este cambio pasa a 4.107.0.
+- **El cupo por alumno de `QuotaRegistry` no aplica.** Ni en la rama ni en `develop` hay un endpoint de admin o un
+  controller que lo fije: `setLimit` solo se llama desde tests.
 
 ## Pruebas
 - Dominio: `NotebookFileLimitsTest`, `InteractionPeriodTest`.

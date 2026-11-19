@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
-import java.time.LocalDate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -20,25 +20,31 @@ public interface AgentChatAllowance {
   /** @param courseCohortId curso
    * @param learnerId alumno
    * @param lane límite del curso o techo de la key propia
-   * @return el período al que se imputó, para devolverla */
-  LocalDate consume(UUID courseCohortId, UUID learnerId, Lane lane);
+   * @return la fila que se cobró, para devolver esa misma */
+  Slot consume(UUID courseCohortId, UUID learnerId, Lane lane);
+
+  /** @param charged la fila que devolvió consume, o {@code null} */
+  void release(Slot charged);
 
   /** @param courseCohortId curso
    * @param learnerId alumno
    * @param lane límite del curso o techo de la key propia
-   * @param charged período al que se imputó; {@code null} no devuelve nada */
-  void release(UUID courseCohortId, UUID learnerId, Lane lane, LocalDate charged);
+   * @return cuánto usó, cuánto le queda y cuándo se restablece */
+  Usage usage(UUID courseCohortId, UUID learnerId, Lane lane);
 
   /** @param courseCohortId curso
    * @param learnerId alumno
-   * @return cuánto usó del límite del curso, cuánto le queda y cuándo se restablece */
-  Usage usage(UUID courseCohortId, UUID learnerId);
+   * @return lo mismo, del límite del curso */
+  default Usage usage(UUID courseCohortId, UUID learnerId) {
+    return usage(courseCohortId, learnerId, Lane.COURSE);
+  }
 
   /** @param limit interacciones por período
    * @param used usadas en el período
    * @param period DAILY, WEEKLY o MONTHLY
-   * @param resetsAt cuándo empieza el período siguiente */
-  record Usage(int limit, int used, String period, OffsetDateTime resetsAt) {
+   * @param resetsAt cuándo empieza el período siguiente
+   * @param lane COURSE o STUDENT_KEY */
+  record Usage(int limit, int used, String period, OffsetDateTime resetsAt, Lane lane) {
     /** @return las que le quedan, nunca negativo */
     public int remaining() {
       return Math.max(0, limit - used);

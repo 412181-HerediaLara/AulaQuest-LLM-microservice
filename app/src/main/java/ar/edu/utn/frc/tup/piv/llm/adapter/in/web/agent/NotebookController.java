@@ -88,7 +88,7 @@ public class NotebookController {
     var types = List.copyOf(NotebookUploads.acceptedTypes());
     var files = own.fileLimits(courseId);
     var settings = status.settings();
-    var limits = new LimitsView(own.maxOwnSources(courseId), files.maxFileBytes(), types, settings.maxNoteChars(),
+    var limits = new LimitsView(own.maxOwnSources(), files.maxFileBytes(), types, settings.maxNoteChars(),
         files.maxFiles());
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,

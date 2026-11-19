@@ -73,10 +73,9 @@ public class NotebookSourceService {
     return files.limits(courseCohortId);
   }
 
-  /** @param courseCohortId curso
-   * @return fuentes propias que puede tener, de cualquier tipo */
-  public int maxOwnSources(UUID courseCohortId) {
-    return files.maxOwnSources(courseCohortId);
+  /** @return links y notas propios que puede tener; los archivos van aparte */
+  public int maxOwnSources() {
+    return files.maxOwnSources();
   }
 
   /** @param courseCohortId curso
@@ -204,7 +203,6 @@ public class NotebookSourceService {
       return existing.get();
     }
     files.requireRoom(courseCohortId, learner, kind);
-    files.requireTotalRoom(courseCohortId, learner);
     // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
     // error real y no se puede consultar nada más en la transacción abortada.
     return sources.insert(new NewSource(courseCohortId, learner, kind, name, url, content,

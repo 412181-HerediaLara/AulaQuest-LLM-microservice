@@ -35,8 +35,8 @@ class NotebookCourseSettingsServiceTest {
 
   private final NotebookCourseSettingsPort port = mock(NotebookCourseSettingsPort.class);
   private final NotebookCourseSettingsService service = new NotebookCourseSettingsService(port,
-      new NotebookCourseBounds(new NotebookSettings(true, true, 10, 20 * MB), 10, 24 * MB, 50, 40,
-          "DAILY=200, weekly=1000,MONTHLY=3000"));
+      new NotebookCourseBounds(new NotebookSettings(true, true, 10, 20 * MB), 10, 24 * MB, 50,
+          "DAILY=40,WEEKLY=200,MONTHLY=800", "DAILY=200, weekly=1000,MONTHLY=3000"));
 
   @Test
   void withoutAnythingSetTheDefaultsRule() {
@@ -68,12 +68,13 @@ class NotebookCourseSettingsServiceTest {
   }
 
   @Test
-  void onlyThePeriodCanBeSetAndTheLimitStaysTheDefault() {
+  void onlyThePeriodTakesTheDefaultLimitOfThatPeriod() {
     when(port.save(any(), any(), any())).thenAnswer(call -> new Stored(call.getArgument(1), TEACHER, null));
 
     var view = service.update(COURSE, new Change(null, null, null, InteractionPeriod.MONTHLY), TEACHER);
 
-    assertThat(view.effective().interactions()).isEqualTo(new NotebookInteractionRule(40, InteractionPeriod.MONTHLY));
+    assertThat(view.effective().interactions()).isEqualTo(new NotebookInteractionRule(800, InteractionPeriod.MONTHLY));
+    assertThat(view.ceilings().interactionDefaults()).containsEntry(InteractionPeriod.WEEKLY, 200);
   }
 
   @Test
@@ -104,7 +105,7 @@ class NotebookCourseSettingsServiceTest {
     var files = new NotebookFileLimits(1, 1);
     assertThatThrownBy(() -> new NotebookCourseBounds(defaults, files, Map.of(InteractionPeriod.DAILY, 1)))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new NotebookCourseBounds(new NotebookSettings(true, true, 1, 1), 1, 1, 1, 1, "DAILY"))
+    assertThatThrownBy(() -> new NotebookCourseBounds(new NotebookSettings(true, true, 1, 1), 1, 1, 1, "DAILY=1,WEEKLY=1,MONTHLY=1", "DAILY"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

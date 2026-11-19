@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NoteFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookNote;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import java.util.Map;
 import java.util.UUID;
@@ -32,7 +33,7 @@ public class NotebookNoteService {
   private final NotebookSourcePort sources;
   /** Límites del cuaderno. */
   private final NotebookSettings settings;
-  /** Tope total de fuentes propias del curso. */
+  /** Tope de links y notas propios. */
   private final NotebookFileGate files;
 
   /** Resultado de editar una nota.
@@ -77,7 +78,7 @@ public class NotebookNoteService {
     if (existing.isPresent()) {
       return existing.get();
     }
-    files.requireTotalRoom(courseCohortId, learner);
+    files.requireRoom(courseCohortId, learner, NotebookSourceKind.NOTE);
     // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
     // error real y no se puede consultar nada más en la transacción abortada.
     return notes.insert(new NewNote(courseCohortId, learner, NotebookUploads.displayName(title), format,

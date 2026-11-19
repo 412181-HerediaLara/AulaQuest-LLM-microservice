@@ -152,26 +152,29 @@ class NotebookSourceServiceTest {
   }
 
   @Test
-  void raisingTheFileTopAlsoRaisesTheTotalOfOwnSources() {
+  void thirtyFilesDoNotLeaveALinkOrANoteWithoutRoom() {
     when(courseSettings.find(COURSE)).thenReturn(Optional.of(new NotebookCourseSettingsPort.Stored(
         new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, 30),
             NotebookInteractionRule.Overrides.NONE), UUID.randomUUID(), OffsetDateTime.now())));
-    when(port.count(COURSE, STUDENT)).thenReturn(10);
-    when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(10);
+    when(port.count(COURSE, STUDENT)).thenReturn(29);
+    when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(29);
 
-    assertThat(service.addFile(COURSE, ACTOR, "once.pdf", new byte[] {1}).state()).isEqualTo(NotebookSourceState.QUEUED);
-    assertThat(service.maxOwnSources(COURSE)).isEqualTo(30);
+    assertThat(service.addFile(COURSE, ACTOR, "treinta.pdf", new byte[] {1}).state())
+        .isEqualTo(NotebookSourceState.QUEUED);
+    assertThat(service.addLink(COURSE, ACTOR, "https://example.org/pilas").kind()).isEqualTo(NotebookSourceKind.LINK);
+    assertThat(service.maxOwnSources()).isEqualTo(2);
   }
 
   @Test
-  void aStudentCannotGoOverTheLimitOfOwnSources() {
-    // El tope total es el mayor entre el global (2) y el de archivos del curso (5).
-    when(port.count(COURSE, STUDENT)).thenReturn(5);
+  void linksAndNotesHaveTheirOwnLimitApartFromTheFiles() {
+    // Global de links y notas: 2. Tiene 1 archivo y 2 links: el tercer link no entra.
+    when(port.count(COURSE, STUDENT)).thenReturn(3);
+    when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(1);
 
-    assertThatThrownBy(() -> service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1}))
+    assertThatThrownBy(() -> service.addLink(COURSE, ACTOR, "https://example.org/colas"))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED));
-    verify(port, never()).insert(any());
+    assertThat(service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1}).state()).isEqualTo(NotebookSourceState.QUEUED);
   }
 
   @Test

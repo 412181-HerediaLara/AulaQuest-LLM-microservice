@@ -10,8 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import org.junit.jupiter.api.Test;
 
-/** Solo lo que falla del lado del proveedor culpa a la key del alumno (424);
- * una key rechazada, limitada o sin saldo dice por qué, y un error nuestro no. */
+/** Solo lo que es de la credencial del alumno da 424: rechazada, limitada o
+ * sin saldo. Una caída del proveedor, un plazo vencido o un error nuestro no
+ * se le atribuyen a su key. */
 class StudentKeyRepliesTest {
 
   private static ProviderException provider(ProviderFailureCategory category, boolean economic) {
@@ -25,24 +26,22 @@ class StudentKeyRepliesTest {
   }
 
   @Test
-  void aLimitedKeyIsRateLimitedAndAnEmptyAccountIsQuotaExhausted() {
+  void aLimitedKeyIsRateLimitedAndAnEmptyAccountIsQuotaExhaustedEvenWhenWrapped() {
     assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.CAPACITY_LIMITED, false)))
         .contains(StudentKeyReplies.RATE_LIMITED);
-    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.CAPACITY_LIMITED, true)))
-        .contains(StudentKeyReplies.QUOTA_EXHAUSTED);
+    assertThat(StudentKeyReplies.reasonOf(new ModelUnavailableException("agotó reintentos",
+        provider(ProviderFailureCategory.CAPACITY_LIMITED, true)))).contains(StudentKeyReplies.QUOTA_EXHAUSTED);
   }
 
   @Test
-  void aProviderFailureWrappedAfterTheRetriesIsStillTheProvider() {
-    var wrapped = new ModelUnavailableException("agotó reintentos",
-        provider(ProviderFailureCategory.PROVIDER_FAILURE, false));
-
-    assertThat(StudentKeyReplies.reasonOf(wrapped)).contains(StudentKeyReplies.PROVIDER_ERROR);
-    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.TIMEOUT, false)))
-        .contains(StudentKeyReplies.TIMEOUT);
-    assertThat(StudentKeyReplies.reasonOf(new ModelTimeoutException("lento"))).contains(StudentKeyReplies.TIMEOUT);
-    assertThat(StudentKeyReplies.reasonOf(new ProviderUnavailableException("breaker")))
-        .contains(StudentKeyReplies.PROVIDER_ERROR);
+  void anOutageATimeoutOrARetiredModelIsNotBlamedOnTheKey() {
+    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.PROVIDER_FAILURE, false))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.TRANSPORT_FAILURE, false))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.RESOURCE_NOT_FOUND, false))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(provider(ProviderFailureCategory.TIMEOUT, false))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(new ModelTimeoutException("lento"))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(new ModelUnavailableException("el modelo del curso ya no existe"))).isEmpty();
+    assertThat(StudentKeyReplies.reasonOf(new ProviderUnavailableException("breaker"))).isEmpty();
   }
 
   @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
@@ -18,22 +19,30 @@ interface NotebookStatusView {
   record Quota(@JsonProperty("remaining_questions") Integer remainingQuestions,
       @JsonProperty("daily_quota") Integer dailyQuota) {
     static Quota of(AgentChatAllowance.Usage usage) {
-      return usage == null ? new Quota(null, null) : new Quota(usage.remaining(), usage.limit());
+      return usage == null || usage.lane() == Lane.STUDENT_KEY ? new Quota(null, null)
+          : new Quota(usage.remaining(), usage.limit());
     }
   }
 
-  /** @param unlimited si responde con su key, sin límite
-   * @param limit interacciones por período
+  // Uso del carril que rige: el límite del curso o el techo de la key propia.
+  /** @param unlimited si responde con su key: sin límite del curso ni créditos
+   * @param lane COURSE o STUDENT_KEY
+   * @param limit interacciones por período del carril
    * @param used usadas en el período
-   * @param remaining las que le quedan
    * @param period DAILY, WEEKLY o MONTHLY
    * @param resetsAt cuándo se restablecen */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  record Usage(boolean unlimited, Integer limit, Integer used, Integer remaining, String period,
+  record Usage(boolean unlimited, String lane, Integer limit, Integer used, String period,
       @JsonProperty("resets_at") OffsetDateTime resetsAt) {
     static Usage of(AgentChatAllowance.Usage usage) {
-      return usage == null ? new Usage(true, null, null, null, null, null)
-          : new Usage(false, usage.limit(), usage.used(), usage.remaining(), usage.period(), usage.resetsAt());
+      return new Usage(usage.lane() == Lane.STUDENT_KEY, usage.lane().name(), usage.limit(), usage.used(),
+          usage.period(), usage.resetsAt());
+    }
+
+    /** @return las que le quedan en el carril */
+    @JsonProperty("remaining")
+    Integer remaining() {
+      return Math.max(0, limit - used);
     }
   }
 

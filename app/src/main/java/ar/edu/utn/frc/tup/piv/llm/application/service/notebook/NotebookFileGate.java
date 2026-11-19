@@ -18,7 +18,7 @@ public class NotebookFileGate {
   private final NotebookCourseSettingsService courseLimits;
   /** Fuentes propias, para contar los archivos del alumno. */
   private final NotebookSourcePort sources;
-  /** Tope global de fuentes propias (archivos, links y notas). */
+  /** Tope global de links y notas propios. */
   private final int ownSourcesLimit;
 
   /** @param courseLimitsParam topes por curso
@@ -31,22 +31,9 @@ public class NotebookFileGate {
     this.ownSourcesLimit = notebookParam.maxOwnSources();
   }
 
-  /** El tope total nunca queda por debajo del de archivos que fijó el docente:
-   * si subió los archivos a 30, el alumno puede tener 30 fuentes.
-   * @param courseCohortId curso
-   * @return fuentes propias que puede tener, de cualquier tipo */
-  public int maxOwnSources(UUID courseCohortId) {
-    return Math.max(ownSourcesLimit, limits(courseCohortId).maxFiles());
-  }
-
-  /** @param courseCohortId curso
-   * @param learner alumno, con su lock de altas tomado */
-  public void requireTotalRoom(UUID courseCohortId, UUID learner) {
-    int max = maxOwnSources(courseCohortId);
-    if (sources.count(courseCohortId, learner) >= max) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
-          "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", max));
-    }
+  /** @return links y notas que puede tener un alumno; los archivos van aparte */
+  public int maxOwnSources() {
+    return ownSourcesLimit;
   }
 
   /** @param courseCohortId curso
@@ -65,18 +52,24 @@ public class NotebookFileGate {
     }
   }
 
-  /** Solo cuentan los archivos: los links y las notas no.
+  /** Dos topes separados: los archivos contra lo que fijó el docente y los
+   * links y notas contra el global, así 30 PDFs no dejan sin lugar a una nota.
    * @param courseCohortId curso
    * @param learner alumno, con su lock de altas tomado
    * @param kind qué fuente se quiere sumar */
   public void requireRoom(UUID courseCohortId, UUID learner, NotebookSourceKind kind) {
-    if (kind != NotebookSourceKind.FILE) {
+    int files = sources.countByKind(courseCohortId, learner, NotebookSourceKind.FILE);
+    if (kind == NotebookSourceKind.FILE) {
+      int maxFiles = limits(courseCohortId).maxFiles();
+      if (files >= maxFiles) {
+        throw new CodedException(CatalogCodes.LLM_NOTEBOOK_FILE_LIMIT_REACHED,
+            "Ya tenés el máximo de archivos propios", Map.of("maxFiles", maxFiles));
+      }
       return;
     }
-    int maxFiles = limits(courseCohortId).maxFiles();
-    if (sources.countByKind(courseCohortId, learner, NotebookSourceKind.FILE) >= maxFiles) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_FILE_LIMIT_REACHED,
-          "Ya tenés el máximo de archivos propios", Map.of("maxFiles", maxFiles));
+    if (sources.count(courseCohortId, learner) - files >= ownSourcesLimit) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
+          "Ya tenés el máximo de links y notas propios", Map.of("maxOwnSources", ownSourcesLimit));
     }
   }
 }

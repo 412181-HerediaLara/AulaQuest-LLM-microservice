@@ -457,14 +457,16 @@ class AgentChatNotebookGuardsTest {
   }
 
   @Test
-  void aFailingStudentKeyIsA424AndNeverFallsBackToTheCourseKey() {
+  void aRejectedStudentKeyIsA424AndNeverFallsBackToTheCourseKey() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
     when(models.invokeAgentWithStudentKey(any(), any(), any()))
-        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException("401"));
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException("PROVIDER_HTTP_401", "401", null,
+            new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure(
+                ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.ACCESS_DENIED, 401)));
 
     assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOfSatisfying(CodedException.class, e -> {
       assertThat(e.code()).isEqualTo("LLM_STUDENT_KEY_FAILED");
-      assertThat(e.params()).containsEntry("provider", "openai").containsEntry("reason", "provider_error");
+      assertThat(e.params()).containsEntry("provider", "openai").containsEntry("reason", "invalid_key");
     });
     assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
@@ -472,12 +474,44 @@ class AgentChatNotebookGuardsTest {
   }
 
   @Test
-  void aStudentKeyThatTimesOutSaysSo() {
+  void aTimeoutWithTheStudentKeyIsNotBlamedOnTheKeyAndGivesTheTurnBack() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
     when(models.invokeAgentWithStudentKey(any(), any(), any())).thenThrow(new ModelTimeoutException("lento"));
 
-    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOfSatisfying(CodedException.class,
-        e -> assertThat(e.params()).containsEntry("reason", "timeout"));
+    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOf(ModelTimeoutException.class);
+    assertThat(ownKeyUsed()).isZero();
+    verify(runtime).releaseTurn(eq(COURSE), eq(STUDENT), any());
+  }
+
+  @Test
+  void withTheStudentKeyTheIntentClassifierRunsWithTheSystemKeyNeverTheTeacherKey() {
+    when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
+    var systemOnly = new java.util.concurrent.atomic.AtomicBoolean();
+    when(runtime.classify(anyString(), any())).thenAnswer(call -> {
+      systemOnly.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly());
+      return new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "clasificador", 5L, null, "intent-v2");
+    });
+    when(models.invokeAgentWithStudentKey(eq(ModelFunction.AGENT), any(), eq(STUDENT_KEY.call())))
+        .thenReturn(new ModelInvocationResult("[MATERIAL] Una pila es LIFO.", "tok", "model-v1"));
+
+    askNotebook(QUESTION, null);
+
+    assertThat(systemOnly).isTrue();
+    assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly()).isFalse();
+  }
+
+  @Test
+  void withTheCourseKeyTheIntentClassifierKeepsItsUsualRouting() {
+    var systemOnly = new java.util.concurrent.atomic.AtomicBoolean(true);
+    when(runtime.classify(anyString(), any())).thenAnswer(call -> {
+      systemOnly.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly());
+      return new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "clasificador", 5L, null, "intent-v2");
+    });
+    modelSays("[MATERIAL] Una pila es LIFO.");
+
+    askNotebook(QUESTION, null);
+
+    assertThat(systemOnly).isFalse();
   }
 
   @Test

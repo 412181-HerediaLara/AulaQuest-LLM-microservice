@@ -38,7 +38,7 @@ public class NotebookCourseSettingsService {
   /** @param courseCohortId curso
    * @return lo que rige hoy para los alumnos del curso */
   public NotebookCoursePolicy policy(UUID courseCohortId) {
-    return bounds.defaults().overriddenBy(settings.find(courseCohortId).map(Stored::overrides).orElse(null));
+    return bounds.resolve(settings.find(courseCohortId).map(Stored::overrides).orElse(null));
   }
 
   /** @param courseCohortId curso
@@ -61,9 +61,6 @@ public class NotebookCourseSettingsService {
         : bounds.defaults().interactions().period();
     int ceiling = bounds.interactionCeiling(period);
     requireRange(change.interactionLimit(), ceiling, INTERACTION_LIMIT, ceiling);
-    if (change.interactionLimit() == null && bounds.defaults().interactions().limit() > ceiling) {
-      throw outOfRange(INTERACTION_LIMIT, ceiling);
-    }
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()));
@@ -92,9 +89,9 @@ public class NotebookCourseSettingsService {
   }
 
   private CourseSettings viewOf(Stored stored) {
-    var defaults = bounds.defaults();
-    return new CourseSettings(stored, defaults.overriddenBy(stored == null ? null : stored.overrides()),
-        defaults, new Ceilings(bounds.fileCeilings(), bounds.interactionCeilings()));
+    return new CourseSettings(stored, bounds.resolve(stored == null ? null : stored.overrides()),
+        bounds.defaults(), new Ceilings(bounds.fileCeilings(), bounds.interactionCeilings(),
+            bounds.interactionDefaults()));
   }
 
   private static void requireRange(Number value, long max, String field, long shownMax) {
@@ -117,8 +114,10 @@ public class NotebookCourseSettingsService {
       InteractionPeriod interactionPeriod) { }
 
   /** @param files lo más alto en archivos
-   * @param interactions lo más alto en interacciones, por período */
-  public record Ceilings(NotebookFileLimits files, Map<InteractionPeriod, Integer> interactions) { }
+   * @param interactions lo más alto en interacciones, por período
+   * @param interactionDefaults límite por defecto de cada período */
+  public record Ceilings(NotebookFileLimits files, Map<InteractionPeriod, Integer> interactions,
+      Map<InteractionPeriod, Integer> interactionDefaults) { }
 
   /** @param stored lo fijado por el docente, o {@code null} si no fijó nada
    * @param effective lo que rige

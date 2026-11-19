@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseSettings;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -128,12 +129,22 @@ public class NotebookCourseSettingsController {
       @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits) {
     static CeilingsView of(CourseSettings view) {
       var ceilings = view.ceilings();
-      var byPeriod = new TreeMap<String, Integer>();
-      ceilings.interactions().forEach((period, limit) -> byPeriod.put(period.name(), limit));
       return new CeilingsView(ceilings.files().maxFileMb(), ceilings.files().maxFiles(),
-          ceilings.interactions().get(view.effective().interactions().period()), byPeriod);
+          ceilings.interactions().get(view.effective().interactions().period()), byName(ceilings.interactions()));
     }
   }
+
+  static Map<String, Integer> byName(Map<InteractionPeriod, Integer> values) {
+    var byPeriod = new TreeMap<String, Integer>();
+    values.forEach((period, limit) -> byPeriod.put(period.name(), limit));
+    return byPeriod;
+  }
+
+  /** @param values lo que rige sin nada fijado
+   * @param interactionLimits límite por defecto de cada período */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record DefaultsView(@JsonUnwrapped Values values,
+      @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits) { }
 
   /** @param configured lo fijado; un campo en null usa el default
    * @param effective lo que rige para los alumnos
@@ -142,13 +153,15 @@ public class NotebookCourseSettingsController {
    * @param updatedAt último cambio, o null si nunca se fijó
    * @param updatedBy quién lo fijó */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record SettingsView(@JsonUnwrapped Values configured, Values effective, Values defaults,
+  public record SettingsView(@JsonUnwrapped Values configured, Values effective, DefaultsView defaults,
       CeilingsView ceilings, @JsonProperty("updated_at") OffsetDateTime updatedAt,
       @JsonProperty("updated_by") UUID updatedBy) {
     static SettingsView of(CourseSettings view) {
       var stored = view.stored();
       return new SettingsView(Values.ofStored(stored == null ? null : stored.overrides()),
-          Values.of(view.effective()), Values.of(view.defaults()), CeilingsView.of(view),
+          Values.of(view.effective()),
+          new DefaultsView(Values.of(view.defaults()), byName(view.ceilings().interactionDefaults())),
+          CeilingsView.of(view),
           stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy());
     }
   }

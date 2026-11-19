@@ -69,12 +69,13 @@ class NotebookControllerTest {
     when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     when(guard.allows(COURSE)).thenReturn(true);
-    when(own.maxOwnSources(COURSE)).thenReturn(10);
+    when(own.maxOwnSources()).thenReturn(10);
     when(own.fileLimits(COURSE)).thenReturn(
         new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(20L * 1024 * 1024, 10));
     when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
         new NotebookKeyChoice(null, NotebookKeyChoice.SWITCH_OFF, List.of(), false),
-        new AgentChatAllowance.Usage(40, 7, "DAILY", AT.plusDays(1)), new NotebookStatusService.Credits("OFF", null)));
+        new AgentChatAllowance.Usage(40, 7, "DAILY", AT.plusDays(1),
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE), new NotebookStatusService.Credits("OFF", null)));
   }
 
   private NotebookController controller(boolean notebook, boolean agentChat) {
@@ -124,11 +125,15 @@ class NotebookControllerTest {
         new ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.StudentCall(UUID.randomUUID(),
             UUID.randomUUID()), "openai");
     when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
-        new NotebookKeyChoice(use, null, List.of("openai"), true), null, null));
+        new NotebookKeyChoice(use, null, List.of("openai"), true),
+        new AgentChatAllowance.Usage(300, 12, "DAILY", AT.plusDays(1),
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY), null));
 
     String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
 
+    // Sin límite del curso ni créditos, pero con el techo antiabuso a la vista.
     assertThat(json).contains("\"remaining_questions\":null", "\"daily_quota\":null", "\"unlimited\":true",
+        "\"lane\":\"STUDENT_KEY\"", "\"limit\":300", "\"remaining\":288",
         "\"credits\":null", "\"source\":\"student\"", "\"applicable\":true", "\"course_providers\":[\"openai\"]");
   }
 

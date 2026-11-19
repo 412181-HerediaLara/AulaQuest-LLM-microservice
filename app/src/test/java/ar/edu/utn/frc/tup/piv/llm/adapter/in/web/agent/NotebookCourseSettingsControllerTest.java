@@ -132,7 +132,20 @@ class NotebookCourseSettingsControllerTest {
 
     putJson("{\"max_file_mb\":null,\"interaction_period\":null}").andExpect(status().isOk());
     verify(port).save(COURSE, new Overrides(new NotebookFileLimits.Overrides(null, null),
-        new NotebookInteractionRule.Overrides(100, null)), TEACHER);
+        new NotebookInteractionRule.Overrides(null, null)), TEACHER);
+  }
+
+  @Test
+  void changingOnlyThePeriodTakesThatPeriodDefaultInsteadOfA422OnTheLimit() throws Exception {
+    // 1000 por semana no entra en el techo diario (200): no se arrastra.
+    when(port.find(COURSE)).thenReturn(Optional.of(new Stored(new Overrides(
+        new NotebookFileLimits.Overrides(null, null), new NotebookInteractionRule.Overrides(1000, InteractionPeriod.WEEKLY)),
+        TEACHER, null)));
+
+    putJson("{\"interaction_period\":\"DAILY\"}").andExpect(status().isOk())
+        .andExpect(jsonPath("$.interaction_limit").isEmpty())
+        .andExpect(jsonPath("$.effective.interaction_limit").value(40))
+        .andExpect(jsonPath("$.defaults.interaction_limits.DAILY").value(40));
   }
 
   @Test

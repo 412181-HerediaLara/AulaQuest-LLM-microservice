@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -23,7 +24,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -227,12 +227,13 @@ public class AgentChatService {
     // con la misma clave no corre dos veces el RAG ni el modelo.
     Reply reply = studentKey != null
         ? notebookTurn.exclusive(tracking, modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN).plusSeconds(TURN_LEASE_MARGIN),
-            () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, chosen)))
+            () -> AiCallScope.with(attribution,
+                () -> AiCallScope.withSystemKeyOnly(() -> answer(courseCohortId, student, text, chosen))))
         : charged(courseCohortId, student, new Charge(attribution, key, text), chosen);
     // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
     // respuesta se descarta y la pregunta vuelve a la cuota.
     if (!notebookTurn.complete(tracking)) {
-      limits.allowance().release(courseCohortId, learner, lane, reply.chargedDay());
+      limits.allowance().release(reply.charge());
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
     }
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
@@ -295,12 +296,12 @@ public class AgentChatService {
     }
     UUID learner = student.delegatedUserId();
     Lane lane = chosen.studentKey() == null ? Lane.COURSE : Lane.STUDENT_KEY;
-    LocalDate chargedDay = limits.allowance().consume(courseCohortId, learner, lane);
+    Slot charge = limits.allowance().consume(courseCohortId, learner, lane);
     try {
       return generateReply(courseCohortId, student, text, chosen,
-          new Retrieved(evidence, nearby, notebook, found)).charged(chargedDay);
+          new Retrieved(evidence, nearby, notebook, found)).charged(charge);
     } catch (RuntimeException | Error failure) {
-      limits.allowance().release(courseCohortId, learner, lane, chargedDay);
+      limits.allowance().release(charge);
       throw failure;
     }
   }
@@ -396,9 +397,9 @@ public class AgentChatService {
   /** @param text lo que se muestra
    * @param source de dónde sale
    * @param citations fuentes del material
-   * @param chargedDay día de la cuota que gastó, o {@code null} si no gastó */
+   * @param charge interacción que gastó, o {@code null} si no gastó */
   private record Reply(String text, AgentReply.Kind source, List<AgentChatPort.Citation> citations,
-      LocalDate chargedDay) {
+      Slot charge) {
     /** Una respuesta que no gastó cuota.
      * @param textParam lo que se muestra
      * @param sourceParam de dónde sale
@@ -407,10 +408,10 @@ public class AgentChatService {
       this(textParam, sourceParam, citationsParam, null);
     }
 
-    /** @param day día de la cuota que gastó
-     * @return la misma respuesta, con la cuota que gastó */
-    Reply charged(LocalDate day) {
-      return new Reply(text, source, citations, day);
+    /** @param slot interacción que gastó
+     * @return la misma respuesta, con la interacción que gastó */
+    Reply charged(Slot slot) {
+      return new Reply(text, source, citations, slot);
     }
 
     /** @return el valor guardado de {@code reply_kind} */

@@ -6,29 +6,23 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Respuesta del cuaderno con la key del alumno: si el proveedor falla no cae
- * a la key del docente ni a la del sistema, así nadie más paga; avisa con 424.
- * Un error nuestro (configuración, bug) no se le cobra a su key: sigue 500. */
+/** Respuesta del cuaderno con la key del alumno: nunca cae a la key del
+ * docente ni a la del sistema. Solo lo que es de la credencial (rechazada,
+ * limitada o sin saldo) avisa con 424; una caída del proveedor, un plazo
+ * vencido o un modelo del curso retirado siguen como cualquier falla. */
 final class StudentKeyReplies {
-  /** Motivo cuando el proveedor no respondió a tiempo. */
-  static final String TIMEOUT = "timeout";
   /** Motivo cuando el proveedor rechazó la key (401/403 o revocada). */
   static final String INVALID_KEY = "invalid_key";
   /** Motivo cuando el proveedor limitó la key (429). */
   static final String RATE_LIMITED = "rate_limited";
   /** Motivo cuando la cuenta de la key se quedó sin saldo. */
   static final String QUOTA_EXHAUSTED = "quota_exhausted";
-  /** Motivo cuando el proveedor falló de su lado. */
-  static final String PROVIDER_ERROR = "provider_error";
 
   private StudentKeyReplies() { }
 
@@ -66,12 +60,6 @@ final class StudentKeyReplies {
         return reasonOf(provider);
       }
     }
-    if (failure instanceof ModelTimeoutException) {
-      return Optional.of(TIMEOUT);
-    }
-    if (failure instanceof ModelUnavailableException || failure instanceof ProviderUnavailableException) {
-      return Optional.of(PROVIDER_ERROR);
-    }
     return Optional.empty();
   }
 
@@ -79,9 +67,7 @@ final class StudentKeyReplies {
     return switch (provider.category()) {
       case ACCESS_DENIED -> Optional.of(INVALID_KEY);
       case CAPACITY_LIMITED -> Optional.of(provider.metadata().economicExhausted() ? QUOTA_EXHAUSTED : RATE_LIMITED);
-      case TIMEOUT -> Optional.of(TIMEOUT);
-      case PROVIDER_FAILURE, TRANSPORT_FAILURE, RESOURCE_NOT_FOUND -> Optional.of(PROVIDER_ERROR);
-      case INVALID_REQUEST, INVALID_CONFIGURATION, REQUEST_TOO_LARGE, UNKNOWN -> Optional.empty();
+      default -> Optional.empty();
     };
   }
 

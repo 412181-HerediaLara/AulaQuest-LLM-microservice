@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
@@ -49,7 +50,8 @@ public class NotebookStatusService {
   public Status status(UUID courseCohortId, CallerIdentity student) {
     var key = keys.resolve(courseCohortId, student);
     if (key.use() != null) {
-      return new Status(key, null, null);
+      // Con su key no hay límite del curso ni créditos, pero sí el techo diario.
+      return new Status(key, allowance.usage(courseCohortId, student.delegatedUserId(), Lane.STUDENT_KEY), null);
     }
     return new Status(key, allowance.usage(courseCohortId, student.delegatedUserId()),
         credits(courseCohortId, student));

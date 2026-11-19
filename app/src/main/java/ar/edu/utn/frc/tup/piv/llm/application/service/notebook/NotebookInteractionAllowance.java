@@ -65,32 +65,33 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
 
   /** {@inheritDoc} */
   @Override
-  public LocalDate consume(UUID courseCohortId, UUID learnerId, Lane lane) {
+  public Slot consume(UUID courseCohortId, UUID learnerId, Lane lane) {
     var rule = rule(courseCohortId, lane);
     LocalDate today = today();
-    LocalDate start = rule.period().start(today);
-    if (!counter.consume(slot(courseCohortId, learnerId, rule, today, lane), rule.limit())) {
+    Slot charged = slot(courseCohortId, learnerId, rule, today, lane);
+    if (!counter.consume(charged, rule.limit())) {
       throw exhausted(rule, today, lane);
     }
-    return start;
+    return charged;
   }
 
   /** {@inheritDoc} */
   @Override
-  public void release(UUID courseCohortId, UUID learnerId, Lane lane, LocalDate charged) {
+  public void release(Slot charged) {
+    // La misma fila que se cobró, aunque el docente haya cambiado el período.
     if (charged != null) {
-      counter.release(new Slot(courseCohortId, learnerId, rule(courseCohortId, lane).period().name(), charged, lane));
+      counter.release(charged);
     }
   }
 
   /** {@inheritDoc} */
   @Override
-  public Usage usage(UUID courseCohortId, UUID learnerId) {
-    var rule = rule(courseCohortId, Lane.COURSE);
+  public Usage usage(UUID courseCohortId, UUID learnerId, Lane lane) {
+    var rule = rule(courseCohortId, lane);
     LocalDate today = today();
-    int used = counter.used(slot(courseCohortId, learnerId, rule, today, Lane.COURSE));
+    int used = counter.used(slot(courseCohortId, learnerId, rule, today, lane));
     return new Usage(rule.limit(), used, rule.period().name(),
-        rule.period().nextReset(today, window.zone()).toOffsetDateTime());
+        rule.period().nextReset(today, window.zone()).toOffsetDateTime(), lane);
   }
 
   private NotebookInteractionRule rule(UUID courseCohortId, Lane lane) {

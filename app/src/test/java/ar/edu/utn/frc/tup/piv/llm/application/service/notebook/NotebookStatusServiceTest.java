@@ -30,7 +30,8 @@ class NotebookStatusServiceTest {
   private static final UUID STUDENT = UUID.randomUUID();
   private static final CallerIdentity ACTOR = CallerIdentity.ofUser(STUDENT, "req-1", null);
   private static final AgentChatAllowance.Usage USAGE =
-      new AgentChatAllowance.Usage(40, 5, "DAILY", OffsetDateTime.parse("2026-11-19T00:00:00-03:00"));
+      new AgentChatAllowance.Usage(40, 5, "DAILY", OffsetDateTime.parse("2026-11-19T00:00:00-03:00"),
+          ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE);
 
   private final AgentChatAllowance allowance = mock(AgentChatAllowance.class);
   private final NotebookKeyResolver keys = mock(NotebookKeyResolver.class);
@@ -84,16 +85,19 @@ class NotebookStatusServiceTest {
   }
 
   @Test
-  void withTheStudentKeyThereAreNoInteractionsNorCredits() {
+  void withTheStudentKeyThereAreNoCreditsButTheAbuseCeilingIsReported() {
     var use = new StudentKeyUse(new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID()), "openai");
     when(keys.resolve(COURSE, ACTOR)).thenReturn(new NotebookKeyChoice(use, null, List.of("openai"), true));
+    var ceiling = new AgentChatAllowance.Usage(300, 12, "DAILY", OffsetDateTime.parse("2026-11-19T00:00:00-03:00"),
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY);
+    when(allowance.usage(COURSE, STUDENT,
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY)).thenReturn(ceiling);
 
     var status = service.status(COURSE, ACTOR);
 
     assertThat(status.key().source()).isEqualTo("student");
-    assertThat(status.usage()).isNull();
+    assertThat(status.usage()).isEqualTo(ceiling);
     assertThat(status.credits()).isNull();
-    verify(allowance, never()).usage(any(), any());
     verify(budget, never()).mine(any(), any());
   }
 

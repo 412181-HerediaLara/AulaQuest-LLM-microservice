@@ -60,7 +60,7 @@ class NotebookInteractionAllowanceTest {
   void theDayIsTheDayOfTheCourseZoneNotUtc() {
     when(usage.consume(COURSE_TODAY, 40)).thenReturn(true);
 
-    assertThat(allowance.consume(COURSE, STUDENT, Lane.COURSE)).isEqualTo(WEDNESDAY);
+    assertThat(allowance.consume(COURSE, STUDENT, Lane.COURSE).periodStart()).isEqualTo(WEDNESDAY);
   }
 
   @Test
@@ -97,7 +97,7 @@ class NotebookInteractionAllowanceTest {
     when(usage.consume(OWN_KEY_TODAY, 300)).thenReturn(true);
     when(usage.used(OWN_KEY_TODAY)).thenReturn(300);
 
-    assertThat(allowance.consume(COURSE, STUDENT, Lane.STUDENT_KEY)).isEqualTo(WEDNESDAY);
+    assertThat(allowance.consume(COURSE, STUDENT, Lane.STUDENT_KEY).periodStart()).isEqualTo(WEDNESDAY);
     assertThatThrownBy(() -> allowance.ensureAvailable(COURSE, STUDENT, Lane.STUDENT_KEY))
         .isInstanceOfSatisfying(InteractionLimitReachedException.class,
             e -> assertThat(e.params()).containsEntry("limit", 300).containsEntry("lane", "STUDENT_KEY"));
@@ -111,14 +111,14 @@ class NotebookInteractionAllowanceTest {
         UUID.randomUUID(), null)));
     when(usage.consume(new Slot(COURSE, STUDENT, "WEEKLY", LocalDate.of(2026, 11, 16), Lane.COURSE), 100)).thenReturn(true);
 
-    assertThat(allowance.consume(COURSE, STUDENT, Lane.COURSE)).isEqualTo(LocalDate.of(2026, 11, 16));
+    assertThat(allowance.consume(COURSE, STUDENT, Lane.COURSE).periodStart()).isEqualTo(LocalDate.of(2026, 11, 16));
     assertThat(allowance.usage(COURSE, STUDENT).resetsAt().toLocalDate()).isEqualTo(LocalDate.of(2026, 11, 23));
   }
 
   @Test
-  void releasingGivesItBackToItsLaneOnlyWhenOneWasCharged() {
-    allowance.release(COURSE, STUDENT, Lane.STUDENT_KEY, WEDNESDAY);
-    allowance.release(COURSE, STUDENT, Lane.COURSE, null);
+  void releasingGivesBackTheSameSlotThatWasChargedOnlyWhenOneWas() {
+    allowance.release(OWN_KEY_TODAY);
+    allowance.release(null);
 
     verify(usage).release(OWN_KEY_TODAY);
     verify(usage, never()).release(COURSE_TODAY);
