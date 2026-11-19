@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.106.0
+  version: 4.107.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.107.0 (cuaderno del alumno: topes por curso, límite de interacciones y key propia)
+
+    Aditiva, salvo lo marcado (CAMBIA). Topes de archivos: El docente fija por curso el tamaño máximo de cada archivo propio del alumno y la cantidad máxima de archivos (cuenta cualquier archivo, del tipo que sea; los links y las notas siguen bajo `limits.max_own_sources`). Nuevas rutas `GET`/`PUT`/`DELETE /courses/{courseId}/agent/notebook/settings`, con los permisos de la configuración del curso (`llm.course-agent.read` / `llm.course-agent.write`): `max_file_mb` y `max_files` son lo fijado (null = rige el default), y se devuelven también `effective`, `defaults` y `ceilings` (lo más alto que se puede fijar). Un valor fuera de rango responde 422 `VALIDATION_ERROR` con el campo; `DELETE` vuelve a los defaults (204). Bajar un tope no borra archivos ya cargados: solo bloquea los nuevos. `GET /courses/{courseId}/agent/notebook` devuelve en `limits.max_file_bytes` el tope del curso y suma `limits.max_files`. `POST /sources/files` responde el nuevo 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (con `maxFiles`) al pasar el tope de archivos, y 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` suma `maxFileMb`. Migración V293 (tabla nueva).
+
+    Límite de interacciones (CAMBIA): el docente fija en el mismo recurso `interaction_limit` e `interaction_period` (`DAILY`, `WEEKLY` o `MONTHLY`; default 40 por día, techo `ceilings.interaction_limit`). Se cuenta en la base por curso, alumno y período (V294) y se restablece a las 00:00 de `America/Argentina/Cordoba` (el lunes si es semanal, el día 1 si es mensual); reemplaza a la cuota diaria en memoria del cuaderno y del chat 1 a 1, que ahora es por curso y sobrevive reinicios. Al agotarse, `POST /agent/notebook/messages` y `POST /agent/chat/messages` responden 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED` (en lugar de `LLM_QUOTA_EXCEEDED`) con `Retry-After` y `params.limit`, `params.period` y `params.resets_at`. `GET /courses/{courseId}/agent/notebook` suma `usage` (`unlimited`, `limit`, `used`, `remaining`, `period`, `resets_at`) y `credits` (`enforcement`, `available_credits` como texto en créditos enteros, `resets_at` siempre null: los créditos los recarga el docente).
+
+    Key propia del alumno: si el curso lo permite (el interruptor del docente llega aparte; hasta entonces `llm.agent.notebook.student-key-default`, apagado), el alumno tiene una key activa y es del proveedor del modelo que el curso ya usa para el cuaderno, la respuesta sale por el AI Gateway con su key y ese modelo: no cuenta interacciones ni cobra créditos, y nunca usa la key del docente ni la del sistema para generar. Si su key falla responde 424 `LLM_STUDENT_KEY_FAILED` (`params.provider`, `params.reason`: `invalid_key`, `rate_limited` o `quota_exhausted`) sin caer a otra key. `GET /agent/notebook` suma `key` (`source`: `student` o `course`, `has_key`, `applicable`, `reason`: `SWITCH_OFF`, `NO_KEY`, `PROVIDER_MISMATCH` o `NO_COURSE_MODEL`, `course_providers`); con `source: student`, `usage.unlimited` es true, `credits` es null y `remaining_questions`/`daily_quota` van en null (CAMBIA: antes nunca eran null). El embedding de la pregunta, la moderación y la lectura de las fuentes propias siguen con la key del sistema y no se cobran al alumno. Migración V294 (tabla nueva).
+
+    Tercera revisión: solo lo que es de la credencial da 424 (`invalid_key`, `rate_limited`, `quota_exhausted`); un plazo vencido, una caída del proveedor o un modelo del curso retirado responden como cualquier falla del modelo. En un turno con la key propia el clasificador de intención sale con la key del sistema, nunca con la del docente. Los archivos cuentan contra `limits.max_files` y los links y notas contra el nuevo `limits.max_links_and_notes`, por separado; `limits.max_own_sources` sigue siendo el total de fuentes propias (la suma de los dos), así el significado no cambia para quien ya lo usa. El 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` trae `maxLinksAndNotes` y `maxOwnSources`. Cambiar solo `interaction_period` toma el límite por defecto de ese período (`defaults.interaction_limits`: 40 por día, 200 por semana, 800 por mes) y nunca da 422 sobre un campo no enviado. `usage` informa `lane` (`COURSE` o `STUDENT_KEY`) y, con la key propia, el techo antiabuso diario. Un reintegro devuelve la misma fila que se cobró aunque cambie el período.
+
+    Ajustes de revisión: con la key propia las preguntas se cuentan aparte contra un techo antiabuso diario (`llm.agent.notebook.student-key-daily-ceiling`, 300), porque el embedding y la moderación siguen siendo de la plataforma; al llegar responde el mismo 429 con `params.lane: STUDENT_KEY` (y `COURSE` para el límite del docente). `GET /agent/notebook/messages` devuelve `remaining_questions` en null con la key propia. Una fila de otra organización responde 404, nunca 429 ni 500. El 424 `LLM_STUDENT_KEY_FAILED` solo cubre fallos del proveedor; un error interno sigue como 500. `PUT /settings` conserva lo que no se manda, rechaza con 422 un campo desconocido o un `max_file_mb` que desborda, y combina bajo un lock del curso. Un segundo pedido con la misma `Idempotency-Key` mientras el primero responde con la key propia da 409 `LLM_NOTEBOOK_TURN_IN_PROGRESS` (nuevo) en lugar de responder dos veces. `LLM_STUDENT_KEY_FAILED` suma `reason` `invalid_key`, `rate_limited` y `quota_exhausted`. El contador de V294 incluye el tipo de período en la clave. Los techos de interacciones son por período (`ceilings.interaction_limits`: 200 por día, 1000 por semana, 3000 por mes; `ceilings.interaction_limit` es el del período que rige) y el techo por archivo baja a 24 MB, debajo del límite multipart.
 
     ## Cambios de la 4.106.0 (CAMBIA)
 
@@ -2035,6 +2047,29 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/settings:
+    get:
+      summary: 'File tops of the student notebook in the course'
+      description: 'Active human teacher of the course. max_file_mb and max_files are what the teacher set (null = the default rules); effective is what rules for the students, defaults what rules with nothing set and ceilings the most that can be set. Since 4.107.0'
+      operationId: getNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The file tops of the course, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Set the file tops of the student notebook in the course'
+      description: 'Human teacher with write permission in the course. A field that is not sent keeps what was set; a field sent as null goes back to the default; a field with a value replaces it; an unknown field is a 422. The change is read, merged and saved under a lock of the course, so two teachers at once do not overwrite each other. Lowering a top deletes nothing: it only blocks new files. 422 VALIDATION_ERROR when a value is not between 1 and its ceiling (the interaction ceiling depends on the period that will rule) or the period is not DAILY, WEEKLY or MONTHLY. 404 when the course belongs to another organization. Since 4.107.0'
+      operationId: setNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettingsInput'}}}}
+      responses: {'200': {description: The file tops as they stay, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettings'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Put the file tops of the student notebook back to the defaults'
+      description: 'Human teacher with write permission in the course. Since 4.107.0'
+      operationId: resetNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'204': {description: Back to the defaults}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources:
     get:
       summary: 'Sources the student can pick in the notebook'
@@ -2069,16 +2104,16 @@ paths:
       responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     post:
       summary: 'Ask the course agent from the notebook'
-      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.107.0: Interactions are counted per course and period (429 LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED with Retry-After and resets_at); with the student key nothing is counted nor charged, and a failing key answers 424 LLM_STUDENT_KEY_FAILED.'
       operationId: askNotebook
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
-      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/files:
     post:
       summary: 'Add a file as an own source of the notebook'
-      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_FILE_LIMIT_REACHED over limits.max_files (any type of file counts; since 4.107.0), 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
       operationId: addNotebookFile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -9605,6 +9640,10 @@ components:
         - LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE
         - LLM_NOTEBOOK_UNSUPPORTED_SOURCE
         - LLM_NOTEBOOK_FILE_TOO_LARGE
+        - LLM_NOTEBOOK_FILE_LIMIT_REACHED
+        - LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED
+        - LLM_STUDENT_KEY_FAILED
+        - LLM_NOTEBOOK_TURN_IN_PROGRESS
         - LLM_NOTEBOOK_TURN_CANCELLED
         - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
         - UNKNOWN_SKILL_KEY
@@ -11761,7 +11800,7 @@ components:
       required: [available, remaining_questions, messages]
       properties:
         available: {type: boolean, description: 'Whether the agent answers in the course'}
-        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        remaining_questions: {type: integer, nullable: true, minimum: 0, description: 'Interactions the student has left in the period; null in GET /agent/notebook/messages when the notebook answers with the student key (since 4.107.0)'}
         messages: {type: array, description: 'Last messages, oldest first', items: {$ref: '#/components/schemas/AgentChatMessage'}}
     AgentChatQuestion:
       type: object
@@ -11776,17 +11815,53 @@ components:
       required: [available, remaining_questions, daily_quota, limits]
       properties:
         available: {type: boolean, description: 'Whether the notebook answers in the course'}
-        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
-        daily_quota: {type: integer, minimum: 0, description: 'Questions the student can ask per day (shared with the 1:1 chat)'}
+        remaining_questions: {type: integer, nullable: true, minimum: 0, description: 'Interactions the student has left in the period; null when the notebook answers with the student key (since 4.107.0)'}
+        daily_quota: {type: integer, nullable: true, minimum: 0, description: 'Interactions per period (shared with the 1:1 chat); null with the student key (since 4.107.0)'}
         limits: {$ref: '#/components/schemas/NotebookLimits'}
+        usage: {$ref: '#/components/schemas/NotebookUsage'}
+        credits: {$ref: '#/components/schemas/NotebookCredits'}
+        key: {$ref: '#/components/schemas/NotebookKey'}
+    NotebookUsage:
+      type: object
+      description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'
+      required: [unlimited, lane, limit, used, remaining, period, resets_at]
+      properties:
+        unlimited: {type: boolean, description: 'True when the notebook answers with the student key: no course limit and no credits, only the daily abuse ceiling reported below'}
+        lane: {type: string, enum: [COURSE, STUDENT_KEY], description: 'Which count rules: the course limit or the abuse ceiling of the student key'}
+        limit: {type: integer, nullable: true, description: 'Interactions per period of the lane'}
+        used: {type: integer, nullable: true, description: 'Interactions used in the period'}
+        remaining: {type: integer, nullable: true, description: 'Interactions left in the period'}
+        period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null]}
+        resets_at: {type: string, format: date-time, nullable: true, description: 'When the next period starts'}
+    NotebookCredits:
+      type: object
+      nullable: true
+      description: 'Credits of the student; null when the notebook answers with the student key. Since 4.107.0'
+      required: [enforcement, available_credits, resets_at]
+      properties:
+        enforcement: {type: string, enum: [ENFORCE, OBSERVE, OFF]}
+        available_credits: {type: string, nullable: true, description: 'Whole credits left, as text; null when OFF'}
+        resets_at: {type: string, format: date-time, nullable: true, description: 'Always null: credits are topped up by the teacher'}
+    NotebookKey:
+      type: object
+      description: 'Which key answers the notebook. Since 4.107.0'
+      required: [source, has_key, applicable, reason, course_providers]
+      properties:
+        source: {type: string, enum: [student, course]}
+        has_key: {type: boolean, description: 'Whether the student has an active key'}
+        applicable: {type: boolean, description: 'Whether the student key answers in this course'}
+        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, null]}
+        course_providers: {type: array, items: {type: string}, description: 'Providers of the model the course uses for the notebook'}
     NotebookLimits:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]
       properties:
-        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
-        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in total, of any kind: since 4.107.0 it is limits.max_files plus limits.max_links_and_notes, each enforced apart'}
+        max_links_and_notes: {type: integer, description: 'Own links and notes the student can keep; files count apart against limits.max_files. Since 4.107.0'}
+        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes; since 4.107.0 the top the teacher set for the course'}
         accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
         max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}
+        max_files: {type: integer, description: 'Own files the student can keep, of any type, as the teacher set for the course. Since 4.107.0'}
     NotebookSources:
       type: object
       required: [items, labels]
@@ -11935,6 +12010,51 @@ components:
       required: [available]
       properties:
         available: {type: boolean, description: 'Whether the agent answers the mentions of the course'}
+    NotebookFileTops:
+      type: object
+      required: [max_file_mb, max_files]
+      properties:
+        max_file_mb: {type: integer, description: 'Biggest own file, in whole megabytes'}
+        max_files: {type: integer, description: 'Own files a student can keep, of any type'}
+        interaction_limit: {type: integer, description: 'Interactions per period'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
+    NotebookDefaults:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
+      properties:
+        max_file_mb: {type: integer, description: 'Biggest own file with nothing set, in megabytes'}
+        max_files: {type: integer, description: 'Own files a student can keep with nothing set'}
+        interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
+        interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
+        interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
+    NotebookCeilings:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_limits]
+      properties:
+        max_file_mb: {type: integer, description: 'Most the teacher can set per file, in megabytes (below the multipart limit)'}
+        max_files: {type: integer, description: 'Most own files the teacher can allow'}
+        interaction_limit: {type: integer, description: 'Most interactions the teacher can set for the period that rules now'}
+        interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Most interactions per period: DAILY, WEEKLY and MONTHLY'}
+    NotebookCourseSettingsInput:
+      type: object
+      properties:
+        max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to ceilings.max_file_mb; null = the default'}
+        max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files, up to ceilings.max_files; null = the default'}
+        interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period, up to ceilings.interaction_limit; null = the default'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
+    NotebookCourseSettings:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by]
+      properties:
+        max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
+        max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
+        interaction_limit: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'What the teacher set; null when the default rules'}
+        effective: {$ref: '#/components/schemas/NotebookFileTops'}
+        defaults: {$ref: '#/components/schemas/NotebookDefaults'}
+        ceilings: {$ref: '#/components/schemas/NotebookCeilings'}
+        updated_at: {type: string, format: date-time, nullable: true, description: 'Last change; null when nothing was set'}
+        updated_by: {type: string, format: uuid, nullable: true, description: 'Teacher who set it; null when nothing was set'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
@@ -33,6 +34,8 @@ public class NotebookRuntime {
   private final int summaryLimit;
   /** Clasificador de intención del tutor (capa 4). */
   private TutorIntentClassifier classifier = TutorIntentClassifier.disabled();
+  /** Con qué key responde el cuaderno, o {@code null} si siempre es la del curso. */
+  private NotebookKeyResolver keyResolver;
 
   /** @param retrievalParam búsqueda combinada sobre ambos corpus
    * @param sourcesParam fuentes propias del alumno
@@ -101,6 +104,21 @@ public class NotebookRuntime {
     return turns.complete(courseCohortId, learnerId, key);
   }
 
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno
+   * @param lease plazo de la toma */
+  public void claimTurn(UUID courseCohortId, UUID learnerId, UUID key, Duration lease) {
+    turns.claim(courseCohortId, learnerId, key, lease);
+  }
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno que falló */
+  public void releaseTurn(UUID courseCohortId, UUID learnerId, UUID key) {
+    turns.release(courseCohortId, learnerId, key);
+  }
+
   /** @return largo máximo de un resumen, en caracteres */
   public int summaryMaxChars() {
     return summaryLimit;
@@ -111,6 +129,20 @@ public class NotebookRuntime {
   @Autowired(required = false)
   public void useIntentClassifier(TutorIntentClassifier classifierParam) {
     this.classifier = classifierParam;
+  }
+
+  /** Decide con qué key responde; sin él, siempre con la del curso.
+   * @param keysParam con qué key responde el cuaderno */
+  @Autowired(required = false)
+  public void useKeyResolver(NotebookKeyResolver keysParam) {
+    this.keyResolver = keysParam;
+  }
+
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @return la key del alumno con la que responde, o {@code null} si es la del curso */
+  public StudentKeyUse studentKey(UUID courseCohortId, CallerIdentity student) {
+    return keyResolver == null ? null : keyResolver.resolve(courseCohortId, student).use();
   }
 
   /** @param text pregunta del alumno

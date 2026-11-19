@@ -72,6 +72,14 @@ public class JdbcNotebookSources implements NotebookSourcePort {
 
   /** {@inheritDoc} */
   @Override
+  public int countByKind(UUID courseCohortId, UUID learnerId, NotebookSourceKind kind) {
+    Integer total = jdbc.queryForObject("select count(*) from llm.notebook_sources" + OWNER + " and kind = ?",
+        Integer.class, organizations.organizationFilter(), courseCohortId, learnerId, kind.name());
+    return total == null ? 0 : total;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   @Transactional
   public NotebookSource insert(NewSource source) {
     var content = source.content();

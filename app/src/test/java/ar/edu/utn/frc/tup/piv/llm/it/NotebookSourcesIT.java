@@ -58,6 +58,9 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   private static final String TEXT = "Una pila es una estructura de datos LIFO: el último en entrar es el primero en salir. ".repeat(20);
 
   @Autowired AgentChatService chat;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance allowance;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyResolver keyResolver;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService budgetService;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
@@ -84,7 +87,9 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     var notebook = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
-    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources, labels, conversations),
+    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
+                keyResolver, budgetService), sources, labels, conversations),
             new NotebookSourceController(access, sources, labels))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
@@ -235,13 +240,26 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aStudentCannotKeepMoreThanTheLimitOfOwnSources() throws Exception {
+  void aStudentCannotKeepMoreThanTheLimitOfLinksAndNotes() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      mvc.perform(post(base() + "/links").contentType("application/json")
+              .content("{\"url\":\"https://example.com/pagina-" + i + "\"}"))
+          .andExpect(status().isAccepted());
+    }
+
+    mvc.perform(post(base() + "/links").contentType("application/json")
+            .content("{\"url\":\"https://example.com/pagina-once\"}"))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+  }
+
+  @Test
+  void aStudentCannotKeepMoreFilesThanTheFileLimitOfTheCourse() throws Exception {
     for (int i = 0; i < 10; i++) {
       upload("f" + i + ".txt", TEXT + i);
     }
 
     mvc.perform(multipart(base() + "/files").file(new MockMultipartFile("file", "once.txt", "text/plain",
             (TEXT + "once").getBytes(StandardCharsets.UTF_8))))
-        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_FILE_LIMIT_REACHED"));
   }
 }

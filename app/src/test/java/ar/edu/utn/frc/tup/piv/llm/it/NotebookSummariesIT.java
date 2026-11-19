@@ -65,6 +65,9 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
       + " datos y se puede escalar sin tocar al resto.";
 
   @Autowired AgentChatService chat;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance allowance;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyResolver keyResolver;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService budgetService;
   @Autowired NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
@@ -88,7 +91,9 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
     var notebook = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
     mvc = MockMvcBuilders.standaloneSetup(
-            new NotebookController(chat, access, notebook, sources, labels, conversations),
+            new NotebookController(chat, access,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
+                keyResolver, budgetService), sources, labels, conversations),
             new NotebookNoteController(access, notes, labels), new NotebookSummaryController(access, summaries))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
