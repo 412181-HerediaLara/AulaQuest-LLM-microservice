@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +29,9 @@ import java.util.stream.IntStream;
  * materiales ni ids internos de trabajo.
  */
 public final class CopilotViews {
+
+  /** Estado de una propuesta que todavía espera al docente. */
+  private static final String PENDING = "PENDING";
 
 
   // Sesión con su estado. Componentes: id, courseId, challengeId, stage,
@@ -48,6 +52,7 @@ public final class CopilotViews {
       @JsonProperty("expires_at") String expiresAt,
       @JsonProperty("bundle_draft") JsonNode bundleDraft,
       List<StageChecklistView> checklist,
+      @JsonProperty("pending_proposals") List<JsonNode> pendingProposals,
       @JsonProperty("case_status") List<CaseStatusView> caseStatus,
       List<EditView> edits,
       @JsonProperty("skills_decision") String skillsDecision,
@@ -163,7 +168,8 @@ public final class CopilotViews {
     return new SessionView(session.id(), session.courseCohortId(), session.challengeId(), session.stage().name(),
         session.revision(), session.turnCount(), CopilotPolicy.MAX_MESSAGE_TURNS_PER_SESSION,
         session.expiresAt().toString(), session.bundleDraft(), checklist(session, meta, bundleValid),
-        caseStatus(session, meta), edits(meta), meta.skillsDecision().name(), meta.summaryApproved(), turns,
+        pendingProposals(session), caseStatus(session, meta), edits(meta), meta.skillsDecision().name(),
+        meta.summaryApproved(), turns,
         snapshot.pending() == null ? null : turn(snapshot.pending()), ownRubric(session, snapshot),
         snapshot.challenge() == null ? null : snapshot.challenge().courseCalibrationActive(),
         snapshot.challenge() == null ? null : snapshot.challenge().frozen());
@@ -196,13 +202,25 @@ public final class CopilotViews {
   // Checklist de cada etapa de trabajo, calculado por el servidor.
   private static List<StageChecklistView> checklist(CopilotSession session, CopilotDraftMeta meta,
       boolean bundleValid) {
-    return CopilotStageRules.evaluate(session.bundleDraft(), meta, bundleValid,
-        CopilotCasesPolicy.newCasesPolicy(session.draftMeta())).stream()
+    return CopilotStageRules.withPending(CopilotStageRules.evaluate(session.bundleDraft(), meta, bundleValid,
+        CopilotCasesPolicy.newCasesPolicy(session.draftMeta())), session.draftMeta()).stream()
         .map(stage -> new StageChecklistView(stage.stage().name(), stage.items().stream()
             .map(item -> new ItemView(item.code().name(), item.done(), detailOf(item),
                 item.detail().get("details")))
             .toList(), stage.complete()))
         .toList();
+  }
+
+  private static List<JsonNode> pendingProposals(CopilotSession session) {
+    List<JsonNode> result = new ArrayList<>();
+    for (JsonNode node : session.draftMeta().path("pending_proposals")) {
+      if (PENDING.equals(node.path("status").asText())) {
+        var copy = ((ObjectNode) node).deepCopy();
+        copy.remove("status");
+        result.add(copy);
+      }
+    }
+    return result;
   }
 
   // Detalle del requisito; vacío se muestra como nulo.

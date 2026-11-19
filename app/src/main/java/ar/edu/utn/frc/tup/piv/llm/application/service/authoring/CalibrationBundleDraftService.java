@@ -339,7 +339,8 @@ public class CalibrationBundleDraftService {
     ObjectNode sources = NODES.objectNode();
     keys.forEach(key -> sources.put(key, ReferenceScoreSource.TEACHER.name()));
     return new GoldenSetCaseInput(input.transcript(), input.challengeContext(), input.metadata(), input.author(),
-        input.referenceScores(), input.scoreJustifications(), sources, input.rehearsalScores());
+        input.referenceScores(), input.scoreJustifications(), sources, input.rehearsalScores(),
+        input.rehearsalTeam());
   }
 
   // COURSE: lo que trae el bundle. CHALLENGE: sin la clave 'skills' hereda las

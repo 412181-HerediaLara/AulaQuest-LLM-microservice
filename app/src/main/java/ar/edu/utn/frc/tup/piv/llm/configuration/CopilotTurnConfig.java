@@ -192,15 +192,11 @@ public class CopilotTurnConfig {
             verdict.maxDimensionError(), proposal.rehearsalRepetitions(), proposal.targetMode()));
   }
 
-  /** @param drafter generador de casos del copiloto
-   * @param scorer ensayo con el equipo del curso
-   * @param setup skills y reglas del docente del ensayo
-   * @param store sesiones y turnos
-   * @param mapper serializador JSON
-   * @param clock reloj del sistema
-   * @return el ejecutor de casos */
+  // Ejecutor de casos del copiloto. Recibe el generador, el ensayo con el
+  // equipo, las skills y reglas del docente, las sesiones, el JSON y el reloj.
+  // Devuelve el ejecutor de casos.
   @Bean
-  public CopilotCaseRunner copilotCaseRunner(
+  static CopilotCaseRunner copilotCaseRunner(
       GoldenCaseDrafter drafter,
       ProposedCaseTeamScorer scorer,
       CopilotRehearsalSetup setup,

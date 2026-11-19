@@ -35,6 +35,18 @@ class CopilotStageRulesTest {
   // ---------- Checklist: cada código cumplido y no cumplido ----------
 
   @Test
+  void pendingProposalsBlockTheirStageWithoutChangingOtherStages() {
+    var base = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
+    var meta = MAPPER.createObjectNode();
+    meta.putArray("pending_proposals").addObject().put("stage", "FOCUS").put("status", "PENDING");
+    var checklist = CopilotStageRules.withPending(base, meta);
+    assertThat(done(checklist, CopilotStage.FOCUS, Code.PROPOSAL_PENDING)).isFalse();
+    assertThat(CopilotStageRules.checkMove(CopilotStage.FOCUS, CopilotStage.CRITERIA, checklist).code())
+        .isEqualTo(CopilotStageRules.STAGE_INCOMPLETE);
+    assertThat(checklist.get(2)).isEqualTo(base.get(2));
+  }
+
+  @Test
   void aCompleteDraftCompletesEveryCheckedStageInOrder() {
     var checklist = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
 

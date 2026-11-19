@@ -63,7 +63,7 @@ class GoldenSetManualLevelsTest {
 
   private GoldenSetCaseInput caseWithLevel(int level) throws Exception {
     var scores = mapper.readTree("{\"a\":" + SCALE.get(level) + ",\"b\":" + SCALE.get(level) + "}");
-    return new GoldenSetCaseInput(null, null, null, actor.delegatedUserId().toString(), scores, null, null, null);
+    return new GoldenSetCaseInput(null, null, null, actor.delegatedUserId().toString(), scores, null, null, null, null);
   }
 
   @Test

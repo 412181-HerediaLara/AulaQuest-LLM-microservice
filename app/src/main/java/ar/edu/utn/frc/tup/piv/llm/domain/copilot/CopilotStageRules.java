@@ -15,9 +15,11 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Reglas de etapas del copiloto (diseño K1 §5, contrato v1).
@@ -56,6 +58,14 @@ public final class CopilotStageRules {
   private static final String SKILLS_DECISION_PATH = "skills_decision";
   /** Ruta del resumen en las ediciones. */
   private static final String SUMMARY_PATH = "summary";
+  /** Lista de propuestas del modelo en {@code draft_meta}. */
+  private static final String PENDING_PROPOSALS = "pending_proposals";
+  /** Estado de una propuesta que espera al docente. */
+  private static final String PENDING = "PENDING";
+  /** Clave del estado de una propuesta. */
+  private static final String STATUS = "status";
+  /** Clave de la etapa de una propuesta. */
+  private static final String STAGE = "stage";
 
   private CopilotStageRules() {
   }
@@ -136,6 +146,31 @@ public final class CopilotStageRules {
             List.of(rehearsalItem(cases, statuses))),
         StageChecklist.of(CopilotStage.SUMMARY,
             List.of(summaryItem(draftMeta, bundleValid))));
+  }
+
+  /**
+   * Agrega PROPOSAL_PENDING a las etapas con propuesta PENDING.
+   * @param checklist checklist de evaluate
+   * @param meta draft_meta con las propuestas
+   * @return el checklist con ese bloqueo
+   */
+  public static List<StageChecklist> withPending(List<StageChecklist> checklist, JsonNode meta) {
+    Set<String> pendingStages = new HashSet<>();
+    for (JsonNode proposal : meta.path(PENDING_PROPOSALS)) {
+      if (PENDING.equals(proposal.path(STATUS).asText())) {
+        pendingStages.add(proposal.path(STAGE).asText());
+      }
+    }
+    return checklist.stream()
+        .map(stage -> pendingStages.contains(stage.stage().name()) ? blocked(stage) : stage)
+        .toList();
+  }
+
+  // La etapa con la propuesta pendiente: lo que ya tenía, más el bloqueo.
+  private static StageChecklist blocked(StageChecklist stage) {
+    List<Item> items = new ArrayList<>(stage.items());
+    items.add(Item.of(Code.PROPOSAL_PENDING, false));
+    return StageChecklist.of(stage.stage(), items);
   }
 
   /**

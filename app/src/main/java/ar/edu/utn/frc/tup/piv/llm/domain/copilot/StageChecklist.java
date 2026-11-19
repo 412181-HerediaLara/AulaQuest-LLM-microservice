@@ -57,6 +57,8 @@ public record StageChecklist(CopilotStage stage, List<Item> items, boolean compl
     CASE_NOTES_CONFIRMED,
     /** Cada caso ensayado o salteado, ninguno desactualizado. */
     REHEARSAL_DONE,
+    /** Propuesta del copiloto que espera la aprobación del docente. */
+    PROPOSAL_PENDING,
     /** Resumen aprobado y bundle v2 válido. */
     SUMMARY_APPROVED
   }

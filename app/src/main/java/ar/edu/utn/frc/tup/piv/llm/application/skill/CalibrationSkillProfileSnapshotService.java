@@ -135,13 +135,9 @@ public class CalibrationSkillProfileSnapshotService {
   public record PreviewSkill(UUID versionId, String skillKey, int versionNumber, String displayName,
       String contentMarkdown) { }
 
-  /** Inputs of a profile that is compiled but never stored.
-   * @param courseId course of the session
-   * @param challengeId challenge of the session, or null
-   * @param deploymentId model that rehearses
-   * @param skills skills in execution order
-   * @param requestId correlation identifier
-   * @param traceparent trace context */
+  // Inputs of a profile that is compiled but never stored: course and challenge
+  // of the session, model that rehearses, skills in execution order, and the
+  // request and trace identifiers.
   public record PreviewCommand(UUID courseId, UUID challengeId, UUID deploymentId,
       List<PreviewSkill> skills, String requestId, String traceparent) { }
 

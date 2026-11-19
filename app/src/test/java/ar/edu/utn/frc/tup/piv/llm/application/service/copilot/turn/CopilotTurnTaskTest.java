@@ -125,6 +125,60 @@ class CopilotTurnTaskTest {
   }
 
   @Test
+  void dimensionDelModeloQuedaPendiente() {
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+    assertThat(run()).contains("\"SUCCEEDED\"");
+    ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store).applyTurnResult(command.capture());
+    var saved = command.getValue();
+    assertThat(saved.bundleDraft().at("/dimensions/1/description").asText()).isEqualTo("Trabaja solo.");
+    assertThat(saved.draftMeta().at("/pending_proposals/0/stage").asText()).isEqualTo("FOCUS");
+    assertThat(saved.draftMeta().at("/pending_proposals/0/status").asText()).isEqualTo("PENDING");
+  }
+
+  @Test
+  void reemplazaLaPropuestaPendienteDeLaMismaEtapa() {
+    ObjectNode metadata = (ObjectNode) session.draftMeta();
+    metadata.withArray("pending_proposals").addObject().put("id", UUID.randomUUID().toString())
+        .put("stage", "FOCUS").put("status", "PENDING");
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+    assertThat(run()).contains("\"SUCCEEDED\"");
+    ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store).applyTurnResult(command.capture());
+    JsonNode proposals = command.getValue().draftMeta().path("pending_proposals");
+    assertThat(proposals.get(0).path("status").asText()).isEqualTo("SUPERSEDED");
+    assertThat(proposals.get(1).path("status").asText()).isEqualTo("PENDING");
+  }
+
+  @Test
+  void criteriosDelModeloQuedanPendientes() {
+    session = session(twoDimensionBundle(), CopilotDraftMeta.empty(), 3, CopilotStage.CRITERIA);
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session));
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+    assertThat(run()).contains("\"SUCCEEDED\"");
+    ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store).applyTurnResult(command.capture());
+    assertThat(command.getValue().draftMeta().at("/pending_proposals/0/stage").asText())
+        .isEqualTo("CRITERIA");
+  }
+
+  @Test
+  void pedirCambioIncluyeLaPropuestaEnElPrompt() {
+    String id = UUID.randomUUID().toString();
+    ObjectNode metadata = (ObjectNode) session.draftMeta();
+    metadata.withArray("pending_proposals").addObject().put("id", id)
+        .put("stage", "FOCUS").put("status", "PENDING")
+        .putArray("ops").addObject().put("op", "upsert_dimension").put("key", "autonomia");
+    turn = teacherTurn(CopilotTurnStatus.PENDING, "proposal:" + id, "Rehacela");
+    when(store.findTurn(TestOrganization.ID, COURSE, SESSION, TURN)).thenReturn(Optional.of(turn));
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+    assertThat(run()).contains("\"SUCCEEDED\"");
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(anyString(), prompt.capture(), anyInt());
+    assertThat(prompt.getValue()).contains("propuesta_a_rehacer").contains("autonomia");
+  }
+
+  @Test
   void theCallIsAttributedToTheCalibrationCopilotAndItsOutputCap() {
     run();
 
@@ -182,7 +236,9 @@ class CopilotTurnTaskTest {
     assertThat(prompts.getAllValues().get(1)).contains("error_validacion").contains("SKILL_UNKNOWN");
     ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
     verify(store).applyTurnResult(command.capture());
-    assertThat(command.getValue().bundleDraft().path("skills")).hasSize(1);
+    assertThat(command.getValue().bundleDraft().path("skills")).isEmpty();
+    assertThat(command.getValue().draftMeta().path("pending_proposals").get(0).path("stage").asText())
+        .isEqualTo("SKILLS");
   }
 
   @Test
@@ -392,6 +448,65 @@ class CopilotTurnTaskTest {
     assertThat(command.getValue().stage()).isNull();
   }
 
+  @Test
+  void lasOperacionesDirectasSeAplicanAunqueLaDimensionQuedePendiente() {
+    String mixed = "{\"message\":\"Ajusté el prompt y la dimensión.\",\"patch\":["
+        + "{\"op\":\"set_teacher_prompt\",\"text\":\"Evaluá con rigor la claridad.\"},"
+        + "{\"op\":\"upsert_dimension\",\"key\":\"autonomia\",\"name\":\"Autonomía\",\"weight\":40,"
+        + "\"description\":\"Trabaja solo, sin ayuda.\"}]}";
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(mixed));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store).applyTurnResult(command.capture());
+    var saved = command.getValue();
+    assertThat(saved.bundleDraft().path("teacher_prompt").asText()).isEqualTo("Evaluá con rigor la claridad.");
+    assertThat(saved.bundleDraft().at("/dimensions/1/description").asText()).isEqualTo("Trabaja solo.");
+    assertThat(saved.draftMeta().at("/pending_proposals/0/ops/0/op").asText()).isEqualTo("upsert_dimension");
+  }
+
+  @Test
+  void laPropuestaSobreviveAUnaRevisionNuevaSinAplicarse() {
+    ObjectNode edited = twoDimensionBundle();
+    edited.put("teacher_prompt", "Escrito a mano por el docente.");
+    CopilotSession changed = session(edited, CopilotDraftMeta.empty(), 5, CopilotStage.FOCUS);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session), Optional.of(changed));
+    when(store.applyTurnResult(any())).thenReturn(new ApplyOutcome.RevisionConflict(5), applied(null));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<ApplyTurnResult> commands = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store, times(2)).applyTurnResult(commands.capture());
+    var retry = commands.getAllValues().get(1);
+    assertThat(retry.expectedRevision()).isEqualTo(5);
+    assertThat(retry.draftMeta().at("/pending_proposals/0/status").asText()).isEqualTo("PENDING");
+    assertThat(retry.bundleDraft().at("/dimensions/1/description").asText()).isEqualTo("Trabaja solo.");
+  }
+
+  @Test
+  void pedirCambioSobreUnaPropuestaResueltaEnElMedioDaRevisionConflicto() {
+    String id = UUID.randomUUID().toString();
+    ObjectNode open = CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of());
+    open.withArray(CopilotDraftJson.PENDING_PROPOSALS).addObject().put("id", id).put("stage", "FOCUS")
+        .put("status", "PENDING").putArray("ops").addObject().put("op", "upsert_dimension").put("key", "autonomia");
+    ObjectNode rejected = open.deepCopy();
+    ((ObjectNode) rejected.withArray(CopilotDraftJson.PENDING_PROPOSALS).get(0)).put("status", "REJECTED");
+    session = rawSession(twoDimensionBundle(), open, 3);
+    CopilotSession changed = rawSession(twoDimensionBundle(), rejected, 4);
+    turn = teacherTurn(CopilotTurnStatus.PENDING, "proposal:" + id, "Rehacela");
+    when(store.findTurn(TestOrganization.ID, COURSE, SESSION, TURN)).thenReturn(Optional.of(turn));
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session), Optional.of(changed));
+    when(store.applyTurnResult(any())).thenReturn(new ApplyOutcome.RevisionConflict(4));
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+
+    assertThat(run()).contains("COPILOT_REVISION_CONFLICT");
+
+    verify(store, times(1)).applyTurnResult(any());
+    verify(store).markFailed(TURN, "COPILOT_REVISION_CONFLICT");
+  }
+
   private String run() {
     return run(task);
   }
@@ -420,6 +535,11 @@ class CopilotTurnTaskTest {
   private CopilotSession session(ObjectNode draft, CopilotDraftMeta meta, long revision, CopilotStage stage) {
     return new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER, stage, draft,
         CopilotDraftJson.toJson(meta, null, List.of()), revision, 1, NOW, NOW, NOW.plusSeconds(86_400));
+  }
+
+  private static CopilotSession rawSession(ObjectNode draft, JsonNode meta, long revision) {
+    return new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER, CopilotStage.FOCUS, draft, meta,
+        revision, 1, NOW, NOW, NOW.plusSeconds(86_400));
   }
 
   private CopilotTurn teacherTurn(CopilotTurnStatus status, String focus, String text) {

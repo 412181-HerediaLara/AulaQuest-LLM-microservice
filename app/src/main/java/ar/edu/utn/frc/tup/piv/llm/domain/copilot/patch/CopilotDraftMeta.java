@@ -83,20 +83,18 @@ public record CopilotDraftMeta(
     SKIPPED
   }
 
-  /**
-   * Estado de un caso del borrador.
-   * @param index posición del caso en {@code golden_cases}, desde 0
-   * @param status revisión de las notas
-   * @param rehearsal estado del ensayo
-   * @param rehearsalScores notas del evaluador en el ensayo, o null si no hubo
-   * @param generation intentos y tolerancia de la generación, o null
-   */
+  // Estado de un caso del borrador. index: posición en golden_cases, desde 0.
+  // rehearsalScores: notas del ensayo, o null si no hubo. generation: intentos
+  // y tolerancia, o null. teamRehearsal: detalle del ensayo con el equipo
+  // (decisión 15), o null.
   public record CaseStatus(int index, ReviewStatus status, RehearsalState rehearsal,
       Map<String, Integer> rehearsalScores, ProposedGoldenCase.Generation generation, JsonNode teamRehearsal) {
 
-    /** Copia el detalle para preservar la inmutabilidad del estado. */
+    /** Copia el detalle para que el estado sea inmutable. */
     public CaseStatus {
-      teamRehearsal = teamRehearsal == null ? null : teamRehearsal.deepCopy();
+      if (teamRehearsal != null) {
+        teamRehearsal = teamRehearsal.deepCopy();
+      }
     }
 
     /** Compatibilidad con estados sin detalle del equipo. */

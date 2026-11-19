@@ -123,7 +123,7 @@ public class ProposedCaseScorer {
       CalibrationCredential credential) { }
 
   // El modelo y la credencial con los que ensaya (y con los que calibra el curso).
-  Target chosen() {
+  final Target chosen() {
     UUID deploymentId = target();
     var deployment = deployments.byId(deploymentId)
         .orElseThrow(() -> new IllegalStateException("El modelo de calibración ya no existe"));
@@ -141,7 +141,7 @@ public class ProposedCaseScorer {
   }
 
   // Mismo formato que la calibración: clave (nombre, peso): criterio Anclas: ...
-  String rubricText(List<RubricDimensionSpec> dimensions) {
+  final String rubricText(List<RubricDimensionSpec> dimensions) {
     StringBuilder rubric = new StringBuilder(RUBRIC_INITIAL_CAPACITY);
     for (RubricDimensionSpec dimension : dimensions) {
       rubric.append(dimension.key()).append(" (").append(dimension.name()).append(", peso ")

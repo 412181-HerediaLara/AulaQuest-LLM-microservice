@@ -44,6 +44,12 @@ public class CopilotRehearsalSetup {
     SetupException(String message) {
       super(message);
     }
+
+    /** @param message motivo, sin el contenido de la skill
+     * @param cause regla de seguridad que la rechazó */
+    SetupException(String message, Throwable cause) {
+      super(message, cause);
+    }
   }
 
   /**
@@ -105,7 +111,7 @@ public class CopilotRehearsalSetup {
     try {
       return new PreviewSkill(null, name, 0, name, sanitizer.sanitize(item.path("markdown").asText("")).markdown());
     } catch (SkillContentRejected rejected) {
-      throw new SetupException("El contenido de una skill no cumple las reglas de seguridad");
+      throw new SetupException("El contenido de una skill no cumple las reglas de seguridad", rejected);
     }
   }
 }

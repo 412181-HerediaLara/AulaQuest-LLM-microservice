@@ -105,15 +105,11 @@ public class ProposedCaseTeamScorer {
    * @param id reserva en el gateway */
   public record Reservation(UUID id) { }
 
-  /** @param singleParam ensayo con A solo y modelo del curso
-   * @param resolverParam B y árbitro asignados
-   * @param providerParam proveedor de la calibración
-   * @param credentialsParam credenciales de los modelos
-   * @param dependenciesParam política, repeticiones, tiempos, cuota y reloj
-   * @param profilesParam compila el perfil sin guardarlo
-   * @param mapperParam serializador JSON */
+  // Ensayo con el equipo. Recibe el ensayo con A solo y modelo del curso, B y
+  // árbitro asignados, el proveedor, las credenciales, la política, las
+  // repeticiones, tiempos, cuota y reloj, el compilador de perfiles y el JSON.
   @Autowired
-  public ProposedCaseTeamScorer(ProposedCaseScorer singleParam, CalibrationTeamResolver resolverParam,
+  ProposedCaseTeamScorer(ProposedCaseScorer singleParam, CalibrationTeamResolver resolverParam,
       CalibrationProviderPort providerParam, CalibrationCredentialPort credentialsParam,
       CalibrationExecutorDependencies dependenciesParam,
       CalibrationSkillProfileSnapshotService profilesParam, ObjectMapper mapperParam) {
@@ -168,7 +164,8 @@ public class ProposedCaseTeamScorer {
     var run = new EvaluationRun(execution, target.credential(), settings, usage);
     var resolved = teams.resolve(new CaseSlot(execution.run().identity().id(), 1, 1), run, item,
         new CalibrationTeamCases.ProfileInputs(List.of(), effectiveOf(courseId, target, extras), keys), team,
-        Map.of(), CalibrationEvaluationPrompts.PromptPackage.FULL, extras.rules());
+        Map.of(), new CalibrationTeamCases.EvaluationRules(CalibrationEvaluationPrompts.PromptPackage.FULL,
+            extras.rules()));
     if (resolved.repeated().failed()) {
       throw resolved.repeated().failure();
     }
@@ -184,14 +181,11 @@ public class ProposedCaseTeamScorer {
         MDC.get(TraceContext.TRACEPARENT_MDC_KEY))).canonicalContent();
   }
 
-  /** Reserva la cuota del evaluador para todo el turno de ensayo, en el peor
-   * caso: {@link #maxCallsPerCase()} llamadas por caso.
+  /** Reserva la cuota del evaluador para todo el turno de ensayo, en el peor caso.
    * @param turnId turno que ensaya
    * @param courseId curso del turno
    * @param caseCount casos que se van a ensayar
-   * @return la reserva, o nulo si no hay control de cuota
-   * @throws ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException si la
-   *     cuota no alcanza */
+   * @return la reserva, o nulo si no hay control de cuota */
   public Reservation reserve(UUID turnId, UUID courseId, int caseCount) {
     if (budget == null || courseId == null || caseCount <= 0) {
       return null;

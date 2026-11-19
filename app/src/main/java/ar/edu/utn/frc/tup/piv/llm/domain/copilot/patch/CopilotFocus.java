@@ -21,7 +21,9 @@ public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
     /** Un caso completo de golden_cases. */
     CASE,
     /** Las instrucciones del docente. */
-    TEACHER_PROMPT
+    TEACHER_PROMPT,
+    /** Propuesta pendiente que se pide rehacer. */
+    PROPOSAL
   }
 
   /** Forma de un foco sobre un campo de dimensión. */
@@ -49,6 +51,17 @@ public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
   public static CopilotFocus parse(String path) {
     if (path == null) {
       throw new IllegalArgumentException("focus is required");
+    }
+    if (path.startsWith("proposal:")) {
+      try {
+        String id = path.substring("proposal:".length());
+        if (!java.util.UUID.fromString(id).toString().equals(id)) {
+          throw new IllegalArgumentException("UUID inválido");
+        }
+        return new CopilotFocus(Kind.PROPOSAL, id, null, -1);
+      } catch (IllegalArgumentException invalid) {
+        throw new IllegalArgumentException("focus mal formado", invalid);
+      }
     }
     Matcher dimension = DIMENSION.matcher(path);
     if (dimension.matches()) {

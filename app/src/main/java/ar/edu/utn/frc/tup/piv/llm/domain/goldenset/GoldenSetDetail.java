@@ -43,14 +43,6 @@ public record GoldenSetDetail(
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
       JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores, JsonNode rehearsalTeam) {
 
-    /** Lectura anterior sin detalle de equipo. */
-    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam, JsonNode referenceScoresParam,
-        JsonNode contextParam, JsonNode metadataParam, String authorParam, String stateParam,
-        JsonNode justificationsParam, JsonNode sourcesParam, JsonNode rehearsalParam) {
-      this(idParam, orderParam, transcriptParam, referenceScoresParam, contextParam, metadataParam,
-          authorParam, stateParam, justificationsParam, sourcesParam, rehearsalParam, null);
-    }
-
     /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
      * @param idParam caso
      * @param orderParam posición en la versión
@@ -59,7 +51,7 @@ public record GoldenSetDetail(
     public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
         JsonNode referenceScoresParam) {
       this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
-          null, null, null);
+          null, null, null, null);
     }
   }
 }

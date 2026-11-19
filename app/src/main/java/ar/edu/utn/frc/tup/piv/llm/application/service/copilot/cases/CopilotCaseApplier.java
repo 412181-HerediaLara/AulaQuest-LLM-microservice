@@ -63,8 +63,8 @@ final class CopilotCaseApplier {
     return false;
   }
 
-  // Escribe las notas del ensayo y el detalle del equipo solo en el estado de cada caso. El bundle no
-  // cambia.
+  // Escribe las notas del ensayo y el detalle del equipo solo en el estado de
+  // cada caso. El bundle no cambia.
   boolean applyRehearsal(CopilotSession session, CopilotTurn turn, Map<Integer, CopilotTeamRehearsal.Result> results,
       boolean complete, boolean retry) {
     JsonNode bundle = session.bundleDraft();

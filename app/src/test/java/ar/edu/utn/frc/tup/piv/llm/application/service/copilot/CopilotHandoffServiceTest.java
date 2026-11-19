@@ -525,6 +525,6 @@ class CopilotHandoffServiceTest {
     ObjectNode scores = MAPPER.createObjectNode().put("claridad", 10 * order).put("autonomia", 20 * order);
     ObjectNode sources = MAPPER.createObjectNode().put("claridad", "TARGET").put("autonomia", "TEACHER");
     return new CaseItem(caseId(order), order, MAPPER.createArrayNode(), scores, null, MAPPER.createObjectNode(),
-        TEACHER.toString(), "DRAFT", MAPPER.createObjectNode(), sources, null);
+        TEACHER.toString(), "DRAFT", MAPPER.createObjectNode(), sources, null, null);
   }
 }

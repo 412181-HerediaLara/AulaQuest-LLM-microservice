@@ -178,9 +178,9 @@ public class CopilotHandoffService {
   // algo, la respuesta lleva los ítems que faltan, por etapa.
   private static void requireComplete(CopilotSession session) {
     boolean bundleValid = CopilotBundleCheck.check(session.bundleDraft()).valid();
-    List<StageChecklist> checklist = CopilotStageRules.evaluate(session.bundleDraft(),
+    List<StageChecklist> checklist = CopilotStageRules.withPending(CopilotStageRules.evaluate(session.bundleDraft(),
         CopilotDraftJson.metaOf(session.draftMeta()), bundleValid,
-        CopilotCasesPolicy.newCasesPolicy(session.draftMeta()));
+        CopilotCasesPolicy.newCasesPolicy(session.draftMeta())), session.draftMeta());
     List<Violation> missing = new ArrayList<>();
     for (StageChecklist stage : checklist) {
       stage.items().stream().filter(item -> !item.done())

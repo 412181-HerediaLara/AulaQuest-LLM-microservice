@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -44,4 +45,16 @@ class CopilotDraftJsonSkillsTest {
     assertThat(json.get("skills_decision").asText()).isEqualTo("INHERIT");
     assertThat(CopilotDraftJson.metaOf(json).skillsDecision()).isEqualTo(SkillsDecision.INHERIT);
   }
+  @Test
+  void proposalsSurviveMetaUpdatesWithoutSharingMutableNodes() {
+    var previous = JsonNodeFactory.instance.objectNode();
+    previous.putArray("pending_proposals").addObject().put("id", "proposal").put("status", "PENDING");
+
+    var updated = CopilotDraftJson.toJson(CopilotDraftMeta.empty(), previous, List.of());
+    previous.withArray("pending_proposals").removeAll();
+
+    assertThat(updated.path("pending_proposals")).hasSize(1);
+    assertThat(updated.path("pending_proposals").get(0).path("status").asText()).isEqualTo("PENDING");
+  }
+
 }
