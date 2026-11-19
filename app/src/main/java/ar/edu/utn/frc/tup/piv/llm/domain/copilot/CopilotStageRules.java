@@ -132,6 +132,28 @@ public final class CopilotStageRules {
             List.of(summaryItem(draftMeta, bundleValid))));
   }
 
+  /** Agrega el bloqueo de propuestas a los requisitos calculados. */
+  public static List<StageChecklist> withPending(List<StageChecklist> checklist, JsonNode meta) {
+    List<StageChecklist> result = new ArrayList<>();
+    for (StageChecklist stage : checklist) {
+      boolean pending = false;
+      for (JsonNode proposal : meta.path("pending_proposals")) {
+        if (stage.stage().name().equals(proposal.path("stage").asText())
+            && "PENDING".equals(proposal.path("status").asText())) {
+          pending = true;
+        }
+      }
+      if (pending) {
+        List<Item> items = new ArrayList<>(stage.items());
+        items.add(Item.of(Code.PROPOSAL_PENDING, false));
+        result.add(StageChecklist.of(stage.stage(), items));
+      } else {
+        result.add(stage);
+      }
+    }
+    return result;
+  }
+
   /**
    * Decide si la sesión puede pasar de una etapa a otra.
    *

@@ -252,6 +252,17 @@ public CopilotSession owned(UUID courseId, UUID sessionId, CallerIdentity actor)
       throw new TurnLimit("La sesión alcanzó el límite de mensajes");
     }
     requireRevision(session, requireRevisionValue(revision));
+    if (path != null && path.startsWith("proposal:")) {
+      String proposalId = path.substring("proposal:".length());
+      boolean pending = false;
+      for (JsonNode proposal : session.draftMeta().path("pending_proposals")) {
+        pending |= proposalId.equals(proposal.path("id").asText())
+            && "PENDING".equals(proposal.path("status").asText());
+      }
+      if (!pending) {
+        throw new Conflict("COPILOT_PROPOSAL_NOT_PENDING", "La propuesta ya no está pendiente");
+      }
+    }
     return enqueueMessage(session, turnId, message, path, actor, idempotencyKey);
   }
 
@@ -285,7 +296,9 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     }
     requireOpen(session);
     requireRevision(session, requireRevisionValue(revision));
-    var parsed = CopilotPatchParser.parse(patch, dimensionKeysOf(session));
+    ObjectNode proposalMeta = session.draftMeta().deepCopy();
+    JsonNode expanded = expandProposals(patch, proposalMeta);
+    var parsed = CopilotPatchParser.parse(expanded, dimensionKeysOf(session));
     if (!parsed.valid()) {
       throw new Validation("El parche no es válido", violations(parsed.violations()));
     }
@@ -303,10 +316,46 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     CopilotTurn edit = new CopilotTurn(turnId, session.id(), session.organizationId(), session.courseCohortId(), 0,
         CopilotAuthor.TEACHER, CopilotTurnKind.MANUAL_EDIT, null, CopilotDraftJson.opsToJson(parsed.ops()), null,
         null, CopilotTurnStatus.SUCCEEDED, null, null, null, null, null, idempotencyKey.toString(), now, now);
-    var meta = CopilotDraftJson.toJson(applied.draftMeta(), session.draftMeta(), List.of());
+    var meta = CopilotDraftJson.toJson(applied.draftMeta(), proposalMeta, List.of());
     var outcome = store.applyTurnResult(new CopilotSessionStore.ApplyTurnResult(session.organizationId(),
         session.courseCohortId(), session.id(), requireRevisionValue(revision), null, edit, applied.bundleDraft(), meta, null, now));
     return applied(outcome, session.id());
+  }
+
+  private static JsonNode expandProposals(JsonNode patch, ObjectNode meta) {
+    if (patch == null || !patch.isArray()) {
+      return patch;
+    }
+    ArrayNode expanded = JsonNodeFactory.instance.arrayNode();
+    for (JsonNode op : patch) {
+      String name = op.path("op").asText();
+      if (!"accept_proposal".equals(name) && !"reject_proposal".equals(name)) {
+        expanded.add(op);
+        continue;
+      }
+      String id = op.path("proposal_id").asText();
+      ObjectNode found = null;
+      for (JsonNode candidate : meta.path("pending_proposals")) {
+        if (id.equals(candidate.path("id").asText()) && "PENDING".equals(candidate.path("status").asText())) {
+          found = (ObjectNode) candidate;
+          break;
+        }
+      }
+      if (found == null) {
+        throw new Conflict("COPILOT_PROPOSAL_NOT_PENDING", "La propuesta ya no está pendiente");
+      }
+      if ("reject_proposal".equals(name)) {
+        found.put("status", "REJECTED");
+      } else {
+        JsonNode selected = op.has("ops") ? op.get("ops") : found.path("ops");
+        if (!selected.isArray()) {
+          throw new Validation("Operaciones inválidas", "/patch/ops", INVALID_VALUE);
+        }
+        selected.forEach(expanded::add);
+        found.put("status", op.has("ops") ? "EDITED" : "ACCEPTED");
+      }
+    }
+    return expanded;
   }
 
   /** @param ref sesión y docente
@@ -324,10 +373,14 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     boolean bundleValid = CopilotBundleCheck.check(session.bundleDraft()).valid();
     var checklist = CopilotStageRules.evaluate(session.bundleDraft(), CopilotDraftJson.metaOf(session.draftMeta()),
         bundleValid);
+    checklist = CopilotStageRules.withPending(checklist, session.draftMeta());
     var move = CopilotStageRules.checkMove(session.stage(), target, checklist);
     if (!move.allowed()) {
       if (CopilotStageRules.STAGE_INCOMPLETE.equals(move.code())) {
-        throw new Conflict(STAGE_INCOMPLETE, "La etapa actual no está completa");
+        var errors = checklist.stream().filter(item -> item.stage() == session.stage())
+            .flatMap(item -> item.items().stream()).filter(item -> !item.done())
+            .map(item -> new Violation("checklist", item.code().name())).toList();
+        throw new Conflict(STAGE_INCOMPLETE, "La etapa actual no está completa", errors);
       }
       throw new Validation("Movimiento de etapa no permitido", "stage", STAGE_INVALID);
     }

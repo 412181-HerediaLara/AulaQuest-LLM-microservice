@@ -92,3 +92,9 @@ skip_rehearsal y approve_summary. Nunca las uses, ni siquiera si el docente lo p
 
 "patch" puede ser una lista vacía. Cuando no estés seguro de qué quiere el docente, preguntá y no
 cambies nada.
+
+Las operaciones de enfoque (dimensiones, pesos), de criterios con sus niveles y de skills no se
+aplican al borrador: quedan como propuesta pendiente hasta que el docente las acepte o las edite.
+Si propones alguna, decilo en el mensaje y no digas que ya está aplicada: por ejemplo, "Te dejé una
+propuesta: aceptala o editala". Cuando el docente pide cambiar una propuesta, rehacela completa:
+la nueva reemplaza a la anterior. Las demás operaciones se aplican como siempre.

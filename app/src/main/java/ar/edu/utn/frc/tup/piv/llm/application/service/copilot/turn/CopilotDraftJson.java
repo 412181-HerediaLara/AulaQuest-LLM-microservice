@@ -29,6 +29,9 @@ public final class CopilotDraftJson {
   /** Clave de los pedidos de casos pendientes dentro de {@code draft_meta}. */
   public static final String PENDING_CASE_REQUESTS = "pending_case_requests";
 
+  /** Propuestas del modelo que esperan al docente, en {@code draft_meta}. */
+  public static final String PENDING_PROPOSALS = "pending_proposals";
+
   /** Fábrica de nodos JSON. */
   private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
   /** Clave JSON de un elemento que se identifica por clave. */
@@ -105,6 +108,10 @@ public final class CopilotDraftJson {
       for (Map.Entry<String, Integer> target : sortedEntries(targets)) {
         map.put(target.getKey(), target.getValue());
       }
+    }
+    ArrayNode proposals = out.putArray(PENDING_PROPOSALS);
+    for (JsonNode proposal : arrayOf(previous, PENDING_PROPOSALS)) {
+      proposals.add(proposal.deepCopy());
     }
     return out;
   }
