@@ -1,0 +1,114 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.Prompts;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+/** {@code invokeWithSettings}: el perfil de evaluación llega tal cual al adaptador, por los dos caminos del
+ * gateway (sin respaldos y con respaldos globales), y la respuesta se valida con el esquema del equipo. */
+class ModelInvocationServiceExplicitSettingsTest {
+  private static final Duration TIMEOUT = Duration.ofSeconds(5);
+  private static final UUID DEPLOYMENT_ID = UUID.randomUUID();
+  private static final InferenceSettings SETTINGS =
+      new InferenceSettings("evaluator-profile-v3", 0d, null, null, 7L, true, 4096, "none");
+  private static final String TEAM_JSON = "{\"schemaVersion\":\"team-1.0\",\"dimensions\":[]}";
+
+  private final FunctionModelAssignmentPort configs = mock(FunctionModelAssignmentPort.class);
+  private final ModelDeploymentPort deployments = mock(ModelDeploymentPort.class);
+  private final ModelInvocationPort adapter = mock(ModelInvocationPort.class);
+
+  @BeforeEach
+  void setUp() {
+    var deployment = new ModelDeploymentSummary(DEPLOYMENT_ID, "opencode", "deepseek-v4.1-flash", "1", "ENABLED");
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(deployment));
+    when(deployments.credentialOf(any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(DEPLOYMENT_ID, true)));
+  }
+
+  private ResolvedModelInvocation invokedWith(ModelInvocationService service, String answer) {
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult(answer, "opencode", "deepseek-v4.1-flash"));
+
+    var result = service.invokeWithSettings(ModelFunction.EVALUATOR, new Prompts("sistema", "usuario"),
+        SETTINGS, TIMEOUT, List.of("clarity"));
+
+    assertThat(result.text()).isEqualTo(answer);
+    var captor = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter).invoke(captor.capture());
+    return captor.getValue();
+  }
+
+  @Test
+  void theExplicitSettingsReachTheAdapterThroughTheGateway() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+
+    var invocation = invokedWith(service, TEAM_JSON);
+
+    assertThat(invocation.inference()).isEqualTo(SETTINGS);
+    assertThat(invocation.request().function()).isEqualTo(ModelFunction.EVALUATOR);
+    assertThat(invocation.request().systemPrompt()).isEqualTo("sistema");
+    assertThat(invocation.request().userPrompt()).isEqualTo("usuario");
+  }
+
+  @Test
+  void withGlobalFallbacksTheSettingsAlsoReachTheAdapter() {
+    var fallbacks = mock(FunctionFallbackPort.class);
+    var gateway = GatewayExecutor.disabled();
+    var service = new ModelInvocationService(configs, deployments, List.of(adapter), gateway,
+        Optional.empty(), Optional.of(fallbacks));
+
+    var invocation = invokedWith(service, TEAM_JSON);
+
+    assertThat(invocation.inference()).isEqualTo(SETTINGS);
+    assertThat(FallbackInvocationExecutor.retries(ModelFunction.EVALUATOR)).isTrue();
+  }
+
+  @Test
+  void aResponseThatIsNotAJsonObjectIsRejectedAsInvalidSoTheRunnerCanReplaceIt() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult("no es json", "opencode", "deepseek-v4.1-flash"));
+
+    assertThatThrownBy(() -> service.invokeWithSettings(ModelFunction.EVALUATOR, new Prompts("s", "u"),
+        SETTINGS, TIMEOUT, List.of("clarity"))).isInstanceOf(InvalidModelResponseException.class);
+  }
+
+  @Test
+  void theFormerInvokeKeepsTheDecisionOfTheFunctionWithoutExplicitSettings() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(new ModelInvocationResult(
+        "{\"clarity\":70,\"justification\":{\"clarity\":\"ok\"},\"confidence\":0.8}", "opencode", "x"));
+
+    service.invoke(ModelFunction.EVALUATOR, "s", "u", TIMEOUT, List.of("clarity"));
+
+    var captor = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter).invoke(captor.capture());
+    assertThat(captor.getValue().inference()).isNull();
+  }
+}

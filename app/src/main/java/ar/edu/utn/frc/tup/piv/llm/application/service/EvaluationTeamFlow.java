@@ -1,0 +1,138 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Lo que el evaluador de intentos necesita para trabajar con el equipo: el
+ * ejecutor de A, B y el árbitro; el perfil por defecto de una rúbrica sin
+ * calibración; las reglas que el árbitro puede citar; y la retención de una
+ * nota dudosa (plazo y registro de la duda). */
+@Component
+public class EvaluationTeamFlow {
+  /** Prefijo del identificador de las reglas de la rúbrica. */
+  static final String RUBRIC_RULE = "rubric:";
+  /** Prefijo del identificador de las reglas de las skills. */
+  static final String SKILL_RULE = "skill:";
+
+  /** Ejecuta A, B y el árbitro. */
+  private final EvaluationTeamRunner runner;
+  /** Fuente del perfil por defecto de la configuración. */
+  private final CalibrationInferencePolicy policy;
+  /** Registro de las dudas. */
+  private final EvaluationDoubtPort doubts;
+  /** Cuánto se retiene una nota dudosa, contado desde el cierre del intento. */
+  private final Duration holdPeriod;
+  /** Organización de la operación en curso, dueña de la duda. */
+  private final OrganizationScopeContext organizationScope;
+
+  /** @param runnerParam ejecutor del equipo
+   * @param policyParam fuente del perfil por defecto
+   * @param doubtsParam registro de las dudas
+   * @param holdParam plazo de retención ({@code llm.evaluation.review.hold})
+   * @param organizationScopeParam organización de la operación en curso */
+  public EvaluationTeamFlow(EvaluationTeamRunner runnerParam, CalibrationInferencePolicy policyParam,
+      EvaluationDoubtPort doubtsParam, @Value("${llm.evaluation.review.hold:PT20H}") Duration holdParam,
+      OrganizationScopeContext organizationScopeParam) {
+    if (holdParam == null || holdParam.isNegative() || holdParam.isZero()) {
+      throw new IllegalArgumentException("llm.evaluation.review.hold debe ser positivo");
+    }
+    this.runner = runnerParam;
+    this.policy = policyParam;
+    this.doubts = doubtsParam;
+    this.holdPeriod = holdParam;
+    this.organizationScope = organizationScopeParam;
+  }
+
+
+  /** @return ejecutor del equipo */
+  EvaluationTeamRunner teamRunner() {
+    return runner;
+  }
+
+  /** @return perfil por defecto de la configuración, para la rúbrica
+   *     institucional que no tiene calibración */
+  EvaluationProfile defaultProfile() {
+    return policy.defaultProfile();
+  }
+
+  /** @param closedAt cierre del intento, o nulo si no se conoce
+   * @param now instante de la evaluación
+   * @return hasta cuándo se retiene la nota, o vacío si ya no queda margen
+   *     (el intento cerró hace más del plazo, por ejemplo porque la evaluación
+   *     estuvo diferida): ahí se publica sin retener */
+  Optional<Instant> reviewDueAt(Instant closedAt, Instant now) {
+    // A microsegundos, como se guarda: el evento y la fila dicen lo mismo.
+    Instant due = (closedAt == null ? now : closedAt).plus(holdPeriod).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    return due.isAfter(now) ? Optional.of(due) : Optional.empty();
+  }
+
+  /** La duda de una evaluación recién publicada.
+   * @param doubt lo que dejó el equipo
+   * @param evaluationId evaluación publicada que se retiene
+   * @param calibrationRunId calibración que rigió, o nulo */
+  record Held(TeamResult.Doubt doubt, UUID evaluationId, UUID calibrationRunId) { }
+
+  // Registra la duda en la misma transacción que la evaluación publicada:
+  // UNDER_REVIEW con su plazo o, si ya no queda margen, NOT_HELD.
+  /** @param attempt intento evaluado
+   * @param held la duda y la evaluación que la origina
+   * @param deferredSince cuándo se difirió por primera vez, o nulo
+   * @param now instante de la evaluación
+   * @return hasta cuándo se retiene la nota, o vacío si hay que publicarla ya */
+  Optional<Instant> hold(ClosedAttempt attempt, Held held, Instant deferredSince, Instant now) {
+    var identity = new EvaluationDoubt.Identity(attempt.attemptId(), held.evaluationId());
+    var scope = new EvaluationDoubt.Scope(organizationScope.organizationForWrite(), attempt.courseCohortId(),
+        attempt.challengeId(), held.calibrationRunId());
+    var evidence = new EvaluationDoubt.Evidence(
+        held.doubt().repetitions().stream()
+            .map(r -> new EvaluationDoubt.Repetition(r.finalScore(), r.dimensions()))
+            .toList(),
+        held.doubt().dimensions(), held.doubt().team());
+    Optional<Instant> due = reviewDueAt(attempt.closedAt() != null ? attempt.closedAt() : deferredSince, now);
+    doubts.insert(due.isPresent()
+        ? EvaluationDoubt.underReview(identity, scope, evidence, new EvaluationDoubt.Timing(now, due.get()))
+        : EvaluationDoubt.notHeld(identity, scope, evidence, now));
+    return due;
+  }
+
+  /** Reglas que el árbitro puede citar: el criterio y las anclas de cada
+   * dimensión de la rúbrica (aplican a su dimensión) y cada skill del curso
+   * (aplica a todas).
+   * @param dimensions dimensiones efectivas de la rúbrica
+   * @param skillInstructions instrucciones de las skills activas del curso
+   * @return las reglas, con identificadores estables */
+  static List<ArbiterRule> rulesOf(List<EffectiveRubricResolver.EffectiveDimension> dimensions,
+      List<String> skillInstructions) {
+    List<ArbiterRule> rules = new ArrayList<>();
+    for (var dimension : dimensions) {
+      String key = dimension.key().toLowerCase(Locale.ROOT);
+      String anchors = dimension.anchors() != null && !dimension.anchors().absent()
+          ? " Anclas: " + dimension.anchors() : "";
+      if (dimension.criterion() != null && !dimension.criterion().isBlank()) {
+        rules.add(new ArbiterRule(RUBRIC_RULE + key, key, dimension.criterion() + anchors));
+      }
+    }
+    for (int i = 0; i < skillInstructions.size(); i++) {
+      if (!skillInstructions.get(i).isBlank()) {
+        rules.add(new ArbiterRule(SKILL_RULE + (i + 1), null, skillInstructions.get(i)));
+      }
+    }
+    return List.copyOf(rules);
+  }
+}

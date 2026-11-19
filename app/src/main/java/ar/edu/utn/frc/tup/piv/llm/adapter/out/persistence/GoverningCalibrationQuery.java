@@ -15,9 +15,12 @@ final class GoverningCalibrationQuery {
   private static final String TEACHER_PROMPT_COLUMN = "teacher_prompt_calibrated";
   /** Columnas de la corrida que interesan a quien evalúa. */
   private static final String RUN_COLUMNS = "r.id, r.rubric_version_id, r.teacher_prompt_calibrated,"
-      + " r.profile_snapshot_id is not null as has_profile";
+      + " r.profile_snapshot_id is not null as has_profile,"
+      + " (r.inference_policy -> 'profile')::text as evaluation_profile";
   /** Columna que dice si el desafío está congelado con la corrida. */
   private static final String FROZEN_COLUMN = "frozen";
+  /** Columna con el perfil de evaluación guardado en la corrida, como JSON. */
+  private static final String EVALUATION_PROFILE_COLUMN = "evaluation_profile";
 
   private GoverningCalibrationQuery() { }
 
@@ -35,7 +38,7 @@ final class GoverningCalibrationQuery {
               + " and (r.state::text = ? or a.locked_at is not null)",
           (rs, row) -> new Governing(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
               rs.getBoolean(TEACHER_PROMPT_COLUMN), rs.getBoolean("has_profile"),
-              rs.getBoolean(FROZEN_COLUMN)),
+              rs.getBoolean(FROZEN_COLUMN), rs.getString(EVALUATION_PROFILE_COLUMN)),
           challengeId, courseCohortId, PASSED).stream().findFirst();
       if (assigned.isPresent()) {
         return assigned;
@@ -46,15 +49,15 @@ final class GoverningCalibrationQuery {
             + " join llm.calibration_runs r on r.id = a.calibration_run_id"
             + " where a.course_id = ? and r.state::text = ?",
         (rs, row) -> new Governing(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-            rs.getBoolean(TEACHER_PROMPT_COLUMN), rs.getBoolean("has_profile"), false),
+            rs.getBoolean(TEACHER_PROMPT_COLUMN), rs.getBoolean("has_profile"), false,
+            rs.getString(EVALUATION_PROFILE_COLUMN)),
         courseCohortId, PASSED).stream().findFirst();
   }
 
-  /** @param runId corrida que rige
-   * @param rubricVersionId rúbrica de la corrida
-   * @param teacherPrompt si se calibró con las instrucciones docentes
-   * @param hasProfile si la corrida tiene la foto de skills
-   * @param frozen si rige porque el desafío está congelado con ella */
+  // Componentes: corrida que rige, su rúbrica, si se calibró con las
+  // instrucciones docentes, si tiene la foto de skills, si rige porque el
+  // desafío está congelado con ella y el JSON de inference_policy.profile
+  // (nulo si no lo guardó). `//` y no Javadoc: PMD CommentSize.
   record Governing(UUID runId, UUID rubricVersionId, boolean teacherPrompt, boolean hasProfile,
-      boolean frozen) { }
+      boolean frozen, String evaluationProfile) { }
 }

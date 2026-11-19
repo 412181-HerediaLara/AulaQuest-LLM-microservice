@@ -76,7 +76,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
     // Sin prompt aprobado entra el del docente, como en la calibración.
     assertThat((String) stored.get("effective_prompt"))
         .contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nprompt crudo\n</prompt_docente>\n")
-        .contains("\"justification\"");
+        .contains("team-1.0");
   }
 
   @Test
@@ -92,7 +92,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     assertThat((String) stored.get("effective_prompt"))
         .doesNotContain("INSTRUCCIONES DOCENTE", "prompt crudo")
-        .contains("\"justification\"");
+        .contains("team-1.0");
     assertThat(stored.get("rubric_version_id")).isEqualTo(version);
   }
 
@@ -108,7 +108,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     assertThat((String) stored.get("effective_prompt"))
         .doesNotContain("INSTRUCCIONES DOCENTE")
-        .contains("\"justification\"");
+        .contains("team-1.0");
   }
 
   private UUID draftRubric(UUID course) {

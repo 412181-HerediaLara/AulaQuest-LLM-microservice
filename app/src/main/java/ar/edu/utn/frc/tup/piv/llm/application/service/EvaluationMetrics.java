@@ -46,6 +46,9 @@ public class EvaluationMetrics {
   /** Nombre del contador de reasignaciones de EVALUATOR que fallaron. */
   public static final String PROMOTION_FAILURE_COUNTER = "llm.evaluator.promotion.failures";
 
+  /** Nombre del contador de evaluaciones que corrieron sin algún miembro del equipo. */
+  public static final String TEAM_DEGRADED_COUNTER = "llm.evaluator.team.degraded";
+
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
   /** Histograma de latencia de evaluación. */
@@ -86,6 +89,13 @@ public class EvaluationMetrics {
     latencyTimer.record(Duration.between(start, Instant.now()));
   }
 
+  /** Registra un intento evaluado cuya nota quedó retenida en revisión.
+   * @param start instante en que comenzó la evaluación */
+  public void recordUnderReview(Instant start) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "under_review").increment();
+    latencyTimer.record(Duration.between(start, Instant.now()));
+  }
+
   /** Registra un intento que terminó sin nota por falta de evidencia.
    * @param reason motivo publicado en `SCORE_NOT_EVALUATED` */
   public void recordNotEvaluated(String reason) {
@@ -113,6 +123,13 @@ public class EvaluationMetrics {
    * reproducía contenido interno de la rúbrica (US #4993). */
   public void recordJustificationLeak() {
     meters.counter(JUSTIFICATION_LEAKS_COUNTER).increment();
+  }
+
+  /** Cuenta una evaluación que se publicó con la nota de A sola porque un
+   * miembro del equipo (B o el árbitro) no estaba asignado o falló.
+   * @param reason {@code EVALUATOR_B} o {@code EVALUATOR_ARBITER}, más la causa */
+  public void recordTeamDegraded(String reason) {
+    meters.counter(TEAM_DEGRADED_COUNTER, "reason", reason).increment();
   }
 
   /** Cuenta un intento en que se detectó un intento de influir en la nota

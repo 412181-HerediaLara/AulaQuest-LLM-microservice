@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CaseStability;
+import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,8 +46,9 @@ public class CalibrationScoreCorrectionService {
   private final AuditRecordPort audit;
   /** Serializador para las notas en JSON. */
   private final ObjectMapper json;
-  /** Dispersión a partir de la cual un caso es inestable. */
-  private final CalibrationRepetitionProperties repetitionProperties;
+  /** Regla que decide la nota: un caso es inestable cuando ella lo declara
+   * dudoso, no con otro umbral propio. */
+  private final StagedScoringRule rule;
 
   /** @param correctionsParam puerto de corrección
    * @param goldenSetsParam servicio del golden set del curso
@@ -57,11 +58,28 @@ public class CalibrationScoreCorrectionService {
   public CalibrationScoreCorrectionService(CalibrationScoreCorrectionPort correctionsParam,
       CourseGoldenSetService goldenSetsParam, AuditRecordPort auditParam, ObjectMapper jsonParam,
       CalibrationRepetitionProperties repetitionPropertiesParam) {
+    this(correctionsParam, goldenSetsParam, auditParam, jsonParam, repetitionPropertiesParam, null);
+  }
+
+  /** @param correctionsParam puerto de corrección
+   * @param goldenSetsParam servicio del golden set del curso
+   * @param auditParam auditoría
+   * @param jsonParam serializador JSON
+   * @param repetitionPropertiesParam repeticiones y umbral de inestabilidad
+   * @param stagedParam regla escalonada configurada, o nulo para el modo fijo */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationScoreCorrectionService(CalibrationScoreCorrectionPort correctionsParam,
+      CourseGoldenSetService goldenSetsParam, AuditRecordPort auditParam, ObjectMapper jsonParam,
+      CalibrationRepetitionProperties repetitionPropertiesParam,
+      ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties stagedParam) {
     this.corrections = correctionsParam;
     this.goldenSets = goldenSetsParam;
     this.audit = auditParam;
     this.json = jsonParam;
-    this.repetitionProperties = repetitionPropertiesParam;
+    this.rule = stagedParam == null
+        ? StagedScoringRule.fixed(repetitionPropertiesParam.repetitions(),
+            repetitionPropertiesParam.unstableSpread())
+        : stagedParam.toRule(repetitionPropertiesParam.unstableSpread());
   }
 
   // Corrida derivada creada por una operación.
@@ -192,7 +210,7 @@ public class CalibrationScoreCorrectionService {
     var current = caseOf(source, caseId);
     var saved = corrections.savedOutput(runId, caseId);
     boolean failed = saved.isEmpty();
-    boolean unstable = !failed && CaseStability.isUnstable(saved.get().repetitions(), repetitionProperties.unstableSpread());
+    boolean unstable = !failed && rule.isDoubtful(saved.get().repetitions());
     if (!failed && !unstable) {
       throw new CalibrationConflictException("CALIBRATION_CASE_NOT_RETRIABLE",
           "Solo se reintenta un caso que falló o quedó inestable");

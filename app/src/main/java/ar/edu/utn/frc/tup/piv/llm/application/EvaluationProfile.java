@@ -21,6 +21,10 @@ public record EvaluationProfile(String reasoningEffort, int maxOutputTokens, Dur
 
   /** Versión del formato guardado. */
   public static final String VERSION = "v3";
+  /** Tope de salida de las corridas anteriores al perfil. */
+  public static final int LEGACY_MAX_OUTPUT_TOKENS = 4096;
+  /** Llamadas fijas de las corridas anteriores al perfil. */
+  public static final int LEGACY_CALLS = 5;
 
   /** Valores admitidos para el esfuerzo de razonamiento. */
   private static final Set<String> EFFORTS = Set.of("none", "low", "medium", "high");
@@ -46,6 +50,17 @@ public record EvaluationProfile(String reasoningEffort, int maxOutputTokens, Dur
     if (rule == null) {
       throw new IllegalArgumentException("rule es obligatoria");
     }
+  }
+
+  /** Perfil de las calibraciones anteriores al perfil de evaluación (sin
+   * {@code inference_policy.profile}): cinco llamadas fijas con la mediana, el
+   * razonamiento por defecto del proveedor y 4096 tokens de salida. Es lo que
+   * esas corridas certificaron.
+   * @param callTimeout timeout de cada llamada, el del evaluador
+   * @return el perfil legacy */
+  public static EvaluationProfile legacy(Duration callTimeout) {
+    return new EvaluationProfile(null, LEGACY_MAX_OUTPUT_TOKENS, callTimeout, true, 0L,
+        StagedScoringRule.fixed(LEGACY_CALLS, StagedScoringRule.DEFAULT_DOUBT_SPREAD));
   }
 
   /** @return vista plana para el JSONB, con claves estables y versión */

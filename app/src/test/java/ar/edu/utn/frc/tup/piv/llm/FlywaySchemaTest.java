@@ -187,6 +187,15 @@ class FlywaySchemaTest {
         v59Index.next();
         assertThat(v59Index.getInt(1)).isEqualTo(1);
 
+        // V304 (evaluador sostenible, R2): evidencia del equipo en la duda; JSONB y nullable
+        // porque las dudas por inestabilidad de A sola no la tienen.
+        var v304Team = statement.executeQuery(
+            "select data_type, is_nullable from information_schema.columns where table_schema = 'llm'"
+                + " and table_name = 'evaluation_doubts' and column_name = 'team'");
+        v304Team.next();
+        assertThat(v304Team.getString(1)).isEqualTo("jsonb");
+        assertThat(v304Team.getString(2)).isEqualTo("YES");
+
         // V76 (WP4-B): permitir owner_user_id NULL en gateway_budget_reservations para reservas por cohorte.
         var v76NullableOwner = statement.executeQuery(
             "select is_nullable from information_schema.columns where table_schema = 'llm'"

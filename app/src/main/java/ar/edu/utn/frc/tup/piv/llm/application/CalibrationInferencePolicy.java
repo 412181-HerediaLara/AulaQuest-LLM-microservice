@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
@@ -24,6 +25,8 @@ public class CalibrationInferencePolicy {
   private final java.time.Duration callTimeout;
   /** Regla escalonada; nula: modo fijo con las repeticiones configuradas. */
   private final StagedScoringProperties staged;
+  /** Tope de la conversación que ve el modelo, igual al del evaluador. */
+  private final int transcriptLimit;
 
   /** Crea la política con el tope de salida propio de la calibración
    * ({@code llm.calibration.max-output-tokens}), separado del del evaluador de
@@ -38,9 +41,22 @@ public class CalibrationInferencePolicy {
    * @param propertiesParam propiedades con el tope de salida
    * @param timing tiempos de la corrida
    * @param stagedParam regla escalonada, o nulo para el modo fijo */
-  @Autowired
   public CalibrationInferencePolicy(CalibrationRepetitionProperties propertiesParam,
       CalibrationTimingProperties timing, StagedScoringProperties stagedParam) {
+    this(propertiesParam, timing, stagedParam, EvaluatorTranscriptBudget.DEFAULT_MAX_CHARS);
+  }
+
+  /** Con el tope de la conversación del evaluador de intentos.
+   * @param propertiesParam propiedades con el tope de salida
+   * @param timing tiempos de la corrida
+   * @param stagedParam regla escalonada, o nulo para el modo fijo
+   * @param transcriptMaxCharsParam {@code llm.evaluation.transcript.max-chars} */
+  @Autowired
+  public CalibrationInferencePolicy(CalibrationRepetitionProperties propertiesParam,
+      CalibrationTimingProperties timing, StagedScoringProperties stagedParam,
+      @org.springframework.beans.factory.annotation.Value("${llm.evaluation.transcript.max-chars:60000}")
+      int transcriptMaxCharsParam) {
+    this.transcriptLimit = transcriptMaxCharsParam;
     this.staged = stagedParam;
     this.repetitionProperties = propertiesParam;
     this.maxOutputTokens = propertiesParam.maxOutputTokens();
@@ -77,6 +93,20 @@ public class CalibrationInferencePolicy {
         ? StagedScoringRule.fixed(repetitionProperties.repetitions(),
             repetitionProperties.unstableSpread())
         : staged.toRule(repetitionProperties.unstableSpread());
+  }
+
+  /** @return el perfil por defecto de la configuración, el de una rúbrica
+   *     institucional que no tiene calibración: lo mismo que se calibra, sin
+   *     esperar a que el proveedor declare capacidades (el evaluador descarta
+   *     lo que el modelo no admite) */
+  public EvaluationProfile defaultProfile() {
+    return new EvaluationProfile(reasoningEffort, maxOutputTokens, callTimeout, true, 0L, scoringRule());
+  }
+
+  /** @return tope de caracteres de la conversación que ve el modelo, el mismo
+   *     que usa el evaluador de intentos */
+  public int transcriptMaxChars() {
+    return transcriptLimit;
   }
 
   /** @return true si la regla escalonada está configurada */

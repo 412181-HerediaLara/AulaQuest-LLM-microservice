@@ -57,10 +57,11 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     var stored = jdbc.queryForMap(
         "SELECT id, confidence, prompt_version, policy_version, effective_prompt, request_id, traceparent FROM llm.published_evaluations"
             + " WHERE attempt_id = ?", attempt.attemptId());
-    assertThat(stored.get("confidence").toString()).isEqualTo("0.80");
+    // B no está asignado en este contexto: el equipo no estuvo completo y solo opinó A.
+    assertThat(stored.get("confidence").toString()).isEqualTo("0.50");
     assertThat((String) stored.get("prompt_version")).hasSize(64);
     assertThat(stored.get("policy_version")).isEqualTo(AttemptEvaluationService.POLICY_VERSION);
-    assertThat((String) stored.get("effective_prompt")).contains("\"justification\"");
+    assertThat((String) stored.get("effective_prompt")).contains("team-1.0");
     assertThat(stored.get("request_id")).isEqualTo(REQUEST_ID);
     assertThat(stored.get("traceparent")).isEqualTo(TRACEPARENT);
     UUID evaluationId = (UUID) stored.get("id");

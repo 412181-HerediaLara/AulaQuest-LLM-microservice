@@ -107,6 +107,8 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().learnerId()).isEqualTo(learnerId);
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
+    // El cierre del intento es el timestamp del sobre: de ahí se cuenta el plazo de la nota en revisión.
+    assertThat(attempt.getValue().closedAt()).isEqualTo(java.time.Instant.parse("2026-09-20T15:00:00Z"));
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
     verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
   }

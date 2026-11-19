@@ -189,4 +189,47 @@ class StagedScoringRuleTest {
     assertThatThrownBy(() -> new StagedScoringRule(2, 5, -1, 20, 15)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new StagedScoringRule(2, 5, 10, 20, -1)).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void aCaseTheRuleWouldScoreFromItsFirstBatchIsNotDoubtfulForTheMetricEither() {
+    // Dos repeticiones que difieren 18 en una dimensión: coinciden a 20 (la regla las da por firmes),
+    // aunque 18 supere el umbral de duda de 15 que se aplica con todas las llamadas.
+    var stored = List.of(Map.of("A", 60, "B", 60), Map.of("A", 78, "B", 60));
+
+    assertThat(rule.decide(List.of(new Repetition(stored.get(0), null), new Repetition(stored.get(1), null)), 2))
+        .isInstanceOf(Scored.class);
+    assertThat(rule.isDoubtful(stored)).isFalse();
+    assertThat(CaseStability.isUnstable(stored, 15)).isTrue();
+  }
+
+  @Test
+  void aCaseThatEscalatedIsDoubtfulWhenTheSpreadPassesTheDoubtThreshold() {
+    var stored = List.of(Map.of("A", 50), Map.of("A", 80), Map.of("A", 55), Map.of("A", 52), Map.of("A", 79));
+
+    assertThat(rule.isDoubtful(stored)).isTrue();
+  }
+
+  @Test
+  void aFixedRuleJudgesLikeTheStabilityRuleAlways() {
+    var fixed = StagedScoringRule.fixed(5, 15);
+    var stored = List.of(Map.of("A", 60), Map.of("A", 78));
+
+    assertThat(fixed.isDoubtful(stored)).isTrue();
+    assertThat(fixed.isDoubtful(List.of(Map.of("A", 60)))).isFalse();
+    assertThat(fixed.isDoubtful(null)).isFalse();
+  }
+
+  @Test
+  void theRuleAndTheMetricAgreeOnEverySetOfStoredRepetitions() {
+    for (int spread = 0; spread <= 40; spread += 5) {
+      var stored = List.of(Map.of("A", 50), Map.of("A", 50 + spread));
+      // Lo guardado es un caso terminado: si dos coinciden se firmó con ellas; si no, ya se hicieron
+      // todas las llamadas y quedaron esas dos válidas.
+      int callsMade = spread <= 20 ? 2 : rule.maxCalls();
+      boolean ruleDoubts = rule.decide(
+          stored.stream().map(values -> new Repetition(values, null)).toList(), callsMade)
+          instanceof Doubtful;
+      assertThat(rule.isDoubtful(stored)).as("spread %s", spread).isEqualTo(ruleDoubts);
+    }
+  }
 }

@@ -177,6 +177,7 @@ public class PublishedEvaluationRepository
   public Optional<UUID> publish(
       ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation evaluation,
       ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation explanation) {
+    UUID calibrationRunId = evaluation.versions().calibrationRunId();
     EvaluationRow row =
         new EvaluationRow(
             evaluation.id(),
@@ -212,7 +213,7 @@ public class PublishedEvaluationRepository
             explanation.justifications(),
             explanation.transcriptJson(),
             new Trace(explanation.trace().requestId(), explanation.trace().traceparent()));
-    return append(row, persistedExplanation);
+    return append(row, persistedExplanation, calibrationRunId);
   }
 
   private boolean insertHeader(

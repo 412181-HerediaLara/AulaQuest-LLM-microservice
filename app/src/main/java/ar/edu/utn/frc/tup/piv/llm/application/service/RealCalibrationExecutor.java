@@ -142,7 +142,7 @@ public class RealCalibrationExecutor {
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy,
         dependencies.repetitions(), timing.callTimeout());
-    this.prompts = new CalibrationEvaluationPrompts(json);
+    this.prompts = new CalibrationEvaluationPrompts(json, policy.transcriptMaxChars());
     this.guard = guardParam;
     this.activation = handlers.activation();
     this.challengeActivation = handlers.challengeActivation();

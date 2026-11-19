@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.DoubtTeamEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -29,14 +30,17 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
   private static final TypeReference<List<Map<String, Object>>> REPETITIONS_TYPE =
       new TypeReference<>() { };
 
+  /** Forma de la evidencia del equipo guardada en JSONB. */
+  private static final TypeReference<Map<String, Object>> TEAM_TYPE = new TypeReference<>() { };
+
   /** Inserta la duda solo si la evaluación existe en la misma organización. */
   private static final String INSERT_SQL =
       """
       INSERT INTO llm.evaluation_doubts (
         attempt_id, evaluation_id, organization_id, course_cohort_id, challenge_id,
         calibration_run_id, state, repetitions, disagreeing_dimensions, release_due_at,
-        resolved_at, resolved_by, correction_id, created_at)
-      SELECT ?, p.id, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?
+        resolved_at, resolved_by, correction_id, created_at, team)
+      SELECT ?, p.id, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?::jsonb
       FROM llm.published_evaluations p
       WHERE p.id = ? AND p.organization_id = ?
       ON CONFLICT DO NOTHING
@@ -47,7 +51,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
       "attempt_id, evaluation_id, organization_id, course_cohort_id, challenge_id,"
           + " calibration_run_id, state, repetitions::text AS repetitions,"
           + " disagreeing_dimensions, release_due_at, resolved_at, resolved_by, correction_id,"
-          + " created_at";
+          + " created_at, team::text AS team";
 
   /** Duda de un intento dentro de la organización activa. */
   private static final String SELECT_BY_ATTEMPT =
@@ -112,6 +116,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
               ps.setObject(i++, resolution == null ? null : resolution.resolvedBy());
               ps.setObject(i++, resolution == null ? null : resolution.correctionId());
               ps.setTimestamp(i++, Timestamp.from(doubt.createdAt()));
+              ps.setString(i++, teamJson(doubt));
               ps.setObject(i++, doubt.evaluationId());
               ps.setObject(i, scope.organizationId());
             })
@@ -174,6 +179,28 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
     }
   }
 
+  private String teamJson(EvaluationDoubt doubt) {
+    if (doubt.team() == null) {
+      return null;
+    }
+    try {
+      return json.writeValueAsString(TeamJson.write(doubt.team()));
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("Cannot serialize the team evidence of a doubt", exception);
+    }
+  }
+
+  private DoubtTeamEvidence parseTeam(String text) {
+    if (text == null) {
+      return null;
+    }
+    try {
+      return TeamJson.read(json.readValue(text, TEAM_TYPE));
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("Stored team evidence of a doubt is not valid JSON", exception);
+    }
+  }
+
   private List<EvaluationDoubt.Repetition> parseRepetitions(String text) {
     try {
       return json.readValue(text, REPETITIONS_TYPE).stream()
@@ -213,7 +240,8 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
             rs.getObject("calibration_run_id", UUID.class)),
         new EvaluationDoubt.Evidence(
             parseRepetitions(rs.getString("repetitions")),
-            Arrays.asList((String[]) rs.getArray("disagreeing_dimensions").getArray())),
+            Arrays.asList((String[]) rs.getArray("disagreeing_dimensions").getArray()),
+            parseTeam(rs.getString("team"))),
         new EvaluationDoubt.Timing(
             rs.getTimestamp("created_at").toInstant(),
             rs.getTimestamp("release_due_at").toInstant()),

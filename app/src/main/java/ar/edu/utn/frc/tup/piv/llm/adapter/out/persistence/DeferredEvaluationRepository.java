@@ -673,6 +673,13 @@ public class DeferredEvaluationRepository {
   }
 
   /** @param attemptId intento a buscar
+   * @return cuándo se creó su fila diferida, si alguna vez se difirió */
+  public Optional<Instant> createdAtOf(UUID attemptId) {
+    return jdbc.query("select created_at from llm.deferred_evaluations where attempt_id = ?",
+        (rs, row) -> rs.getTimestamp(1).toInstant(), attemptId).stream().findFirst();
+  }
+
+  /** @param attemptId intento a buscar
    * @return la fila del intento, si alguna vez se difirió */
   public Optional<DeferredEvaluationEntry> findByAttemptId(UUID attemptId) {
     return jdbc

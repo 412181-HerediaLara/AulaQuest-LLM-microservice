@@ -1,0 +1,333 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.team;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.Prompts;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.IntFunction;
+import org.junit.jupiter.api.Test;
+
+/** El equipo: A escalonado con el perfil, B en paralelo, el árbitro donde difieren de nivel. */
+class EvaluationTeamRunnerTest {
+  private static final Duration TIMEOUT = Duration.ofSeconds(30);
+
+  private final ModelInvocationService models = mock(ModelInvocationService.class);
+  private final EvaluationMetrics metrics = mock(EvaluationMetrics.class);
+  private final EvaluationTeamRunner runner = new EvaluationTeamRunner(models, metrics);
+  private final List<InferenceSettings> settingsSeen = new CopyOnWriteArrayList<>();
+
+  private static final List<EffectiveDimension> DIMENSIONS = List.of(
+      new EffectiveDimension("clarity", "Claridad", "Explica con claridad", null, new BigDecimal("60"),
+          EffectiveDimension.Origin.INSTITUTIONAL),
+      new EffectiveDimension("autonomy", "Autonomía", "Trabaja solo", null, new BigDecimal("40"),
+          EffectiveDimension.Origin.INSTITUTIONAL));
+
+  private static final List<ArbiterRule> RULES = List.of(
+      new ArbiterRule("rubric:clarity", "clarity", "Gana quien cita lo que el alumno explicó"));
+
+  private static EvaluationProfile staged() {
+    return new EvaluationProfile("none", 4096, TIMEOUT, true, 100L, StagedScoringRule.defaults());
+  }
+
+  private EvaluationTeamRunner.Request request(EvaluationProfile profile, List<ArbiterRule> rules) {
+    return new EvaluationTeamRunner.Request(EvaluationTeamPrompt.render(DIMENSIONS), "transcripción", 4, profile, rules);
+  }
+
+  private static String level(int score) {
+    return score >= 80 ? "high" : score >= 60 ? "medium" : "low";
+  }
+
+  private static String reply(int clarity, int autonomy) {
+    return "{\"schemaVersion\":\"team-1.0\",\"dimensions\":["
+        + dimension("clarity", clarity) + "," + dimension("autonomy", autonomy) + "]}";
+  }
+
+  private static String dimension(String key, int score) {
+    return "{\"unitId\":\"" + key + "\",\"level\":\"" + level(score) + "\",\"score\":" + score
+        + ",\"citation\":{\"turn\":1,\"text\":\"el alumno dijo " + key + score + "\"}}";
+  }
+
+  private static ModelInvocationResult result(String text) {
+    return new ModelInvocationResult(text, "fake", "fake-model");
+  }
+
+  /** A responde según la semilla de la llamada: base 100 más su número. */
+  private void aAnswers(IntFunction<String> bySeedNumber) {
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+        any(Duration.class), anyList())).thenAnswer(invocation -> {
+          InferenceSettings settings = invocation.getArgument(2);
+          settingsSeen.add(settings);
+          return result(bySeedNumber.apply((int) (settings.seed() - 100L)));
+        });
+  }
+
+  private void bAnswers(String text) {
+    when(models.invoke(eq(ModelFunction.EVALUATOR_B), anyString(), anyString(), any(Duration.class)))
+        .thenReturn(result(text));
+  }
+
+  private void arbiterAnswers(String text) {
+    when(models.invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class)))
+        .thenReturn(result(text));
+  }
+
+  @Test
+  void twoCallsThatAgreeAndABThatAgreeOnLevelsPublishAsMedianWithoutTheArbiter() {
+    aAnswers(number -> reply(90, 70));
+    bAnswers(reply(85, 72));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 90).containsEntry("autonomy", 70);
+    assertThat(result.overall()).isEqualTo(82);
+    assertThat(result.degraded()).isEmpty();
+    assertThat(result.explanation().confidence()).isEqualByComparingTo("1.00");
+    assertThat(result.explanation().justifications().get("clarity")).startsWith("Turno 1: «el alumno dijo clarity90");
+    verify(models, times(2)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList());
+    verify(models, times(1)).invoke(eq(ModelFunction.EVALUATOR_B), anyString(), anyString(), any(Duration.class));
+    verify(models, never()).invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void theCallsOfAUseTheProfileSettingsWithOneSeedPerCall() {
+    aAnswers(number -> reply(90, 70));
+    bAnswers(reply(90, 70));
+
+    runner.evaluate(request(staged(), RULES));
+
+    assertThat(settingsSeen).extracting(InferenceSettings::seed).containsExactlyInAnyOrder(100L, 101L);
+    assertThat(settingsSeen).allSatisfy(settings -> {
+      assertThat(settings.temperature()).isEqualTo(0d);
+      assertThat(settings.reasoningEffort()).isEqualTo("none");
+      assertThat(settings.maxOutputTokens()).isEqualTo(4096);
+      assertThat(settings.structuredJson()).isTrue();
+    });
+  }
+
+  @Test
+  void callsThatDoNotAgreeEscalateToFiveAndTheMedianIsPublished() {
+    // Las dos primeras difieren 12 en las dos dimensiones (final a más de 10): escala; con cinco la
+    // dispersión queda en 12, bajo el umbral de duda de 15.
+    int[] clarity = {70, 82, 76, 78, 80};
+    aAnswers(number -> reply(clarity[number], clarity[number]));
+    bAnswers(reply(78, 78));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 78).containsEntry("autonomy", 78);
+    verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList());
+  }
+
+  @Test
+  void anUnstableAIsDoubtfulAndKeepsEveryRepetitionAndTheTeamEvidence() {
+    int[] clarity = {50, 80, 55, 52, 79};
+    aAnswers(number -> reply(clarity[number], 70));
+    bAnswers(reply(80, 70));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isTrue();
+    assertThat(result.doubt().repetitions()).hasSize(5);
+    assertThat(result.doubt().dimensions()).containsExactly("clarity");
+    var clarityEvidence = result.doubt().team().dimensions().get("clarity");
+    assertThat(clarityEvidence.a().quote()).startsWith("el alumno dijo clarity");
+    assertThat(clarityEvidence.b().level()).isEqualTo("high");
+    assertThat(clarityEvidence.arbiter()).isNull();
+    // La nota que se guarda es la mediana de A.
+    assertThat(result.published()).containsEntry("clarity", 55).containsEntry("autonomy", 70);
+    verify(models, never()).invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void aDisagreementOfLevelResolvedByTheArbiterPublishesTheChosenSide() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 90));
+    arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\"}]}");
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 85).containsEntry("autonomy", 90);
+    // Hay una dimensión tomada de B: la nota final se calcula de las dimensiones publicadas.
+    assertThat(result.overall()).isNull();
+    assertThat(result.explanation().justifications().get("clarity")).contains("clarity85");
+    assertThat(result.explanation().confidence()).isEqualByComparingTo("0.50");
+    verify(models, times(1)).invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void aDisagreementWhereTheArbiterChoosesAKeepsTheNoteOfA() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 90));
+    arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"rubric:clarity\"}]}");
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 70);
+    assertThat(result.overall()).isNotNull();
+  }
+
+  @Test
+  void aDisagreementThatTheArbiterDeclaresDoubtIsDoubtfulWithItsEvidence() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 90));
+    arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+        + "{\"dimension\":\"clarity\",\"decision\":\"DOUBT\",\"reason\":\"las dos citas valen\"}]}");
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isTrue();
+    assertThat(result.doubt().dimensions()).containsExactly("clarity");
+    assertThat(result.doubt().repetitions()).hasSize(2);
+    var arbiter = result.doubt().team().dimensions().get("clarity").arbiter();
+    assertThat(arbiter.decision()).isEqualTo("DOUBT");
+    assertThat(arbiter.reason()).isEqualTo("las dos citas valen");
+    assertThat(result.doubt().team().dimensions().get("autonomy").arbiter()).isNull();
+    assertThat(result.published()).containsEntry("clarity", 70);
+  }
+
+  @Test
+  void aDisagreementWithoutAnyRuleIsDoubtfulAndDoesNotCallTheArbiterModel() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 90));
+
+    TeamResult result = runner.evaluate(request(staged(), List.of()));
+
+    assertThat(result.doubtful()).isTrue();
+    verify(models, never()).invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void aBThatIsNotAssignedDegradesToAWithoutBlockingTheNote() {
+    aAnswers(number -> reply(70, 90));
+    when(models.invoke(eq(ModelFunction.EVALUATOR_B), anyString(), anyString(), any(Duration.class)))
+        .thenThrow(new FunctionModelNotAssignedException(ModelFunction.EVALUATOR_B));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 70).containsEntry("autonomy", 90);
+    assertThat(result.degraded()).containsExactly("EVALUATOR_B:FunctionModelNotAssignedException");
+    assertThat(result.explanation().confidence()).isEqualByComparingTo("0.50");
+    verify(metrics).recordTeamDegraded("evaluator_b_FunctionModelNotAssignedException");
+  }
+
+  @Test
+  void aBThatRespondsBadlyDegradesToAInsteadOfRetrying() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers("no es json");
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.degraded()).hasSize(1).first().asString().startsWith("EVALUATOR_B:");
+    verify(models, times(1)).invoke(eq(ModelFunction.EVALUATOR_B), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void anArbiterThatFailsDegradesToAKeepingTheNoteOfA() {
+    aAnswers(number -> reply(70, 90));
+    bAnswers(reply(85, 90));
+    when(models.invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class)))
+        .thenThrow(new ModelTimeoutException("tardó"));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.doubtful()).isFalse();
+    assertThat(result.published()).containsEntry("clarity", 70);
+    assertThat(result.degraded()).containsExactly("EVALUATOR_ARBITER:ModelTimeoutException");
+  }
+
+  @Test
+  void theLegacyProfileMakesFiveFixedCallsWithTheProviderReasoningAnd4096Tokens() {
+    // El perfil legacy parte de la semilla 0; aAnswers resta 100.
+    aAnswers(number -> reply(160 + number, 80));
+    bAnswers(reply(62, 80));
+
+    TeamResult result = runner.evaluate(request(EvaluationProfile.legacy(TIMEOUT), RULES));
+
+    verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList());
+    assertThat(settingsSeen).allSatisfy(settings -> {
+      assertThat(settings.reasoningEffort()).isNull();
+      assertThat(settings.maxOutputTokens()).isEqualTo(4096);
+    });
+    // Mediana de 60..64.
+    assertThat(result.published()).containsEntry("clarity", 62);
+  }
+
+  @Test
+  void whenEveryCallOfAIsInvalidTheEvaluationIsDeferredAsAnInvalidResponse() {
+    aAnswers(number -> "no es json");
+    bAnswers(reply(70, 90));
+
+    assertThatThrownBy(() -> runner.evaluate(request(staged(), RULES)))
+        .isInstanceOfSatisfying(TeamEvaluationException.class,
+            failure -> assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.INVALID_RESPONSE));
+    // Una respuesta inválida se reemplaza con otra llamada, hasta el tope.
+    verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList());
+  }
+
+  @Test
+  void whenTheModelOfAIsDownTheFirstBatchCutsAndTheEvaluationIsDeferredAsUnavailable() {
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+        any(Duration.class), anyList())).thenThrow(new ModelUnavailableException("sin modelo"));
+    bAnswers(reply(70, 90));
+
+    assertThatThrownBy(() -> runner.evaluate(request(staged(), RULES)))
+        .isInstanceOfSatisfying(TeamEvaluationException.class,
+            failure -> assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.UNAVAILABLE));
+    verify(models, times(2)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList());
+  }
+
+  @Test
+  void aTimeoutOfOneCallIsReplacedWithAnotherCall() {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+        any(Duration.class), anyList())).thenAnswer(invocation -> {
+          if (calls.getAndIncrement() == 0) {
+            throw new ModelTimeoutException("tardó");
+          }
+          return result(reply(70, 90));
+        });
+    bAnswers(reply(70, 90));
+
+    TeamResult result = runner.evaluate(request(staged(), RULES));
+
+    assertThat(result.published()).containsEntry("clarity", 70);
+    assertThat(calls.get()).isEqualTo(3);
+  }
+}

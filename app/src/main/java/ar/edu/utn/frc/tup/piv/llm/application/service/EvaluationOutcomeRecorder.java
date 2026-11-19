@@ -135,6 +135,13 @@ public class EvaluationOutcomeRecorder {
     this.policyHold = policyHoldParam;
   }
 
+  /** @param attemptId intento a buscar
+   * @return cuándo se difirió por primera vez, poco después del cierre; vacío
+   *     si nunca se difirió */
+  public Optional<Instant> deferredSince(UUID attemptId) {
+    return deferred.deferredSince(attemptId);
+  }
+
   /** Actualiza las métricas de la cola con los conteos por estado.
    * @param countsByState filas activas agrupadas por estado */
   public void updateQueueCounts(Map<String, Long> countsByState) {
@@ -154,6 +161,23 @@ public class EvaluationOutcomeRecorder {
         score.courseCohortId());
     closeDeferredRow(score.attemptId(), true);
     metrics.recordScored(start);
+  }
+
+  /** Encola `SCORE_UNDER_REVIEW`: la nota del intento queda retenida hasta que
+   * el docente la revise o venza el plazo. Cierra la fila diferida del intento,
+   * si la había. Lleva el sobre estándar: key = attempt_id, headers del outbox
+   * y la organización del curso.
+   * @param review aviso de nota en revisión
+   * @param start instante en que comenzó la evaluación del intento */
+  public void recordUnderReview(AttemptEvaluationService.ScoreUnderReview review, Instant start) {
+    events.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS,
+        review.attemptId().toString(),
+        AttemptEvaluationService.SCORE_UNDER_REVIEW,
+        review,
+        review.courseCohortId());
+    closeDeferredRow(review.attemptId(), true);
+    metrics.recordUnderReview(start);
   }
 
   /** Cierra un intento sin nota por falta de evidencia: publica

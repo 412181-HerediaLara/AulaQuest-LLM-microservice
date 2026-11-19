@@ -29,6 +29,11 @@ public final class EvaluationOutcomePersistenceAdapter
   }
 
   @Override
+  public Optional<Instant> deferredSince(UUID attemptId) {
+    return deferred.createdAtOf(attemptId);
+  }
+
+  @Override
   public void enqueue(DeferredRetryAttempt attempt, String reason, Instant nextRetryAt) {
     deferred.enqueue(
         new DeferredEvaluationRepository.DeferredAttempt(

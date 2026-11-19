@@ -44,6 +44,14 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
       + "\\\"progression\\\":\\\"Avanza\\\",\\\"compliance\\\":\\\"Respeta la consigna\\\","
       + "\\\"efficiency\\\":\\\"Pocas vueltas\\\"}}";
 
+  /** Respuesta del evaluador de intentos en el formato del equipo (nivel, puntaje y cita del turno 0). */
+  static final String ATTEMPT_TEAM_REPLY = "{\\\"schemaVersion\\\":\\\"team-1.0\\\",\\\"dimensions\\\":["
+      + java.util.stream.Stream.of("autonomy", "clarity", "progression", "compliance", "efficiency")
+          .map(key -> "{\\\"unitId\\\":\\\"" + key + "\\\",\\\"level\\\":\\\"high\\\","
+              + "\\\"score\\\":80,\\\"citation\\\":{\\\"turn\\\":0,\\\"text\\\":\\\"no entiendo\\\"}}")
+          .collect(java.util.stream.Collectors.joining(","))
+      + "]}";
+
   @Autowired ProviderCredentialRepository models;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService attempts;
   @Autowired EncryptedSecretService crypto;
@@ -121,7 +129,9 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
           // (`schemaVersion`); el del intento (que usa el evaluador real) no. El `profileHash` solo
           // aparece en el prompt institucional: en el de curso lo pone el servidor. Si el prompt del
           // intento empezara a pedir `schemaVersion`, este test serviría el fixture de calibración.
-          if (status == 200 && !request.contains("schemaVersion")) {
+          if (status == 200 && request.contains("team-1.0")) {
+            responseContent = ATTEMPT_TEAM_REPLY;
+          } else if (status == 200 && !request.contains("schemaVersion")) {
             responseContent = ATTEMPT_REPLY;
           } else if (status == 200) {
             var flat = flatScoresOf(content);
