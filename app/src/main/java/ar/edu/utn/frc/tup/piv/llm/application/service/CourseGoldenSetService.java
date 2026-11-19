@@ -249,6 +249,11 @@ public class CourseGoldenSetService {
   @Transactional
   public CalibrationExpirationService.RecalibrationNotice publish(
       UUID courseId, UUID versionId, CallerIdentity actor) {
+    return publish(courseId, versionId, actor, true);
+  }
+
+  private CalibrationExpirationService.RecalibrationNotice publish(
+      UUID courseId, UUID versionId, CallerIdentity actor, boolean requireCoverage) {
     int cases = goldenSets.countCases(versionId);
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
       throw new GoldenSetSizeException(
@@ -258,7 +263,7 @@ public class CourseGoldenSetService {
         goldenSets
             .findDetail(courseId, versionId)
             .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe"));
-    if (coverage != null) {
+    if (requireCoverage && coverage != null) {
       coverage.require(versionId, version.preparedForRubricVersionId(), null);
     }
     if (!goldenSets.publishDraft(courseId, versionId)) {
@@ -287,6 +292,23 @@ public class CourseGoldenSetService {
     LAUNCHING.set(Boolean.TRUE);
     try {
       publish(courseId, versionId, actor);
+    } finally {
+      LAUNCHING.remove();
+    }
+  }
+
+  /** Publica la versión derivada de corregir las notas de una corrida terminada.
+   * No exige la cobertura de niveles: el docente cambió la nota de un caso ya
+   * calibrado y esa decisión no puede bloquearse por la regla de armado del
+   * set (la cobertura se sigue exigiendo al lanzar una calibración nueva).
+   * @param courseId id del curso/cohorte
+   * @param versionId id de la versión derivada
+   * @param actor docente que corrige */
+  @Transactional
+  public void publishCorrection(UUID courseId, UUID versionId, CallerIdentity actor) {
+    LAUNCHING.set(Boolean.TRUE);
+    try {
+      publish(courseId, versionId, actor, false);
     } finally {
       LAUNCHING.remove();
     }
