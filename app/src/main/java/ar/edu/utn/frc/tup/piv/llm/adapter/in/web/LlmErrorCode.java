@@ -88,6 +88,13 @@ public enum LlmErrorCode {
   /** Idempotency-Key usada con otro contenido o en curso. */
   LLM_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT),
 
+  /** El docente debe resolver contradicciones antes de aprobar. */
+  LLM_TEACHER_RULE_CONFLICT(HttpStatus.CONFLICT),
+  /** El curso alcanzó su presupuesto de reglas activas. */
+  LLM_TEACHER_RULE_LIMIT(HttpStatus.CONFLICT),
+  /** El copiloto no pudo proponer o comparar una regla. */
+  LLM_TEACHER_RULE_COPILOT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+
   // Copiloto de autoría de desafíos prácticos -------------------------------
 
   /** El ChangeSet todavía se está generando. */

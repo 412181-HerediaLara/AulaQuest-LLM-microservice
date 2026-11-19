@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.26.0
+  version: 9.27.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -2049,6 +2049,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.27.0 (2026-11-18):** integración final del evaluador sostenible. Unifica en una sola versión los cambios
+#   aditivos de las olas 2 y 3: `SCORE_UNDER_REVIEW` v1 (v9.26.0) y `CALIBRATION_DRIFT_DETECTED` v1 (aviso de
+#   que las correcciones del docente se alejan de la IA, con `sample_bias`). Sin cambios de esquema respecto de
+#   esos dos eventos; los consumidores que filtran por `event_type` y no los conocen no se ven afectados.
 # - **v9.26.0 (2026-11-18):** evaluador sostenible, notas dudosas (R3 y R4). `llm.events` suma `SCORE_UNDER_REVIEW`
 #   v1 (Key `attempt_id`; `attempt_id`, `course_cohort_id`, `learner_id`, `challenge_id` nullable y `review_due_at`,
 #   sin ningún dato de nota). Es no terminal: lo sigue un único `SCORE_CALCULATED` con la nota final, tanto si el
