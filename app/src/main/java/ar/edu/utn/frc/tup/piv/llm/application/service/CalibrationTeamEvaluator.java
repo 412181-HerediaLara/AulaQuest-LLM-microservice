@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CaseTeamResolver;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.DimensionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationArbiter;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationTeamParser;
@@ -70,13 +71,28 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
    * @param rules reglas que el árbitro puede citar
    * @param guide guía base de la corrida: la ve también el árbitro
    * @param bands rangos de puntaje por nivel (clave en minúscula) con que se
-   *     corrige a A y a B; vacío si la rúbrica no los define */
+   *     corrige a A y a B; vacío si la rúbrica no los define
+   * @param citableIds ids que A y B pueden citar en rules además de los de las
+   *     reglas del árbitro (por ejemplo las pautas D1… del perfil efectivo) */
   record Request(CalibrationCase item, List<String> keys, String prompt, List<ArbiterRule> rules,
-      BaseGuideContext guide, Map<String, ScoreBands> bands) {
+      BaseGuideContext guide, Map<String, ScoreBands> bands, java.util.Set<String> citableIds) {
     // La guía ausente es NONE, nunca nula.
     Request {
       java.util.Objects.requireNonNull(guide, "guide");
       bands = bands == null ? Map.of() : Map.copyOf(bands);
+      citableIds = citableIds == null ? java.util.Set.of() : java.util.Set.copyOf(citableIds);
+    }
+
+    /** Con los rangos de puntaje y sin ids citables extra.
+     * @param itemParam caso del Golden Set
+     * @param keysParam claves de dimensión
+     * @param promptParam prompt del caso
+     * @param rulesParam reglas que el árbitro puede citar
+     * @param guideParam guía base de la corrida
+     * @param bandsParam rangos de puntaje por nivel */
+    Request(CalibrationCase itemParam, List<String> keysParam, String promptParam, List<ArbiterRule> rulesParam,
+        BaseGuideContext guideParam, Map<String, ScoreBands> bandsParam) {
+      this(itemParam, keysParam, promptParam, rulesParam, guideParam, bandsParam, java.util.Set.of());
     }
 
     /** Sin rangos de puntaje.
@@ -131,7 +147,9 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     int turns = EvaluationTeamPrompt.turnCount(request.item().transcript());
     // B corre en otro hilo y lleva la organización de la llamada, como A:
     // sin ella el gateway rechaza su key y todo caso queda en duda.
-    List<String> ruleIds = request.rules().stream().map(ArbiterRule::id).toList();
+    java.util.Set<String> citable = new java.util.LinkedHashSet<>(CitableRuleIds.of(request.rules()));
+    citable.addAll(request.citableIds());
+    List<String> ruleIds = List.copyOf(citable);
     CompletableFuture<TeamEvaluation> evaluationB = CompletableFuture.supplyAsync(
         AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns,
             request.bands(), ruleIds)),

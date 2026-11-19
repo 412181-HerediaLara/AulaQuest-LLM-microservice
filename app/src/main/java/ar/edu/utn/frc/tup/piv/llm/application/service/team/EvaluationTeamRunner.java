@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationArbiter;
@@ -226,7 +227,7 @@ public class EvaluationTeamRunner {
 
   // Los ids que A y B pueden citar en rules: los de las reglas de la corrida.
   private static List<String> ruleIds(Request request) {
-    return request.rules().stream().map(ArbiterRule::id).toList();
+    return List.copyOf(CitableRuleIds.of(request.rules()));
   }
 
   // Con despliegue certificado la llamada sale por él; sin calibración que lo

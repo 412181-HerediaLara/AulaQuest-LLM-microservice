@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -110,11 +111,31 @@ final class CalibrationTeamCases implements AutoCloseable {
   // ensayo no es una corrida y no tiene foto congelada.
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human, EvaluationRules evaluationRules) {
+    CalibrationRunExecution execution = run.execution();
+    TeamPrompt built = promptOf(execution, item, inputs, guideOf(execution, inputs), evaluationRules);
+    var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
+        built.prompt(), built.arbiterRules(), built.guide(), built.bands(),
+        CitableRuleIds.of(List.of(), inputs.effective())));
+    return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
+        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
+        resolved.prompts());
+  }
+
+  /** El prompt team-1.0 de un caso y lo que lo acompaña, tal como lo reciben A y B.
+   * @param prompt prompt de evaluación con rúbrica, rangos, guía, pautas y la conversación
+   * @param arbiterRules reglas que el árbitro puede citar
+   * @param guide guía base con la que se evaluó
+   * @param bands rangos de puntaje por nivel de cada dimensión */
+  record TeamPrompt(String prompt, List<ArbiterRule> arbiterRules, BaseGuideContext guide,
+      Map<String, ScoreBands> bands) { }
+
+  // Arma el prompt del caso y las reglas del árbitro: lo único que resolve()
+  // hace antes de llamar a los modelos, aparte para poder verlo tal cual.
+  TeamPrompt promptOf(CalibrationRunExecution execution, CalibrationCase item, ProfileInputs inputs,
+      BaseGuideContext guide, EvaluationRules evaluationRules) {
     CalibrationEvaluationPrompts.PromptPackage promptPackage = evaluationRules.promptPackage();
     List<FrozenRule> frozen = evaluationRules.frozen();
-    CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
-    BaseGuideContext guide = guideOf(execution, inputs);
     Map<String, ScoreBands> bands = bandsOf(execution.scoring().anchorScores());
     String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
         execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen), guide),
@@ -128,11 +149,7 @@ final class CalibrationTeamCases implements AutoCloseable {
     if (full) {
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
-    var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, List.copyOf(arbiterRules), guide, bands));
-    return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
-        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
-        resolved.prompts());
+    return new TeamPrompt(prompt, List.copyOf(arbiterRules), guide, bands);
   }
 
   // Las notas de referencia de las anclas (ascendentes) de cada dimensión con
