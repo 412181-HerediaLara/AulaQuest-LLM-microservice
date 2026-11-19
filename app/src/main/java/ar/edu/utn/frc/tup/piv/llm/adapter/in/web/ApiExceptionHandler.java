@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException
 import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationActivationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
@@ -1799,27 +1798,18 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** Mapea los errores de cuota y de cancelación de calibración a problemas estables.
+  /** Mapea el tope de presupuesto de una calibración a un problema estable.
    * @param exception falla de la aplicación.
    * @param request petición HTTP en curso.
    * @return problema RFC 9457. */
-  @ExceptionHandler({
-    CalibrationCancellationUnsupportedException
-        .class,
-    CalibrationBudgetExceededException.class
-  })
+  @ExceptionHandler(CalibrationBudgetExceededException.class)
   ProblemDetail calibrationOperationFailure(RuntimeException exception, HttpServletRequest request) {
     String code = exception.getMessage();
-    boolean unsupported = "CALIBRATION_CANCELLATION_UNSUPPORTED".equals(code);
-    HttpStatus status = unsupported ? HttpStatus.CONFLICT : HttpStatus.PAYLOAD_TOO_LARGE;
-    LlmErrorCode errorCode = unsupported
-        ? LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED
-        : LlmErrorCode.CALIBRATION_BUDGET_EXCEEDED;
     ProblemDetail result =
-        problem(status, "La operación de calibración no pudo completarse.", request);
+        problem(HttpStatus.PAYLOAD_TOO_LARGE, "La operación de calibración no pudo completarse.", request);
     result.setProperty(PROP_CODE, code);
     result.setType(CalibrationProblemDetails.type(code));
-    return ProblemDetailsFactory.decorate(result, errorCode.code());
+    return ProblemDetailsFactory.decorate(result, LlmErrorCode.CALIBRATION_BUDGET_EXCEEDED.code());
   }
 
   /** Conflicto de calibración con código estable: 409 con {@code code}

@@ -366,8 +366,6 @@ public enum LlmErrorCode {
   CALIBRATION_OPERATION_NOT_ALLOWED(HttpStatus.FORBIDDEN),
   /** Golden set derivado incompleto. */
   CALIBRATION_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
-  /** Cancelación de calibración no soportada. */
-  CALIBRATION_CANCELLATION_UNSUPPORTED(HttpStatus.CONFLICT),
   /** Presupuesto de calibración excedido. */
   CALIBRATION_BUDGET_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE),
   /** Activación concurrente de calibración perdida. */

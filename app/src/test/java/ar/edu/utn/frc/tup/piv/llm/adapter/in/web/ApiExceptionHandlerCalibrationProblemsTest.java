@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.exception.AppealAlreadyExistsException;
@@ -47,13 +46,8 @@ class ApiExceptionHandlerCalibrationProblemsTest {
     assertThat(handler.calibrationDraftRevisionConflict(request).getProperties())
         .containsEntry("code", "CALIBRATION_DRAFT_REVISION_CONFLICT");
 
-    var cancellation = handler.calibrationOperationFailure(
-        new CalibrationCancellationUnsupportedException(), request);
     var budget = handler.calibrationOperationFailure(
         new CalibrationBudgetExceededException(), request);
-    assertThat(cancellation.getStatus()).isEqualTo(409);
-    assertThat(cancellation.getProperties())
-        .containsEntry("code", "CALIBRATION_CANCELLATION_UNSUPPORTED");
     assertThat(budget.getStatus()).isEqualTo(413);
     assertThat(budget.getProperties()).containsEntry("code", "CALIBRATION_BUDGET_EXCEEDED");
   }
