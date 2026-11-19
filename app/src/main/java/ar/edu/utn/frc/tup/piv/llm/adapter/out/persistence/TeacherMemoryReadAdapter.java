@@ -59,6 +59,21 @@ public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort, Verif
 
   /** {@inheritDoc} */
   @Override
+  public List<FrozenRule> currentRulesFor(UUID courseId) {
+    return jdbc.query("""
+        SELECT m.rule_id, m.dimension, m.criterion
+        FROM llm.teacher_rule_set_members m
+        WHERE m.course_cohort_id = ?
+          AND m.version = (SELECT max(s.version) FROM llm.teacher_rule_sets s
+                           WHERE s.course_cohort_id = m.course_cohort_id
+                             AND s.organization_id = m.organization_id)
+        ORDER BY m.rule_id
+        """, (rs, row) -> new FrozenRule(rs.getObject("rule_id", UUID.class),
+            rs.getString("dimension"), rs.getString("criterion")), courseId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Set<UUID> newRuleOriginCases(UUID calibrationRunId, UUID courseId) {
     return new java.util.HashSet<>(jdbc.queryForList("""
         SELECT DISTINCT c.id

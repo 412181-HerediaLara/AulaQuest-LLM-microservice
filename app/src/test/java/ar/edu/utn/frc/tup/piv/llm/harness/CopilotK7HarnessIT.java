@@ -341,11 +341,13 @@ class CopilotK7HarnessIT extends AbstractIntegrationIT {
   /** El docente manda sus mensajes hasta que la etapa queda lista; si no, usa la edición manual. */
   private void conversation(Ctx ctx, Journey j, String stage) throws Exception {
     for (String text : j.script.messagesOf(stage)) {
+      acceptPending(j);
       if (ready(session(j), stage)) {
         break;
       }
       chat(ctx, j, stage, text);
     }
+    acceptPending(j);
     if (!ready(session(j), stage)) {
       manualFallback(ctx, j, stage);
     }
@@ -355,6 +357,21 @@ class CopilotK7HarnessIT extends AbstractIntegrationIT {
           + now.path("skills_decision").asText() + ", skills " + now.path("bundle_draft").path("skills").size()
           + ", checklist " + now.path("checklist").toString().replaceAll("\\s+", " ") + ")");
     }
+  }
+
+  // El docente acepta las propuestas que el copiloto dejó pendientes: sin eso la
+  // etapa no queda completa.
+  private void acceptPending(Journey j) throws Exception {
+    JsonNode proposals = session(j).path("pending_proposals");
+    if (!proposals.isArray() || proposals.isEmpty()) {
+      return;
+    }
+    ArrayNode ops = json.createArrayNode();
+    for (JsonNode proposal : proposals) {
+      ops.addObject().put("op", "accept_proposal").put("proposal_id", proposal.path("id").asText());
+    }
+    expect(patchDraft(j, ops), "aceptar las propuestas pendientes", 200);
+    j.tally.teacherActions++;
   }
 
   private boolean ready(JsonNode session, String stage) {

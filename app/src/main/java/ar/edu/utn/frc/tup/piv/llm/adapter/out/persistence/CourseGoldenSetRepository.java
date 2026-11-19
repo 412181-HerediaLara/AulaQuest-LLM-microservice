@@ -116,9 +116,9 @@ values (?, ?, 1, ?, ?)
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications, score_sources, rehearsal_scores)
+   author, reference_scores, score_justifications, score_sources, rehearsal_scores, rehearsal_team)
 select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
-score_justifications, score_sources, rehearsal_scores
+score_justifications, score_sources, rehearsal_scores, rehearsal_team
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         versionId,
@@ -412,7 +412,7 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                     caseDetails(rs.getObject("id", UUID.class)),
                     rs.getObject(COL_PREPARED_FOR, UUID.class),
-                    preparedDimensionKeys(rs)),
+                    preparedDimensionKeys(rs), null),
             versionId,
             courseId)
         .stream()
@@ -463,7 +463,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                 List.of(),
                 rs.getObject(COL_PREPARED_FOR, UUID.class),
-                preparedDimensionKeys(rs));
+                preparedDimensionKeys(rs), null);
         builder = new BatchDetailBuilder(header);
         details.put(id, builder);
       }
@@ -500,7 +500,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
       return new GoldenSetDetail(
           header.id(), header.familyId(), header.name(), header.version(), header.state(),
           header.basedOnVersionId(), List.copyOf(caseItems), header.preparedForRubricVersionId(),
-          header.preparedDimensionKeys());
+          header.preparedDimensionKeys(), null);
     }
   }
 
@@ -519,8 +519,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
   List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
     return jdbc.query(
         "select id, case_order, transcript, reference_scores, challenge_context, safe_metadata,"
-            + " author, review_state, score_justifications, score_sources, rehearsal_scores from llm.golden_set_cases where"
-            + " golden_set_version_id = ? order by case_order",
+            + " author, review_state, score_justifications, score_sources, rehearsal_scores, rehearsal_team"
+            + " from llm.golden_set_cases where golden_set_version_id = ? order by case_order",
         (rs, row) ->
             new GoldenSetDetail.CaseItem(
                 rs.getObject("id", UUID.class),
@@ -533,7 +533,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 rs.getString("review_state"),
                 jsonNodeOrNull(rs.getString("score_justifications")),
                 jsonNodeOrNull(rs.getString("score_sources")),
-                jsonNodeOrNull(rs.getString("rehearsal_scores"))),
+                jsonNodeOrNull(rs.getString("rehearsal_scores")),
+                jsonNodeOrNull(rs.getString("rehearsal_team"))),
         versionId);
   }
 
@@ -586,7 +587,8 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
 update llm.golden_set_cases c set transcript = cast(? as jsonb), challenge_context = cast(? as jsonb),
   safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb),
   score_sources = coalesce(cast(? as jsonb), c.score_sources),
-  rehearsal_scores = coalesce(cast(? as jsonb), c.rehearsal_scores)
+  rehearsal_scores = coalesce(cast(? as jsonb), c.rehearsal_scores),
+  rehearsal_team = coalesce(cast(? as jsonb), c.rehearsal_team)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
   and f.scope = 'COURSE' and f.course_id = ?
@@ -599,6 +601,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
             jsonObject(input.scoreJustifications()),
             input.scoreSources() == null ? null : input.scoreSources().toString(),
             input.rehearsalScores() == null ? null : input.rehearsalScores().toString(),
+            input.rehearsalTeam() == null ? null : input.rehearsalTeam().toString(),
             caseId,
             versionId,
             courseId);
@@ -791,9 +794,9 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]),
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications, score_sources, rehearsal_scores)
+   author, reference_scores, score_justifications, score_sources, rehearsal_scores, rehearsal_team)
 select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
-score_justifications, score_sources, rehearsal_scores
+score_justifications, score_sources, rehearsal_scores, rehearsal_team
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         newVersionId,

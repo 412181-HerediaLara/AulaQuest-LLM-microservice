@@ -80,9 +80,18 @@ final class CalibrationTeamCases implements AutoCloseable {
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human,
       CalibrationEvaluationPrompts.PromptPackage promptPackage) {
+    return resolve(slot, run, item, inputs, team, human,
+        new EvaluationRules(promptPackage, frozenRules(run.execution())));
+  }
+
+  // Como la corrida, pero con las reglas del docente que da quien llama: el
+  // ensayo no es una corrida y no tiene foto congelada.
+  CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human, EvaluationRules evaluationRules) {
+    CalibrationEvaluationPrompts.PromptPackage promptPackage = evaluationRules.promptPackage();
+    List<FrozenRule> frozen = evaluationRules.frozen();
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
-    List<FrozenRule> frozen = frozenRules(execution);
     String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
         execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen)),
         inputs.keys(), promptPackage);
@@ -103,6 +112,11 @@ final class CalibrationTeamCases implements AutoCloseable {
    * @param effective perfil compilado, o nulo
    * @param keys claves de dimensión */
   record ProfileInputs(List<CalibrationEvaluatorSkill> skills, String effective, List<String> keys) { }
+
+  /** Cómo se evalúa un caso con el equipo: paquete de prompt y reglas del docente.
+   * @param promptPackage paquete de prompt del evaluador
+   * @param frozen reglas del docente que aplican al caso */
+  record EvaluationRules(CalibrationEvaluationPrompts.PromptPackage promptPackage, List<FrozenRule> frozen) { }
 
   List<TeamDimensionOutcome> read(String stored) {
     return CalibrationTeamReport.read(json, stored);

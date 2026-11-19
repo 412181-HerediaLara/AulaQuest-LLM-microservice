@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 class CopilotFocusTest {
 
   @Test
+  void parsesProposalFocus() {
+    String id = "ff3ecb17-f732-47a2-82d9-f9133726a04f";
+    var focus = CopilotFocus.parse("proposal:" + id);
+    assertThat(focus.kind()).isEqualTo(CopilotFocus.Kind.PROPOSAL);
+    assertThat(focus.key()).isEqualTo(id);
+    assertThatThrownBy(() -> CopilotFocus.parse("proposal:bad"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void parsesDimensionFields() {
     var focus = CopilotFocus.parse("dimensions[claridad].description");
 

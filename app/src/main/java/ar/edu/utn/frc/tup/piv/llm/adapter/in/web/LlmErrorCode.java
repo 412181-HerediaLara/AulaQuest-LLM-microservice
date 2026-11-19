@@ -603,6 +603,8 @@ public enum LlmErrorCode {
   COPILOT_TURN_IN_PROGRESS(HttpStatus.CONFLICT),
   /** Se pidió avanzar sin completar la etapa. */
   COPILOT_STAGE_INCOMPLETE(HttpStatus.CONFLICT),
+  /** La propuesta no existe o ya fue resuelta. */
+  COPILOT_PROPOSAL_NOT_PENDING(HttpStatus.CONFLICT),
   /** La sesión venció por inactividad. */
   COPILOT_SESSION_EXPIRED(HttpStatus.GONE),
   /** La sesión agotó sus mensajes con modelo. */

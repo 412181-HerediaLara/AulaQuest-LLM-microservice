@@ -35,6 +35,18 @@ class CopilotStageRulesTest {
   // ---------- Checklist: cada código cumplido y no cumplido ----------
 
   @Test
+  void pendingProposalsBlockTheirStageWithoutChangingOtherStages() {
+    var base = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
+    var meta = MAPPER.createObjectNode();
+    meta.putArray("pending_proposals").addObject().put("stage", "FOCUS").put("status", "PENDING");
+    var checklist = CopilotStageRules.withPending(base, meta);
+    assertThat(done(checklist, CopilotStage.FOCUS, Code.PROPOSAL_PENDING)).isFalse();
+    assertThat(CopilotStageRules.checkMove(CopilotStage.FOCUS, CopilotStage.CRITERIA, checklist).code())
+        .isEqualTo(CopilotStageRules.STAGE_INCOMPLETE);
+    assertThat(checklist.get(2)).isEqualTo(base.get(2));
+  }
+
+  @Test
   void aCompleteDraftCompletesEveryCheckedStageInOrder() {
     var checklist = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
 
@@ -179,6 +191,34 @@ class CopilotStageRulesTest {
         Code.CASES_COUNT)).isTrue();
     assertThat(done(evaluate(draft(KEYS, WEIGHTS, 6), completeMeta(6), true), CopilotStage.CASES,
         Code.CASES_COUNT)).isFalse();
+  }
+
+  @Test
+  void casePolicyRequiresCoverageAndKeepsLegacyWarning() {
+    ObjectNode old = draft(KEYS, WEIGHTS, 3);
+    var legacy = CopilotStageRules.evaluate(old, completeMeta(3), true, false);
+    assertThat(done(legacy, CopilotStage.CASES, Code.LEVELS_INCOMPLETE)).isTrue();
+    assertThat(done(legacy, CopilotStage.CASES, Code.CASES_COUNT)).isTrue();
+    assertThat(done(CopilotStageRules.evaluate(old, completeMeta(3), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isFalse();
+    ObjectNode six = draft(KEYS, WEIGHTS, 6);
+    for (JsonNode dimension : six.path("dimensions")) {
+      ObjectNode levels = (ObjectNode) dimension.path("levels");
+      ((ObjectNode) levels.path("low")).put("reference_score", 25);
+      ((ObjectNode) levels.path("medium")).put("reference_score", 60);
+      ((ObjectNode) levels.path("high")).put("reference_score", 90);
+    }
+    for (int i = 0; i < 6; i++) {
+      ObjectNode scores = (ObjectNode) six.path("golden_cases").get(i).path("reference_scores");
+      int score = new int[] {25, 25, 60, 60, 90, 90}[i];
+      KEYS.forEach(key -> scores.put(key, score));
+    }
+    assertThat(done(CopilotStageRules.evaluate(six, completeMeta(6), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isTrue();
+    ((ObjectNode) six.path("golden_cases").get(0).path("reference_scores"))
+        .put(KEYS.getFirst(), 60);
+    assertThat(done(CopilotStageRules.evaluate(six, completeMeta(6), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isFalse();
   }
 
   @Test

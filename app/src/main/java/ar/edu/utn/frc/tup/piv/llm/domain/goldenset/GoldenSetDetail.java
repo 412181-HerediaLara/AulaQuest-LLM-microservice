@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.goldenset;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
 
+// levelCoverage: cobertura frente a la rúbrica (decisión 13).
+// Nula si la lectura no la calculó.
 public record GoldenSetDetail(
     UUID id,
     UUID familyId,
@@ -13,7 +16,8 @@ public record GoldenSetDetail(
     UUID basedOnVersionId,
     List<CaseItem> cases,
     UUID preparedForRubricVersionId,
-    List<String> preparedDimensionKeys) {
+    List<String> preparedDimensionKeys,
+    GoldenSetLevelCoverage.Report levelCoverage) {
 
   /** Compatibilidad: callers que no conocen la relación con un pack de rúbrica.
    * @param casesParam casos del golden set
@@ -21,7 +25,14 @@ public record GoldenSetDetail(
   public GoldenSetDetail(UUID idParam, UUID familyIdParam, String nameParam, int versionParam,
       String stateParam, UUID basedOnVersionIdParam, List<CaseItem> casesParam) {
     this(idParam, familyIdParam, nameParam, versionParam, stateParam, basedOnVersionIdParam, casesParam,
-        null, List.of());
+        null, List.of(), null);
+  }
+
+  /** @param report cobertura de niveles calculada para esta lectura
+   * @return el mismo detalle con esa cobertura */
+  public GoldenSetDetail withLevelCoverage(GoldenSetLevelCoverage.Report report) {
+    return new GoldenSetDetail(id, familyId, name, version, state, basedOnVersionId, cases,
+        preparedForRubricVersionId, preparedDimensionKeys, report);
   }
 
   // Caso de una versión con todo lo que se edita en él. Los campos que
@@ -30,7 +41,7 @@ public record GoldenSetDetail(
   // rehearsalScores: ensayo del modelo por dimensión, o null si el caso no lo tiene.
   public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
-      JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores) {
+      JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores, JsonNode rehearsalTeam) {
 
     /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
      * @param idParam caso
@@ -40,7 +51,7 @@ public record GoldenSetDetail(
     public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
         JsonNode referenceScoresParam) {
       this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
-          null, null, null);
+          null, null, null, null);
     }
   }
 }

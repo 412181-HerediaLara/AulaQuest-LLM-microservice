@@ -73,6 +73,6 @@ final class BundleResources {
         rehearsal.put(key, item.rehearsalScores().get(key));
       }
     }
-    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons, null, rehearsal);
+    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons, null, rehearsal, null);
   }
 }

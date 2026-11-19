@@ -359,6 +359,76 @@ class CopilotSessionServiceTest {
   }
 
   @Test
+  void aceptaUnaPropuestaPendiente() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "PENDING").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+    stubApplied();
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "accept_proposal").put("proposal_id", KEY.toString());
+    service.patchDraft(ref(), draft(0L, patch, KEY));
+    assertThat(applied().bundleDraft().at("/dimensions/0/name").asText()).isEqualTo("Claridad nueva");
+  }
+
+  @Test
+  void rechazaUnaPropuestaSinAplicarla() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "PENDING").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+    stubApplied();
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "reject_proposal").put("proposal_id", KEY.toString());
+    service.patchDraft(ref(), draft(0L, patch, KEY));
+    var saved = applied();
+    assertThat(saved.bundleDraft().at("/dimensions/0/name").asText()).isEqualTo("Claridad");
+    assertThat(saved.draftMeta().at("/pending_proposals/0/status").asText()).isEqualTo("REJECTED");
+  }
+
+  @Test
+  void aceptaUnaPropuestaEditada() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "PENDING").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+    stubApplied();
+    ArrayNode patch = mapper.createArrayNode();
+    ObjectNode accept = patch.addObject().put("op", "accept_proposal").put("proposal_id", KEY.toString());
+    accept.putArray("ops").addObject().put("op", "upsert_dimension")
+        .put("key", "claridad").put("name", "Editada");
+    service.patchDraft(ref(), draft(0L, patch, KEY));
+    var saved = applied();
+    assertThat(saved.bundleDraft().at("/dimensions/0/name").asText()).isEqualTo("Editada");
+    assertThat(saved.draftMeta().at("/pending_proposals/0/status").asText()).isEqualTo("EDITED");
+  }
+
+  @Test
+  void propuestaEditadaInvalidaNoSeAplica() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "PENDING").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+    ArrayNode patch = mapper.createArrayNode();
+    ObjectNode accept = patch.addObject().put("op", "accept_proposal").put("proposal_id", KEY.toString());
+    accept.putArray("ops").addObject().put("op", "operacion_invalida");
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOf(Validation.class);
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void propuestaInexistenteDaConflicto() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "accept_proposal").put("proposal_id", KEY.toString());
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOfSatisfying(Conflict.class,
+            e -> assertThat(e.code()).isEqualTo("COPILOT_PROPOSAL_NOT_PENDING"));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
   void unaSesionDeDesafioArrancaHeredandoLasSkillsDelCurso() {
     UUID challenge = UUID.randomUUID();
     when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
@@ -558,6 +628,34 @@ class CopilotSessionServiceTest {
 
   private static DraftCommand draft(Long revision, JsonNode patch, UUID key) {
     return new DraftCommand(revision, patch, key);
+  }
+
+  @Test
+  void unaPropuestaPendienteBloqueaAvanzarDeEtapa() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "PENDING").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+
+    assertThatThrownBy(() -> service.changeStage(ref(), "CRITERIA", 0L))
+        .isInstanceOfSatisfying(Conflict.class, e -> {
+          assertThat(e.code()).isEqualTo("COPILOT_STAGE_INCOMPLETE");
+          assertThat(e.errors()).contains(new Violation("checklist", "PROPOSAL_PENDING"));
+        });
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void pedirCambioDeUnaPropuestaYaResueltaDaConflicto() {
+    ObjectNode metadata = (ObjectNode) meta(false);
+    metadata.withArray("pending_proposals").addObject().put("id", KEY.toString())
+        .put("stage", "FOCUS").put("status", "ACCEPTED").set("ops", upsertClaridad());
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), metadata));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Cambiala", "proposal:" + KEY, KEY)))
+        .isInstanceOfSatisfying(Conflict.class,
+            e -> assertThat(e.code()).isEqualTo("COPILOT_PROPOSAL_NOT_PENDING"));
+    verify(store, never()).applyTurnResult(any());
   }
 
   private void stubSession(CopilotSession session) {

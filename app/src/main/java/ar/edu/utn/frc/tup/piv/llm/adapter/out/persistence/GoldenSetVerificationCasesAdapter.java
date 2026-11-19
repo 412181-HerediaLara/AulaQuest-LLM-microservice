@@ -46,12 +46,18 @@ public class GoldenSetVerificationCasesAdapter implements GoldenSetVerificationC
     if (!Boolean.TRUE.equals(draft)) {
       return Optional.empty();
     }
-    return Optional.of(jdbc.query(
+    return Optional.of(cases(goldenSetVersionId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Existing> cases(UUID goldenSetVersionId) {
+    return jdbc.query(
         "SELECT reference_scores::text AS scores, safe_metadata ->> '" + ATTEMPT_KEY + "' AS attempt"
             + " FROM llm.golden_set_cases WHERE golden_set_version_id = ? ORDER BY case_order",
         (rs, row) -> new Existing(scores(rs.getString("scores")),
             rs.getString("attempt") == null ? null : UUID.fromString(rs.getString("attempt"))),
-        goldenSetVersionId));
+        goldenSetVersionId);
   }
 
   /** {@inheritDoc} */

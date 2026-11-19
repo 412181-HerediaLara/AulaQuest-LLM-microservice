@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2.GoldenCase;
@@ -89,19 +90,20 @@ final class RubricBundleV2Reader {
         BundleSkillsReader.given(bundle.get("skills"))), context, teacherPrompt, skills, dimensions.valid(), cases));
   }
 
-  // D5: con más de cinco casos, uno por nivel de ancla; sin las tres anclas en
-  // cada dimensión no hay nivel que medir y no se exige.
+  // Cada criterio se mide con su propia escala de anclas (decisión 13).
   private static void checkLevelCoverage(BundleIssues issues, List<RubricBundleV2.Dimension> dimensions,
       List<GoldenCase> cases) {
     if (dimensions.stream().anyMatch(dimension -> dimension.anchors() == null)) {
       return;
     }
-    List<String> uncovered = GoldenSetLevelCoverage.missing(
-        cases.stream().map(GoldenCase::referenceScores).toList(),
-        dimensions.stream().map(dimension -> List.of(dimension.anchors().low().referenceScore(),
-            dimension.anchors().medium().referenceScore(), dimension.anchors().high().referenceScore())).toList());
-    if (!uncovered.isEmpty()) {
-      issues.error("/golden_cases", GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.message(uncovered));
+    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
+    for (var dimension : dimensions) {
+      anchors.put(dimension.key(), List.of(dimension.anchors().low().referenceScore(),
+          dimension.anchors().medium().referenceScore(), dimension.anchors().high().referenceScore()));
+    }
+    for (BundleViolation issue : GoldenSetLevelCoverage.issues(cases.size(),
+        cases.stream().map(GoldenCase::referenceScores).toList(), anchors)) {
+      issues.coverage(issue, GoldenSetLevelCoverage.isWarning(issue));
     }
   }
 

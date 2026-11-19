@@ -16,7 +16,8 @@ public record GoldenSetCaseInput(
     JsonNode referenceScores,
     JsonNode scoreJustifications,
     JsonNode scoreSources,
-    JsonNode rehearsalScores) {
+    JsonNode rehearsalScores,
+    JsonNode rehearsalTeam) {
 
   /**
    * Caso con procedencia pero sin ensayo.
@@ -25,7 +26,7 @@ public record GoldenSetCaseInput(
   public GoldenSetCaseInput(JsonNode transcriptParam, JsonNode contextParam, JsonNode metadataParam,
       String authorParam, JsonNode scoresParam, JsonNode justificationsParam, JsonNode sourcesParam) {
     this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam,
-        sourcesParam, null);
+        sourcesParam, null, null);
   }
 
   /**
@@ -34,6 +35,7 @@ public record GoldenSetCaseInput(
    */
   public GoldenSetCaseInput(JsonNode transcriptParam, JsonNode contextParam, JsonNode metadataParam,
       String authorParam, JsonNode scoresParam, JsonNode justificationsParam) {
-    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam, null, null);
+    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam, null, null,
+        null);
   }
 }

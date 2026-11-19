@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
@@ -37,6 +38,9 @@ final class CopilotChatDrafter {
 
   /** Intentos al modelo por turno: el primero y un reintento con errores. */
   static final int MAX_ATTEMPTS = 2;
+
+  /** Prefijo del foco que pide rehacer una propuesta pendiente. */
+  private static final String PROPOSAL_FOCUS = "proposal:";
 
   /** Registro de la clase, sin prompts ni texto del docente. */
   private static final Logger LOG = LoggerFactory.getLogger(CopilotChatDrafter.class);
@@ -162,6 +166,7 @@ final class CopilotChatDrafter {
       store.markRunning(turn.id(), CopilotTurnTask.PHASE_DRAFTING, null);
       String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage(), turn.focus(),
           session.bundleDraft(), meta, history, context, turn.text(), previousErrors, frozen));
+      prompt += rehacer();
       ModelInvocationResult reply = model.ask(CopilotPromptBuilder.systemPrompt(), prompt, maxOutputTokens);
       if (reply == null || reply.text() == null || reply.text().isBlank()) {
         throw new InvalidModelResponseException("La respuesta del copiloto llegó vacía");
@@ -180,7 +185,29 @@ final class CopilotChatDrafter {
             applied.violations().size());
         return new Step(null, applied.violations());
       }
+      // Lo que aplica directo se valida solo: lo de enfoque, criterios y skills
+      // queda pendiente y no cambia el borrador.
+      var direct = CopilotPatchApplier.apply(session.bundleDraft(), meta,
+          CopilotPendingOps.direct(parsed.reply().ops(), session.stage()),
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules, inherited));
+      if (!direct.valid()) {
+        return new Step(null, direct.violations());
+      }
       return new Step(new CopilotProposal(parsed.reply(), applied, focus, skillRules, inherited), List.of());
+    }
+
+    // Con foco en una propuesta, el modelo ve cuál debe rehacer.
+    private String rehacer() {
+      if (turn.focus() == null || !turn.focus().startsWith(PROPOSAL_FOCUS)) {
+        return "";
+      }
+      String id = turn.focus().substring(PROPOSAL_FOCUS.length());
+      for (JsonNode pending : session.draftMeta().path(CopilotDraftJson.PENDING_PROPOSALS)) {
+        if (id.equals(pending.path("id").asText()) && "PENDING".equals(pending.path("status").asText())) {
+          return "\n" + CopilotDelimiter.block("propuesta_a_rehacer", pending.path("ops").toString());
+        }
+      }
+      return "";
     }
   }
 
@@ -192,7 +219,10 @@ final class CopilotChatDrafter {
   }
 
   private static CopilotFocus focusOf(CopilotTurn turn) {
-    return turn.focus() == null ? null : CopilotFocus.parse(turn.focus());
+    if (turn.focus() == null || turn.focus().startsWith(PROPOSAL_FOCUS)) {
+      return null;
+    }
+    return CopilotFocus.parse(turn.focus());
   }
 
   private static Set<String> dimensionKeys(JsonNode bundle) {

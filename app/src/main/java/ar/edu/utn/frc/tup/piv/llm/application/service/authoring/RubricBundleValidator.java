@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 /** Valida un bundle de rúbrica desde cero, nunca confía en el cliente: mismas
@@ -72,7 +74,8 @@ public final class RubricBundleValidator {
           "Solo se admiten las versiones 1 y 2 de schema_version");
     }
     try {
-      return new BundleValidation(List.of(), List.of(), validate(root, null), null);
+      RubricBundle bundle = validate(root, null);
+      return new BundleValidation(List.of(), coverage(bundle.dimensions(), bundle.goldenCases(), true), bundle, null);
     } catch (InvalidRubricBundleException invalid) {
       return new BundleValidation(invalid.violations(), List.of(), null, null);
     }
@@ -107,17 +110,22 @@ public final class RubricBundleValidator {
     List<ProposedGoldenCase> cases = keys.isEmpty() ? List.of()
         : BundleCasesReader.read(reader, bundle.get("golden_cases"), keys);
     if (reader.clean() && !keys.isEmpty()) {
-      List<String> uncovered = GoldenSetLevelCoverage.missing(
-          cases.stream().map(ProposedGoldenCase::referenceScores).toList(),
-          dimensions.stream().map(spec -> anchorScores(spec.anchors())).toList());
-      if (!uncovered.isEmpty()) {
-        reader.add("golden_cases", GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.message(uncovered));
-      }
+      coverage(dimensions, cases, false).forEach(reader::add);
     }
     if (!reader.clean() || keys.isEmpty()) {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, reader.violations());
     }
     return new RubricBundle(dimensions, cases, provenance);
+  }
+
+  private static List<BundleViolation> coverage(List<RubricDimensionSpec> dimensions,
+      List<ProposedGoldenCase> cases, boolean warnings) {
+    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
+    dimensions.forEach(dimension -> anchors.put(dimension.key(), anchorScores(dimension.anchors())));
+    return GoldenSetLevelCoverage.issues(cases.size(),
+        cases.stream().map(ProposedGoldenCase::referenceScores).toList(), anchors).stream()
+        .filter(issue -> GoldenSetLevelCoverage.isWarning(issue) == warnings)
+        .toList();
   }
 
   private static List<Integer> anchorScores(RubricAnchors anchors) {
