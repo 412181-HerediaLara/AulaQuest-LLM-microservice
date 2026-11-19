@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
@@ -76,6 +77,8 @@ public class ProviderCredentialAdminService {
   private final DiscoveryAllowlist allowlist;
   /** Activaciones de la key personal por curso; nulas en los tests que no las usan. */
   private PersonalKeyActivationPort activations;
+  /** Avisos de cambio de evaluador a los cursos; nulos en los tests que no los usan. */
+  private CourseEvaluatorNoticePort evaluatorNotices;
 
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
@@ -410,6 +413,28 @@ public class ProviderCredentialAdminService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setActivations(PersonalKeyActivationPort activationsParam) {
     this.activations = activationsParam;
+  }
+
+  /** @param noticesParam avisos de cambio de evaluador a los cursos */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEvaluatorNotices(CourseEvaluatorNoticePort noticesParam) {
+    this.evaluatorNotices = noticesParam;
+  }
+
+  /** Archiva un candidato del evaluador. Los cursos que lo tenían fijado siguen
+   * evaluando con él, porque archivar no lo apaga, y reciben el aviso que les
+   * ofrece el evaluador vigente. Sin el aviso quedaban fijados en un modelo que
+   * el admin ya no ve y el docente no se enteraba (incidente del 2026-11-19).
+   * @param deploymentId candidato a archivar
+   * @param actorId admin que lo archiva */
+  public void archiveEvaluatorCandidate(UUID deploymentId, UUID actorId) {
+    repository.archiveCandidate(deploymentId);
+    if (evaluatorNotices != null) {
+      int notified = evaluatorNotices.notifyCoursesPinnedTo(deploymentId, actorId);
+      if (notified > 0) {
+        LOG.info("Candidato {} archivado: {} cursos lo tienen fijado y recibieron el aviso", deploymentId, notified);
+      }
+    }
   }
 
   /** @param owner docente dueño

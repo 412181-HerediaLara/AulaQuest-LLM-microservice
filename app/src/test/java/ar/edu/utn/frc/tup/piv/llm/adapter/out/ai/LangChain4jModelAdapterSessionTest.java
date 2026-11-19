@@ -52,7 +52,6 @@ class LangChain4jModelAdapterSessionTest {
         new DeploymentIdentity(deploymentId, credentialId, "openai-compatible", "API", "m"),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
     when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
-    when(deployments.forId(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "openai-compatible", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),

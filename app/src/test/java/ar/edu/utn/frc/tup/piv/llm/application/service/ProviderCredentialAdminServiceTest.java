@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
@@ -727,6 +728,23 @@ class ProviderCredentialAdminServiceTest {
 
     when(admin.credentialOf(model)).thenReturn(null);
     assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void archivingAnEvaluatorCandidateNotifiesTheCoursesPinnedToIt() {
+    UUID model = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    // Sin el puerto de avisos (tests que no lo usan) solo archiva.
+    service.archiveEvaluatorCandidate(model, actor);
+    verify(repository).archiveCandidate(model);
+
+    var notices = mock(CourseEvaluatorNoticePort.class);
+    when(notices.notifyCoursesPinnedTo(model, actor)).thenReturn(2);
+    service.setEvaluatorNotices(notices);
+    service.archiveEvaluatorCandidate(model, actor);
+
+    verify(repository, times(2)).archiveCandidate(model);
+    verify(notices).notifyCoursesPinnedTo(model, actor);
   }
 
   @Test

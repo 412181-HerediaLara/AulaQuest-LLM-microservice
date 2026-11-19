@@ -46,7 +46,6 @@ class LangChain4jModelAdapterResponseFormatTest {
     var deployment = new Deployment(
         new DeploymentIdentity(deploymentId, credentialId, "gemini", "API", "gemini-3.5-flash-lite"),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
-    when(deployments.forId(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "gemini", "API"),
