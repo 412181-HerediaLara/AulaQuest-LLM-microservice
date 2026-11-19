@@ -36,6 +36,15 @@ class EffectiveProfileCompilerTest {
   }
 
   @Test
+  void previewGivesTheSameProfileAsCompileButPersistsNothing() {
+    var previewed = compiler.preview(command("{\"b\":2,\"a\":1}"));
+
+    assertThat(snapshots.saved()).isEmpty();
+    var compiled = compiler.compile(command("{\"a\":1,\"b\":2}"));
+    assertThat(previewed).isEqualTo(compiled.profile());
+  }
+
+  @Test
   void semanticArrayOrderAndVersionHashWeightChangesChangeHash() {
     String base = "{\"version\":\"v1\",\"items\":[{\"hash\":\"h1\",\"weight\":2},"
         + "{\"hash\":\"h2\",\"weight\":3}]}";

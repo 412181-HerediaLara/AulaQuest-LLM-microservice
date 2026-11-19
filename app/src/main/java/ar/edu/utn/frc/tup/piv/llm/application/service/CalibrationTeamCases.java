@@ -80,9 +80,16 @@ final class CalibrationTeamCases implements AutoCloseable {
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human,
       CalibrationEvaluationPrompts.PromptPackage promptPackage) {
+    return resolve(slot, run, item, inputs, team, human, promptPackage, frozenRules(run.execution()));
+  }
+
+  // Como la corrida, pero con las reglas del docente que da quien llama: el
+  // ensayo no es una corrida y no tiene foto congelada.
+  CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human,
+      CalibrationEvaluationPrompts.PromptPackage promptPackage, List<FrozenRule> frozen) {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
-    List<FrozenRule> frozen = frozenRules(execution);
     String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
         execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen)),
         inputs.keys(), promptPackage);

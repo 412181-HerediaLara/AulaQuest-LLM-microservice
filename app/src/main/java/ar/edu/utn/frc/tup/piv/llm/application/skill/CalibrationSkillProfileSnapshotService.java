@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.CompileEffectiveProfileUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.CompiledEffectiveEvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillAttachment;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -71,6 +73,31 @@ public class CalibrationSkillProfileSnapshotService {
     return result.snapshotId();
   }
 
+  /** Compiles the profile of skills that exist only in memory, with the same
+   * canonical shape and compiler as {@link #capture} and without persisting.
+   * @param command scope, deployment and skills of the rehearsal
+   * @return canonical profile with its hash
+   */
+  public CompiledEffectiveEvaluationProfile preview(PreviewCommand command) {
+    List<SkillProfile> skills = new java.util.ArrayList<>();
+    for (PreviewSkill skill : command.skills()) {
+      skills.add(new SkillProfile(skill.versionId(), skill.skillKey(), skill.versionNumber(),
+          skill.displayName(), skill.contentMarkdown(), ProfileHash.sha256(skill.contentMarkdown()),
+          skills.size()));
+    }
+    try {
+      String content = json.writeValueAsString(new EffectiveProfile(null, null, skills));
+      return compiler.preview(new CompileEffectiveProfileUseCase.CompileEffectiveProfileCommand(
+          new CompileEffectiveProfileUseCase.ProfileScope(command.courseId(), command.challengeId(),
+              command.deploymentId().toString()),
+          new CompileEffectiveProfileUseCase.ProfileVersions(PROFILE_SCHEMA_VERSION, COMPILER_VERSION,
+              POLICY_VERSION, OUTPUT_SCHEMA_VERSION), content,
+          new CompileEffectiveProfileUseCase.RequestTrace(command.requestId(), command.traceparent())));
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("CALIBRATION_PROFILE_SERIALIZATION_FAILED", exception);
+    }
+  }
+
   private List<SkillSnapshotAssembler.Selection> selections(List<UUID> versionIds, UUID challengeId) {
     return versionIds.stream().map(id -> {
       var version = versions.findVersionWithMetadata(id)
@@ -98,6 +125,25 @@ public class CalibrationSkillProfileSnapshotService {
     return command.requestId() == null || command.requestId().isBlank()
         ? command.runId().toString() : command.requestId();
   }
+
+  /** Skill held in memory for a rehearsal profile.
+   * @param versionId catalog version, or null for an inline skill
+   * @param skillKey skill key
+   * @param versionNumber catalog version number, 0 when it has none
+   * @param displayName visible name
+   * @param contentMarkdown sanitized content */
+  public record PreviewSkill(UUID versionId, String skillKey, int versionNumber, String displayName,
+      String contentMarkdown) { }
+
+  /** Inputs of a profile that is compiled but never stored.
+   * @param courseId course of the session
+   * @param challengeId challenge of the session, or null
+   * @param deploymentId model that rehearses
+   * @param skills skills in execution order
+   * @param requestId correlation identifier
+   * @param traceparent trace context */
+  public record PreviewCommand(UUID courseId, UUID challengeId, UUID deploymentId,
+      List<PreviewSkill> skills, String requestId, String traceparent) { }
 
   public record CaptureCommand(UUID runId, UUID courseId, UUID challengeId, UUID deploymentId,
       UUID rubricVersionId, UUID goldenSetVersionId, List<UUID> skillVersionIds,

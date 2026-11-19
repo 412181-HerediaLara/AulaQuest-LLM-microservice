@@ -83,6 +83,9 @@ public final class CopilotDraftJson {
           scores.put(score.getKey(), score.getValue());
         }
       }
+      if (status.teamRehearsal() != null) {
+        item.set("team_rehearsal", status.teamRehearsal());
+      }
       if (status.generation() != null) {
         item.putObject("generation").put("attempts", status.generation().attempts())
             .put("outside_tolerance", status.generation().outsideTolerance());
@@ -258,7 +261,8 @@ public final class CopilotDraftJson {
         : null;
     return new CaseStatus(item.path("index").asInt(),
         ReviewStatus.valueOf(item.path("status").asText(ReviewStatus.TO_REVIEW.name())),
-        RehearsalState.valueOf(item.path("rehearsal").asText(RehearsalState.NONE.name())), scores, generated);
+        RehearsalState.valueOf(item.path("rehearsal").asText(RehearsalState.NONE.name())), scores, generated,
+        item.hasNonNull("team_rehearsal") ? item.get("team_rehearsal") : null);
   }
 
   private static SkillsDecision skillsDecisionOf(String value) {

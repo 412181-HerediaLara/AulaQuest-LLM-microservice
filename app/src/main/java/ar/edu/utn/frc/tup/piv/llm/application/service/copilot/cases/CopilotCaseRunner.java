@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseTeamScorer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCaseDrafter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnTask;
@@ -45,8 +45,10 @@ public class CopilotCaseRunner {
 
   /** Escribe cada caso con el modelo del copiloto. */
   private final GoldenCaseDrafter drafter;
-  /** Ensayo con el modelo de calibración del curso. */
-  private final ProposedCaseScorer scorer;
+  /** Ensayo con el equipo de la calibración del curso. */
+  private final ProposedCaseTeamScorer scorer;
+  /** Skills y reglas del docente que ve el equipo en el ensayo. */
+  private final CopilotRehearsalSetup setup;
   /** Sesiones y turnos. */
   private final CopilotSessionStore store;
   /** Serializador JSON. */
@@ -78,15 +80,18 @@ public class CopilotCaseRunner {
 
   /**
    * @param drafterParam generador de casos, con el modelo del copiloto
-   * @param scorerParam ensayo con el modelo de calibración del curso
+   * @param scorerParam ensayo con el equipo de la calibración del curso
+   * @param setupParam skills y reglas del docente del ensayo
    * @param storeParam sesiones y turnos
    * @param mapperParam serializador JSON
    * @param clockParam reloj del sistema
    */
-  public CopilotCaseRunner(GoldenCaseDrafter drafterParam, ProposedCaseScorer scorerParam,
-      CopilotSessionStore storeParam, ObjectMapper mapperParam, Clock clockParam) {
+  public CopilotCaseRunner(GoldenCaseDrafter drafterParam, ProposedCaseTeamScorer scorerParam,
+      CopilotRehearsalSetup setupParam, CopilotSessionStore storeParam, ObjectMapper mapperParam,
+      Clock clockParam) {
     this.drafter = drafterParam;
     this.scorer = scorerParam;
+    this.setup = setupParam;
     this.store = storeParam;
     this.mapper = mapperParam;
     this.drafts = new CopilotCaseDraftBuilder(mapperParam);
@@ -180,8 +185,8 @@ public class CopilotCaseRunner {
     return new GeneratedCase(golden, drafted.generation());
   }
 
-  // Puntúa los casos pedidos (o el indicado) y guarda solo las notas del
-  // ensayo.
+  // Puntúa los casos pedidos (o el indicado) con el equipo y guarda solo el
+  // ensayo: notas finales sin dudas y detalle por criterio.
   private Outcome rehearse(CopilotSession session, CopilotTurn turn) {
     JsonNode bundle = session.bundleDraft();
     // REHEARSAL exige CRITERIA completa, así que esto no debería pasar; la
@@ -200,18 +205,38 @@ public class CopilotCaseRunner {
     List<Integer> indexes = CopilotRehearsalPlan.indexesOf(turn.focus(), golden.size(), meta);
     String statement = CopilotBundleView.statementOf(session);
     String teacherPrompt = CopilotBundleView.teacherPromptOf(bundle);
-    Map<Integer, Map<String, Integer>> results = new LinkedHashMap<>();
+    ProposedCaseTeamScorer.Package extras;
+    try {
+      extras = setup.of(session);
+    } catch (CopilotRehearsalSetup.SetupException invalid) {
+      return Outcome.failed(VALIDATION);
+    }
+    ProposedCaseTeamScorer.Reservation reservation;
+    try {
+      reservation = scorer.reserve(turn.id(), session.courseCohortId(), indexes.size());
+    } catch (RuntimeException e) {
+      return Outcome.failed(CopilotCaseFailure.codeOf(e));
+    }
+    Map<Integer, CopilotTeamRehearsal.Result> results = new LinkedHashMap<>();
+    long[] used = new long[2];
     String failure = null;
-    for (int k = 0; k < indexes.size() && failure == null; k++) {
-      int index = indexes.get(k);
-      markRunning(turn, PHASE_REHEARSING, k + 1, indexes.size());
-      try {
-        var transcript = CopilotRehearsalPlan.transcriptOf(golden.get(index));
-        results.put(index, scorer.score(dimensions, statement, transcript, teacherPrompt));
-      } catch (RuntimeException e) {
-        failure = CopilotCaseFailure.codeOf(e);
-        LOG.warn("Turno {} de ensayo: falló el caso {} ({})", turn.id(), index, e.getClass().getSimpleName());
+    try {
+      for (int k = 0; k < indexes.size() && failure == null; k++) {
+        int index = indexes.get(k);
+        markRunning(turn, PHASE_REHEARSING, k + 1, indexes.size());
+        try {
+          var transcript = CopilotRehearsalPlan.transcriptOf(golden.get(index));
+          var scored = scorer.score(dimensions, statement, transcript, teacherPrompt, extras);
+          results.put(index, teamResultOf(scored));
+          used[0] += scored.usage().calls();
+          used[1] += scored.usage().tokens();
+        } catch (RuntimeException e) {
+          failure = CopilotCaseFailure.codeOf(e);
+          LOG.warn("Turno {} de ensayo: falló el caso {} ({})", turn.id(), index, e.getClass().getSimpleName());
+        }
       }
+    } finally {
+      scorer.settle(reservation, (int) used[0], used[1]);
     }
     if (results.isEmpty() && failure != null) {
       return Outcome.failed(failure);
@@ -224,6 +249,12 @@ public class CopilotCaseRunner {
       return Outcome.failed(failure);
     }
     return Outcome.ok();
+  }
+
+  // Con equipo guarda el detalle por criterio; sin equipo (A solo) solo las notas.
+  private CopilotTeamRehearsal.Result teamResultOf(ProposedCaseTeamScorer.Result scored) {
+    return scored.outcomes().isEmpty() ? new CopilotTeamRehearsal.Result(scored.scores(), null)
+        : CopilotTeamRehearsal.from(scored.outcomes(), mapper);
   }
 
   // Un caso nuevo: el JSON del bundle y cómo se generó.

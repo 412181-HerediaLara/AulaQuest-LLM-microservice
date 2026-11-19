@@ -92,6 +92,38 @@ Fecha: 2026-10-22. Siempre disponible: el interruptor `llm.evaluation.detailed-p
 - **La salida no se repara.** Si no cumple la forma pedida (JSON, claves exactas de la rúbrica, notas
   enteras de 0 a 100), el trabajo se reintenta hasta 3 veces y después falla con `INVALID_MODEL_OUTPUT`.
 
+## Ensayo del copiloto con el equipo (decisión 15)
+
+El ensayo de un caso del copiloto (`cases:rehearse` y la etapa REHEARSAL) no usa un evaluador suelto:
+corre el mismo equipo que la calibración del curso (`ProposedCaseTeamScorer`, sobre `CalibrationTeamCases`).
+
+- **Quién ve qué.** A (modelo de calibración del curso, regla de repeticiones de `llm.calibration`),
+  B (`EVALUATOR_B`) y el árbitro (`EVALUATOR_ARBITER`) reciben el mismo prompt `team-1.0`: la rúbrica del
+  borrador, el prompt del docente, las skills que evaluaría la entrega (catálogo: última versión AVAILABLE;
+  en línea: markdown sanitizado; INHERIT: las que rigen; SKIP: ninguna) y las reglas vigentes del docente.
+  El perfil se compila con `EffectiveProfileCompiler.preview`, sin guardar nada.
+- **Regla.** Si A y B coinciden de nivel en un criterio, vale A. Si no, decide el árbitro: elige el lado del
+  evaluador principal o del segundo citando una regla, o declara duda. El árbitro no pone nota propia.
+- **Sin equipo completo** (falta B o el árbitro) el ensayo corre con A solo y no guarda `team_rehearsal`.
+- **Qué se guarda.** `case_status[i].team_rehearsal` con `has_differences` y, por criterio, `outcome`
+  (AGREED, ARBITER_RESOLVED, DOUBT), `primary`, `secondary`, `chosen`, `rule` y `final`. `rehearsal_scores`
+  pasa a ser el `final` por criterio, sin los criterios en duda. La entrega lleva el detalle a
+  `golden_set_cases.rehearsal_team` (V309) y la lectura del caso lo devuelve como `rehearsal_team`.
+
+**Llamadas al proveedor por caso, en el peor caso:** A hasta 5 (regla escalonada por defecto: 2 a 5; con la
+regla fija, `llm.calibration.repetitions`), B hasta 2 (la segunda reintenta un formato inválido) y el árbitro 1
+(solo si hay desacuerdo de nivel con reglas para citar): **8**. Sin desacuerdo son 2 a 3 llamadas (A mínimo 2,
+B 1). Antes del cambio eran 1 por caso (3 con `rehearsal-repetitions`). Los reintentos de infraestructura
+del proveedor (429, timeouts) no se cuentan.
+
+**Presupuesto.** Cada turno de ensayo reserva en el gateway, antes de la primera llamada, la cuota del
+evaluador para `casos × 8` llamadas (4.000 tokens y USD 0,01 por llamada, lease de 90 s por llamada más 60 s,
+como la calibración) y la liquida con lo que gastó. Si la cuota no alcanza el turno falla con
+`COPILOT_QUOTA_EXCEEDED` sin llamar al proveedor. El lease del trabajo
+(`AuthoringJobRunner.leaseFor`: 108 llamadas de, como mínimo, 60 s más el timeout del generador, o sea más de
+108 min) cubre el peor tiempo de un turno de 12 casos: por caso, A en dos tandas y después el árbitro (B corre
+en paralelo con A), tres esperas seguidas de 90 s como máximo, unos 54 min en total.
+
 ## Pendiente
 
 - **UI del docente.** Va en el repositorio del frontend, en otra rama.

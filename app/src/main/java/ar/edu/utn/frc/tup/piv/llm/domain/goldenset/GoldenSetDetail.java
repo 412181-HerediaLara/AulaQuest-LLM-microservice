@@ -30,7 +30,15 @@ public record GoldenSetDetail(
   // rehearsalScores: ensayo del modelo por dimensión, o null si el caso no lo tiene.
   public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
-      JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores) {
+      JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores, JsonNode rehearsalTeam) {
+
+    /** Lectura anterior sin detalle de equipo. */
+    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam, JsonNode referenceScoresParam,
+        JsonNode contextParam, JsonNode metadataParam, String authorParam, String stateParam,
+        JsonNode justificationsParam, JsonNode sourcesParam, JsonNode rehearsalParam) {
+      this(idParam, orderParam, transcriptParam, referenceScoresParam, contextParam, metadataParam,
+          authorParam, stateParam, justificationsParam, sourcesParam, rehearsalParam, null);
+    }
 
     /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
      * @param idParam caso

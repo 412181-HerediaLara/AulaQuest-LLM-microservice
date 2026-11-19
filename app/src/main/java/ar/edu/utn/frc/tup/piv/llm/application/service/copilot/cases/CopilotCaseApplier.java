@@ -63,17 +63,18 @@ final class CopilotCaseApplier {
     return false;
   }
 
-  // Escribe las notas del ensayo solo en el estado de cada caso. El bundle no
+  // Escribe las notas del ensayo y el detalle del equipo solo en el estado de cada caso. El bundle no
   // cambia.
-  boolean applyRehearsal(CopilotSession session, CopilotTurn turn, Map<Integer, Map<String, Integer>> results,
+  boolean applyRehearsal(CopilotSession session, CopilotTurn turn, Map<Integer, CopilotTeamRehearsal.Result> results,
       boolean complete, boolean retry) {
     JsonNode bundle = session.bundleDraft();
     int count = CopilotBundleView.goldenCasesOf(bundle).size();
     CopilotDraftMeta meta = CopilotDraftJson.metaOf(session.draftMeta());
     List<CaseStatus> statuses = alignedTo(meta.caseStatus(), count);
-    results.forEach((index, scores) -> {
+    results.forEach((index, result) -> {
       CaseStatus old = statuses.get(index);
-      statuses.set(index, new CaseStatus(index, old.status(), RehearsalState.DONE, scores, old.generation()));
+      statuses.set(index, new CaseStatus(index, old.status(), RehearsalState.DONE, result.scores(),
+          old.generation(), result.detail()));
     });
     var outcome = store.applyTurnResult(new ApplyTurnResult(session.organizationId(), session.courseCohortId(),
         session.id(), session.revision(), complete ? turn.id() : null, null, null, metaJson(meta, statuses, session),

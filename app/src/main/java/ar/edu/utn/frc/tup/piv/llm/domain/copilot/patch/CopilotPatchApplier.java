@@ -355,7 +355,7 @@ public final class CopilotPatchApplier {
     private void setRehearsal(int index, RehearsalState rehearsal) {
       CaseStatus current = statusOf(index);
       caseStatus.put(index, new CaseStatus(index, current.status(), rehearsal, current.rehearsalScores(),
-          current.generation()));
+          current.generation(), current.teamRehearsal()));
     }
 
     /**
@@ -366,7 +366,7 @@ public final class CopilotPatchApplier {
     private void setReview(int index, ReviewStatus review) {
       CaseStatus current = statusOf(index);
       caseStatus.put(index, new CaseStatus(index, review, current.rehearsal(), current.rehearsalScores(),
-          current.generation()));
+          current.generation(), current.teamRehearsal()));
     }
 
     private CaseStatus statusOf(int index) {
@@ -798,7 +798,7 @@ public final class CopilotPatchApplier {
           ? RehearsalState.STALE : current.rehearsal();
       s.caseStatus.put(op.caseIndex(),
           new CaseStatus(op.caseIndex(), ReviewStatus.TO_REVIEW, rehearsal, current.rehearsalScores(),
-              current.generation()));
+              current.generation(), current.teamRehearsal()));
       s.touch(GOLDEN_CASES + "[" + op.caseIndex() + "].reference_scores." + op.key());
     }
 
@@ -818,7 +818,7 @@ public final class CopilotPatchApplier {
       }
       s.caseStatus.put(op.caseIndex(),
           new CaseStatus(op.caseIndex(), ReviewStatus.CONFIRMED, current.rehearsal(), current.rehearsalScores(),
-              current.generation()));
+              current.generation(), current.teamRehearsal()));
       s.touch(GOLDEN_CASES + "[" + op.caseIndex() + "].confirmed");
     }
 
@@ -837,7 +837,7 @@ public final class CopilotPatchApplier {
         return;
       }
       s.caseStatus.put(op.caseIndex(), new CaseStatus(op.caseIndex(), current.status(),
-          RehearsalState.SKIPPED, current.rehearsalScores(), current.generation()));
+          RehearsalState.SKIPPED, current.rehearsalScores(), current.generation(), current.teamRehearsal()));
       s.touch(GOLDEN_CASES + "[" + op.caseIndex() + "].rehearsal");
     }
 

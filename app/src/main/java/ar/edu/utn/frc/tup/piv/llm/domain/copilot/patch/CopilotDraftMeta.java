@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 
@@ -91,7 +92,24 @@ public record CopilotDraftMeta(
    * @param generation intentos y tolerancia de la generación, o null
    */
   public record CaseStatus(int index, ReviewStatus status, RehearsalState rehearsal,
-      Map<String, Integer> rehearsalScores, ProposedGoldenCase.Generation generation) {
+      Map<String, Integer> rehearsalScores, ProposedGoldenCase.Generation generation, JsonNode teamRehearsal) {
+
+    /** Copia el detalle para preservar la inmutabilidad del estado. */
+    public CaseStatus {
+      teamRehearsal = teamRehearsal == null ? null : teamRehearsal.deepCopy();
+    }
+
+    /** Compatibilidad con estados sin detalle del equipo. */
+    public CaseStatus(int indexParam, ReviewStatus statusParam, RehearsalState rehearsalParam,
+        Map<String, Integer> scoresParam, ProposedGoldenCase.Generation generationParam) {
+      this(indexParam, statusParam, rehearsalParam, scoresParam, generationParam, null);
+    }
+
+    /** @return copia defensiva del resultado del equipo */
+    @Override
+    public JsonNode teamRehearsal() {
+      return teamRehearsal == null ? null : teamRehearsal.deepCopy();
+    }
 
     /**
      * Estado sin dato de generación (caso cargado a mano o generado sin ensayo).

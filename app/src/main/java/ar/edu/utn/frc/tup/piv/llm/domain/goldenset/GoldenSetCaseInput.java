@@ -16,7 +16,16 @@ public record GoldenSetCaseInput(
     JsonNode referenceScores,
     JsonNode scoreJustifications,
     JsonNode scoreSources,
-    JsonNode rehearsalScores) {
+    JsonNode rehearsalScores,
+    JsonNode rehearsalTeam) {
+
+  /** Caso con ensayo anterior, sin detalle de equipo. */
+  public GoldenSetCaseInput(JsonNode transcriptParam, JsonNode contextParam, JsonNode metadataParam,
+      String authorParam, JsonNode scoresParam, JsonNode justificationsParam, JsonNode sourcesParam,
+      JsonNode rehearsalParam) {
+    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam,
+        sourcesParam, rehearsalParam, null);
+  }
 
   /**
    * Caso con procedencia pero sin ensayo.
