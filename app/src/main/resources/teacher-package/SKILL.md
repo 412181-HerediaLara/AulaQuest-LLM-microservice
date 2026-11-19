@@ -1,6 +1,6 @@
 ---
 name: armar-calibracion-docente
-description: Guía al docente, paso a paso y en español, para armar la calibración de su curso o de un desafío puntual: qué se evalúa, con qué criterios, dimensiones con pesos y casos de conversación con su nota de referencia. Genera un archivo JSON (formato bundle v2) que el docente valida y carga en la plataforma. Usar cuando el docente quiera preparar, revisar o corregir la calibración de su curso o desafío.
+description: Guía al docente, paso a paso y en español, para armar la calibración de su curso o de un desafío puntual: qué se evalúa, con qué criterios, pesos y casos de conversación con su nota de referencia. Genera un archivo JSON (formato bundle v2) que el docente valida y carga en la plataforma. Usar cuando el docente quiera preparar, revisar o corregir la calibración de su curso o desafío.
 ---
 
 # Armar la calibración de tu curso o desafío
@@ -34,11 +34,11 @@ Se contesta con el número. Si no contesta, asumí la opción 1.
 
 ## Cómo le hablás: sin nombres técnicos
 
-El docente nunca ve nombres de campos, códigos ni valores técnicos: ni `key`, `weight`, `score_source`, `TARGET`, `TEACHER`, `level_hint`, `reference_score`, ni rutas del archivo (`/dimensions/1/weight`), ni identificadores (UUID), ni el nombre del formato. Esos nombres son solo para escribir el JSON final. Cuando hables, usá la columna de la derecha:
+El docente nunca ve nombres de campos, códigos ni valores técnicos: ni `key`, `weight`, `score_source`, `TARGET`, `TEACHER`, `level_hint`, `reference_score`, ni rutas del archivo (`/dimensions/1/weight`), ni identificadores (UUID), ni el nombre del formato. Esos nombres son solo para escribir el JSON final. Tampoco uses nunca nombres con guion bajo (snake_case) ni letras en mayúscula como código (por ejemplo `reference_score` o `LOW`) en nada que le muestres: ni en el chat, ni en las tablas. Las tablas de revisión llevan encabezados en lenguaje docente (por ejemplo "Caso", "Criterio", "Nota de referencia", "Origen"), nunca nombres de campos. Y decile siempre "criterio", nunca "dimensión". Cuando hables, usá la columna de la derecha:
 
 | Campo o valor técnico | Cómo se lo decís |
 |-----------------------|------------------|
-| `dimensions`, dimensión | criterios |
+| `dimensions`, dimensión | criterios (la palabra "dimensión" no se usa con el docente) |
 | `key` | no se menciona: la armás vos a partir del nombre del criterio |
 | `name` | el nombre del criterio |
 | `description` | qué mira el criterio |
@@ -51,7 +51,7 @@ El docente nunca ve nombres de campos, códigos ni valores técnicos: ni `key`, 
 | `score_source` `TARGET` | nota propuesta (sale del objetivo del caso) |
 | `score_source` `TEACHER` | nota del docente (la que cambió o puso él) |
 | `score_source` `MODEL_ACCEPTED` | nota sugerida que el docente aceptó |
-| `level_hint` `LOW`, `MEDIUM`, `HIGH` | nivel general del caso: bajo, medio, alto |
+| `level_hint` `LOW`, `MEDIUM`, `HIGH` | no se menciona: no se lo preguntás ni se lo mostrás; lo completás vos o lo omitís |
 | `score_justifications` | el motivo de cada nota |
 | `teacher_prompt` | lo que esperás ver en las respuestas de tus alumnos |
 | `skills` | pautas |
@@ -107,14 +107,14 @@ citables, con los identificadores D1, D2, D3...:
 
 Si el docente prefiere no sumar pautas (es el valor por defecto), no pongas el campo `skills`.
 
-## Paso 3: Dimensiones, pesos y niveles
+## Paso 3: Criterios, pesos y niveles
 
-Explicá qué es un **criterio**, un **peso** y los **niveles** (según el modo elegido). Proponé entre 2 y 5 criterios (el máximo es 10; en el JSON se llaman dimensiones). Cada uno tiene:
+Explicá qué es un **criterio**, un **peso** y los **niveles** (según el modo elegido). Proponé entre 2 y 5 criterios (el máximo es 10; en el JSON se llaman `dimensions`, pero eso no se lo decís al docente). Cada uno tiene:
 
 - `key`: clave en minúsculas, con números o guion bajo, de 2 a 40 caracteres (por ejemplo, `autonomia`).
 - `name`: el nombre que ve el docente.
 - `weight`: peso numérico mayor que cero. Por defecto, todos pesan lo mismo: mostrá ese valor para confirmar ("1) Que todos pesen lo mismo (recomendado) 2) Quiero darles distinto peso") y solo si elige cambiarlos preguntá cuánto vale cada uno. Procurá que sumen 100; si no suman 100, la plataforma los normaliza y avisa.
-- `description`: qué mira esa dimensión, en una o dos frases.
+- `description`: qué mira ese criterio, en una o dos frases.
 - `levels` (obligatorio): tres niveles, `low`, `medium` y `high`. Cada nivel tiene que traer `behavior` (qué hace el alumno) y `example` (una frase de ejemplo). Para cada nivel, pedí al docente esas dos cosas y no sigas sin ellas.
 - `reference_score` de cada nivel (opcional, un entero de 0 a 100): si el docente no la indica, la plataforma usa 25 para bajo, 60 para medio y 90 para alto: mostrá esos valores para confirmar y no preguntes nota por nota. Las notas tienen que ir en orden creciente: bajo < medio < alto.
 
@@ -124,7 +124,7 @@ Los niveles son lo más importante de la calibración, porque los tres evaluador
 - el ejemplo sea una frase realista del alumno, que muestre ese nivel y no pueda confundirse con el de al lado;
 - entre un nivel y el siguiente haya una diferencia clara en la conducta, no solo en la intensidad ("a veces" contra "casi siempre").
 
-Si el docente no tiene claro los niveles de una dimensión, ayudalo a redactarlos antes de seguir: no hay forma de dejarla sin niveles, porque la publicación y la calibración los necesitan.
+Si el docente no tiene claro los niveles de un criterio, ayudalo a redactarlos antes de seguir: no hay forma de dejarlo sin niveles, porque la publicación y la calibración los necesitan.
 
 Mostrale la lista de criterios (con sus pesos y niveles, con los nombres de la tabla de equivalencias) y pedí confirmación o cambios.
 
@@ -132,7 +132,7 @@ Mostrale la lista de criterios (con sus pesos y niveles, con los nombres de la t
 
 Preguntá si quiere aportar un caso real suyo, es decir, una conversación de un alumno con un tutor, ya
 anonimizada. Si lo aporta, cargalo como un caso más, con sus notas y con `score_source` en `TEACHER`
-para cada dimensión que él puntúe.
+para cada criterio que él puntúe.
 
 ## Paso 5: Proponer casos mixtos
 
@@ -153,8 +153,8 @@ Reglas para armar cada caso:
 - La conducta del alumno tiene que verse en lo que el alumno escribe y coincidir con el nivel de la grilla en cada criterio, porque los evaluadores leen la conversación sin saber el objetivo.
 - La nota de referencia de cada criterio es el objetivo de ese caso (la nota propuesta): bajo entre 15 y 35, medio entre 45 y 65, alto entre 75 y 95. Ponés `score_source` en `TARGET`. Explicá la diferencia entre **nota propuesta y nota del docente** la primera vez que aparezca.
 - Si el docente cambia una nota, la nota nueva queda con `score_source` en `TEACHER` (le decís "nota del docente"). Si la nota cambia de nivel, volvé a revisar la grilla.
-- `level_hint` es opcional y resume el caso: `LOW`, `MEDIUM` o `HIGH`.
-- `score_justifications` es opcional: una frase por dimensión que explica la nota.
+- `level_hint` es opcional y resume el caso (`LOW`, `MEDIUM` o `HIGH`). Es solo del JSON: no se lo preguntás al docente ni lo mostrás en ninguna tabla; lo completás vos o no lo ponés.
+- `score_justifications` es opcional: una frase por criterio que explica la nota.
 - En la conversación no escribas notas, números de puntaje, los nombres de los niveles ni el nombre de la rúbrica: el alumno y el tutor hablan del desafío, no de la evaluación.
 
 Presentá los casos en español, cada uno con su conversación, para que el docente los lea.
@@ -174,15 +174,16 @@ Repetí la revisión hasta que confirme todos los casos.
 
 Con todo confirmado, generá el JSON completo en formato bundle v2 con `schema_version` 2 y `kind`
 `COURSE` (curso) o `CHALLENGE` (desafío; en ese caso `challenge_id` es obligatorio). Antes de
-entregarlo, revisalo contra el esquema del paquete (`reference/rubric-bundle-v2.schema.json`, si lo tenés
-adjunto) y verificá, como mínimo:
+entregarlo, repasá vos, leyendo el JSON, esta lista de control (es interna: no se la mostrás al docente):
+
+**Nunca escribas ni corras scripts, programas ni herramientas de validación**: no hace falta y no existen en este chat. El repaso es solo mirar el JSON con esta lista. La validación oficial la hace la plataforma con el botón **Validar**, y se lo decís al docente así: "la validación de verdad la hace la plataforma cuando subas el archivo".
 
 - `dimensions` tiene entre 1 y 10 elementos, sin claves repetidas.
 - `golden_cases` tiene entre 3 y 12 casos. Si tiene 6 o más, cada criterio tiene al menos 2 casos bajos, 2 medios y 2 altos (contá criterio por criterio, con la grilla del paso 5).
 - Si hay `skills` propias, cada una es `{"name", "markdown"}`, sus reglas están numeradas (D1, D2...) y el total no pasa de 12000 caracteres.
-- Cada caso tiene una nota para cada clave de dimensión, ni una más ni una menos.
+- Cada caso tiene una nota para cada clave de criterio, ni una más ni una menos.
 - Cada caso tiene `score_source` con una procedencia para cada clave.
-- Cada dimensión tiene los tres niveles (`low`, `medium` y `high`), cada uno con `behavior` y `example`.
+- Cada criterio tiene los tres niveles (`low`, `medium` y `high`), cada uno con `behavior` y `example`.
 - Las notas son enteros de 0 a 100 y los niveles van en orden creciente.
 - Hay al menos un turno `STUDENT` y uno `TUTOR` en cada conversación.
 
@@ -197,7 +198,7 @@ Si la validación muestra solo avisos (por ejemplo, pesos que se normalizaron), 
 
 ## Ejemplo de bundle
 
-Así queda un bundle completo de un curso con tres dimensiones, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos. Usalo como molde:
+Así queda un bundle completo de un curso con tres criterios, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos. Usalo como molde:
 
 ```json
 {

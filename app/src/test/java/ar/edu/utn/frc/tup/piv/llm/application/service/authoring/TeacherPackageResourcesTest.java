@@ -141,4 +141,30 @@ class TeacherPackageResourcesTest {
 
     assertThat(prompt).contains("## Cómo hablás con el docente", "glosario.md", "opciones numeradas");
   }
+
+  @Test
+  void theTeacherHearsCriterionNeverDimensionAndNeverLevelHint() {
+    String body = TeacherPackageResources.skillBody();
+    String steps = stepsOf(body);
+
+    assertThat(steps).doesNotContainIgnoringCase("dimensión").doesNotContainIgnoringCase("dimensiones con");
+    assertThat(body).contains("nunca \"dimensión\"", "no se lo preguntás ni se lo mostrás",
+        "snake_case", "encabezados en lenguaje docente");
+    assertThat(new GlossaryText().spanish()).doesNotContainIgnoringCase("dimensión");
+  }
+
+  @Test
+  void theAgentNeverWritesOrRunsValidationScriptsAndPointsToThePlatformValidator() {
+    String step7 = TeacherPackageResources.skillBody().split("## Paso 7:")[1].split("## Ejemplo de bundle")[0];
+
+    assertThat(step7).contains("Nunca escribas ni corras scripts", "botón **Validar**")
+        .doesNotContain("revisalo contra el esquema");
+  }
+
+  /** El glosario en español tal como lo recibe el paquete. */
+  private static final class GlossaryText {
+    String spanish() {
+      return new TeacherGlossary(MAPPER).markdown();
+    }
+  }
 }

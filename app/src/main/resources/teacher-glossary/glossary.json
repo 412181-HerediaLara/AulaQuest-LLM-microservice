@@ -24,17 +24,17 @@
       "es": {
         "name": "Criterio",
         "brief": "Un aspecto concreto que se mira en la conversación del alumno, como la autonomía.",
-        "extended": "Qué es: una cosa puntual que querés valorar en lo que el alumno escribe (también se lo llama dimensión).\nPor qué importa: cada criterio recibe su propia nota; con pocos criterios claros el evaluador es más parejo.\nEjemplo: \"Autonomía\": si el alumno intenta resolver antes de pedir la solución.\nSi no lo decidís: se proponen entre 2 y 5 criterios y los confirmás antes de seguir."
+        "extended": "Qué es: una cosa puntual que querés valorar en lo que el alumno escribe.\nPor qué importa: cada criterio recibe su propia nota; con pocos criterios claros el evaluador es más parejo.\nEjemplo: \"Autonomía\": si el alumno intenta resolver antes de pedir la solución.\nSi no lo decidís: se proponen entre 2 y 5 criterios y los confirmás antes de seguir."
       },
       "en": {
         "name": "Criterion",
         "brief": "A specific aspect looked at in the student's conversation, such as autonomy.",
-        "extended": "What it is: one specific thing you want to assess in what the student writes (also called a dimension).\nWhy it matters: each criterion gets its own grade; with a few clear criteria the evaluator is more consistent.\nExample: \"Autonomy\": whether the student tries to solve it before asking for the solution.\nIf you don't decide: 2 to 5 criteria are proposed and you confirm them before moving on."
+        "extended": "What it is: one specific thing you want to assess in what the student writes.\nWhy it matters: each criterion gets its own grade; with a few clear criteria the evaluator is more consistent.\nExample: \"Autonomy\": whether the student tries to solve it before asking for the solution.\nIf you don't decide: 2 to 5 criteria are proposed and you confirm them before moving on."
       },
       "pt": {
         "name": "Critério",
         "brief": "Um aspecto concreto que se observa na conversa do aluno, como a autonomia.",
-        "extended": "O que é: uma coisa pontual que você quer avaliar no que o aluno escreve (também chamado de dimensão).\nPor que importa: cada critério recebe sua própria nota; com poucos critérios claros o avaliador é mais consistente.\nExemplo: \"Autonomia\": se o aluno tenta resolver antes de pedir a solução.\nSe você não decidir: são propostos de 2 a 5 critérios e você os confirma antes de seguir."
+        "extended": "O que é: uma coisa pontual que você quer avaliar no que o aluno escreve.\nPor que importa: cada critério recebe sua própria nota; com poucos critérios claros o avaliador é mais consistente.\nExemplo: \"Autonomia\": se o aluno tenta resolver antes de pedir a solução.\nSe você não decidir: são propostos de 2 a 5 critérios e você os confirma antes de seguir."
       }
     },
     {
