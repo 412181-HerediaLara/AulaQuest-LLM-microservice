@@ -39,7 +39,8 @@ class WorkerOrganizationBindingCoverageTest {
       entry("GenerationRequestWorker", "GenerationJobRunner"),
       entry("EvaluatorAuthoringWorker", "AuthoringJobRunner"),
       entry("RagReindexWorker", "RagReindexService"),
-      entry("RagIngestionJobWorker", "RagMaterialIndexer"));
+      entry("RagIngestionJobWorker", "RagMaterialIndexer"),
+      entry("EvaluationDoubtReleaseWorker", "EvaluationDoubtReleaseService"));
 
   private static final String NO_MODEL = "no elige modelo, key, tope ni fondos";
   private static final String NOTIFIES = "encola avisos o marca filas: " + NO_MODEL;
@@ -48,6 +49,8 @@ class WorkerOrganizationBindingCoverageTest {
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
       entry("ActivePolicyRefreshJob", "recarga en memoria la política de moderación activa de cada organización: " + NO_MODEL),
       entry("AgentMentionRetentionWorker", "borra menciones vencidas: " + NO_MODEL),
+      entry("CalibrationDriftListener",
+          "mide la deriva tras confirmarse una corrección, en el hilo de esa petición: " + NO_MODEL),
       entry("CalibrationVerificationScheduler", "crea ventanas de verificación diarias: " + NO_MODEL),
       entry("CalibrationVerificationWorker", "registra ventanas de verificación: " + NO_MODEL),
       entry("CourseAiToggledListener", "invalida la caché del modo de IA del curso: " + NO_MODEL),

@@ -33,7 +33,8 @@ class EvaluationOutputCapConsistencyTest {
       for (Parameter parameter : constructor.getParameters()) {
         Value value = parameter.getAnnotation(Value.class);
         if (value != null) {
-          assertThat(value.value()).doesNotContain("llm.evaluation");
+          // El tope de salida de la calibración es propio; sí comparte con el evaluador el de la conversación.
+          assertThat(value.value()).doesNotContain("llm.evaluation.max-output-tokens");
         }
       }
     }

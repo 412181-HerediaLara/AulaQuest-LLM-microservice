@@ -78,9 +78,9 @@ class EvaluationTeamRunnerTest {
 
   /** A responde según la semilla de la llamada: base 100 más su número. */
   private void aAnswers(IntFunction<String> bySeedNumber) {
-    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(ModelInvocationService.ProfileSettings.class),
         any(Duration.class), anyList())).thenAnswer(invocation -> {
-          InferenceSettings settings = invocation.getArgument(2);
+          InferenceSettings settings = ((ModelInvocationService.ProfileSettings) invocation.getArgument(2)).certified();
           settingsSeen.add(settings);
           return result(bySeedNumber.apply((int) (settings.seed() - 100L)));
         });
@@ -110,9 +110,33 @@ class EvaluationTeamRunnerTest {
     assertThat(result.explanation().confidence()).isEqualByComparingTo("1.00");
     assertThat(result.explanation().justifications().get("clarity")).startsWith("Turno 1: «el alumno dijo clarity90");
     verify(models, times(2)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
-        any(InferenceSettings.class), any(Duration.class), anyList());
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
     verify(models, times(1)).invoke(eq(ModelFunction.EVALUATOR_B), anyString(), anyString(), any(Duration.class));
     verify(models, never()).invoke(eq(ModelFunction.EVALUATOR_ARBITER), anyString(), anyString(), any(Duration.class));
+  }
+
+  @Test
+  void aCarriesTheDefaultProfileSettingsMarkedWithTheirOwnPolicyForAModelThatIsNotTheCertifiedOne() {
+    var seen = new CopyOnWriteArrayList<ModelInvocationService.ProfileSettings>();
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList())).thenAnswer(call -> {
+          seen.add(call.getArgument(2));
+          return result(reply(90, 70));
+        });
+    bAnswers(reply(90, 70));
+    var fallback = new EvaluationProfile("low", 2048, TIMEOUT, false, 7L, StagedScoringRule.defaults());
+    var withDefault = new EvaluationTeamRunner.Request(EvaluationTeamPrompt.render(DIMENSIONS), "transcripción", 4,
+        staged(), RULES, fallback);
+
+    runner.evaluate(withDefault);
+
+    assertThat(seen).isNotEmpty().allSatisfy(profile -> {
+      assertThat(profile.certified().policyVersion()).isEqualTo("evaluator-profile-" + EvaluationProfile.VERSION);
+      assertThat(profile.certified().maxOutputTokens()).isEqualTo(4096);
+      assertThat(profile.defaults().policyVersion()).isEqualTo("evaluator-default-" + EvaluationProfile.VERSION);
+      assertThat(profile.defaults().maxOutputTokens()).isEqualTo(2048);
+      assertThat(profile.defaults().reasoningEffort()).isEqualTo("low");
+    });
   }
 
   @Test
@@ -144,7 +168,7 @@ class EvaluationTeamRunnerTest {
     assertThat(result.doubtful()).isFalse();
     assertThat(result.published()).containsEntry("clarity", 78).containsEntry("autonomy", 78);
     verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
-        any(InferenceSettings.class), any(Duration.class), anyList());
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
   }
 
   @Test
@@ -278,7 +302,7 @@ class EvaluationTeamRunnerTest {
     TeamResult result = runner.evaluate(request(EvaluationProfile.legacy(TIMEOUT), RULES));
 
     verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
-        any(InferenceSettings.class), any(Duration.class), anyList());
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
     assertThat(settingsSeen).allSatisfy(settings -> {
       assertThat(settings.reasoningEffort()).isNull();
       assertThat(settings.maxOutputTokens()).isEqualTo(4096);
@@ -297,12 +321,12 @@ class EvaluationTeamRunnerTest {
             failure -> assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.INVALID_RESPONSE));
     // Una respuesta inválida se reemplaza con otra llamada, hasta el tope.
     verify(models, times(5)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
-        any(InferenceSettings.class), any(Duration.class), anyList());
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
   }
 
   @Test
   void whenTheModelOfAIsDownTheFirstBatchCutsAndTheEvaluationIsDeferredAsUnavailable() {
-    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(ModelInvocationService.ProfileSettings.class),
         any(Duration.class), anyList())).thenThrow(new ModelUnavailableException("sin modelo"));
     bAnswers(reply(70, 90));
 
@@ -310,13 +334,13 @@ class EvaluationTeamRunnerTest {
         .isInstanceOfSatisfying(TeamEvaluationException.class,
             failure -> assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.UNAVAILABLE));
     verify(models, times(2)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
-        any(InferenceSettings.class), any(Duration.class), anyList());
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
   }
 
   @Test
   void aTimeoutOfOneCallIsReplacedWithAnotherCall() {
     var calls = new java.util.concurrent.atomic.AtomicInteger();
-    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(InferenceSettings.class),
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class), any(ModelInvocationService.ProfileSettings.class),
         any(Duration.class), anyList())).thenAnswer(invocation -> {
           if (calls.getAndIncrement() == 0) {
             throw new ModelTimeoutException("tardó");

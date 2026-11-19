@@ -165,7 +165,7 @@ class EvaluationDoubtContractTest {
     assertThat(properties(payload).keySet()).containsExactlyInAnyOrder(
         "attempt_id", "course_cohort_id", "learner_id", "challenge_id", "review_due_at");
     assertThat(payload.get("required")).isEqualTo(
-        List.of("attempt_id", "course_cohort_id", "learner_id", "review_due_at"));
+        List.of("attempt_id", "course_cohort_id", "learner_id", "challenge_id", "review_due_at"));
     assertThat(payload.get("additionalProperties")).isEqualTo(false);
     @SuppressWarnings("unchecked")
     var calculated = (List<Map<String, Object>>) schema(doc, "ScoreCalculatedEvent").get("allOf");
