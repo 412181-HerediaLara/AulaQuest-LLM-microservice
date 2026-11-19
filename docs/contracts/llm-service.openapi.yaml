@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.116.0
+  version: 4.117.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.117.0 (glosario único del docente)
+
+    Aditivo y compatible. `GET /calibration-glossary?lang=es|en|pt` devuelve el glosario único de conceptos de la calibración (nombre localizado, resumen de hasta 110 caracteres y explicación extendida), el mismo que ve el docente en el asistente y que viaja en el paquete de IA como `glosario.md`. Los términos salen de un recurso versionado, así que los nuevos aparecen sin cambiar el contrato. Un `lang` fuera de `es`, `en` o `pt` responde `400`. Mismo permiso que leer la calibración. El paquete ZIP (`GET .../calibration-package`) suma `glosario.md` y su skill lo referencia.
 
     ## Cambios de la 4.116.0 (edición cómoda en la revisión, antes de calibrar)
 
