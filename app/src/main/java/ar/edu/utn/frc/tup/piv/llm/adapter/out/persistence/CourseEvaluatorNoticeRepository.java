@@ -47,6 +47,18 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
       + " set resolved_at = now(), decision = 'EXPIRED'"
       + " where resolved_at is null and offered_deployment_id = kept_deployment_id"
       + ofOrganization("course_cohort_id");
+  /** Avisa a los cursos fijados en un candidato archivado: les ofrece el global
+   * vigente, el que rige para los cursos sin evaluador propio. */
+  private static final String NOTIFY_PINNED = "insert into llm.course_evaluator_change_notices"
+      + " (course_cohort_id, kept_deployment_id, offered_deployment_id, created_by_user_id)"
+      + " select c.course_cohort_id, c.model_deployment_id, f.model_deployment_id, ?"
+      + " from llm.course_function_model_config c join llm.function_model_config f"
+      + " on f.function = 'evaluator' and f.enabled and f.organization_id = ?"
+      + " where c.function = 'evaluator' and c.activation_state = 'ACTIVE' and c.model_deployment_id = ?"
+      + " and f.model_deployment_id <> c.model_deployment_id" + ofOrganization("c.course_cohort_id")
+      + " on conflict (course_cohort_id) where resolved_at is null do update set"
+      + " offered_deployment_id = excluded.offered_deployment_id,"
+      + " created_at = now(), created_by_user_id = excluded.created_by_user_id";
   /** Aviso pendiente con los nombres de ambos modelos. */
   private static final String PENDING_NOTICE = "select n.id, n.course_cohort_id, n.kept_deployment_id,"
       + " k.model_id as kept_model, n.offered_deployment_id, o.model_id as offered_model, n.created_at"
@@ -83,6 +95,14 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
     jdbc.update(EXPIRE_NOTICE, organization);
     jdbc.update(KEEP_PREVIOUS, previous, organization);
     return jdbc.update(PIN, previous, actorId, organization, previous, next, actorId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int notifyCoursesPinnedTo(UUID archived, UUID actorId) {
+    // Igual que el cambio del global: solo los cursos de la organización del admin.
+    UUID organization = organizations.organizationFilter();
+    return jdbc.update(NOTIFY_PINNED, actorId, organization, archived, organization);
   }
 
   /** @param courseColumn columna que referencia al curso

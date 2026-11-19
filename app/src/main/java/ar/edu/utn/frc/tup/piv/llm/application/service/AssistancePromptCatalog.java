@@ -18,7 +18,7 @@ public final class AssistancePromptCatalog {
   /** Version tag of the ASSISTED prompt. */
   static final String ASSISTED_VERSION = "assisted-v1";
   /** Version tag of the AGENT prompt. */
-  static final String AGENT_VERSION = "agent-v1";
+  static final String AGENT_VERSION = "agent-v2";
   /** Directory of the tutor prompts. */
   private static final String TUTOR_DIR = "prompts/tutor/";
   /** Directory of the assistant prompts. */

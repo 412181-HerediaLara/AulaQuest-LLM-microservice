@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.InteractionLimitReachedException;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyRateLimitException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired;
@@ -1115,6 +1116,19 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(StudentKeyRateLimitException.class)
   ResponseEntity<ProblemDetail> studentKeyRateLimited(
       StudentKeyRateLimitException exception, HttpServletRequest request) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfter()))
+        .body(ProblemDetailsFactory.coded(exception, request));
+  }
+
+  /** Límite de interacciones del cuaderno: 429 con Retry-After.
+   * @param exception límite alcanzado
+   * @param request petición HTTP en curso
+   * @return problema 429 con cuándo se restablece */
+  @ExceptionHandler(InteractionLimitReachedException.class)
+  ResponseEntity<ProblemDetail> interactionLimitReached(
+      InteractionLimitReachedException exception, HttpServletRequest request) {
     return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfter()))

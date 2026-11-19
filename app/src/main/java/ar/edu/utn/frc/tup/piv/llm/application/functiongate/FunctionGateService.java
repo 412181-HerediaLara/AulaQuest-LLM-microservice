@@ -1,11 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Resolves modes and the moderator dependency before dispatch. */
@@ -19,6 +26,18 @@ public class FunctionGateService implements FunctionGate {
   private final FunctionModelAssignmentPort assignments;
   /** Binder of the organization scope. */
   private final OrganizationScopeContext organizations;
+  /** Resolver con la key del docente del curso; sin ella no hay ruta del docente. */
+  private FunctionAvailabilityResolver teacherRoute = FunctionAvailabilityResolver.none();
+  /** Cadenas de candidatos: las mismas que usa la invocación del agente de código. */
+  private ModelCandidateChainPort chains;
+  /** Effective course policies, when available. */
+  private FunctionPolicyContext policies;
+
+  /** @param policyContext effective policy resolver */
+  @Autowired(required = false)
+  public void setPolicyContext(FunctionPolicyContext policyContext) {
+    this.policies = policyContext;
+  }
 
   /**
    * Creates the gate.
@@ -32,6 +51,26 @@ public class FunctionGateService implements FunctionGate {
     this.modes = modePort;
     this.assignments = assignmentPort;
     this.organizations = organizationScope;
+  }
+
+  /**
+   * Injects the teacher keys, when configured.
+   *
+   * @param personalKeys activations of the teacher key per course
+   */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeys) {
+    this.teacherRoute = new FunctionAvailabilityResolver(personalKeys);
+  }
+
+  /**
+   * Injects the candidate chains, when configured.
+   *
+   * @param chainPort chains per function and course
+   */
+  @Autowired(required = false)
+  void setChains(ModelCandidateChainPort chainPort) {
+    this.chains = chainPort;
   }
 
   /** {@inheritDoc} */
@@ -50,7 +89,8 @@ public class FunctionGateService implements FunctionGate {
       if (mode == FunctionMode.OFF) {
         return new Decision(Reason.FUNCTION_DISABLED);
       }
-      if (mode == FunctionMode.TEACHER_KEY_ONLY && !teacherKeyOnlyAdmits(request)) {
+      if (mode == FunctionMode.TEACHER_KEY_ONLY
+          && (!teacherKeyOnlyAdmits(request) || !teacherRouteServes(request))) {
         return new Decision(Reason.FUNCTION_TEACHER_KEY_ONLY);
       }
       if (request.function().tutorProfile()
@@ -73,7 +113,16 @@ public class FunctionGateService implements FunctionGate {
         .filter(config -> config.modelDeploymentId() != null);
   }
 
+  // Con curso manda su excepción activa, igual que al rutear el modelo
+  // (FunctionPolicyContext); sin curso, el modo de la organización.
   private FunctionMode mode(Request request, ModelFunction function) {
+    if (request.courseCohortId() != null && policies != null) {
+      return switch (policies.policy(request.organizationId(), request.courseCohortId(), function).mode()) {
+        case ORGANIZATION -> FunctionMode.ORGANIZATION;
+        case TEACHER_KEY_ONLY -> FunctionMode.TEACHER_KEY_ONLY;
+        case OFF -> FunctionMode.OFF;
+      };
+    }
     return modes.find(request.organizationId(), function).map(FunctionModePort.Entry::mode)
         .orElse(FunctionMode.ORGANIZATION);
   }
@@ -87,6 +136,31 @@ public class FunctionGateService implements FunctionGate {
       return request.source() != Source.SYSTEM;
     }
     return request.domain() != AiCallDomain.ASSISTANT && request.source() == Source.TEACHER;
+  }
+
+  // La admisión como docente del agente de código exige que la key del docente
+  // del curso o el respaldo de la organización puedan atenderlo hoy; si no,
+  // el paso se cortaría recién después de gastar cuota y moderación.
+  private boolean teacherRouteServes(Request request) {
+    if (request.source() != Source.TEACHER || request.function() != ModelFunction.CODE_AGENT
+        || request.domain() != AiCallDomain.ASSISTANT) {
+      return true;
+    }
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, request.courseCohortId(), null);
+    return !AiCallScope.with(attribution, () -> teacherRoute.decide(routeQuery(request))).unavailable();
+  }
+
+  // La misma cadena que usa la invocación: la del curso y, si no tiene, la global.
+  private FunctionAvailabilityResolver.Query routeQuery(Request request) {
+    if (chains == null) {
+      return FunctionAvailabilityResolver.query(ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT,
+          () -> assignments.findConfiguration(ModelFunction.CODE_AGENT, request.courseCohortId()));
+    }
+    return FunctionAvailabilityResolver.chainQuery(ModelFunction.CODE_AGENT, PersonalKeyUse.CODE_AGENT, () -> {
+      var course = request.courseCohortId() == null ? null
+          : chains.loadRuntime(ModelFunction.CODE_AGENT, request.courseCohortId());
+      return course != null ? course : chains.loadRuntime(ModelFunction.CODE_AGENT);
+    });
   }
 
   private boolean configurable(ModelFunction function) {

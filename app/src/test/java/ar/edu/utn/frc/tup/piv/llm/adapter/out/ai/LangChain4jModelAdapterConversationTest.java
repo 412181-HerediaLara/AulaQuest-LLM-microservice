@@ -55,7 +55,6 @@ class LangChain4jModelAdapterConversationTest {
         new DeploymentIdentity(deploymentId, credentialId, "anthropic", "API", "claude"),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
     when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
-    when(deployments.forId(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "anthropic", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),

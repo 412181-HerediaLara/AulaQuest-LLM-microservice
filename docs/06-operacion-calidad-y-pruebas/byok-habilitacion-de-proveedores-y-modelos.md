@@ -110,9 +110,9 @@ de verificación. Antes de encenderlo, con una cuenta de ChatGPT real (Plus o Pr
 El ADMIN da de alta solo los modelos que funcionan con una cuenta de ChatGPT (`POST /admin/byok-models/catalog`) y los
 marca por función con `PUT /admin/byok-models`. Diseño en [ADR-035](../00-gobierno-y-evolucion/adr/ADR-035-integracion-con-codex-y-modelos-habilitados.md).
 
-## Interruptores (4.106.0)
+## Interruptores (4.108.0)
 
-Desde la 4.106.0 los alumnos de una organización solo usan sus keys si el ADMIN lo prende. La migración V293 deja a
+Desde la 4.108.0 los alumnos de una organización solo usan sus keys si el ADMIN lo prende. La migración V295 deja a
 todas las organizaciones apagadas: tras desplegar hay que prenderlo a mano.
 
 | ✔ | Paso | Notas |
@@ -134,7 +134,7 @@ apagado hasta que un ADMIN lo prenda de nuevo.
 
 ### El tutor socrático ya no usa keys de alumnos
 
-V293 borra las marcas de tutor y los modelos de curso de tutor. `PUT /admin/byok-models` con `tutor_enabled: true` y
+V295 borra las marcas de tutor y los modelos de curso de tutor. `PUT /admin/byok-models` con `tutor_enabled: true` y
 `PUT /courses/{courseId}/student-key-policy` con `function: tutor` responden 422 `BYOK_TUTOR_NOT_ALLOWED`. El turno
 `SOCRATIC_TUTOR` sale siempre por la cadena del sistema (docente u organización) aunque el curso esté en
 `STUDENT_ONLY`, y `byok_applicable` del tutor es siempre falso. La columna `tutor_enabled` sigue en las respuestas,

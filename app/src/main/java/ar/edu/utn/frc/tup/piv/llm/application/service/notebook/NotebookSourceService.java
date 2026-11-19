@@ -7,8 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.Content;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.NewSource;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.Trace;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
@@ -38,33 +38,44 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class NotebookSourceService {
   /** Fuentes propias, siempre acotadas por curso y alumno. */
   private final NotebookSourcePort sources;
-  /** Límites del cuaderno. */
-  private final NotebookSettings settings;
   /** Exige que una dirección sea pública (SSRF); falla con una excepción si no. */
   private final Function<String, URI> publicUrls;
   /** Transacción del alta: solo el tramo con lock, nunca la lectura del archivo. */
   private final TransactionOperations transactions;
+  /** Topes de archivos que fija el docente del curso. */
+  private final NotebookFileGate files;
 
   /** @param sourcesParam fuentes propias
-   * @param settingsParam límites del cuaderno
-   * @param managerParam transacciones del datasource propio */
+   * @param managerParam transacciones del datasource propio
+   * @param filesParam topes de archivos del curso */
   @Autowired
-  public NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
-      PlatformTransactionManager managerParam) {
-    this(sourcesParam, settingsParam, OutboundUrlGuard::requirePublicHttpUrl,
-        new TransactionTemplate(managerParam));
+  public NotebookSourceService(NotebookSourcePort sourcesParam, PlatformTransactionManager managerParam,
+      NotebookFileGate filesParam) {
+    this(sourcesParam, OutboundUrlGuard::requirePublicHttpUrl,
+        new TransactionTemplate(managerParam), filesParam);
   }
 
   /** @param sourcesParam fuentes propias
-   * @param settingsParam límites del cuaderno
    * @param publicUrlsParam validación de direcciones públicas
-   * @param transactionsParam transacción del alta */
-  NotebookSourceService(NotebookSourcePort sourcesParam, NotebookSettings settingsParam,
-      Function<String, URI> publicUrlsParam, TransactionOperations transactionsParam) {
+   * @param transactionsParam transacción del alta
+   * @param filesParam topes de archivos del curso */
+  NotebookSourceService(NotebookSourcePort sourcesParam, Function<String, URI> publicUrlsParam, TransactionOperations transactionsParam,
+      NotebookFileGate filesParam) {
     this.sources = sourcesParam;
-    this.settings = settingsParam;
     this.publicUrls = publicUrlsParam;
     this.transactions = transactionsParam;
+    this.files = filesParam;
+  }
+
+  /** @param courseCohortId curso
+   * @return los topes de archivos que rigen para sus alumnos */
+  public NotebookFileLimits fileLimits(UUID courseCohortId) {
+    return files.limits(courseCohortId);
+  }
+
+  /** @return links y notas propios que puede tener; los archivos van aparte */
+  public int maxLinksAndNotes() {
+    return files.maxLinksAndNotes();
   }
 
   /** @param courseCohortId curso
@@ -97,10 +108,7 @@ public class NotebookSourceService {
     if (bytes == null || bytes.length == 0) {
       throw unsupported("El archivo está vacío");
     }
-    if (bytes.length > settings.maxFileBytes()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_FILE_TOO_LARGE,
-          "El archivo supera el tamaño máximo", Map.of("maxFileBytes", settings.maxFileBytes()));
-    }
+    files.requireSize(courseCohortId, bytes.length);
     return add(courseCohortId, student, NotebookSourceKind.FILE,
         NotebookUploads.displayName(fileName), null, new Content(sha256(bytes), mediaType, bytes));
   }
@@ -194,10 +202,7 @@ public class NotebookSourceService {
     if (existing.isPresent()) {
       return existing.get();
     }
-    if (sources.count(courseCohortId, learner) >= settings.maxOwnSources()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
-          "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));
-    }
+    files.requireRoom(courseCohortId, learner, kind);
     // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
     // error real y no se puede consultar nada más en la transacción abortada.
     return sources.insert(new NewSource(courseCohortId, learner, kind, name, url, content,

@@ -513,7 +513,6 @@ class ProviderCredentialRepositoryTest {
 
     stubDeploymentQuery(jdbc, config);
     assertThat(repository.deployment(id)).isPresent();
-    assertThat(repository.forId(id)).isPresent();
   }
 
   @Test

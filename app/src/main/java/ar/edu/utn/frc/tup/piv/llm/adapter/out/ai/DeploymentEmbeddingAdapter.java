@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ResolvedDeploymentUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import java.util.List;
@@ -100,17 +100,18 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
 
   private List<EmbeddingResult> viaProvider(
       ModelDeploymentSummary summary, List<String> texts, EmbeddingInputType inputType) {
+    // Igual que el texto: archivar un candidato no lo apaga para quien ya lo usa.
     var deployment =
         deployments
-            .forId(summary.id())
-            .orElseThrow(
-                () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
+            .runtimeDeployment(summary.id())
+            .orElseThrow(() -> new ResolvedDeploymentUnavailableException(
+                ResolvedDeploymentUnavailableException.Reason.DEPLOYMENT_MISSING, summary.id()));
     var credential =
         deployments
             .get(deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
-            .orElseThrow(
-                () -> new ModelUnavailableException("La credencial del deployment no está activa"));
+            .orElseThrow(() -> new ResolvedDeploymentUnavailableException(
+                ResolvedDeploymentUnavailableException.Reason.CREDENTIAL_INACTIVE, summary.id()));
     var reply =
         gateway.embed(
             deployment.id(), credential, new ProviderEmbeddingRequest(deployment.modelId(), texts, inputType));

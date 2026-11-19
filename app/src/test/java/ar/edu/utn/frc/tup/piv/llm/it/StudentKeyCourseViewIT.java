@@ -154,6 +154,24 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void codeAgentUnderTeacherKeyOnlyIsAvailableOnlyWithTheStudentOwnKey() throws Exception {
+    UUID strict = course(ONLY);
+    pin(strict, "openai", "code_agent", openaiCode, "openai-model");
+    jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at,"
+        + "fallback_to_org) values (?,'code_agent','TEACHER_KEY_ONLY',?,now(),false) on conflict"
+        + " (organization_id,function) do update set mode = excluded.mode, fallback_to_org = false",
+        TestOrganization.ID, TEACHER);
+
+    JsonNode without = level(call(strict.toString(), 200).get("courses").get(0), "ASSISTED");
+    assertThat(without.get("unavailable_reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+
+    key("openai", 1);
+    JsonNode with = level(call(strict.toString(), 200).get("courses").get(0), "ASSISTED");
+    assertThat(with.get("source").asText()).startsWith("STUDENT_");
+    assertThat(with.get("unavailable_reason").isNull()).isTrue();
+  }
+
+  @Test
   void strictModeWithoutAUsableKeySaysNoneAndWhyItWasSkipped() throws Exception {
     UUID strict = course(ONLY);
     pin(strict, "openai", "code_agent", openaiCode, "openai-model");

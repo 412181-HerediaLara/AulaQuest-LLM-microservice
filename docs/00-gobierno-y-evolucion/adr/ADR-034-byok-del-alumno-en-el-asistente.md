@@ -172,7 +172,7 @@ a ser el modo que rige) y migración V270.
     proveedor deshabilitado no se ofrece aunque tenga modelos marcados; las marcas no se tocan. El ADMIN ve todos los
     proveedores que admite la regla del servidor, incluido `chatgpt-codex` aunque no tenga modelos. La regla de servidor
     (`llm.student-keys.admitted-providers`) sigue siendo el límite duro.
-25. **El tutor socrático no usa keys de alumnos.** La migración V293 borra sus marcas y sus modelos de curso; el ADMIN
+25. **El tutor socrático no usa keys de alumnos.** La migración V295 borra sus marcas y sus modelos de curso; el ADMIN
     ya no puede marcarlos (`tutor_enabled: true` responde 422) ni el docente fijarlos (`function: tutor` responde 422),
     ambos con `errors[].code = BYOK_TUTOR_NOT_ALLOWED`. El turno `SOCRATIC_TUTOR` sale siempre por la cadena del
     sistema (docente u organización), aunque el curso esté en `STUDENT_ONLY`, y su `byok_applicable` es siempre falso.
@@ -185,5 +185,5 @@ a ser el modo que rige) y migración V270.
     `GET /me/assistant-key/courses` devuelve `practice_mode: SYSTEM_ONLY`, `byok_available: false` y
     `admitted_providers: []`, y `configured_practice_mode` sigue mostrando lo que guardó el docente.
 
-Consecuencia de contrato: OpenAPI 4.106.0 (CAMBIA) y migración V293. Los textos nuevos que llegan a una persona no
+Consecuencia de contrato: OpenAPI 4.108.0 (CAMBIA) y migración V295. Los textos nuevos que llegan a una persona no
 mencionan la sigla BYOK.

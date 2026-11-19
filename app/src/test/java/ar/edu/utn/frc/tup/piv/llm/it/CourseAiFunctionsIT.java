@@ -102,6 +102,7 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
         .contains("TUTOR", "EVALUATOR", "EMBEDDING", "GENERATOR", "AGENT");
     page.get("items").forEach(entry -> {
       assertThat(entry.get("effective_mode").asText()).isEqualTo("ORGANIZATION");
+      assertThat(entry.has("unavailable_reason")).isFalse();
       assertThat(entry.has("pending_change")).isFalse();
       assertThat(entry.has("activation")).isFalse();
       assertThat(entry.get("fallback").get("enabled").asBoolean()).isEqualTo(!"GENERATOR".equals(

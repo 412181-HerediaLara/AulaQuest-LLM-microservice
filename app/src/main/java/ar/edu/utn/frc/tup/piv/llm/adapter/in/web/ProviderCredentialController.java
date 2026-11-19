@@ -576,9 +576,9 @@ public class ProviderCredentialController {
       serviceScopes = {BACK_OFFICE_SCOPE})
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
-    authorize();
+    CallerIdentity actor = authorize();
     requireOwnDeployment(id);
-    repository.archiveCandidate(id);
+    adminService.archiveEvaluatorCandidate(id, actor.delegatedUserId());
   }
 
   /** Selecciona un modelo candidato como objetivo de la próxima calibración.
