@@ -41,4 +41,11 @@ class AssistanceEnumsTest {
     assertThat(blocks.get(1).language()).isEmpty();
     assertThat(FencedCode.blocks(null)).isEmpty();
   }
+
+  @Test
+  void onlyAgentLeavesCodeShapedProseUntouched() {
+    assertThat(Assistance.AGENT.hidesCodeShapedProse()).isFalse();
+    assertThat(Assistance.ASSISTED.hidesCodeShapedProse()).isTrue();
+    assertThat(Assistance.SOCRATIC_TUTOR.hidesCodeShapedProse()).isTrue();
+  }
 }

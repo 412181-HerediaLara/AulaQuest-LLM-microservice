@@ -553,6 +553,14 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | 3 o más líneas seguidas con forma de código fuera de un bloque (las líneas en blanco no cortan la racha) | Se oculta ese código | Se reemplaza |
 | Código pegado dentro de una oración, sin backticks ni salto de línea (`Recorré con for (int x : lista)`, `hacé suma += n`, `return suma;`) | Pasa (no cuenta) | Se reemplaza |
 
+**Nivel `AGENT` (desde 2026-11-18).** `TutorInteractionService` pasa el nivel de `assistance` del pedido a
+`AssistanceGuard`, así que `POST /tutor/interactions` con `assistance=AGENT` recibe la misma regla que
+`/assistant/steps`: las líneas con forma de código en la prosa **no** se ocultan (el agente escribe código y
+configuración, p. ej. `server.port=8081`); un bloque por encima del tope de líneas se sigue reemplazando por el
+marcador y `revealsExpectedSolution` corre igual. `SOCRATIC_TUTOR` y `ASSISTED` conservan la tabla de arriba.
+La regla vive en `Assistance.hidesCodeShapedProse()`. Ver
+[el registro](../../../registro/2026-11-18-agente-prosa-con-forma-de-codigo.md).
+
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
 escribirlo vos / Hidden code: try writing it yourself]"* y el resto de la explicación llega. Si no
 queda explicación, se reemplaza toda la respuesta. Los tokens del código se pagan igual: el
