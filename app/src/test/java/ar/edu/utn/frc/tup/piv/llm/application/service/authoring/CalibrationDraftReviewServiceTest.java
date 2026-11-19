@@ -58,6 +58,10 @@ class CalibrationDraftReviewServiceTest {
   private final CalibrationDraftReviewService service =
       new CalibrationDraftReviewService(calibrations, packs, goldenSets);
 
+  private static CalibrationDraftReviewService.DraftRef ref(long revision) {
+    return new CalibrationDraftReviewService.DraftRef(COURSE, DRAFT, revision);
+  }
+
   private static CalibrationDraft draft(CalibrationDraftState state, long revision) {
     Instant now = Instant.now();
     return new CalibrationDraft(new DraftIdentity(DRAFT, new DraftScope(COURSE, null), TargetType.COURSE, UUID.randomUUID()),
@@ -106,7 +110,7 @@ class CalibrationDraftReviewServiceTest {
   void savingTheRubricUpdatesThePackAndAdvancesTheDraftRevision() {
     stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
 
-    var saved = service.saveRubric(COURSE, DRAFT, 4, dimensions(70, 30), ACTOR);
+    var saved = service.saveRubric(ref(4), dimensions(70, 30), ACTOR);
 
     assertThat(saved.revision()).isEqualTo(5);
     ArgumentCaptor<CourseRubricPackService.PackInput> input = ArgumentCaptor.forClass(CourseRubricPackService.PackInput.class);
@@ -121,7 +125,7 @@ class CalibrationDraftReviewServiceTest {
   void weightsThatDoNotAddUpTo100AreRejectedAtTheDimensionsField() {
     stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
 
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, dimensions(70, 40), ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(70, 40), ACTOR))
         .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> assertThat(e.violations())
             .anySatisfy(v -> {
               assertThat(v.path()).isEqualTo("/dimensions");
@@ -137,7 +141,7 @@ class CalibrationDraftReviewServiceTest {
     ((com.fasterxml.jackson.databind.node.ObjectNode) renamed.get(0)).put("key", "otra");
     ((com.fasterxml.jackson.databind.node.ObjectNode) renamed.get(1)).put("description", "x".repeat(1001));
 
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, renamed, ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), renamed, ACTOR))
         .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> assertThat(e.violations())
             .extracting(v -> v.code() + "@" + v.path())
             .contains("KEYS_CHANGED@/dimensions", "TOO_LONG@/dimensions/1/description"));
@@ -147,18 +151,18 @@ class CalibrationDraftReviewServiceTest {
   void aMissingDimensionsListIsRejected() {
     stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
 
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, null, ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), null, ACTOR))
         .isInstanceOf(InvalidRubricBundleException.class);
   }
 
   @Test
   void aPublishedRubricAndAConsumedDraftAreConflicts() {
     stubDraft(CalibrationDraftState.DRAFT, 4, "PUBLISHED");
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, dimensions(60, 40), ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(60, 40), ACTOR))
         .isInstanceOf(CodedException.class);
 
     stubDraft(CalibrationDraftState.CONSUMED, 4, "DRAFT");
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, dimensions(60, 40), ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(60, 40), ACTOR))
         .isInstanceOf(CodedException.class);
     verify(packs, never()).update(any(), any(), anyLong(), any(), any());
   }
@@ -167,7 +171,7 @@ class CalibrationDraftReviewServiceTest {
   void aStaleRevisionIsAConflict() {
     stubDraft(CalibrationDraftState.DRAFT, 5, "DRAFT");
 
-    assertThatThrownBy(() -> service.saveRubric(COURSE, DRAFT, 4, dimensions(60, 40), ACTOR))
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(60, 40), ACTOR))
         .isInstanceOf(CalibrationDraftRevisionConflictException.class);
   }
 
@@ -192,7 +196,7 @@ class CalibrationDraftReviewServiceTest {
   void savingACaseKeepsTheSourceOfUntouchedScoresAndMarksTheChangedOneAsTeachers() {
     stubCase("{'autonomia':'MODEL_ACCEPTED','claridad':'TARGET'}");
 
-    var saved = service.saveCase(COURSE, DRAFT, CASE, 2, caseContent(55), ACTOR);
+    var saved = service.saveCase(ref(2), CASE, caseContent(55), ACTOR);
 
     assertThat(saved.revision()).isEqualTo(3);
     ArgumentCaptor<GoldenSetCaseInput> input = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
@@ -209,11 +213,11 @@ class CalibrationDraftReviewServiceTest {
   @Test
   void aCaseWithoutRecordedSourcesTakesTheTeachersAndAnInvalidOneIsRejectedByField() {
     stubCase(null);
-    service.saveCase(COURSE, DRAFT, CASE, 2, caseContent(30), ACTOR);
+    service.saveCase(ref(2), CASE, caseContent(30), ACTOR);
 
     JsonNode broken = node("{'transcript':[{'role':'STUDENT','content':'solo'}],'reference_scores':{'autonomia':20,"
         + "'claridad':101},'score_justifications':{}}");
-    assertThatThrownBy(() -> service.saveCase(COURSE, DRAFT, CASE, 2, broken, ACTOR))
+    assertThatThrownBy(() -> service.saveCase(ref(2), CASE, broken, ACTOR))
         .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> assertThat(e.violations())
             .extracting(v -> v.path())
             .contains("/transcript", "/reference_scores/claridad"));
@@ -223,9 +227,9 @@ class CalibrationDraftReviewServiceTest {
   void aCaseThatIsNotInTheDraftIsNotFoundAndAMissingBodyIsInvalid() {
     stubCase(null);
 
-    assertThatThrownBy(() -> service.saveCase(COURSE, DRAFT, UUID.randomUUID(), 2, caseContent(30), ACTOR))
+    assertThatThrownBy(() -> service.saveCase(ref(2), UUID.randomUUID(), caseContent(30), ACTOR))
         .isInstanceOf(ResourceNotFoundException.class);
-    assertThatThrownBy(() -> service.saveCase(COURSE, DRAFT, CASE, 2, null, ACTOR))
+    assertThatThrownBy(() -> service.saveCase(ref(2), CASE, null, ACTOR))
         .isInstanceOf(InvalidRubricBundleException.class);
   }
 }

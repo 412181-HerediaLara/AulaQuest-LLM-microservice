@@ -30,16 +30,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Edición del borrador de calibración antes de calibrar: los criterios con sus
- * pesos y niveles, y cada caso de prueba (conversación, notas y justificación).
- *
- * <p>Cada guardado valida con las mismas reglas y límites que la carga del
- * bundle (los mismos lectores) y avanza la revisión del borrador: el cliente
- * manda la revisión que conoce y un guardado desactualizado responde 409. Una
- * vez que el borrador se calibró, la rúbrica y los casos quedan publicados y
- * ninguno se edita: 409.
- */
+/** Edición del borrador de calibración antes de calibrar.
+ * Valida con los lectores y límites del bundle y avanza la revisión.
+ * Un guardado viejo o con el borrador ya calibrado responde 409. */
 @Service
 public class CalibrationDraftReviewService {
   /** Los pesos de la rúbrica no suman 100. */
@@ -78,21 +71,15 @@ public class CalibrationDraftReviewService {
     this.goldenSets = goldenSetsParam;
   }
 
-  /**
-   * Guarda los criterios del borrador. Las claves no cambian (los casos las
-   * usan): se editan nombre, descripción, peso y niveles.
-   *
-   * @param courseId curso
-   * @param draftId borrador
-   * @param revision revisión del borrador que conoce el cliente
-   * @param dimensions criterios en el formato del bundle v2 ({@code key}, {@code name},
-   *     {@code description}, {@code weight}, {@code levels})
+  /** @param ref borrador y revisión que conoce el cliente
+   * @param dimensions criterios en el formato del bundle v2
    * @param actor docente, con su traza
-   * @return la revisión nueva y los avisos
-   * @throws InvalidRubricBundleException con todos los errores por campo
-   */
+   * @return la revisión nueva y los avisos */
   @Transactional
-  public Saved saveRubric(UUID courseId, UUID draftId, long revision, JsonNode dimensions, CallerIdentity actor) {
+  public Saved saveRubric(DraftRef ref, JsonNode dimensions, CallerIdentity actor) {
+    UUID courseId = ref.courseId();
+    UUID draftId = ref.draftId();
+    long revision = ref.revision();
     CalibrationDraft draft = editable(courseId, draftId, revision, actor);
     ResourceSelection selection = calibrations.getResourceSelection(draftId, actor);
     PackVersion rubric = packs.get(courseId, selection.rubricVersionId());
@@ -113,23 +100,16 @@ public class CalibrationDraftReviewService {
         issues.result(null).warnings());
   }
 
-  /**
-   * Guarda un caso de prueba del borrador: la conversación turno por turno, la
-   * nota de cada criterio y su justificación. La nota que cambia pasa a ser del
-   * docente; las demás conservan su procedencia.
-   *
-   * @param courseId curso
-   * @param draftId borrador
+  /** @param ref borrador y revisión que conoce el cliente
    * @param caseId caso a editar
-   * @param revision revisión del borrador que conoce el cliente
-   * @param content {@code transcript}, {@code reference_scores} y {@code score_justifications}
+   * @param content transcript, reference_scores y score_justifications
    * @param actor docente, con su traza
-   * @return la revisión nueva y los avisos
-   * @throws InvalidRubricBundleException con todos los errores por campo
-   */
+   * @return la revisión nueva y los avisos */
   @Transactional
-  public Saved saveCase(UUID courseId, UUID draftId, UUID caseId, long revision, JsonNode content,
-      CallerIdentity actor) {
+  public Saved saveCase(DraftRef ref, UUID caseId, JsonNode content, CallerIdentity actor) {
+    UUID courseId = ref.courseId();
+    UUID draftId = ref.draftId();
+    long revision = ref.revision();
     CalibrationDraft draft = editable(courseId, draftId, revision, actor);
     ResourceSelection selection = calibrations.getResourceSelection(draftId, actor);
     UUID goldenSetId = selection.goldenSetVersionId();
@@ -149,7 +129,7 @@ public class CalibrationDraftReviewService {
         issues.result(null).warnings());
   }
 
-  // El borrador tiene que ser del docente, seguir en borrador y estar en la revisión que él conoce.
+  // Del docente, en borrador y en la revisión que él conoce.
   private CalibrationDraft editable(UUID courseId, UUID draftId, long revision, CallerIdentity actor) {
     CalibrationDraft draft = calibrations.get(courseId, draftId, actor);
     if (draft.state() != CalibrationDraftState.DRAFT) {
@@ -183,7 +163,7 @@ public class CalibrationDraftReviewService {
     return BundleDimensionsReader.read(issues, dimensions).valid();
   }
 
-  // El caso como lo lee el bundle: lo que manda el docente más lo que no se edita.
+  // El caso como lo lee el bundle: lo enviado más lo que no se edita.
   private static JsonNode merged(JsonNode content, CaseItem current, List<String> keys) {
     ObjectNode node = NODES.objectNode();
     JsonNode body = content == null ? NODES.objectNode() : content;
@@ -228,7 +208,12 @@ public class CalibrationDraftReviewService {
     return new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, issues.result(null).errors());
   }
 
-  /** @param revision revisión nueva del borrador, la que el cliente manda en el próximo guardado
+  /** @param courseId curso
+   * @param draftId borrador
+   * @param revision revisión que conoce el cliente */
+  public record DraftRef(UUID courseId, UUID draftId, long revision) { }
+
+  /** @param revision revisión nueva del borrador
    * @param warnings avisos de la validación, con su ruta */
   public record Saved(long revision, List<BundleViolation> warnings) { }
 }

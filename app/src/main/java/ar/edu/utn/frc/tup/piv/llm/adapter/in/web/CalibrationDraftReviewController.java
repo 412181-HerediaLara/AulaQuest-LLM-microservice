@@ -11,25 +11,28 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDt
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermissions;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationDraftReviewService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationDraftReviewService.DraftRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Edición, antes de calibrar, de los criterios y de los casos de un borrador de calibración. */
+/** Edita criterios y casos de un borrador antes de calibrar. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibration-drafts/{draftId}/review")
 public class CalibrationDraftReviewController {
@@ -62,64 +65,64 @@ public class CalibrationDraftReviewController {
     this.review = reviewParam;
   }
 
-  /** Guarda los criterios (nombre, descripción, peso y niveles; las claves no cambian).
-   * @param courseId curso
+  /** @param courseId curso
    * @param draftId borrador
-   * @param requestId X-Request-Id
-   * @param traceparent traza W3C
-   * @param request revisión que conoce el cliente y criterios
-   * @return la revisión nueva; 422 con un error por campo, 409 si el borrador cambió o ya se calibró */
+   * @param http pedido con X-Request-Id y traceparent
+   * @param request revisión conocida y criterios
+   * @return revisión nueva; 422 por campo, 409 si cambió o se calibró */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = CALIBRATION_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/rubric")
   public SavedResponse saveRubric(@PathVariable UUID courseId, @PathVariable UUID draftId,
-      @RequestHeader(REQUEST_ID) String requestId,
-      @RequestHeader(value = TRACEPARENT, required = false) String traceparent,
-      @RequestBody RubricRequest request) {
-    CallerIdentity actor = teacher(courseId, requestId, traceparent);
+      HttpServletRequest http, @RequestBody RubricRequest request) {
+    CallerIdentity actor = teacher(courseId, http);
     try {
-      return SavedResponse.from(review.saveRubric(courseId, draftId, request.revision(), request.dimensions(), actor));
+      var ref = new DraftRef(courseId, draftId, request.revision());
+      return SavedResponse.from(review.saveRubric(ref, request.dimensions(), actor));
     } catch (InvalidRubricBundleException invalid) {
       throw RubricAuthoringDtos.coded(invalid);
     }
   }
 
-  /** Guarda un caso: la conversación, las notas y las justificaciones.
-   * @param courseId curso
+  /** @param courseId curso
    * @param draftId borrador
    * @param caseId caso
-   * @param requestId X-Request-Id
-   * @param traceparent traza W3C
-   * @param request revisión que conoce el cliente y contenido del caso
-   * @return la revisión nueva; 422 con un error por campo, 409 si el borrador cambió o ya se calibró */
+   * @param http pedido con X-Request-Id y traceparent
+   * @param request revisión conocida y contenido del caso
+   * @return revisión nueva; 422 por campo, 409 si cambió o se calibró */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = CALIBRATION_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/cases/{caseId}")
   public SavedResponse saveCase(@PathVariable UUID courseId, @PathVariable UUID draftId, @PathVariable UUID caseId,
-      @RequestHeader(REQUEST_ID) String requestId,
-      @RequestHeader(value = TRACEPARENT, required = false) String traceparent,
-      @RequestBody CaseRequest request) {
-    CallerIdentity actor = teacher(courseId, requestId, traceparent);
+      HttpServletRequest http, @RequestBody CaseRequest request) {
+    CallerIdentity actor = teacher(courseId, http);
     ObjectNode content = JsonNodeFactory.instance.objectNode();
     content.set("transcript", request.transcript());
     content.set("reference_scores", request.referenceScores());
     content.set("score_justifications", request.scoreJustifications());
     try {
-      return SavedResponse.from(review.saveCase(courseId, draftId, caseId, request.revision(), content, actor));
+      var ref = new DraftRef(courseId, draftId, request.revision());
+      return SavedResponse.from(review.saveCase(ref, caseId, content, actor));
     } catch (InvalidRubricBundleException invalid) {
       throw RubricAuthoringDtos.coded(invalid);
     }
   }
 
-  private CallerIdentity teacher(UUID courseId, String requestId, String traceparent) {
+  private CallerIdentity teacher(UUID courseId, HttpServletRequest http) {
+    String requestId = http.getHeader(REQUEST_ID);
+    if (requestId == null || requestId.isBlank()) {
+      throw CatalogCodes.invalid("Falta el encabezado X-Request-Id", REQUEST_ID,
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
     CallerIdentity actor = authorization.requirePermittedUser();
     permissions.requireRubricAndGoldenSetWrite();
     courseAuthorization.requireCourseMutation(courseId, actor);
-    return new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), requestId, traceparent, actor.user());
+    return new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), requestId,
+        http.getHeader(TRACEPARENT), actor.user());
   }
 
-  /** @param revision revisión del borrador que conoce el cliente
-   * @param dimensions criterios con {@code key}, {@code name}, {@code description}, {@code weight} y {@code levels} */
+  /** @param revision revisión conocida por el cliente
+   * @param dimensions criterios: key, name, description, weight y levels */
   public record RubricRequest(@PositiveOrZero long revision, JsonNode dimensions) { }
 
   /** @param revision revisión del borrador que conoce el cliente
