@@ -58,7 +58,7 @@ class CalibrationPackageIT extends AbstractIntegrationIT {
         .andReturn();
 
     assertThat(entryNames(result.getResponse().getContentAsByteArray())).contains(
-        "contexto.json", "SKILL.md", "instrucciones-pegables.md", "golden-cases-prompt.md",
+        "contexto.json", "SKILL.md", "instrucciones-pegables.md", "glosario.md", "golden-cases-prompt.md",
         "reference/rubric-bundle-v2.schema.json", "reference/ejemplo-curso.json",
         "reference/ejemplo-desafio.json", "reference/errores-frecuentes.md");
   }

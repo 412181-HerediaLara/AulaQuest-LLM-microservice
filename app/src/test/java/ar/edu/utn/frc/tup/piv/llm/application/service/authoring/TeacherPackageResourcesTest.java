@@ -64,7 +64,7 @@ class TeacherPackageResourcesTest {
 
   @Test
   void theSevenStepsInThePastableVersionAreIdenticalToTheSkill() {
-    assertThat(stepsOf(TeacherPackageResources.pegable()))
+    assertThat(stepsOf(TeacherPackageResources.pegable("# Glosario del docente\n")))
         .isEqualTo(stepsOf(TeacherPackageResources.skillBody().stripLeading()));
   }
 
@@ -116,5 +116,55 @@ class TeacherPackageResourcesTest {
         + new String(TeacherPackageResources.bytes("reference/errores-frecuentes.md"), StandardCharsets.UTF_8);
 
     assertThat(all).doesNotContain("MAE", "anclas", "PAR-14");
+  }
+
+  @Test
+  void theSkillAsksHowToAccompanyAndExplainsOnlyFromTheGlossary() {
+    String body = TeacherPackageResources.skillBody();
+
+    assertThat(body).contains("1) Es mi primera vez: explicame todo", "2) Ya lo hice: vamos al grano",
+        "glosario.md", "Nunca improvises una definición", "solo la breve", "ampliada");
+  }
+
+  @Test
+  void theSkillHasTheEquivalenceTableAndTheNumberedOptionsRules() {
+    String body = TeacherPackageResources.skillBody();
+
+    assertThat(body).contains("## Cómo le hablás: sin nombres técnicos", "| `weight` | el peso del criterio",
+        "| `score_source` `TARGET` | nota propuesta", "| `reference_score` | la nota de referencia",
+        "1) 6 (recomendado) 2) 9 3) 12", "## Cómo le hacés elegir", "se muestran para confirmar");
+  }
+
+  @Test
+  void theGoldenCasesPromptAlsoKeepsTechnicalNamesAwayFromTheTeacher() {
+    String prompt = new String(TeacherPackageResources.bytes("golden-cases-prompt.md"), StandardCharsets.UTF_8);
+
+    assertThat(prompt).contains("## Cómo hablás con el docente", "glosario.md", "opciones numeradas");
+  }
+
+  @Test
+  void theTeacherHearsCriterionNeverDimensionAndNeverLevelHint() {
+    String body = TeacherPackageResources.skillBody();
+    String steps = stepsOf(body);
+
+    assertThat(steps).doesNotContainIgnoringCase("dimensión").doesNotContainIgnoringCase("dimensiones con");
+    assertThat(body).contains("nunca \"dimensión\"", "no se lo preguntás ni se lo mostrás",
+        "snake_case", "encabezados en lenguaje docente");
+    assertThat(new GlossaryText().spanish()).doesNotContainIgnoringCase("dimensión");
+  }
+
+  @Test
+  void theAgentNeverWritesOrRunsValidationScriptsAndPointsToThePlatformValidator() {
+    String step7 = TeacherPackageResources.skillBody().split("## Paso 7:")[1].split("## Ejemplo de bundle")[0];
+
+    assertThat(step7).contains("Nunca escribas ni corras scripts", "botón **Validar**")
+        .doesNotContain("revisalo contra el esquema");
+  }
+
+  /** El glosario en español tal como lo recibe el paquete. */
+  private static final class GlossaryText {
+    String spanish() {
+      return new TeacherGlossary(MAPPER).markdown();
+    }
   }
 }

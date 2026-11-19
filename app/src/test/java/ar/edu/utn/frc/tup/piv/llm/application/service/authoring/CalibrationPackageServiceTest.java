@@ -35,16 +35,18 @@ class CalibrationPackageServiceTest {
   private static final UUID CHALLENGE = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID PUBLISHED_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
   private static final List<String> EXPECTED_FILES = List.of("contexto.json", "SKILL.md",
-      "instrucciones-pegables.md", "golden-cases-prompt.md", "reference/rubric-bundle-v2.schema.json",
+      "instrucciones-pegables.md", "glosario.md", "golden-cases-prompt.md", "reference/rubric-bundle-v2.schema.json",
       "reference/ejemplo-curso.json", "reference/ejemplo-desafio.json", "reference/errores-frecuentes.md");
 
   private CourseRubricPackService packs;
   private CalibrationPackageService service;
+  private TeacherGlossary glossary;
 
   @BeforeEach
   void setUp() {
     packs = mock(CourseRubricPackService.class);
-    service = new CalibrationPackageService(packs, MAPPER);
+    glossary = new TeacherGlossary(MAPPER);
+    service = new CalibrationPackageService(packs, MAPPER, glossary);
   }
 
   private static PackVersion pack(UUID id, int version, String state, List<DimensionCustomInput> dimensions) {
@@ -99,6 +101,28 @@ class CalibrationPackageServiceTest {
     Map<String, byte[]> files = unzip(service.build(COURSE, null).zip());
 
     assertThat(files.keySet()).containsExactlyInAnyOrderElementsOf(EXPECTED_FILES);
+  }
+
+  @Test
+  void theGlossaryInsideTheZipIsGeneratedFromTheJsonAndNamesEveryTerm() {
+    when(packs.list(COURSE)).thenReturn(List.of());
+
+    String inZip = text(unzip(service.build(COURSE, null).zip()).get("glosario.md"));
+
+    assertThat(inZip).isEqualTo(glossary.markdown());
+    for (TeacherGlossary.Term term : glossary.entries("es").orElseThrow().terms()) {
+      assertThat(inZip).contains("## " + term.name(), term.brief(), term.extended().split("\n")[0]);
+    }
+  }
+
+  @Test
+  void thePastableTextCarriesTheSameGlossaryBeforeTheSteps() {
+    when(packs.list(COURSE)).thenReturn(List.of());
+
+    String pegable = text(unzip(service.build(COURSE, null).zip()).get("instrucciones-pegables.md"));
+
+    assertThat(pegable).contains(glossary.markdown().strip());
+    assertThat(pegable.indexOf("# Glosario del docente")).isLessThan(pegable.indexOf("## Paso 1:"));
   }
 
   @Test

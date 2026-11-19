@@ -3,28 +3,32 @@
 La plataforma revisa el archivo y devuelve una lista de **errores** (hay que corregirlos para cargarlo)
 y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 
-- `path`: dónde está el problema, con la ruta del campo. Por ejemplo, `/dimensions/1/weight` es el peso de la segunda dimensión (la primera es la `0`).
+- `path`: dónde está el problema, con la ruta del campo. Por ejemplo, `/dimensions/1/weight` es el peso del segundo criterio (la primera es la `0`).
 - `code`: el código corto del problema (lo de la tabla de abajo).
 - `message`: la explicación en español.
+
+> **Para la IA que acompaña al docente:** esta guía es para vos. Al docente no le muestres rutas, códigos ni nombres de
+> campos: traducilos con la tabla de equivalencias de la guía principal ("el peso del segundo criterio", "a un criterio le
+> faltan casos bajos") y decile qué corregir.
 
 ## Errores
 
 | Código | Qué significa | Cómo corregirlo |
 |--------|---------------|-----------------|
 | `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED` | `schema_version` no es 1 ni 2. | Poné `"schema_version": 2`. |
-| `REQUIRED` | Falta un campo obligatorio, por ejemplo `kind`, `dimensions`, `golden_cases`, `name`, `weight` o `reference_scores`. También si a una dimensión le faltan los niveles: cada dimensión necesita `levels` con bajo, medio y alto, y cada nivel, `behavior` y `example`. | Agregá el campo con su valor. En la ruta, `levels` indica la dimensión que lo necesita. |
+| `REQUIRED` | Falta un campo obligatorio, por ejemplo `kind`, `dimensions`, `golden_cases`, `name`, `weight` o `reference_scores`. También si a un criterio le faltan los niveles: cada criterio necesita `levels` con bajo, medio y alto, y cada nivel, `behavior` y `example`. | Agregá el campo con su valor. En la ruta, `levels` indica el criterio que lo necesita. |
 | `INVALID_TYPE` | El valor es del tipo equivocado: un texto donde va un número, o una lista donde va un objeto. | Revisá las comillas: los números van sin comillas y los textos entre comillas. |
 | `INVALID_VALUE` | El valor no está entre las opciones permitidas. Por ejemplo, `kind` distinto de `COURSE` o `CHALLENGE`, un rol distinto de `STUDENT` o `TUTOR`, o una clave con mayúsculas o espacios. | Usá exactamente uno de los valores admitidos y escribí las claves en minúsculas, con guion bajo. |
-| `OUT_OF_RANGE` | Una cantidad o un número está fuera de rango. Por ejemplo, hay menos de 3 casos, más de 12, más de 10 dimensiones, o una nota mayor que 100. | Ajustá la cantidad o el número al rango indicado en el mensaje. |
+| `OUT_OF_RANGE` | Una cantidad o un número está fuera de rango. Por ejemplo, hay menos de 3 casos, más de 12, más de 10 criterios, o una nota mayor que 100. | Ajustá la cantidad o el número al rango indicado en el mensaje. |
 | `TOO_LONG` | Un texto supera el largo máximo. | Acortá el texto (los turnos de la conversación admiten 2000 caracteres). |
 | `CHALLENGE_ID_REQUIRED` | Con `"kind": "CHALLENGE"` falta el `challenge_id`. | Agregá el identificador del desafío (un UUID). |
 | `CHALLENGE_ID_NOT_ALLOWED` | Con `"kind": "COURSE"` sobra el `challenge_id`. | Quitá `challenge_id` o cambiá `kind` a `CHALLENGE`. |
-| `KEYS_DUPLICATED` | Dos dimensiones tienen la misma `key`. | Cambiá una de las claves para que sea única. |
-| `KEYS_MISMATCH` | En un caso, las claves de `reference_scores` no son exactamente las claves de las dimensiones: faltan o sobran. | Poné una nota por cada dimensión, con el mismo nombre de clave. |
+| `KEYS_DUPLICATED` | Dos criterios tienen la misma `key`. | Cambiá una de las claves para que sea única. |
+| `KEYS_MISMATCH` | En un caso, las claves de `reference_scores` no son exactamente las claves de los criterios: faltan o sobran. | Poné una nota por cada criterio, con el mismo nombre de clave. |
 | `ROLES_MISSING` | Una conversación no tiene turnos de `STUDENT` y de `TUTOR` a la vez. | Agregá al menos un turno de cada rol. |
 | `LEVELS_MISSING` | Con 6 o más casos, a algún criterio le faltan casos de un nivel (bajo, medio o alto): hacen falta al menos 2 por nivel en cada criterio. | Agregá o ajustá casos hasta tener 2 bajos, 2 medios y 2 altos por criterio; el detalle dice qué criterio y qué nivel faltan. Armá la grilla del paso 5 (un caso por fila, un criterio por columna) y completá las celdas que faltan con casos mixtos. |
 | `LEVELS_INCOMPLETE` | Con 3 a 5 casos, a algún criterio le faltan casos de un nivel. Es un aviso: no bloquea. | Llegá a 6 casos con 2 por nivel en cada criterio para que el set quede completo. |
-| `LEVELS_NOT_ORDERED` | En los niveles de una dimensión, las notas no van en orden creciente. | Hacé que se cumpla `low` < `medium` < `high`. |
+| `LEVELS_NOT_ORDERED` | En los niveles de un criterio, las notas no van en orden creciente. | Hacé que se cumpla `low` < `medium` < `high`. |
 | `SKILL_SHAPE` | Una skill tiene las dos formas a la vez (`key` y `name`/`markdown`) o ninguna. | Usá `{"key": "..."}` para una skill del catálogo, o `{"name": "...", "markdown": "..."}` para una propia, nunca las dos. |
 
 ## Avisos (no bloquean la carga)
@@ -44,5 +48,5 @@ Si el validador responde:
 /dimensions/1/weight  INVALID_TYPE  Tiene que ser un número
 ```
 
-significa que el peso de la segunda dimensión está escrito como texto, por ejemplo `"30"`. Quitá las
+significa que el peso del segundo criterio está escrito como texto, por ejemplo `"30"`. Quitá las
 comillas: `"weight": 30`.

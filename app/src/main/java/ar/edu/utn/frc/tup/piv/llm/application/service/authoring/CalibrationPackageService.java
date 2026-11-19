@@ -20,7 +20,7 @@ import java.util.zip.ZipOutputStream;
 import org.springframework.stereotype.Service;
 
 /** Arma el paquete que el docente descarga para calibrar con su propio
- * agente de IA: la guía (skill y versión pegable), el esquema v2, los
+ * agente de IA: la guía (skill y versión pegable), el glosario, el esquema v2, los
  * ejemplos, la guía de errores, el prompt de casos y un
  * {@code contexto.json} con lo que este servicio ya sabe del curso o
  * desafío. Todo se arma en memoria; no llama a otros servicios. */
@@ -32,6 +32,8 @@ public class CalibrationPackageService {
   static final String PEGABLE_FILE = "instrucciones-pegables.md";
   /** Prompt autocontenido para generar casos por objetivo. */
   static final String GOLDEN_PROMPT_FILE = "golden-cases-prompt.md";
+  /** Glosario del docente, generado desde el recurso único. */
+  static final String GLOSSARY_FILE = "glosario.md";
   /** Esquema v2 dentro del paquete. */
   static final String SCHEMA_FILE = "reference/rubric-bundle-v2.schema.json";
   /** Guía de errores frecuentes dentro del paquete. */
@@ -65,12 +67,17 @@ public class CalibrationPackageService {
   private final CourseRubricPackService packs;
   /** Serializador JSON del servicio. */
   private final ObjectMapper mapper;
+  /** Glosario único del docente. */
+  private final TeacherGlossary glossary;
 
   /** @param packsParam rúbricas del curso (lectura)
-   * @param mapperParam serializador JSON */
-  public CalibrationPackageService(CourseRubricPackService packsParam, ObjectMapper mapperParam) {
+   * @param mapperParam serializador JSON
+   * @param glossaryParam glosario único del docente */
+  public CalibrationPackageService(CourseRubricPackService packsParam, ObjectMapper mapperParam,
+      TeacherGlossary glossaryParam) {
     this.packs = packsParam;
     this.mapper = mapperParam;
+    this.glossary = glossaryParam;
   }
 
   /** Paquete descargable: nombre del archivo y contenido ZIP.
@@ -88,7 +95,9 @@ public class CalibrationPackageService {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     entries.put(CONTEXT_FILE, json(context(courseId, challengeId)));
     entries.put(TeacherPackageResources.SKILL_FILE, text(TeacherPackageResources.skill()));
-    entries.put(PEGABLE_FILE, text(TeacherPackageResources.pegable()));
+    String glossaryMarkdown = glossary.markdown();
+    entries.put(PEGABLE_FILE, text(TeacherPackageResources.pegable(glossaryMarkdown)));
+    entries.put(GLOSSARY_FILE, text(glossaryMarkdown));
     entries.put(GOLDEN_PROMPT_FILE, TeacherPackageResources.bytes(GOLDEN_PROMPT_FILE));
     entries.put(SCHEMA_FILE, TeacherPackageResources.schemaBytes());
     entries.put(COURSE_EXAMPLE_FILE, TeacherPackageResources.bytes(COURSE_EXAMPLE_FILE));
