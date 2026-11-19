@@ -6,9 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import java.time.Instant;
@@ -43,6 +45,11 @@ public class EvaluationTeamFlow {
   private final OrganizationScopeContext organizationScope;
   /** Reglas del docente congeladas con la calibración; nulo si no hay memoria. */
   private CourseEvaluatorRulesPort rules;
+  /**
+   * Guía base de la organización y la que congeló cada calibración; nulo si no
+   * está disponible.
+   */
+  private BaseGuideService guides;
 
   /** @param runnerParam ejecutor del equipo
    * @param policyParam fuente del perfil por defecto
@@ -64,6 +71,21 @@ public class EvaluationTeamFlow {
   @Autowired(required = false)
   void setRules(CourseEvaluatorRulesPort rulesParam) {
     this.rules = rulesParam;
+  }
+
+  /** @param guidesParam guía base de la organización */
+  @Autowired(required = false)
+  void setBaseGuides(BaseGuideService guidesParam) {
+    this.guides = guidesParam;
+  }
+
+  /**
+   * @param calibrationRunId calibración que gobierna, o nulo
+   * @return la guía base con la que se certificó esa calibración; sin
+   *     calibración, la vigente de la organización
+   */
+  BaseGuideContext baseGuide(UUID calibrationRunId) {
+    return guides == null ? BaseGuideContext.NONE : guides.forEvaluation(calibrationRunId);
   }
 
   /** @param calibrationRunId calibración que gobierna, o nulo

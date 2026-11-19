@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterReading;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CaseTeamResolver;
@@ -63,8 +64,24 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
    * @param item caso del Golden Set
    * @param keys claves de dimensión de la rúbrica, con su grafía original
    * @param prompt prompt team-1.0 del caso, el mismo para A y para B
-   * @param rules reglas que el árbitro puede citar */
-  record Request(CalibrationCase item, List<String> keys, String prompt, List<ArbiterRule> rules) { }
+   * @param rules reglas que el árbitro puede citar
+   * @param guide guía base de la corrida: la ve también el árbitro */
+  record Request(CalibrationCase item, List<String> keys, String prompt, List<ArbiterRule> rules,
+      BaseGuideContext guide) {
+    // La guía ausente es NONE, nunca nula.
+    Request {
+      java.util.Objects.requireNonNull(guide, "guide");
+    }
+
+    /** Sin guía base.
+     * @param itemParam caso del Golden Set
+     * @param keysParam claves de dimensión
+     * @param promptParam prompt del caso
+     * @param rulesParam reglas que el árbitro puede citar */
+    Request(CalibrationCase itemParam, List<String> keysParam, String promptParam, List<ArbiterRule> rulesParam) {
+      this(itemParam, keysParam, promptParam, rulesParam, BaseGuideContext.NONE);
+    }
+  }
 
   /** Caso resuelto por el equipo.
    * @param repeated notas del equipo por clave (las de A en las dimensiones en
@@ -163,7 +180,7 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
         EvaluationArbiter.disagreements(a, b, request.rules());
     Map<String, ArbiterDecision> proposals = Map.of();
     if (EvaluationArbiter.needsModel(disagreements)) {
-      proposals = askArbiter(run, team, disagreements);
+      proposals = askArbiter(run, team, disagreements, request.guide());
     }
     return EvaluationArbiter.decide(disagreements, proposals);
   }
@@ -171,11 +188,11 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
   // Una falla se reintenta una vez, como al corregir un intento. Un árbitro que
   // no responde no decide: las dimensiones quedan en duda.
   private Map<String, ArbiterDecision> askArbiter(EvaluationRun run, CalibrationTeam team,
-      List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements) {
+      List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements, BaseGuideContext guide) {
     for (int attempt = 0; attempt < TeamCallSettings.ARBITER_ATTEMPTS; attempt++) {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(),
-            ArbiterPrompt.systemPrompt() + "\n\n" + ArbiterPrompt.userPrompt(disagreements),
+            ArbiterPrompt.systemPrompt(guide.section()) + "\n\n" + ArbiterPrompt.userPrompt(disagreements),
             TeamCallSettings.ARBITER_FIRST_CALL + attempt, CalibrationInferencePolicy.TeamMember.ARBITER);
         return ArbiterPrompt.parse(reply.text());
       } catch (ProviderException | InvalidModelResponseException failure) {

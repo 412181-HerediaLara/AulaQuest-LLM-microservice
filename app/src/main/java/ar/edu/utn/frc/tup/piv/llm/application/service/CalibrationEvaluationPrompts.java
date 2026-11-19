@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -98,7 +99,15 @@ final class CalibrationEvaluationPrompts {
 
   String prompt(String rubric, CalibrationCase item, String userPrompt,
       List<CalibrationEvaluatorSkill> skills, String effectiveProfile, PromptPackage promptPackage) {
-    StringBuilder teacher = new StringBuilder();
+    return prompt(rubric, item, userPrompt, skills, effectiveProfile, promptPackage, BaseGuideContext.NONE);
+  }
+
+  // La guía base va en los dos paquetes, antes que todo lo del docente: es de
+  // la plataforma.
+  String prompt(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, PromptPackage promptPackage,
+      BaseGuideContext guide) {
+    StringBuilder teacher = new StringBuilder(guide == null ? "" : guide.section());
     if (promptPackage == PromptPackage.FULL) {
       appendTeacherInstructions(teacher, userPrompt);
       appendSkillsAndProfile(teacher, skills, effectiveProfile);
@@ -130,16 +139,27 @@ final class CalibrationEvaluationPrompts {
    * @param userPrompt instrucciones docentes
    * @param skills skills activas
    * @param effectiveProfile perfil compilado, o nulo
-   * @param rulesSection reglas del docente ya armadas, o vacío */
+   * @param rulesSection reglas del docente ya armadas, o vacío
+   * @param guide guía base de la corrida: va primero y en los dos paquetes */
   record TeamExtras(String userPrompt, List<CalibrationEvaluatorSkill> skills, String effectiveProfile,
-      String rulesSection) { }
+      String rulesSection, BaseGuideContext guide) {
+    /** Sin guía base.
+     * @param userPromptParam instrucciones docentes
+     * @param skillsParam skills activas
+     * @param effectiveProfileParam perfil compilado, o nulo
+     * @param rulesSectionParam reglas del docente ya armadas, o vacío */
+    TeamExtras(String userPromptParam, List<CalibrationEvaluatorSkill> skillsParam, String effectiveProfileParam,
+        String rulesSectionParam) {
+      this(userPromptParam, skillsParam, effectiveProfileParam, rulesSectionParam, BaseGuideContext.NONE);
+    }
+  }
 
   // BASE omite todo el paquete, incluida la sección de reglas del docente (ya
   // armada por TeacherRulesSection); la conversación se recorta como la del
   // evaluador de intentos.
   String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
       PromptPackage promptPackage) {
-    StringBuilder extra = new StringBuilder();
+    StringBuilder extra = new StringBuilder(extras.guide() == null ? "" : extras.guide().section());
     if (promptPackage == PromptPackage.FULL) {
       appendTeacherInstructions(extra, extras.userPrompt());
       appendSkillsAndProfile(extra, extras.skills(), extras.effectiveProfile());
@@ -173,10 +193,17 @@ final class CalibrationEvaluationPrompts {
 
   String promptModular(String rubric, CalibrationCase item, List<CalibrationEvaluatorSkill> skills,
       String userPrompt, String effectiveProfile, PromptPackage promptPackage) {
+    return promptModular(rubric, item, skills, userPrompt, effectiveProfile, promptPackage, BaseGuideContext.NONE);
+  }
+
+  // La guía base va en los dos paquetes, antes que todo lo del docente.
+  String promptModular(String rubric, CalibrationCase item, List<CalibrationEvaluatorSkill> skills,
+      String userPrompt, String effectiveProfile, PromptPackage promptPackage, BaseGuideContext guide) {
     StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
     sb.append(MODULAR_INTRO)
         .append(rubric)
-        .append('\n');
+        .append('\n')
+        .append(guide == null ? "" : guide.section());
     if (promptPackage == PromptPackage.FULL) {
       appendTeacherInstructions(sb, userPrompt);
       appendSkillsAndProfile(sb, skills, effectiveProfile);

@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.RepeatedScores;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationEvaluationPrompts.PromptPackage;
+import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
@@ -114,6 +116,8 @@ public class RealCalibrationExecutor {
   private CalibrationRunFundingPort funding;
   /** Resuelve cada caso con el equipo completo (A, B y el árbitro). */
   private final CalibrationTeamCases teams;
+  /** Guía base de cada corrida; nulo si no está disponible. */
+  private BaseGuideService guides;
   /** Efecto del paquete docente (corrida "sin"); nulo cuando no se mide. */
   private CalibrationEffectMeasurer effect;
 
@@ -194,6 +198,13 @@ public class RealCalibrationExecutor {
   @Autowired(required = false)
   void setTeacherRules(CourseEvaluatorRulesPort rulesParam) {
     teams.useRules(rulesParam);
+  }
+
+  /** @param guidesParam guía base congelada con cada corrida */
+  @Autowired(required = false)
+  void setBaseGuides(BaseGuideService guidesParam) {
+    this.guides = guidesParam;
+    teams.useGuides(guidesParam);
   }
 
   /** @param effectParam corrida "sin paquete" que mide el efecto de la calibración */
@@ -521,7 +532,7 @@ public class RealCalibrationExecutor {
     if (team.complete()) {
       List<String> keys = java.util.Arrays.stream(Dimension.values()).map(Dimension::name).toList();
       var resolved = teams.resolve(slot, run, item,
-          new CalibrationTeamCases.ProfileInputs(profile.skills(), profile.effective(), keys), team,
+          new CalibrationTeamCases.ProfileInputs(profile.skills(), profile.effective(), keys, profile.guide()), team,
           named(item.humanScores()), promptPackage);
       RepeatedScores<String> repeated = resolved.repeated();
       return new CaseResult<>(repeated.failed() ? RepeatedScores.<Dimension>failed(repeated.failure())
@@ -529,7 +540,7 @@ public class RealCalibrationExecutor {
               repeated.repetitions()), resolved.outcomes());
     }
     String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt(),
-        profile.skills(), profile.effective(), promptPackage);
+        profile.skills(), profile.effective(), promptPackage, profile.guide());
     return new CaseResult<>(evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profile.hash())),
         List.of());
   }
@@ -538,8 +549,10 @@ public class RealCalibrationExecutor {
   /** Perfil con el que se evalúa una corrida modular.
    * @param skills skills activas de la corrida; vacío si hay perfil compilado
    * @param effective contenido canónico del perfil compilado, o nulo
-   * @param hash hash del perfil con el que se valida la respuesta */
-  private record ModularProfile(List<CalibrationEvaluatorSkill> skills, String effective, String hash) { }
+   * @param hash hash del perfil con el que se valida la respuesta
+   * @param guide guía base congelada con la corrida */
+  private record ModularProfile(List<CalibrationEvaluatorSkill> skills, String effective, String hash,
+      BaseGuideContext guide) { }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
   private boolean executeModularRubric(
@@ -614,7 +627,9 @@ public class RealCalibrationExecutor {
         ? List.of()
         : skillsVersions.map(versions -> versions.beginRun(runId, execution.courseId()))
             .orElseGet(List::of);
-    return new ModularProfile(activeSkills, effectiveProfile, profileHash);
+    BaseGuideContext guide = guides == null || execution.courseId() == null ? BaseGuideContext.NONE
+        : guides.forRun(runId);
+    return new ModularProfile(activeSkills, effectiveProfile, profileHash, guide);
   }
 
   private CaseResult<String> modularScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
@@ -627,12 +642,12 @@ public class RealCalibrationExecutor {
     CalibrationRunExecution execution = run.execution();
     if (team.complete()) {
       var resolved = teams.resolve(slot, run, item, new CalibrationTeamCases.ProfileInputs(profile.skills(),
-          profile.effective(), execution.content().dimensionKeys()), team, item.dynamicHumanScores(),
+          profile.effective(), execution.content().dimensionKeys(), profile.guide()), team, item.dynamicHumanScores(),
           promptPackage);
       return new CaseResult<>(resolved.repeated(), resolved.outcomes());
     }
     String prompt = prompts.promptModular(execution.content().rubric(), item, profile.skills(),
-        execution.content().userPrompt(), profile.effective(), promptPackage);
+        execution.content().userPrompt(), profile.effective(), promptPackage, profile.guide());
     return new CaseResult<>(evaluator.repeatCase(slot, run, prompt,
         text -> parseScoresModular(text, execution.content().dimensionKeys(), profile.hash())), List.of());
   }

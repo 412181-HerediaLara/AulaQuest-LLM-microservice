@@ -394,6 +394,17 @@ public enum LlmErrorCode {
   LLM_CALIBRATION_DRAFT_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El borrador de calibración ya no se puede editar. */
   LLM_CALIBRATION_DRAFT_NOT_EDITABLE(HttpStatus.CONFLICT),
+  /** El texto o el motivo de la guía base del evaluador no es válido. */
+  LLM_BASE_GUIDE_INVALID(HttpStatus.BAD_REQUEST),
+  /** La versión de la guía base del evaluador no existe. */
+  LLM_BASE_GUIDE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /**
+   * Otra persona guardó la guía base del evaluador después de la versión que se
+   * leyó.
+   */
+  LLM_BASE_GUIDE_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** El cambio de la guía base toca el piso y falta la confirmación explícita. */
+  LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED(HttpStatus.CONFLICT),
   /** El curso no tiene una calibración activa para comparar. */
   LLM_SHADOW_NO_ACTIVE_CALIBRATION(HttpStatus.CONFLICT),
   /** La rúbrica candidata es la activa del curso. */

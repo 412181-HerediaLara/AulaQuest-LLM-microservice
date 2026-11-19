@@ -35,7 +35,7 @@ import org.springframework.stereotype.Component;
 @Component
 final class CalibrationEffectMeasurer {
   /** Versión del prompt base: cambiarla invalida las respuestas guardadas. */
-  static final String BASE_PROMPT_VERSION = "effect-base-1";
+  static final String BASE_PROMPT_VERSION = "effect-base-2";
   /** Logger. */
   private static final Logger LOG =
       LoggerFactory.getLogger(CalibrationEffectMeasurer.class);
@@ -51,6 +51,18 @@ final class CalibrationEffectMeasurer {
 
   /** Reglas del docente congeladas con la corrida; nulo sin memoria. */
   private CourseEvaluatorRulesPort rules;
+
+  /**
+   * Guía base de la corrida: es de la plataforma, así que también va en la
+   * corrida "sin".
+   */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService guides;
+
+  /** @param guidesParam guía base congelada con cada corrida */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setBaseGuides(ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService guidesParam) {
+    this.guides = guidesParam;
+  }
 
   /** @param rulesParam reglas del docente, para excluir sus casos de origen */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -182,6 +194,8 @@ final class CalibrationEffectMeasurer {
     var deployment = execution.run().deployment();
     Map<String, Object> input = new LinkedHashMap<>();
     input.put("promptVersion", BASE_PROMPT_VERSION);
+    // La guía base va también en la corrida sin paquete: otra versión, otra respuesta.
+    input.put("baseGuideHash", guides == null ? "" : guides.forRun(execution.run().identity().id()).hash());
     input.put("rubricKind", content.rubricKind());
     input.put("rubric", content.rubric());
     input.put("dimensionKeys", content.dimensionKeys());

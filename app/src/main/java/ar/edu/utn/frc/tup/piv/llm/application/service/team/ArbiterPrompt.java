@@ -34,9 +34,18 @@ public final class ArbiterPrompt {
 
   private ArbiterPrompt() { }
 
-  /** @return el prompt de sistema del árbitro */
+  /** @return el prompt de sistema del árbitro, sin guía base */
   public static String systemPrompt() {
     return SYSTEM;
+  }
+
+  /**
+   * @param guideSection guía base de la organización ya armada; vacío si no hay
+   * @return el prompt de sistema del árbitro con la guía base: sus reglas con
+   *     id son las que puede citar
+   */
+  public static String systemPrompt(String guideSection) {
+    return guideSection == null || guideSection.isBlank() ? SYSTEM : SYSTEM + "\n" + guideSection;
   }
 
   /** @param disagreements dimensiones con desacuerdo; las que no tienen reglas

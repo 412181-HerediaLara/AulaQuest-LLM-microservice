@@ -8,7 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
+import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -36,6 +38,11 @@ final class CalibrationTeamCases implements AutoCloseable {
   private CalibrationTeamResolver resolver;
   /** Reglas del docente congeladas con la corrida; nulo sin memoria. */
   private CourseEvaluatorRulesPort rules;
+  /**
+   * Guía base de la organización, para los ensayos que no son una corrida; nulo
+   * si no hay.
+   */
+  private BaseGuideService guides;
 
   CalibrationTeamCases(CalibrationCaseEvaluator caseEvaluator, CalibrationEvaluationPrompts promptsParam,
       ObjectMapper jsonParam, CalibrationRunExecutionPort runsParam) {
@@ -53,6 +60,20 @@ final class CalibrationTeamCases implements AutoCloseable {
   // candidato a evaluador A y no usa equipo.
   void useRules(CourseEvaluatorRulesPort rulesParam) {
     this.rules = rulesParam;
+  }
+
+  void useGuides(BaseGuideService guidesParam) {
+    this.guides = guidesParam;
+  }
+
+  // La guía de la corrida la trae quien llama (la que congeló al empezar). Un
+  // ensayo no es una corrida: usa la vigente de la organización, como la
+  // evaluación sin calibración.
+  private BaseGuideContext guideOf(CalibrationRunExecution execution, ProfileInputs inputs) {
+    if (inputs.guide().present() || guides == null) {
+      return inputs.guide();
+    }
+    return guides.forEvaluation(execution.run().identity().id());
   }
 
   // Las reglas de la foto congelada al iniciar la corrida, no las vigentes.
@@ -92,17 +113,21 @@ final class CalibrationTeamCases implements AutoCloseable {
     List<FrozenRule> frozen = evaluationRules.frozen();
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
+    BaseGuideContext guide = guideOf(execution, inputs);
     String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
-        execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen)),
+        execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen), guide),
         inputs.keys(), promptPackage);
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
+    // La guía base es de la plataforma: sus reglas se pueden citar también en
+    // el paquete BASE.
     List<ArbiterRule> arbiterRules = new ArrayList<>(
         CalibrationArbiterRules.of(rubric, full ? inputs.skills() : List.of()));
+    arbiterRules.addAll(guide.arbiterRules());
     if (full) {
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, List.copyOf(arbiterRules)));
+        prompt, List.copyOf(arbiterRules), guide));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
         CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()));
   }
@@ -110,8 +135,23 @@ final class CalibrationTeamCases implements AutoCloseable {
   /** Lo que comparten A, B y el árbitro además de la rúbrica.
    * @param skills skills activas
    * @param effective perfil compilado, o nulo
-   * @param keys claves de dimensión */
-  record ProfileInputs(List<CalibrationEvaluatorSkill> skills, String effective, List<String> keys) { }
+   * @param keys claves de dimensión
+   * @param guide guía base con la que se evalúa; vacía si quien llama no la define */
+  record ProfileInputs(List<CalibrationEvaluatorSkill> skills, String effective, List<String> keys,
+      BaseGuideContext guide) {
+    // La guía ausente es NONE, nunca nula.
+    ProfileInputs {
+      java.util.Objects.requireNonNull(guide, "guide");
+    }
+
+    /** Sin guía propia: la resuelve el ensayo.
+     * @param skillsParam skills activas
+     * @param effectiveParam perfil compilado, o nulo
+     * @param keysParam claves de dimensión */
+    ProfileInputs(List<CalibrationEvaluatorSkill> skillsParam, String effectiveParam, List<String> keysParam) {
+      this(skillsParam, effectiveParam, keysParam, BaseGuideContext.NONE);
+    }
+  }
 
   /** Cómo se evalúa un caso con el equipo: paquete de prompt y reglas del docente.
    * @param promptPackage paquete de prompt del evaluador
@@ -136,6 +176,13 @@ final class CalibrationTeamCases implements AutoCloseable {
   // certificó, si estaba completo y cuántos casos quedaron en duda.
   String policyJson(EvaluationRun run, CalibrationTeam team, int doubtfulCases) throws JsonProcessingException {
     Map<String, Object> policyView = new LinkedHashMap<>(run.settings().auditView());
+    // La versión y el hash de la guía base con la que se certifica quedan en el
+    // perfil de la corrida.
+    BaseGuideContext guide = guides == null || run.execution().courseId() == null ? BaseGuideContext.NONE
+        : guides.forRun(run.execution().run().identity().id());
+    if (guide.present()) {
+      policyView.put("baseGuide", Map.of("version", guide.number(), "hash", guide.hash()));
+    }
     if (applies(run.execution())) {
       policyView.put("team", CalibrationTeamReport.summary(team, run.usage(), doubtfulCases));
     }

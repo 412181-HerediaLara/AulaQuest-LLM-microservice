@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.Prompts;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.ProfileSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideHash;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -41,11 +42,14 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   private static final String GLOBAL = "fake-evaluator-v1";
   private static final String FROZEN_RULE = "Contar solo lo que el alumno sostuvo por su cuenta";
   private static final String LATER_RULE = "Regla aprobada después de calibrar que no rige todavía";
+  private static final String FROZEN_GUIDE = "**P1. Dueño.** GUIA-CONGELADA-CON-LA-CALIBRACION";
+  private static final String LATER_GUIDE = "**P1. Dueño.** GUIA-PUBLICADA-DESPUES";
   /** El perfil que certificó la calibración: distinto, en cada campo, del perfil por defecto de la configuración. */
   private static final EvaluationProfile CERTIFIED =
       new EvaluationProfile("low", 3333, Duration.ofSeconds(45), true, 9000L, StagedScoringRule.defaults());
 
   @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationSkillsVersions calibrationVersions;
   @MockitoSpyBean private ModelInvocationService models;
 
   /** Lo que sembró el escenario. */
@@ -119,6 +123,67 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
     // Lo que se publica es el aviso de revisión, no una nota firme.
     assertThat(jdbc.queryForList("select event_type from llm.event_outbox where message_key = ?",
         String.class, scenario.attempt().toString())).containsExactly("SCORE_UNDER_REVIEW");
+  }
+
+  @Test
+  void theEvaluatorUsesTheBaseGuideTheCalibrationFrozenNotALaterPublicationAndTheCourseIsMarkedToRecalibrate() {
+    var scenario = calibratedCourse(VALID, PLAIN);
+    freezeGuide(scenario.run(), FROZEN_GUIDE);
+    publishGuide(LATER_GUIDE);
+
+    assertThat(calibrationVersions.isBaseGuideOutdated(scenario.run(), scenario.course())).isTrue();
+    assertThat(calibrationVersions.isGoverningOutdated(scenario.run(), scenario.course())).isTrue();
+
+    evaluate(scenario);
+
+    var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    var promptsOfB = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR_B), promptsOfB.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    // A y B ven la guía con la que se certificó, con el piso primero y antes de las reglas del docente.
+    for (var prompts : java.util.stream.Stream.concat(promptsOfA.getAllValues().stream(),
+        promptsOfB.getAllValues().stream()).toList()) {
+      assertThat(prompts.system()).contains(FROZEN_GUIDE).doesNotContain(LATER_GUIDE);
+      assertThat(prompts.system().indexOf(FROZEN_GUIDE)).isLessThan(prompts.system().indexOf(FROZEN_RULE));
+    }
+  }
+
+  @Test
+  void aCourseWhoseCalibrationFrozeTheCurrentGuideIsNotMarkedAndAnUnfrozenOneUsesTheCurrentGuide() {
+    var scenario = calibratedCourse(VALID, PLAIN);
+    freezeGuide(scenario.run(), FROZEN_GUIDE);
+
+    assertThat(calibrationVersions.isBaseGuideOutdated(scenario.run(), scenario.course())).isFalse();
+
+    var legacy = calibratedCourse(VALID, PLAIN);
+    publishGuide(LATER_GUIDE);
+    assertThat(calibrationVersions.isBaseGuideOutdated(legacy.run(), legacy.course())).isFalse();
+    evaluate(legacy);
+
+    var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    assertThat(promptsOfA.getAllValues()).allSatisfy(prompts -> assertThat(prompts.system()).contains(LATER_GUIDE));
+  }
+
+  // La organización publica versiones de su guía (el número siguiente al último, porque la base se comparte
+  // entre tests); la corrida congela la que estaba vigente al empezar.
+  private UUID publishGuide(String text) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("insert into llm.evaluator_base_guide_versions (id, organization_id, version, source, body,"
+        + " content_hash, reason, created_by) values (?, ?, (select coalesce(max(version), 0) + 1 from"
+        + " llm.evaluator_base_guide_versions where organization_id = ?), 'ORGANIZATION', ?, ?, 'prueba', ?)", id,
+        TestOrganization.ID, TestOrganization.ID, text, BaseGuideHash.of(text), TEACHER);
+    return id;
+  }
+
+  private void freezeGuide(UUID run, String text) {
+    UUID id = publishGuide(text);
+    jdbc.update("insert into llm.calibration_base_guides (calibration_run_id, organization_id, guide_version_id,"
+        + " version, content_hash) select ?, organization_id, id, version, content_hash"
+        + " from llm.evaluator_base_guide_versions where id = ?", run, id);
   }
 
   private void evaluate(Scenario scenario) {

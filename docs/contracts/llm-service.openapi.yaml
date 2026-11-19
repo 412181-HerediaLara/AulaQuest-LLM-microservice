@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.112.0
+  version: 4.113.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.113.0 (evaluador sostenible: guía base del evaluador por organización, B1)
+
+    Solo cambios aditivos y compatibles (la numeración se ajusta al integrar). (1) Rutas nuevas de administración bajo `/evaluator-base-guide` (ADMIN de la organización): la guía vigente, el historial, una versión, las diferencias entre dos versiones, guardar una versión nueva y volver a una anterior (que crea una versión nueva igual a la elegida). Guardar exige `reason` y la versión leída (`base_version`, 409 `LLM_BASE_GUIDE_VERSION_CONFLICT` si otra persona guardó antes); un cambio que toca el piso exige `confirm_floor_change` (409 `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED` si falta). (2) La guía vigente de la organización va siempre en el prompt del evaluador (A, B y árbitro), con el piso primero; cada calibración congela la versión con la que se certificó y el evaluador usa esa versión. (3) `ActiveCalibration` suma `base_guide_outdated` (boolean, solo aparece en `true`) cuando la organización publicó otra guía desde la calibración vigente; en ese caso `skills_outdated` también aparece en `true` y hay que recalibrar. (4) Códigos nuevos `LLM_BASE_GUIDE_INVALID`, `LLM_BASE_GUIDE_VERSION_NOT_FOUND`, `LLM_BASE_GUIDE_VERSION_CONFLICT` y `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED`.
 
     ## Cambios de la 4.112.0 (evaluador sostenible: integración de la ola A y del camino 2)
 
@@ -5157,6 +5161,52 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o ilegible), `reason` vacío o de más de 500 caracteres, o `Idempotency-Key` ausente o que no es UUID (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /evaluator-base-guide:
+    get:
+      summary: Guía base vigente del evaluador de la organización (ADMIN)
+      description: La última versión guardada por la organización; si no guardó ninguna, la de plataforma, con `version` 0.
+      operationId: getEvaluatorBaseGuide
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Guía vigente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideVersion'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /evaluator-base-guide/history:
+    get:
+      summary: Historial de versiones de la guía base (ADMIN)
+      description: De la más nueva a la más vieja, sin el texto. Una organización sin versiones propias ve una sola fila, la de plataforma (`version` 0).
+      operationId: getEvaluatorBaseGuideHistory
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Historial, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideHistory'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /evaluator-base-guide/versions/{version}:
+    get:
+      summary: Una versión de la guía base, con su texto (ADMIN)
+      operationId: getEvaluatorBaseGuideVersion
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: version, in: path, required: true, schema: {type: integer, minimum: 0}}]
+      responses: {'200': {description: La versión, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideVersion'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_BASE_GUIDE_VERSION_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /evaluator-base-guide/diff:
+    get:
+      summary: Diferencias línea por línea entre dos versiones de la guía base (ADMIN)
+      operationId: getEvaluatorBaseGuideDiff
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: integer, minimum: 0}}
+        - {name: to, in: query, required: true, schema: {type: integer, minimum: 0}}
+      responses: {'200': {description: Diferencias, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideDiff'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_BASE_GUIDE_VERSION_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /evaluator-base-guide/versions:
+    post:
+      summary: Guarda una versión nueva de la guía base (ADMIN)
+      description: Exige motivo y la versión leída. Al publicarla, las calibraciones que congelaron otra versión quedan marcadas para recalibrar (`base_guide_outdated`); ninguna evaluación cambia hasta entonces. La primera vez que una organización guarda, se conserva además una copia de la versión de plataforma como versión 1.
+      operationId: saveEvaluatorBaseGuideVersion
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideSave'}}}}
+      responses: {'201': {description: La versión nueva, ya vigente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideVersion'}}}}, '400': {description: '`LLM_BASE_GUIDE_INVALID`: texto o motivo ausente, demasiado largo o sin cambios', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: '`LLM_BASE_GUIDE_VERSION_CONFLICT` (otra persona guardó antes) o `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED` (el cambio toca el piso y falta `confirm_floor_change`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /evaluator-base-guide/revert:
+    post:
+      summary: Vuelve a una versión anterior de la guía base (ADMIN)
+      description: Crea una versión nueva con el texto de la elegida; el historial no se reescribe. Mismas reglas de concurrencia, de confirmación del piso y de recalibración que guardar.
+      operationId: revertEvaluatorBaseGuide
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideRevert'}}}}
+      responses: {'201': {description: La versión nueva, ya vigente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorBaseGuideVersion'}}}}, '400': {description: '`LLM_BASE_GUIDE_INVALID`: motivo ausente o la versión elegida ya es la vigente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_BASE_GUIDE_VERSION_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`LLM_BASE_GUIDE_VERSION_CONFLICT` o `LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /function-policies/fallback-usage:
     get:
       tags: [AI consumption]
@@ -7897,6 +7947,11 @@ components:
         updated_at: {type: string, format: date-time, nullable: true}
         is_default: {type: boolean, description: La función no tiene fila y rige el default}
         course_exceptions: {type: integer, minimum: 0, description: Cantidad de excepciones activas para esta función y organización}
+    EvaluatorBaseGuideVersion: {type: object, required: [version, text, source, reason, created_at], properties: {version: {type: integer, minimum: 0, description: '0 es la guía de plataforma que la organización todavía no copió'}, text: {type: string}, source: {type: string, enum: [PLATFORM, ORGANIZATION, REVERT]}, reason: {type: string}, author_id: {type: string, format: uuid}, created_at: {type: string, format: date-time}, reverted_from: {type: integer, description: 'Solo en REVERT: la versión a la que volvió'}}}
+    EvaluatorBaseGuideHistory: {type: object, required: [versions], properties: {versions: {type: array, items: {type: object, required: [version, source, reason, floor_changed, current], properties: {version: {type: integer}, source: {type: string, enum: [PLATFORM, ORGANIZATION, REVERT]}, reason: {type: string}, author_id: {type: string, format: uuid}, created_at: {type: string, format: date-time}, reverted_from: {type: integer}, floor_changed: {type: boolean, description: 'Si esa versión cambió las reglas del piso respecto de la anterior'}, current: {type: boolean}}}}}}
+    EvaluatorBaseGuideDiff: {type: object, required: [from, to, floor_changed, lines], properties: {from: {type: integer}, to: {type: integer}, floor_changed: {type: boolean}, lines: {type: array, items: {type: object, required: [type, text], properties: {type: {type: string, enum: [SAME, ADDED, REMOVED]}, text: {type: string}}}}}}
+    EvaluatorBaseGuideSave: {type: object, required: [text, reason, base_version], properties: {text: {type: string, maxLength: 20000}, reason: {type: string, maxLength: 500}, base_version: {type: integer, minimum: 0, description: 'Versión vigente que el editor tenía cargada'}, confirm_floor_change: {type: boolean, description: 'Confirmación explícita de que el cambio modifica las reglas del piso'}}}
+    EvaluatorBaseGuideRevert: {type: object, required: [version, reason, base_version], properties: {version: {type: integer, minimum: 0}, reason: {type: string, maxLength: 500}, base_version: {type: integer, minimum: 0}, confirm_floor_change: {type: boolean}}}
     FunctionPolicyList:
       type: object
       required: [items]
@@ -9631,6 +9686,10 @@ components:
         - CALIBRATION_RUN_TARGETS_MISSING
         - LLM_CALIBRATION_DRAFT_INCOMPLETE
         - LLM_CALIBRATION_DRAFT_NOT_EDITABLE
+        - LLM_BASE_GUIDE_INVALID
+        - LLM_BASE_GUIDE_VERSION_NOT_FOUND
+        - LLM_BASE_GUIDE_VERSION_CONFLICT
+        - LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED
         - LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL
         - LLM_SHADOW_NO_ACTIVE_CALIBRATION
         - LLM_SHADOW_CANDIDATE_IS_ACTIVE
@@ -10137,7 +10196,7 @@ components:
         parent_run_id: {type: string, format: uuid, description: 'Opcional. Corrida original de la que deriva esta corrección de puntajes; se omite en las demás.'}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
     ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}, team: {type: object, description: 'Aditivo y opcional. Equipo que certificó la calibración a activar (mismo contenido que `team` de CalibrationMetricsResponse). Con complete=false se muestra "equipo incompleto"; no bloquea la activación.', required: [complete, missing, doubtful_cases, members], properties: {complete: {type: boolean}, missing: {type: array, items: {type: string, enum: [EVALUATOR_B, EVALUATOR_ARBITER]}}, doubtful_cases: {type: integer, minimum: 0}, members: {type: object, additionalProperties: {type: object, required: [model_id], properties: {model_id: {type: string}}}}}}, effect: {$ref: '#/components/schemas/CalibrationEffect'}}}
-    ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}, skills_outdated: {type: boolean, description: 'Solo aparece (true) cuando las skills activas del curso ya no son las de la calibración vigente. La evaluación sigue con las skills con las que se calibró; hay que lanzar una calibración nueva desde el borrador para que rijan las actuales. No expira la calibración.'}}}
+    ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}, skills_outdated: {type: boolean, description: 'Solo aparece (true) cuando las skills activas del curso ya no son las de la calibración vigente. La evaluación sigue con las skills con las que se calibró; hay que lanzar una calibración nueva desde el borrador para que rijan las actuales. No expira la calibración.'}, base_guide_outdated: {type: boolean, description: 'Solo aparece (true) cuando la organización publicó otra guía base del evaluador desde la calibración vigente; en ese caso skills_outdated también es true. La evaluación sigue con la guía con la que se calibró; hay que lanzar una calibración nueva para que rija la actual.'}}}
     EligibleInteraction: {type: object, required: [id], properties: {id: {type: string, format: uuid}, preview: {type: string}, external_challenge_id: {type: string}, statement: {type: string}}}
     ChallengeCalibrationAssignment: {type: object, required: [challenge_id, calibration_run_id, locked], properties: {challenge_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, locked: {type: boolean}, locked_at: {type: string, format: date-time}}}
     ModelDeployment: {type: object, required: [id, model_id, model_version, state], properties: {id: {type: string, format: uuid}, provider: {type: string}, model_id: {type: string}, model_version: {type: string}, state: {type: string, enum: [ENABLED, DISABLED]}}}

@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement;
@@ -91,17 +92,29 @@ public class EvaluationTeamRunner {
   }
 
   // El pedido de evaluación de un intento.
-  /** @param rubric prompt de sistema del equipo y pesos
-   * @param userPrompt prompt de usuario con la transcripción
-   * @param turnCount turnos enviados, para validar las citas
-   * @param profile perfil de la calibración que rige
-   * @param rules reglas que el árbitro puede citar
-   * @param defaultProfile perfil por defecto para otro modelo, o nulo */
+  // El pedido de evaluación de un intento: prompt de sistema y pesos,
+  // prompt de usuario, turnos, perfil certificado, reglas citables, perfil
+  // por defecto y guía base (que ve también el árbitro).
   public record Request(EvaluatorPrompt.Rendered rubric, String userPrompt, int turnCount,
-      EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile) {
+      EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile, BaseGuideContext guide) {
     /** Copia defensiva de las reglas. */
     public Request {
       rules = List.copyOf(rules);
+      java.util.Objects.requireNonNull(guide, "guide");
+    }
+
+    /**
+     * @param rubricParam prompt de sistema y pesos
+     * @param userPromptParam prompt de usuario
+     * @param turnCountParam turnos enviados
+     * @param profileParam perfil certificado
+     * @param rulesParam reglas que el árbitro puede citar
+     * @param defaultProfileParam perfil por defecto para otro modelo, o nulo
+     */
+    public Request(EvaluatorPrompt.Rendered rubricParam, String userPromptParam, int turnCountParam,
+        EvaluationProfile profileParam, List<ArbiterRule> rulesParam, EvaluationProfile defaultProfileParam) {
+      this(rubricParam, userPromptParam, turnCountParam, profileParam, rulesParam, defaultProfileParam,
+          BaseGuideContext.NONE);
     }
 
     /** Sin perfil por defecto: A usa siempre el certificado.
@@ -300,7 +313,7 @@ public class EvaluationTeamRunner {
     InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.ARBITER,
         TeamCallSettings.ARBITER_FIRST_CALL + attempt, POLICY);
     var result = models.invokeWithSettings(ModelFunction.EVALUATOR_ARBITER,
-        new Prompts(ArbiterPrompt.systemPrompt(), ArbiterPrompt.userPrompt(disagreements)), settings,
+        new Prompts(ArbiterPrompt.systemPrompt(request.guide().section()), ArbiterPrompt.userPrompt(disagreements)), settings,
         request.profile().callTimeout(), List.copyOf(request.rubric().keys()));
     return ArbiterPrompt.parse(result.text());
   }

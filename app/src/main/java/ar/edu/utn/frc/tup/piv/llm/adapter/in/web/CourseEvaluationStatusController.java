@@ -80,7 +80,7 @@ public class CourseEvaluationStatusController {
     authorizeStatus(courseId);
     return status
         .activeCalibration(courseId)
-        .map(active -> ActiveCalibrationResponse.from(active, status.skillsOutdated(active)))
+        .map(active -> ActiveCalibrationResponse.from(active, status.skillsOutdated(active), status.baseGuideOutdated(active)))
         .map(ResponseEntity::ok)
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
