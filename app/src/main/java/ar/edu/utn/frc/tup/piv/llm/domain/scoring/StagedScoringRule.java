@@ -44,8 +44,9 @@ public record StagedScoringRule(int initialCalls, int maxCalls, int agreementFin
   public static final int DEFAULT_AGREEMENT_FINAL = 10;
   /** Acuerdo por defecto de cada dimensión. */
   public static final int DEFAULT_AGREEMENT_DIMENSION = 20;
-  /** Dispersión por defecto que vuelve dudosa la nota. */
-  public static final int DEFAULT_DOUBT_SPREAD = 15;
+  /** Dispersión por defecto que vuelve dudosa la nota: la misma que el acuerdo por
+   * dimensión, así lo que coincide en la primera tanda nunca es dudoso. */
+  public static final int DEFAULT_DOUBT_SPREAD = DEFAULT_AGREEMENT_DIMENSION;
 
   /** Tope sensato de llamadas por nota. */
   private static final int HARD_MAX_CALLS = 20;

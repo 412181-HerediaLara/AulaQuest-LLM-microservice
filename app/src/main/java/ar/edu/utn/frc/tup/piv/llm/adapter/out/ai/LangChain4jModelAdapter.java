@@ -256,7 +256,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     return new InferenceSettings(requested.policyVersion(),
         capabilities.temperature() ? requested.temperature() : null,
         capabilities.topP() ? requested.topP() : null, requested.topK(),
-        capabilities.seed() ? requested.seed() : null, requested.structuredJson(),
+        capabilities.seed() ? requested.seed() : null,
+        requested.structuredJson() && capabilities.structuredJson(),
         requested.maxOutputTokens(), requested.reasoningEffort());
   }
 

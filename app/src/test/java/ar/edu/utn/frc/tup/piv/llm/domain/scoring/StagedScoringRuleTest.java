@@ -24,7 +24,7 @@ class StagedScoringRuleTest {
 
   @Test
   void defaultsAreTheAdoptedOnes() {
-    assertThat(rule).isEqualTo(new StagedScoringRule(2, 5, 10, 20, 15));
+    assertThat(rule).isEqualTo(new StagedScoringRule(2, 5, 10, 20, 20));
     assertThat(rule.isFixed()).isFalse();
   }
 
@@ -231,5 +231,24 @@ class StagedScoringRuleTest {
           instanceof Doubtful;
       assertThat(rule.isDoubtful(stored)).as("spread %s", spread).isEqualTo(ruleDoubts);
     }
+  }
+
+  @Test
+  void theDoubtSpreadAndTheAgreementPerDimensionAreTheSameNumberSoWhatAgreesIsNeverDoubtful() {
+    assertThat(StagedScoringRule.DEFAULT_DOUBT_SPREAD).isEqualTo(StagedScoringRule.DEFAULT_AGREEMENT_DIMENSION)
+        .isEqualTo(20);
+    // 18 puntos de diferencia por dimensión: coincide en la primera tanda y tampoco es inestable por métrica.
+    var stored = List.of(Map.of("A", 60, "B", 70), Map.of("A", 78, "B", 70));
+
+    assertThat(rule.isDoubtful(stored)).isFalse();
+    assertThat(CaseStability.isUnstable(stored, StagedScoringRule.DEFAULT_DOUBT_SPREAD)).isFalse();
+  }
+
+  @Test
+  void aDimensionSpreadOverTwentyAfterEscalatingIsDoubtfulBothInTheRuleAndInTheMetric() {
+    var stored = List.of(Map.of("A", 50), Map.of("A", 72), Map.of("A", 55), Map.of("A", 51), Map.of("A", 52));
+
+    assertThat(rule.isDoubtful(stored)).isTrue();
+    assertThat(CaseStability.isUnstable(stored, StagedScoringRule.DEFAULT_DOUBT_SPREAD)).isTrue();
   }
 }

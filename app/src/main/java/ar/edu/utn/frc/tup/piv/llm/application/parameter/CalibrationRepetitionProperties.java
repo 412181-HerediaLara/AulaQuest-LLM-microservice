@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param reasoningEffort none, low, medium, high o vacío */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
-    @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
+    @DefaultValue("5") int repetitions, @DefaultValue("20") int unstableSpread,
     @DefaultValue("5") int parallelRepetitions, @DefaultValue("8192") int maxOutputTokens,
     @DefaultValue("1") int parallelCases, @DefaultValue("none") String reasoningEffort) {
 
@@ -29,7 +29,7 @@ public record CalibrationRepetitionProperties(
   /** Dispersión máxima configurable, en puntos. */
   private static final int MAX_SPREAD = 100;
   /** Dispersión por defecto, en puntos. */
-  private static final int DEFAULT_SPREAD = 15;
+  private static final int DEFAULT_SPREAD = 20;
 
   /** Paralelismo por defecto de las repeticiones de un caso. */
   private static final int DEFAULT_PARALLEL = 5;

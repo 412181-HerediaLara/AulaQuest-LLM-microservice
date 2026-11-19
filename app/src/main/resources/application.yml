@@ -192,8 +192,10 @@ llm:
       agreement-final: ${LLM_CALIBRATION_STAGED_AGREEMENT_FINAL:10}
       agreement-dimension: ${LLM_CALIBRATION_STAGED_AGREEMENT_DIMENSION:20}
     # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
-    # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100.
-    unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:15}
+    # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100. Vale 20, igual que
+    # staged.agreement-dimension: lo que coincide en la primera tanda nunca es dudoso, en la calibración y
+    # en el evaluador de intentos por igual.
+    unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:20}
     # Timeout de cada llamada al proveedor durante una calibración, en milisegundos. Rango: 1000 a 120000.
     # Medido en producción con deepseek-v4.1-flash (2026-11-18): p90 30 s y p99 49 s, así que con 30 s se
     # descartaba una de cada diez repeticiones. 90 s es el mismo valor que llm.evaluation.timeout-ms.

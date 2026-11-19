@@ -83,7 +83,7 @@ class EvaluationProfileTest {
   void theAuditViewOfTheCalibrationCarriesTheV3ProfileBuiltFromTheProperties() {
     var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(true, true, true, false),
         new CalibrationModelCapabilities.Features(false, false, true, false));
-    var properties = new CalibrationRepetitionProperties(5, 15, 5, 8192, 1, "none");
+    var properties = new CalibrationRepetitionProperties(5, 20, 5, 8192, 1, "none");
     var policy = new CalibrationInferencePolicy(properties,
         new CalibrationTimingProperties(30_000, 1_200_000L), new StagedScoringProperties(2, 5, 10, 20));
 
@@ -104,7 +104,7 @@ class EvaluationProfileTest {
 
     var profile = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)).resolve(caps, 1L).profile();
 
-    assertThat(profile.rule()).isEqualTo(StagedScoringRule.fixed(3, 15));
+    assertThat(profile.rule()).isEqualTo(StagedScoringRule.fixed(3, 20));
     assertThat(profile.temperatureZero()).isFalse();
     assertThat(profile.reasoningEffort()).isNull();
   }

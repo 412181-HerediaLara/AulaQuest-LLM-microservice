@@ -339,8 +339,9 @@ final class CalibrationCaseEvaluator {
     }
     try {
       Reading<K> reading = reply.parsed(() -> parser.apply(reply.text()));
+      Map<String, Integer> named = namedScores(reading.scores());
       return StagedRepetitionRunner.Call.valid(new Parsed<>(reply, reading.scores(), null, reading.detail()),
-          new StagedScoringRule.Repetition(namedScores(reading.scores()), null));
+          new StagedScoringRule.Repetition(named, RepetitionFinalScore.of(run.execution().scoring(), named)));
     } catch (IllegalArgumentException invalid) {
       return StagedRepetitionRunner.Call.invalid(new Parsed<>(reply, null, invalid, null));
     }
