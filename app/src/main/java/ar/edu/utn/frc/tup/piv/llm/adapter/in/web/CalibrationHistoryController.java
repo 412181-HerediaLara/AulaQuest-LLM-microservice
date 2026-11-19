@@ -10,8 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditQuery;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -42,18 +40,14 @@ public class CalibrationHistoryController {
   private static final String RESOURCE_NOT_FOUND = "CALIBRATION_RESOURCE_NOT_FOUND";
   /** Stable invalid request code. */
   private static final String INVALID_REQUEST = "DRAFT_REQUEST_INVALID";
-  /** Maximum allowable page size for history and audit listings. */
+  /** Maximum allowable page size for history listings. */
   private static final int MAX_PAGE_SIZE = 100;
-  /** Default page size when omitted in query parameters. */
-  private static final int DEFAULT_PAGE_SIZE = 20;
   /** Centralized resource authorization policy. */
   private final CalibrationResourceAuthorization authorization;
   /** Read-only run history query port. */
   private final CalibrationRunHistoryPort runs;
   /** Budget and institutional limits query service. */
   private final CalibrationBudgetService budget;
-  /** Append-only audit read port. */
-  private final CalibrationAuditPort audit;
 
   /**
    * Constructs the controller with required collaborators.
@@ -61,15 +55,13 @@ public class CalibrationHistoryController {
    * @param authorizationParam centralized course authorization
    * @param runsParam course run read model
    * @param budgetParam budget and limits query service
-   * @param auditParam audit read model
    */
   public CalibrationHistoryController(
       CalibrationResourceAuthorization authorizationParam, CalibrationRunHistoryPort runsParam,
-      CalibrationBudgetService budgetParam, CalibrationAuditPort auditParam) {
+      CalibrationBudgetService budgetParam) {
     this.authorization = authorizationParam;
     this.runs = runsParam;
     this.budget = budgetParam;
-    this.audit = auditParam;
   }
 
   /** @param courseId academic scope
@@ -115,56 +107,6 @@ public class CalibrationHistoryController {
     var policy = budget.findEffectivePolicy(courseId).orElseThrow(
         ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException::new);
     return CalibrationWireDtos.limits(policy);
-  }
-
-  /**
-   * Reads a safe page of audit metadata for an authorized course teacher.
-   * @param courseId academic scope
-   * @param criteria audit filters and paging
-   * @param requestId request correlation identifier
-   * @param traceparent W3C trace context
-   * @return safe audit event page response
-   */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
-  @GetMapping("/audit-events")
-  public CalibrationWireDtos.AuditPageResponse courseAudit(
-      @PathVariable UUID courseId,
-      AuditQueryParams criteria,
-      @RequestHeader(REQUEST_ID_HEADER) String requestId,
-      @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
-    int page = criteria.page();
-    int size = criteria.size();
-    validatePaging(page, size);
-    authorization.requireCourseTeacher(courseId, HumanPrincipalSupport.requireUser());
-    return CalibrationWireDtos.auditPage(
-        audit.findByCourse(courseId,
-            new AuditQuery(criteria.from(), criteria.to(), criteria.action(), page, size)));
-  }
-
-  /** @param from inclusive start of the time range
-   * @param to exclusive end of the time range
-   * @param action optional action filter
-   * @param page zero-based page number
-   * @param size bounded page size */
-  public record AuditQueryParams(
-      Instant from,
-      Instant to,
-      String action,
-      Integer page,
-      Integer size) {
-    /**
-     * Compact constructor setting defaults.
-     */
-    public AuditQueryParams {
-      if (page == null) {
-        page = 0;
-      }
-      if (size == null) {
-        size = DEFAULT_PAGE_SIZE;
-      }
-    }
   }
 
   private static void validatePaging(int page, int size) {

@@ -120,12 +120,4 @@ class CalibrationRunServiceCoverageTest {
         .isInstanceOf(ResourceNotFoundException.class)
         .hasMessage("La calibración no existe en el curso");
   }
-
-  @Test
-  void listsTheRunsOfTheCourse() {
-    UUID course = UUID.randomUUID(), runId = UUID.randomUUID();
-    when(runs.list(course))
-        .thenReturn(List.of(new CalibrationRunView(runId, "RUNNING", 30)));
-    assertThat(service.list(course)).hasSize(1);
-  }
 }

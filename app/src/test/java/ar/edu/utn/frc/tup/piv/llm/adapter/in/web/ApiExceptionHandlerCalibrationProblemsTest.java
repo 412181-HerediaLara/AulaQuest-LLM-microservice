@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.exception.AppealAlreadyExistsException;
 import java.util.UUID;
@@ -68,28 +67,6 @@ class ApiExceptionHandlerCalibrationProblemsTest {
         .containsEntry("code", "CALIBRATION_GOLDEN_SET_INCOMPLETE")
         .containsEntry("error", "validation_error")
         .containsKey("missing_references");
-  }
-
-  @Test
-  void presetProblemsMapToPayloadValidationAndForbidden() {
-    var tooLarge = handler.presetSnapshotTooLarge(
-        new EvaluationPresetService.SnapshotSizeException("snapshot demasiado grande"), request);
-    var visibility = handler.invalidPresetVisibility(
-        new EvaluationPresetService.InvalidPresetVisibilityException("visibilidad inválida"),
-        request);
-    var course = handler.presetCourseForbidden(
-        new EvaluationPresetService.CourseVisibilityException("curso ajeno"), request);
-
-    assertThat(tooLarge.getStatusCode().value()).isEqualTo(413);
-    assertThat(tooLarge.getBody()).isNotNull();
-    assertThat(tooLarge.getBody().getDetail()).contains("snapshot demasiado grande");
-    assertThat(tooLarge.getBody().getProperties())
-        .containsEntry("request_id", "req-problems")
-        .containsEntry("traceparent", "00-trace-problems-01");
-    assertThat(visibility.getStatus()).isEqualTo(400);
-    assertThat(visibility.getProperties()).containsEntry("error", "validation_error");
-    assertThat(course.getStatus()).isEqualTo(403);
-    assertThat(course.getDetail()).contains("curso ajeno");
   }
 
   @Test

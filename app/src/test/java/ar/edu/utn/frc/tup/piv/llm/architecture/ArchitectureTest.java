@@ -32,7 +32,7 @@ class ArchitectureTest {
       ".*(CalibrationDraftService|CalibrationActivationService|CalibrationEvaluationPrompts|"
           + "CalibrationEvaluationRunner|CalibrationExpirationService|CalibrationRunService|"
           + "CourseGoldenSetService|CourseRubricPackService|DeferredEvaluationRetryWorker|"
-          + "EvaluationOutcomeRecorder|EvaluationPresetService|EvaluatorSkillsService|"
+          + "EvaluationOutcomeRecorder|EvaluatorSkillsService|"
           + "ModelInvocationService|RealCalibrationExecutor).*";
 
   private static final String DEVELOP_ADAPTER_STORE =

@@ -22,10 +22,6 @@ public interface CalibrationRunManagementPort {
    * @return run when it belongs to the course */
   Optional<CalibrationRunView> find(UUID courseId, UUID runId);
 
-  /** @param courseId owning course
-   * @return runs of the course */
-  List<CalibrationRunView> list(UUID courseId);
-
   /** @param runId run to bind
    * @param snapshotId effective profile snapshot */
   void bindEffectiveProfile(UUID runId, UUID snapshotId);

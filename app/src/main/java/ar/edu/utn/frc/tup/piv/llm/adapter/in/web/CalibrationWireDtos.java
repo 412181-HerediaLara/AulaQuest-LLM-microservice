@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditEvent;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
@@ -23,23 +21,6 @@ public final class CalibrationWireDtos {
         policy.effectiveFrom(), policy.effectiveTo(),
         new LimitsRequest(limits.maxSkillCount(), limits.maxSkillBytes(),
             limits.maxContextTokens(), limits.maxRequestsPerWindow(), limits.windowSeconds()));
-  }
-
-  /** @param page página de auditoría
-   * @return el DTO de frontera */
-  public static AuditPageResponse auditPage(AuditPage page) {
-    return new AuditPageResponse(page.events().stream().map(CalibrationWireDtos::auditItem).toList(),
-        page.page(), page.size(), page.totalElements());
-  }
-
-  private static AuditItem auditItem(AuditEvent event) {
-    var metadata = event.metadata();
-    return new AuditItem(event.eventId(), metadata.scope().courseId(),
-        metadata.scope().challengeId(), metadata.scope().calibrationRunId(),
-        metadata.actor().actorId(), metadata.actor().actorRole(),
-        metadata.action().action(), metadata.action().reasonCode(),
-        metadata.correlation().requestId(), metadata.correlation().traceparent(),
-        metadata.evidence().safeDetails(), metadata.evidence().occurredAt());
   }
 
   /** Límites de skills y de peticiones.
@@ -68,34 +49,4 @@ public final class CalibrationWireDtos {
       @JsonProperty("effective_to") Instant effectiveTo,
       @JsonProperty("limits") LimitsRequest limits) { }
 
-  /** Proyección segura de una página de auditoría.
-   * @param items eventos minimizados
-   * @param page número de página base cero
-   * @param size tamaño de página
-   * @param totalElements total de eventos coincidentes */
-  public record AuditPageResponse(
-      List<AuditItem> items,
-      @JsonProperty("page") int page,
-      @JsonProperty("size") int size,
-      @JsonProperty("total_elements") long totalElements) {
-    /** Copia defensiva de los ítems. */
-    public AuditPageResponse {
-      items = List.copyOf(items);
-    }
-  }
-
-  /* Proyección segura de auditoría con identificadores, acción, correlación y fecha. */
-  public record AuditItem(
-      @JsonProperty("event_id") UUID eventId,
-      @JsonProperty("course_id") UUID courseId,
-      @JsonProperty("challenge_id") UUID challengeId,
-      @JsonProperty("calibration_run_id") UUID calibrationRunId,
-      @JsonProperty("actor_id") UUID actorId,
-      @JsonProperty("actor_role") String actorRole,
-      @JsonProperty("action") String action,
-      @JsonProperty("reason_code") String reasonCode,
-      @JsonProperty("request_id") String requestId,
-      @JsonProperty("traceparent") String traceparent,
-      @JsonProperty("details") Map<String, String> details,
-      @JsonProperty("occurred_at") Instant occurredAt) { }
 }

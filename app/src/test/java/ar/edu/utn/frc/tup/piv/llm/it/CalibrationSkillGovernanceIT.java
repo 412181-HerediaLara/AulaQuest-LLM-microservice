@@ -150,11 +150,9 @@ class CalibrationSkillGovernanceIT extends AbstractIntegrationIT {
     detachAll(course);
     attach(course, v2.skillVersionId());
 
-    // Cambió el conjunto: se marca, se ve en la lectura y en el listado, y no expira.
+    // Cambió el conjunto: se marca, se ve en la lectura, y no expira.
     assertThat(runs.get(course, run.runId()).skillsOutdated()).isTrue();
     assertThat(status.skillsOutdated(status.activeCalibration(course).orElseThrow())).isTrue();
-    assertThat(runs.list(course)).filteredOn(r -> r.id().equals(run.runId()))
-        .singleElement().extracting(r -> r.skillsOutdated()).isEqualTo(true);
     assertThat(stateOf(run.runId())).isEqualTo("PASSED");
     assertThat(expirationReasonOf(run.runId())).isNull();
   }

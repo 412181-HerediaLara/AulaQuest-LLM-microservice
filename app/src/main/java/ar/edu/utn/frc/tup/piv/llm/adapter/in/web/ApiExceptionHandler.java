@@ -21,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableEx
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
@@ -1777,52 +1776,6 @@ public final class ApiExceptionHandler {
     result.setType(CalibrationProblemDetails.type(code));
     result.setProperty(PROP_CODE, code);
     return ProblemDetailsFactory.decorate(result, code);
-  }
-
-  @ExceptionHandler(
-      EvaluationPresetService.SnapshotSizeException
-          .class)
-  ResponseEntity<ProblemDetail> presetSnapshotTooLarge(
-      EvaluationPresetService.SnapshotSizeException
-          exception,
-      HttpServletRequest request) {
-    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-        .body(
-            problem(
-                HttpStatus.PAYLOAD_TOO_LARGE,
-                exception.getMessage(),
-                LlmErrorCode.PAYLOAD_TOO_LARGE,
-                request));
-  }
-
-  @ExceptionHandler(
-      EvaluationPresetService
-          .InvalidPresetVisibilityException.class)
-  ProblemDetail invalidPresetVisibility(
-      EvaluationPresetService
-              .InvalidPresetVisibilityException
-          exception,
-      HttpServletRequest request) {
-    ProblemDetail p =
-        problem(
-            HttpStatus.BAD_REQUEST,
-            exception.getMessage(),
-            LlmErrorCode.VALIDATION_ERROR,
-            request);
-    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    return p;
-  }
-
-  @ExceptionHandler(
-      EvaluationPresetService
-          .CourseVisibilityException.class)
-  ProblemDetail presetCourseForbidden(
-      EvaluationPresetService
-              .CourseVisibilityException
-          exception,
-      HttpServletRequest request) {
-    return problem(
-        HttpStatus.FORBIDDEN, exception.getMessage(), LlmErrorCode.FORBIDDEN, request);
   }
 
   /** Mapea un golden set derivado incompleto sin exponer los casos.

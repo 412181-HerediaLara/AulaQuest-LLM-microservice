@@ -208,13 +208,6 @@ public class CalibrationRunService {
         .orElseThrow(() -> new ResourceNotFoundException("La calibración no existe en el curso"));
   }
 
-  /** @param courseId id del curso/cohorte
-   * @return todas las corridas de calibración del curso */
-  @Transactional(readOnly = true)
-  public List<CalibrationRunView> list(UUID courseId) {
-    return runs.list(courseId).stream().map(this::markSkillsOutdated).toList();
-  }
-
   /** Avisa que la calibración que rige al curso quedó detrás de sus skills: la
    * evaluación sigue con la foto de la corrida y hay que recalibrar.
    * @param run corrida a marcar

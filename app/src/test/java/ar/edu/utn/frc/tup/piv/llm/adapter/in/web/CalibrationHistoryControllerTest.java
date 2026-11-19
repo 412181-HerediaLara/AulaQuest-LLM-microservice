@@ -11,9 +11,6 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditPage;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditQuery;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort;
@@ -33,7 +30,6 @@ class CalibrationHistoryControllerTest {
   private CalibrationResourceAuthorization authorization;
   private CalibrationRunHistoryPort runs;
   private CalibrationBudgetService budget;
-  private CalibrationAuditPort audit;
 
   private CalibrationHistoryController controller;
 
@@ -45,9 +41,8 @@ class CalibrationHistoryControllerTest {
     authorization = mock(CalibrationResourceAuthorization.class);
     runs = mock(CalibrationRunHistoryPort.class);
     budget = mock(CalibrationBudgetService.class);
-    audit = mock(CalibrationAuditPort.class);
 
-    controller = new CalibrationHistoryController(authorization, runs, budget, audit);
+    controller = new CalibrationHistoryController(authorization, runs, budget);
     HumanPrincipalTestSupport.asHumanUser(UUID.randomUUID(), "PROFESSOR");
   }
 
@@ -132,19 +127,4 @@ class CalibrationHistoryControllerTest {
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException.class)
         .hasMessage("CALIBRATION_POLICY_NOT_CONFIGURED");
   }
-
-  @Test
-  void courseAudit_success_authorizesTeacherAndPagesAudit() {
-    AuditPage page = new AuditPage(List.of(), 0, 20, 0);
-    when(audit.findByCourse(eq(courseId), any(AuditQuery.class))).thenReturn(page);
-
-    var query = new CalibrationHistoryController.AuditQueryParams(null, null, "ACTION", 0, 20);
-    var response = controller.courseAudit(courseId, query, "req-1", "trace-1");
-
-    assertThat(response.page()).isEqualTo(0);
-    assertThat(response.size()).isEqualTo(20);
-    verify(authorization).requireCourseTeacher(eq(courseId), any(CallerIdentity.class));
-    verify(audit).findByCourse(eq(courseId), any(AuditQuery.class));
-  }
-
 }

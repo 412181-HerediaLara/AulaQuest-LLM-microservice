@@ -33,11 +33,6 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
   }
 
   @Override
-  public List<CalibrationRunView> list(UUID courseId) {
-    return runs.list(courseId).stream().map(this::toView).toList();
-  }
-
-  @Override
   public void bindEffectiveProfile(UUID runId, UUID snapshotId) {
     runs.bindEffectiveProfile(runId, snapshotId);
   }

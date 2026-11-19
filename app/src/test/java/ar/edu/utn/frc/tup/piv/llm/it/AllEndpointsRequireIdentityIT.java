@@ -151,7 +151,11 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // capability-limits (alta manual auditada de los límites de un modelo, ADMIN, documentadas en el contrato).
   // 466: las 461 más 5 rutas de develop que trae la integración del alta de límites (Codex y disponibilidad de
   // secciones del material), ya clasificadas en el documento de endpoints M2M.
-  private static final int INVENTARIO_ESPERADO = 466;
+  // 448: las 466 menos las 18 rutas que retira la poda sin llamador (decisiones 12 y 19): verification-candidates,
+  // lista de corridas, audit-events, required-resources, calibration-status del curso, resumen de diferidas,
+  // propuestas de actualización, casos sintéticos (2), borradores de prompt (2), borradores admin (2), apelación
+  // del alumno y presets (4).
+  private static final int INVENTARIO_ESPERADO = 448;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -223,8 +227,6 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("POST /api/llm/courses/{courseId}/evaluator-skill-attachments",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/rubrics",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
-          Map.entry("POST /api/llm/evaluation-presets",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/evaluator-skill-tags/promote",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
