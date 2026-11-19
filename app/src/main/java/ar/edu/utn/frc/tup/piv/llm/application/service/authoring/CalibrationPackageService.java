@@ -42,9 +42,8 @@ public class CalibrationPackageService {
   static final String COURSE_EXAMPLE_FILE = "reference/ejemplo-curso.json";
   /** Ejemplo de bundle de desafío dentro del paquete. */
   static final String CHALLENGE_EXAMPLE_FILE = "reference/ejemplo-desafio.json";
-  /** Nota que se muestra cuando el dato no lo guarda este servicio. */
-  static final String NOTE_COURSE_DATA =
-      "Completá el nombre, el tema y el nivel del curso: este servicio no los guarda.";
+  /** Nota cuando el nombre del curso no llegó con el pedido (paquete sin contexto). */
+  static final String NOTE_COURSE_DATA = "Pedile al docente solo el nombre del curso.";
   /** Nota que se muestra cuando el enunciado no lo guarda este servicio. */
   static final String NOTE_STATEMENT =
       "Este servicio no guarda el enunciado del desafío: pegalo acá antes de usar el paquete.";
@@ -92,8 +91,24 @@ public class CalibrationPackageService {
    * @param challengeId desafío del curso, o nulo
    * @return el paquete listo para descargar */
   public CalibrationPackage build(UUID courseId, UUID challengeId) {
+    return build(courseId, challengeId, Names.NONE);
+  }
+
+  /** Nombres que la plataforma ya conoce y este servicio no guarda.
+   * @param courseName nombre del curso, o nulo
+   * @param challengeTitle título del desafío, o nulo */
+  public record Names(String courseName, String challengeTitle) {
+    /** Sin nombres: el paquete pide el del curso. */
+    public static final Names NONE = new Names(null, null);
+  }
+
+  /** @param courseId curso, o nulo para el paquete de plataforma
+   * @param challengeId desafío del curso, o nulo
+   * @param names nombres del curso y del desafío, como los conoce quien pide
+   * @return el paquete listo para descargar */
+  public CalibrationPackage build(UUID courseId, UUID challengeId, Names names) {
     Map<String, byte[]> entries = new LinkedHashMap<>();
-    entries.put(CONTEXT_FILE, json(context(courseId, challengeId)));
+    entries.put(CONTEXT_FILE, json(context(courseId, challengeId, names)));
     entries.put(TeacherPackageResources.SKILL_FILE, text(TeacherPackageResources.skill()));
     String glossaryMarkdown = glossary.markdown();
     entries.put(PEGABLE_FILE, text(TeacherPackageResources.pegable(glossaryMarkdown)));
@@ -108,29 +123,31 @@ public class CalibrationPackageService {
 
   /** @param courseId curso, o nulo
    * @param challengeId desafío, o nulo
-   * @return el {@code contexto.json} con lo que este servicio conoce y
-   *     las notas de lo que falta */
-  ObjectNode context(UUID courseId, UUID challengeId) {
+   * @param names nombres del curso y del desafío
+   * @return el {@code contexto.json} con lo que se conoce */
+  ObjectNode context(UUID courseId, UUID challengeId, Names names) {
     ObjectNode root = mapper.createObjectNode();
     root.put("kind", challengeId == null ? "COURSE" : "CHALLENGE");
     putUuid(root, "course_id", courseId);
     putUuid(root, "challenge_id", challengeId);
-    root.set("curso", course());
-    root.set("desafio", challenge(challengeId));
+    root.set("curso", course(names.courseName()));
+    root.set("desafio", challenge(challengeId, names.challengeTitle()));
     root.set("rubrica_vigente", rubric(courseId, challengeId));
     return root;
   }
 
-  private ObjectNode course() {
+  private ObjectNode course(String courseName) {
     ObjectNode node = mapper.createObjectNode();
-    node.put(NAME_FIELD, "");
-    node.put("tema", "");
-    node.put("nivel", "");
-    node.put(NOTE_FIELD, NOTE_COURSE_DATA);
+    node.put(NAME_FIELD, clean(courseName));
+    if (clean(courseName).isEmpty()) {
+      node.put(NOTE_FIELD, NOTE_COURSE_DATA);
+    } else {
+      node.putNull(NOTE_FIELD);
+    }
     return node;
   }
 
-  private ObjectNode challenge(UUID challengeId) {
+  private ObjectNode challenge(UUID challengeId, String title) {
     ObjectNode node = mapper.createObjectNode();
     if (challengeId == null) {
       node.putNull("titulo");
@@ -138,10 +155,14 @@ public class CalibrationPackageService {
       node.putNull(NOTE_FIELD);
       return node;
     }
-    node.put("titulo", "");
+    node.put("titulo", clean(title));
     node.put("enunciado", "");
     node.put(NOTE_FIELD, NOTE_STATEMENT);
     return node;
+  }
+
+  private static String clean(String text) {
+    return text == null ? "" : text.strip();
   }
 
   private ObjectNode rubric(UUID courseId, UUID challengeId) {

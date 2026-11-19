@@ -4,8 +4,7 @@
   "challenge_id": "b3c1f0a2-6d4e-4f8a-9b7c-2e5d1a3f4c60",
   "context": {
     "statement": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
-    "course_name": "Algoritmos y Estructuras de Datos",
-    "level": "Intermedio"
+    "course_name": "Algoritmos y Estructuras de Datos"
   },
   "teacher_prompt": "Evaluá si el alumno justifica la condición de corte y el cálculo del punto medio.",
   "skills": [

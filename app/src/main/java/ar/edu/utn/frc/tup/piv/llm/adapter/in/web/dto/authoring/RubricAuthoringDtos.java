@@ -43,9 +43,19 @@ public final class RubricAuthoringDtos {
    * @return 422 con un error por ruta */
   public static CodedException coded(InvalidRubricBundleException invalid) {
     List<Map<String, Object>> errors = invalid.violations().stream()
-        .map(v -> CatalogCodes.fieldError(v.path(), v.code(), Map.of("message", v.message()))).toList();
+        .map(v -> CatalogCodes.fieldError(v.path(), v.code(), fieldParams(v))).toList();
     return LlmErrorCode.from(invalid.code()).orElse(LlmErrorCode.RUBRIC_BUNDLE_INVALID)
         .exception(invalid.getMessage(), Map.of(), errors);
+  }
+
+  // El mensaje y los parámetros del error, si los trae.
+  private static Map<String, Object> fieldParams(BundleViolation violation) {
+    Map<String, Object> params = new java.util.LinkedHashMap<>();
+    if (violation.params() != null) {
+      params.putAll(violation.params());
+    }
+    params.put("message", violation.message());
+    return params;
   }
 
   /** @param key clave estable, en minúscula

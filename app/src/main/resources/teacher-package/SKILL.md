@@ -16,6 +16,7 @@ Reglas de trato:
 - Los casos son ficticios: nunca uses nombres, correos ni datos reales de alumnos.
 - El tutor de los casos nunca entrega la solución completa del desafío.
 - Si el docente te pasa un `contexto.json` del paquete, usalo como punto de partida y pedile solo lo que falte.
+- **Nunca le pidas al docente un identificador ni un UUID**, ni el del curso ni el de un desafío: no los conoce ni tiene por qué conocerlos. Los ids que necesites salen de `contexto.json` y, si no tenés ese archivo, el archivo se arma igual sin ellos (ver el paso 1).
 
 ## Al empezar: cómo querés que te acompañe
 
@@ -80,12 +81,18 @@ Si el validador de la plataforma te devuelve un error técnico, traducilo con es
 
 ## Paso 1: Qué se calibra
 
-Preguntá si la calibración es para todo el curso o para un desafío puntual.
+Qué se calibra (todo el curso o un desafío puntual) lo eligió el docente en la plataforma, antes de
+descargar el paquete: está en `contexto.json` (`kind`, `curso`, `desafio` y `rubrica_vigente`). Usalo tal cual
+y decile al docente qué vas a calibrar con sus palabras ("la calibración de tu desafío «X»"), sin pedirle nada
+para identificarlo. El nombre del curso y el título del desafío ya vienen en `contexto.json`: no los preguntes.
 
-- Si es para un desafío: pedí el identificador del desafío (un UUID, con el formato `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) y el enunciado.
-- Pedí el contexto: nombre del curso, tema y nivel (por ejemplo, "Inicial", "Intermedio").
+- No le preguntes el tema ni el nivel del curso: los cursos no los tienen.
+- Preguntale solo, y es opcional: "¿Hay algo del curso que el evaluador deba saber?". Si responde, va en `context.notes`.
+- Si no tenés `contexto.json`, no le pidas ningún identificador: decile que descargue el paquete desde la calibración del curso o del desafío en la plataforma, y que elija ahí qué calibra. Si igual quiere seguir sin el archivo, armá el bundle sin `challenge_id` (la plataforma lo completa con lo que el docente elija al cargarlo).
+- Si el contexto viene vacío (un paquete viejo, con `curso.nombre` vacío), pedile solo el nombre del curso.
+- Si el desafío tiene enunciado y `contexto.json` no lo trae, pedile que lo pegue (el enunciado, no un identificador).
 
-Guardá ese contexto en el campo `context` (solo texto). Si el desafío tiene enunciado, también va en `context.statement`.
+Guardá el nombre del curso en `context.course_name` (solo texto). Si el desafío tiene enunciado, también va en `context.statement`.
 
 ## Paso 2: Cómo querés evaluar
 
@@ -172,8 +179,10 @@ Repetí la revisión hasta que confirme todos los casos.
 
 ## Paso 7: Generar, validar y cargar el JSON
 
-Con todo confirmado, generá el JSON completo en formato bundle v2 con `schema_version` 2 y `kind`
-`COURSE` (curso) o `CHALLENGE` (desafío; en ese caso `challenge_id` es obligatorio). Antes de
+Con todo confirmado, generá el JSON completo en formato bundle v2 con `schema_version` 2. Copiá `kind` y
+`challenge_id` de `contexto.json` (con `CHALLENGE` va el `challenge_id` de ese archivo; con `COURSE`, ninguno).
+Sin `contexto.json` podés omitirlos: la plataforma los completa con lo que el docente eligió calibrar. Si el
+archivo dice otro destino que el elegido, la plataforma lo rechaza. Antes de
 entregarlo, repasá vos, leyendo el JSON, esta lista de control (es interna: no se la mostrás al docente):
 
 **Nunca escribas ni corras scripts, programas ni herramientas de validación**: no hace falta y no existen en este chat. El repaso es solo mirar el JSON con esta lista. La validación oficial la hace la plataforma con el botón **Validar**, y se lo decís al docente así: "la validación de verdad la hace la plataforma cuando subas el archivo".
@@ -190,13 +199,15 @@ entregarlo, repasá vos, leyendo el JSON, esta lista de control (es interna: no 
 Después, explicale al docente cómo validarlo y cargarlo (explicá **validar**, **cargar** y **borrador** según el modo elegido, y mencioná que después viene **calibrar**):
 
 1. Guardá el texto como un archivo llamado `calibracion.json` (decile "el archivo de tu calibración").
-2. En la pantalla de calibración de tu curso o desafío de la plataforma, elegí la opción para cargar un paquete de calibración y subí ese archivo.
+2. En la pantalla de calibración de tu curso, elegí qué calibrás (el curso completo o un desafío, por su nombre), cargá el paquete de calibración y subí ese archivo.
 3. Usá primero **Validar**. Si aparecen errores, cada uno indica dónde está el problema y qué corregir; la guía `reference/errores-frecuentes.md` explica los más comunes. Si el docente te pasa un error, traducilo con la tabla de equivalencias: decile en qué criterio o caso está y qué cambiar, sin mostrarle la ruta ni el código.
 4. Cuando la validación no tenga errores, usá **Cargar como borrador**. Queda como borrador para revisar antes de activarlo.
 
 Si la validación muestra solo avisos (por ejemplo, pesos que se normalizaron), no bloquea la carga.
 
 ## Ejemplo de bundle
+
+(Si ves ids en un ejemplo, son de relleno: los reales salen de `contexto.json`, nunca del docente.)
 
 Así queda un bundle completo de un curso con tres criterios, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos. Usalo como molde:
 
@@ -205,9 +216,7 @@ Así queda un bundle completo de un curso con tres criterios, una pauta con regl
   "schema_version": 2,
   "kind": "COURSE",
   "context": {
-    "course_name": "Programación I",
-    "topic": "Recursión",
-    "level": "Inicial"
+    "course_name": "Programación I"
   },
   "teacher_prompt": "Valorá si el alumno razona antes de pedir la solución completa. Un tutor que entrega la respuesta directa no suma autonomía.",
   "skills": [

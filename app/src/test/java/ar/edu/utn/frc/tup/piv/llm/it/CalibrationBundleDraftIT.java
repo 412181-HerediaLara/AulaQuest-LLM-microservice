@@ -326,6 +326,90 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
         + " and challenge_id is not null", draft)).isEqualTo(1);
   }
 
+  private org.springframework.test.web.servlet.ResultActions createFor(UUID course, UUID key, String query, Object body)
+      throws Exception {
+    return mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles") + query), course)
+        .header("Idempotency-Key", key.toString()).header("X-Request-Id", "req-" + key)
+        .content(json.writeValueAsString(body)));
+  }
+
+  @Test
+  void aChallengeFileWithoutKindNorChallengeIdIsLoadedAgainstTheChallengeTheTeacherChose() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID chosen = UUID.randomUUID();
+    ObjectNode file = (ObjectNode) challengeV2();
+    file.remove("kind");
+    file.remove("challenge_id");
+
+    var created = body(createFor(course, UUID.randomUUID(), "?challenge_id=" + chosen, file)
+        .andExpect(status().isCreated()));
+
+    assertThat(created.path("challenge_id").asText()).isEqualTo(chosen.toString());
+    assertThat(count("select count(*) from llm.calibration_drafts where draft_id = ? and target_type = 'CHALLENGE'"
+        + " and challenge_id = ?", UUID.fromString(created.path("draft_id").asText()), chosen)).isEqualTo(1);
+  }
+
+  @Test
+  void anOldChallengeFileWithTheRightChallengeIdKeepsWorkingWhenThatChallengeIsChosen() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode file = (ObjectNode) challengeV2();
+    UUID same = UUID.fromString(file.get("challenge_id").asText());
+
+    var created = body(createFor(course, UUID.randomUUID(), "?challenge_id=" + same, file)
+        .andExpect(status().isCreated()));
+
+    assertThat(created.path("challenge_id").asText()).isEqualTo(same.toString());
+  }
+
+  @Test
+  void aFileForAnotherChallengeIs422AtItsFieldAndCreatesNothing() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID chosen = UUID.randomUUID();
+
+    var body = body(createFor(course, UUID.randomUUID(), "?challenge_id=" + chosen, challengeV2())
+        .andExpect(status().isUnprocessableEntity()));
+
+    assertThat(body.toString()).contains("RUBRIC_BUNDLE_INVALID").contains("BUNDLE_TARGET_MISMATCH")
+        .contains("/challenge_id").contains(chosen.toString());
+    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isZero();
+    assertThat(count("select count(*) from llm.calibration_drafts where course_id = ?", course)).isZero();
+  }
+
+  @Test
+  void aChallengeFileAgainstTheWholeCourseIs422AndACourseFileAgainstAChallengeToo() throws Exception {
+    UUID course = UUID.randomUUID();
+
+    var toCourse = body(createFor(course, UUID.randomUUID(), "?kind=COURSE", challengeV2())
+        .andExpect(status().isUnprocessableEntity()));
+    var toChallenge = body(createFor(course, UUID.randomUUID(), "?challenge_id=" + UUID.randomUUID(),
+        courseV2("Rúbrica del curso")).andExpect(status().isUnprocessableEntity()));
+
+    assertThat(toCourse.toString()).contains("BUNDLE_TARGET_MISMATCH");
+    assertThat(toChallenge.toString()).contains("BUNDLE_TARGET_MISMATCH");
+    assertThat(count("select count(*) from llm.calibration_drafts where course_id = ?", course)).isZero();
+  }
+
+  @Test
+  void validateWithAChosenTargetAnswers200WithTheMismatchOrCompletesWhatTheFileOmits() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode omitted = (ObjectNode) challengeV2();
+    omitted.remove("kind");
+    omitted.remove("challenge_id");
+    String url = path(course, "calibration-bundles:validate");
+
+    var completed = body(mvc.perform(asHumanTeacher(post(url + "?challenge_id=" + UUID.randomUUID()), course)
+        .content(omitted.toString())).andExpect(status().isOk()));
+    var mismatch = body(mvc.perform(asHumanTeacher(post(url + "?challenge_id=" + UUID.randomUUID()), course)
+        .content(challengeV2().toString())).andExpect(status().isOk()));
+    var both = mvc.perform(asHumanTeacher(post(url + "?challenge_id=" + UUID.randomUUID() + "&kind=COURSE"), course)
+        .content(omitted.toString())).andReturn().getResponse().getStatus();
+
+    assertThat(completed.path("valid").asBoolean()).isTrue();
+    assertThat(mismatch.path("valid").asBoolean()).isFalse();
+    assertThat(mismatch.path("errors").get(0).path("code").asText()).isEqualTo("BUNDLE_TARGET_MISMATCH");
+    assertThat(both).isEqualTo(422);
+  }
+
   @Test
   void aBundleWithSeveralErrorsIs422WithOneErrorPerPathAndNothingCreated() throws Exception {
     UUID course = UUID.randomUUID();

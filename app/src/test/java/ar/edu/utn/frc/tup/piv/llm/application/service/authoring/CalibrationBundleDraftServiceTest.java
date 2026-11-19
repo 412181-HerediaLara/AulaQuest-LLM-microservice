@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -254,6 +255,77 @@ class CalibrationBundleDraftServiceTest {
     assertThat(service.validate(COURSE, inheriting()).valid()).isTrue();
     assertThat(service.validate(COURSE, BundleFixtures.bundle(3)).valid()).isTrue();
     verify(courseRuns, org.mockito.Mockito.times(1)).activeCourseRun(COURSE);
+  }
+
+  // ---- B6: el docente elige en la plataforma qué calibra
+
+  @Test
+  void anInheritingFileWithoutKindNorChallengeIdIsValidAgainstTheChosenChallenge() {
+    courseHasActiveCalibration(UUID.randomUUID(), UUID.randomUUID(), "razonamiento", "casos_borde", "estilo");
+    UUID chosen = UUID.randomUUID();
+    ObjectNode file = inheriting();
+    file.remove("kind");
+    file.remove("challenge_id");
+
+    assertThat(service.validate(COURSE, file, BundleTarget.challenge(chosen)).valid()).isTrue();
+    assertThat(service.validate(COURSE, file, null).errors()).extracting(v -> v.path()).contains("/kind");
+  }
+
+  @Test
+  void createWithoutChallengeIdInTheFileLinksTheDraftToTheChosenChallenge() {
+    courseHasActiveCalibration(UUID.randomUUID(), UUID.randomUUID(), "razonamiento", "casos_borde", "estilo");
+    when(snapshots.findSnapshots(any())).thenReturn(List.of());
+    when(goldenSets.createPreparedDraft(any(), any(), any(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 1,
+            "DRAFT", null, UUID.randomUUID(), List.of()));
+    when(calibrations.findIdByCreationKey(COURSE, KEY, ACTOR)).thenReturn(Optional.empty());
+    when(calibrations.create(any(), any(), any(), any(), any())).thenReturn(draftOf(DRAFT));
+    UUID chosen = UUID.randomUUID();
+    ObjectNode file = inheriting();
+    file.remove("kind");
+    file.remove("challenge_id");
+
+    var created = service.create(COURSE, KEY, file, BundleTarget.challenge(chosen), ACTOR);
+
+    assertThat(created.challengeId()).isEqualTo(chosen);
+    verify(calibrations).create(eq(COURSE), eq(chosen), any(), any(), eq(ACTOR));
+  }
+
+  @Test
+  void aFileForAnotherChallengeIsRejectedBeforeTouchingAnyStore() {
+    ObjectNode file = inheriting();
+    UUID chosen = UUID.randomUUID();
+    assertThat(file.get("challenge_id").asText()).isNotEqualTo(chosen.toString());
+
+    var validation = service.validate(COURSE, file, BundleTarget.challenge(chosen));
+    assertThatThrownBy(() -> service.create(COURSE, KEY, file, BundleTarget.challenge(chosen), ACTOR))
+        .isInstanceOfSatisfying(InvalidRubricBundleException.class, invalid -> assertThat(invalid.violations())
+            .extracting(v -> v.code()).containsExactly(BundleTargetResolver.TARGET_MISMATCH));
+
+    assertThat(validation.valid()).isFalse();
+    assertThat(validation.errors()).extracting(v -> v.code()).containsExactly(BundleTargetResolver.TARGET_MISMATCH);
+    verifyNoInteractions(packs, goldenSets, prompts, skills, skillVersions);
+    verify(calibrations, never()).create(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void theRequestHashOfTheCompletedFileMakesTheSameChoiceReplayTheDraft() {
+    ObjectNode file = inheriting();
+    file.remove("kind");
+    file.remove("challenge_id");
+    UUID chosen = UUID.randomUUID();
+    String hash = CalibrationBundleDraftService.requestHash(
+        BundleTargetResolver.resolve(file, BundleTarget.challenge(chosen)).bundle());
+    when(calibrations.findIdByCreationKey(COURSE, KEY, ACTOR)).thenReturn(Optional.of(DRAFT));
+    when(calibrations.findCreationRequestHash(COURSE, KEY, ACTOR)).thenReturn(Optional.of(hash));
+    when(calibrations.getResourceSelection(DRAFT, ACTOR)).thenReturn(
+        new ResourceSelection(UUID.randomUUID(), UUID.randomUUID(), chosen, List.of()));
+
+    var replay = service.create(COURSE, KEY, file, BundleTarget.challenge(chosen), ACTOR);
+
+    assertThat(replay.draftId()).isEqualTo(DRAFT);
+    assertThatThrownBy(() -> service.create(COURSE, KEY, file, BundleTarget.challenge(UUID.randomUUID()), ACTOR))
+        .isInstanceOf(CodedException.class);
   }
 
   private static ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot snapshot(UUID run, UUID version, int order) {

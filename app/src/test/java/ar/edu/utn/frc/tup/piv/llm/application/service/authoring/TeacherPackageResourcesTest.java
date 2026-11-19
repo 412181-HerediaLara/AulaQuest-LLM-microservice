@@ -107,7 +107,7 @@ class TeacherPackageResourcesTest {
     assertThat(guide).contains("RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED", "REQUIRED", "INVALID_TYPE", "INVALID_VALUE",
         "OUT_OF_RANGE", "TOO_LONG", "CHALLENGE_ID_REQUIRED", "CHALLENGE_ID_NOT_ALLOWED", "KEYS_DUPLICATED",
         "KEYS_MISMATCH", "ROLES_MISSING", "LEVELS_NOT_ORDERED", "SKILL_SHAPE", "WEIGHTS_NORMALIZED",
-        "SCORE_SOURCE_MISSING", "UNKNOWN_FIELD", "LEVELS_MISSING");
+        "SCORE_SOURCE_MISSING", "UNKNOWN_FIELD", "LEVELS_MISSING", "BUNDLE_TARGET_MISMATCH");
   }
 
   @Test
@@ -159,6 +159,36 @@ class TeacherPackageResourcesTest {
 
     assertThat(step7).contains("Nunca escribas ni corras scripts", "botón **Validar**")
         .doesNotContain("revisalo contra el esquema");
+  }
+
+  @Test
+  void theAiNeverAsksTheTeacherForAnIdentifierAndTakesItFromTheContextFile() {
+    String skill = TeacherPackageResources.skill();
+    String prompt = new String(TeacherPackageResources.bytes("golden-cases-prompt.md"), StandardCharsets.UTF_8);
+
+    assertThat(skill).contains("Nunca le pidas al docente un identificador ni un UUID")
+        .contains("contexto.json").contains("descargue el paquete desde la calibración")
+        .doesNotContain("pedí el identificador del desafío");
+    assertThat(prompt).contains("Nunca le pidas al docente un identificador ni un UUID");
+    assertThat(TeacherPackageResources.pegable()).contains("Nunca le pidas al docente un identificador");
+  }
+
+  @Test
+  void theGuideDoesNotAskForTopicNorLevelAndOnlyOffersAnOptionalNoteAboutTheCourse() {
+    String skill = TeacherPackageResources.skill();
+
+    assertThat(skill).contains("No le preguntes el tema ni el nivel")
+        .contains("¿Hay algo del curso que el evaluador deba saber?")
+        .contains("pedile solo el nombre del curso").doesNotContain("nombre del curso, tema y nivel");
+  }
+
+  @Test
+  void theSchemaMakesKindAndChallengeIdOptionalBecauseThePlatformCompletesThem() throws IOException {
+    JsonNode schema = MAPPER.readTree(TeacherPackageResources.schemaBytes());
+
+    assertThat(schema.get("required")).extracting(JsonNode::asText).containsExactly("schema_version", "golden_cases");
+    assertThat(schema.at("/properties/challenge_id/description").asText()).contains("contexto.json")
+        .contains("nunca lo escribe");
   }
 
   /** El glosario en español tal como lo recibe el paquete. */

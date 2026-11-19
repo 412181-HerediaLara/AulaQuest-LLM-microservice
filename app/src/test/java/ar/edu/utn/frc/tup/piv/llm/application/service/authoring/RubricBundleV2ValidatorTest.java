@@ -351,10 +351,10 @@ class RubricBundleV2ValidatorTest {
   @Test
   void contextValuesMustBeTextAndAreKeptAsWritten() {
     ObjectNode root = course();
-    ((ObjectNode) root.get("context")).put("level", 3);
+    ((ObjectNode) root.get("context")).put("course_name", 3);
 
-    assertThat(keys(RubricBundleValidator.validateAny(root).errors())).containsExactly("/context/level|INVALID_TYPE");
-    assertThat(RubricBundleValidator.validateAny(course()).v2().context()).containsEntry("topic", "Recursión");
+    assertThat(keys(RubricBundleValidator.validateAny(root).errors())).containsExactly("/context/course_name|INVALID_TYPE");
+    assertThat(RubricBundleValidator.validateAny(course()).v2().context()).containsEntry("course_name", "Programación I");
   }
 
   @Test

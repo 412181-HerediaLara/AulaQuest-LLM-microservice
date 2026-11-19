@@ -184,9 +184,33 @@ class CalibrationPackageServiceTest {
     assertThat(rubric.get("nota").asText()).isNotBlank();
     JsonNode curso = contexto.get("curso");
     assertThat(curso.get("nombre").asText()).isEmpty();
-    assertThat(curso.get("tema").asText()).isEmpty();
-    assertThat(curso.get("nivel").asText()).isEmpty();
-    assertThat(curso.get("nota").asText()).isNotBlank();
+    assertThat(curso.has("tema")).isFalse();
+    assertThat(curso.has("nivel")).isFalse();
+    assertThat(curso.get("nota").asText()).contains("solo el nombre del curso");
+  }
+
+  @Test
+  void theContextCarriesTheRealCourseNameAndChallengeTitleWithoutTopicNorLevel() {
+    when(packs.list(COURSE)).thenReturn(List.of(pack(PUBLISHED_ID, 1, "PUBLISHED", dimensions())));
+
+    JsonNode contexto = json(unzip(service.build(COURSE, CHALLENGE,
+        new CalibrationPackageService.Names("  Programación I ", "Recursión")).zip()).get("contexto.json"));
+
+    JsonNode curso = contexto.get("curso");
+    assertThat(curso.get("nombre").asText()).isEqualTo("Programación I");
+    assertThat(curso.get("nota").isNull()).isTrue();
+    assertThat(curso.has("tema")).isFalse();
+    assertThat(curso.has("nivel")).isFalse();
+    assertThat(contexto.get("desafio").get("titulo").asText()).isEqualTo("Recursión");
+  }
+
+  @Test
+  void aCourseContextWithNamesDoesNotAskForTheNameAndKeepsTheChallengeBlockNull() {
+    JsonNode contexto = json(unzip(service.build(COURSE, null,
+        new CalibrationPackageService.Names("Programación I", "ignorado")).zip()).get("contexto.json"));
+
+    assertThat(contexto.get("curso").get("nombre").asText()).isEqualTo("Programación I");
+    assertThat(contexto.get("desafio").get("titulo").isNull()).isTrue();
   }
 
   @Test

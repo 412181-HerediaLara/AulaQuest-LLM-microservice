@@ -2,21 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "rubric-bundle-v2.schema.json",
   "title": "Bundle de rúbrica v2",
-  "description": "Formato único de rúbrica, golden set y skills de los tres caminos (docente con su IA, copiloto de la plataforma y pegado externo). Los campos que no aparecen acá se ignoran con un aviso y no son error, por eso additionalProperties no está en false. Con kind COURSE, dimensions es obligatorio. Con kind CHALLENGE es opcional: si falta, el desafío hereda la rúbrica de la calibración activa del curso (y no va teacher_prompt); si está, la rúbrica es propia del desafío. Reglas que este esquema no puede expresar y que el validador sí aplica: las claves de las notas de cada caso deben ser exactamente las claves de las dimensiones (o, con la rúbrica heredada, las de la rúbrica de la calibración activa del curso); la suma del markdown de las skills en línea no pasa de 12000 caracteres; los pesos que no suman 100 se normalizan con aviso; los niveles bajo, medio y alto tienen notas en orden creciente; un caso trae transcript con turnos STUDENT y TUTOR.",
+  "description": "Formato único de rúbrica, golden set y skills de los tres caminos (docente con su IA, copiloto de la plataforma y pegado externo). El destino (curso entero o un desafío) lo elige el docente en la plataforma al cargar el archivo: kind y challenge_id son opcionales y se completan con esa elección; si el archivo trae un destino distinto, la plataforma lo rechaza. Los campos que no aparecen acá se ignoran con un aviso y no son error, por eso additionalProperties no está en false. Con kind COURSE, dimensions es obligatorio. Con kind CHALLENGE es opcional: si falta, el desafío hereda la rúbrica de la calibración activa del curso (y no va teacher_prompt); si está, la rúbrica es propia del desafío. Reglas que este esquema no puede expresar y que el validador sí aplica: las claves de las notas de cada caso deben ser exactamente las claves de las dimensiones (o, con la rúbrica heredada, las de la rúbrica de la calibración activa del curso); la suma del markdown de las skills en línea no pasa de 12000 caracteres; los pesos que no suman 100 se normalizan con aviso; los niveles bajo, medio y alto tienen notas en orden creciente; un caso trae transcript con turnos STUDENT y TUTOR.",
   "type": "object",
-  "required": ["schema_version", "kind", "golden_cases"],
+  "required": ["schema_version", "golden_cases"],
   "properties": {
     "schema_version": {
       "const": 2
     },
     "kind": {
       "enum": ["COURSE", "CHALLENGE"],
-      "description": "Curso entero o desafío puntual. Con CHALLENGE, challenge_id es obligatorio."
+      "description": "Curso entero o desafío puntual. Opcional: la plataforma lo completa con lo que el docente eligió calibrar; si viene, tiene que coincidir con esa elección."
     },
     "challenge_id": {
       "type": ["string", "null"],
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-      "description": "UUID del desafío. Solo con kind CHALLENGE."
+      "description": "UUID del desafío, el que figura en contexto.json (el docente nunca lo escribe). Opcional: la plataforma lo completa con el desafío que el docente eligió calibrar; si viene, tiene que ser ese. Solo con kind CHALLENGE."
     },
     "context": {
       "type": ["object", "null"],
@@ -67,9 +67,8 @@
         "required": ["kind"]
       },
       "then": {
-        "required": ["challenge_id"],
         "properties": {
-          "challenge_id": {"type": "string"}
+          "challenge_id": {"type": ["string", "null"]}
         }
       }
     },

@@ -4,6 +4,8 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFix
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -20,6 +22,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleSkillSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -48,6 +52,20 @@ class CourseCalibrationBundleControllerTest {
       courses, permissions, new CalibrationBundleDraftService(null, null, null, null, null,
           new BundleSkillSupport(null, null, null, null, null)));
 
+  private static org.springframework.util.MultiValueMap<String, String> headers(UUID key, String requestId, String traceparent) {
+    var headers = new org.springframework.http.HttpHeaders();
+    if (key != null) {
+      headers.add("Idempotency-Key", key.toString());
+    }
+    if (requestId != null) {
+      headers.add("X-Request-Id", requestId);
+    }
+    if (traceparent != null) {
+      headers.add("traceparent", traceparent);
+    }
+    return headers;
+  }
+
   CourseCalibrationBundleControllerTest() {
     when(auth.requirePermittedUser()).thenReturn(ACTOR);
   }
@@ -57,7 +75,7 @@ class CourseCalibrationBundleControllerTest {
     ObjectNode broken = bundle(3);
     broken.put("schema_version", 7);
 
-    var response = validating.validate(COURSE, "req-1", null, broken);
+    var response = validating.validate(COURSE, null, null, broken);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     ValidationResponse body = response.getBody();
@@ -78,18 +96,18 @@ class CourseCalibrationBundleControllerTest {
 
   @Test
   void createWithoutIdempotencyKeyIsUnprocessableAndCreatesNothing() {
-    assertThatThrownBy(() -> controller.create(COURSE, null, null, null, bundle(3)))
+    assertThatThrownBy(() -> controller.create(COURSE, headers(null, null, null), null, null, bundle(3)))
         .isInstanceOf(CodedException.class);
     verifyNoInteractions(drafts);
   }
 
   @Test
   void createWithAnInvalidBundleIsUnprocessableWithTheErrorsOfTheBundle() {
-    when(drafts.create(any(), any(), any(), any()))
+    when(drafts.create(any(), any(), any(), any(), any()))
         .thenThrow(new InvalidRubricBundleException(InvalidRubricBundleException.INVALID,
             List.of(new BundleViolation("/dimensions/0/weight", "WEIGHT_SUM", "Los pesos suman 90"))));
 
-    assertThatThrownBy(() -> controller.create(COURSE, KEY, "req-2", null, bundle(3)))
+    assertThatThrownBy(() -> controller.create(COURSE, headers(KEY, "req-2", null), null, null, bundle(3)))
         .isInstanceOf(CodedException.class);
   }
 
@@ -100,9 +118,9 @@ class CourseCalibrationBundleControllerTest {
     UUID golden = UUID.randomUUID();
     var created = new CalibrationBundleDraftService.Created(draftId, rubric, golden, List.of(),
         List.of(new BundleViolation("/teacher_prompt", "TRUNCATED", "Se recortó")), null);
-    when(drafts.create(any(), any(), any(), any())).thenReturn(created);
+    when(drafts.create(any(), any(), any(), any(), any())).thenReturn(created);
 
-    var response = controller.create(COURSE, KEY, "req-3", "00-trace", bundle(3));
+    var response = controller.create(COURSE, headers(KEY, "req-3", "00-trace"), null, null, bundle(3));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getHeaders().getLocation().toString())
@@ -119,8 +137,51 @@ class CourseCalibrationBundleControllerTest {
   void createWithoutCourseWritePermissionIsRejectedBeforeCreatingAnything() {
     doThrow(new PermissionDeniedException()).when(courses).requireCourseMutation(any(), any());
 
-    assertThatThrownBy(() -> controller.create(COURSE, KEY, "req-4", null, bundle(3)))
+    assertThatThrownBy(() -> controller.create(COURSE, headers(KEY, "req-4", null), null, null, bundle(3)))
         .isInstanceOf(PermissionDeniedException.class);
     verifyNoInteractions(drafts);
+  }
+
+  @Test
+  void createPassesTheChosenChallengeAsTheTargetOfTheBundle() {
+    UUID challenge = UUID.randomUUID();
+    when(drafts.create(any(), any(), any(), any(), any())).thenReturn(new CalibrationBundleDraftService.Created(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), List.of(), List.of(), challenge));
+
+    controller.create(COURSE, headers(KEY, "req-5", null), challenge, null, bundle(3));
+
+    verify(drafts).create(eq(COURSE), eq(KEY), any(), eq(BundleTarget.challenge(challenge)), any());
+  }
+
+  @Test
+  void createWithKindCourseMeansTheWholeCourseAndWithoutBothTheFileDecides() {
+    when(drafts.create(any(), any(), any(), any(), any())).thenReturn(new CalibrationBundleDraftService.Created(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), List.of(), List.of(), null));
+
+    controller.create(COURSE, headers(KEY, "req-6", null), null, BundleKind.COURSE, bundle(3));
+    controller.create(COURSE, headers(KEY, "req-7", null), null, null, bundle(3));
+
+    verify(drafts).create(eq(COURSE), eq(KEY), any(), eq(BundleTarget.course()), any());
+    verify(drafts).create(eq(COURSE), eq(KEY), any(), isNull(), any());
+  }
+
+  @Test
+  void aChallengeTogetherWithKindCourseOrKindChallengeWithoutChallengeIsUnprocessable() {
+    assertThatThrownBy(() -> controller.create(COURSE, headers(KEY, "req-8", null), UUID.randomUUID(),
+        BundleKind.COURSE, bundle(3))).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.create(COURSE, headers(KEY, "req-9", null), null, BundleKind.CHALLENGE,
+        bundle(3))).isInstanceOf(CodedException.class);
+    verifyNoInteractions(drafts);
+  }
+
+  @Test
+  void validateAnswersTheTargetMismatchWithTheIdsOfBothDestinations() {
+    UUID chosen = UUID.randomUUID();
+
+    var body = validating.validate(COURSE, chosen, null, bundle(3)).getBody();
+
+    assertThat(body.valid()).isFalse();
+    assertThat(body.errors()).extracting(issue -> issue.code()).containsExactly("BUNDLE_TARGET_MISMATCH");
+    assertThat(body.errors().get(0).params()).containsEntry("target_challenge_id", chosen.toString());
   }
 }

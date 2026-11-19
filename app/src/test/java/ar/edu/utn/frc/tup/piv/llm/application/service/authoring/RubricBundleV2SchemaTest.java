@@ -48,8 +48,10 @@ class RubricBundleV2SchemaTest {
 
   @Test
   void theRootRequiredFieldsAreTheOnesTheValidatorRequires() {
-    assertThat(texts(schema().get("required"))).containsExactlyInAnyOrderElementsOf(
-        RubricBundleV2Reader.REQUIRED_ROOT);
+    // "kind" lo completa la plataforma con lo que el docente eligió calibrar: el esquema no lo exige.
+    List<String> required = new ArrayList<>(RubricBundleV2Reader.REQUIRED_ROOT);
+    required.remove("kind");
+    assertThat(texts(schema().get("required"))).containsExactlyInAnyOrderElementsOf(required);
   }
 
   @Test

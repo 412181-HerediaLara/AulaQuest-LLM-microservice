@@ -7,19 +7,21 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.PackageQuery;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationPackageService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationPackageService.CalibrationPackage;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationPackageService.Names;
 import java.util.UUID;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Descarga del paquete con el que el docente arma la calibración con su
@@ -57,7 +59,7 @@ public class CalibrationPackageController {
   /**
    * Paquete del curso, o del desafío si se indica {@code challenge_id}.
    * @param courseId curso
-   * @param challengeId desafío del curso (opcional)
+   * @param query desafío, nombre del curso y título del desafío (opcionales)
    * @param requestId correlación de la petición
    * @param traceparent contexto W3C
    * @return ZIP descargable
@@ -68,11 +70,11 @@ public class CalibrationPackageController {
   @GetMapping("${app.api.private-path}/courses/{courseId}/calibration-package")
   public ResponseEntity<byte[]> courseCalibrationPackage(
       @PathVariable UUID courseId,
-      @RequestParam(value = "challenge_id", required = false) UUID challengeId,
+      @ModelAttribute PackageQuery query,
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
     authorization.requireCourseTeacher(courseId, HumanPrincipalSupport.requireUser());
-    return zip(packages.build(courseId, challengeId));
+    return zip(packages.build(courseId, query.challengeId(), new Names(query.courseName(), query.challengeTitle())));
   }
 
   /**

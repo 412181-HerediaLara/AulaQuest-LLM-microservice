@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.117.0
+  version: 4.118.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.118.0 (el docente elige en la plataforma qué calibra)
+
+    Solo cambios aditivos y compatibles. `POST /courses/{courseId}/calibration-bundles:validate` y `POST /courses/{courseId}/calibration-bundles` suman los query opcionales `challenge_id` y `kind`: el destino elegido manda sobre lo que escriba el archivo. Sin `kind` ni `challenge_id` en el archivo se completan con el destino; con otro destino, el error `BUNDLE_TARGET_MISMATCH` (validate: `valid: false`; create: 422 `RUBRIC_BUNDLE_INVALID`) lleva los ids de los dos destinos en `params`. Un archivo con el `challenge_id` correcto funciona igual que antes, y sin los parámetros decide el archivo. El esquema `rubric-bundle-v2` hace `kind` y `challenge_id` opcionales.
 
     ## Cambios de la 4.117.0 (glosario único del docente)
 
@@ -1693,7 +1697,10 @@ paths:
         Exige los mismos permisos que la escritura de rúbricas del curso (`llm.rubric.write`).
       operationId: validateCalibrationBundle
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {name: challenge_id, in: query, required: false, description: "Desafío que el docente eligió calibrar en la plataforma. Manda sobre lo que diga el archivo: si el archivo no trae `kind` ni `challenge_id`, se completan con este; si trae otro destino, 422 `RUBRIC_BUNDLE_INVALID` con `BUNDLE_TARGET_MISMATCH` en `/kind` o `/challenge_id` (params `file_kind`, `file_challenge_id`, `target_kind`, `target_challenge_id`, para que quien muestra el mensaje nombre los dos destinos). Sin este parámetro ni `kind`, decide el archivo como antes", schema: {type: string, format: uuid}}
+        - {name: kind, in: query, required: false, description: "`COURSE` si el docente eligió el curso entero: el archivo con un desafío se rechaza igual que con un desafío distinto. No se combina con `challenge_id`", schema: {type: string, enum: [COURSE, CHALLENGE]}}
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
@@ -1725,7 +1732,11 @@ paths:
         calibración activa), `[]` no deja ninguna y una lista las reemplaza; con COURSE, ausente equivale a ninguna.
       operationId: createCalibrationBundleDraft
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+        - {name: challenge_id, in: query, required: false, description: "Desafío que el docente eligió calibrar en la plataforma. Manda sobre lo que diga el archivo: si el archivo no trae `kind` ni `challenge_id`, se completan con este; si trae otro destino, 422 `RUBRIC_BUNDLE_INVALID` con `BUNDLE_TARGET_MISMATCH` en `/kind` o `/challenge_id` (params `file_kind`, `file_challenge_id`, `target_kind`, `target_challenge_id`, para que quien muestra el mensaje nombre los dos destinos). Sin este parámetro ni `kind`, decide el archivo como antes", schema: {type: string, format: uuid}}
+        - {name: kind, in: query, required: false, description: "`COURSE` si el docente eligió el curso entero: el archivo con un desafío se rechaza igual que con un desafío distinto. No se combina con `challenge_id`", schema: {type: string, enum: [COURSE, CHALLENGE]}}
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
@@ -6871,6 +6882,8 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/CourseId'}
         - {name: challenge_id, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
+        - {name: course_name, in: query, required: false, description: "Name of the course, as the caller already knows it; goes to contexto.json (curso.nombre). Without it the package asks the teacher only for the name", schema: {type: string, maxLength: 200}}
+        - {name: challenge_title, in: query, required: false, description: "Title of the challenge, as the caller already knows it; goes to contexto.json (desafio.titulo)", schema: {type: string, maxLength: 200}}
         - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
         - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
       responses:
