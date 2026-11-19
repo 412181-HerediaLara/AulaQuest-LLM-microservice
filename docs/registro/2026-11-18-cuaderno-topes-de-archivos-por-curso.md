@@ -113,6 +113,10 @@ Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas 
   reemplaza el `max()` de la vuelta anterior: 30 PDFs ya no dejan sin lugar a una nota.
 - **El 424** queda solo para causas de la credencial: `invalid_key`, `rate_limited` y `quota_exhausted`. Un plazo
   vencido, una caída del proveedor o un despliegue retirado siguen como cualquier falla del modelo.
+- **`limits.max_own_sources` mantiene su significado** (pedido del front, OK de Lucas): sigue siendo el total de
+  fuentes propias (`max_files` + links y notas), así el front de `develop` no se rompe con un despliegue desfasado. Se
+  suma `limits.max_links_and_notes` con el tope de links y notas. El 409 trae los dos (`maxLinksAndNotes`,
+  `maxOwnSources`).
 - **`consume`** devuelve la fila (`Slot`) que cobró, y `release` libera esa misma, aunque el docente haya
   cambiado el período.
 - **Defaults de interacciones por período** (`interaction-limit-defaults`: 40 por día, 200 por semana, 800 por mes).

@@ -298,7 +298,7 @@ class OpenApiContractTest {
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
         .contains("## Cambios de la 4.107.0");
     assertThat(route).containsKeys("get", "put", "delete");
-    assertThat((Map<String, Object>) limits.get("properties")).containsKey("max_files");
+    assertThat((Map<String, Object>) limits.get("properties")).containsKeys("max_files", "max_links_and_notes");
     assertThat((List<String>) settings.get("required"))
         .contains("max_file_mb", "max_files", "effective", "defaults", "ceilings");
     assertThat((List<String>) ((Map<String, Object>) schemas().get("LlmErrorCode")).get("enum"))

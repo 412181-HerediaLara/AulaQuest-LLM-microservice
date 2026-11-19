@@ -74,8 +74,8 @@ public class NotebookSourceService {
   }
 
   /** @return links y notas propios que puede tener; los archivos van aparte */
-  public int maxOwnSources() {
-    return files.maxOwnSources();
+  public int maxLinksAndNotes() {
+    return files.maxLinksAndNotes();
   }
 
   /** @param courseCohortId curso

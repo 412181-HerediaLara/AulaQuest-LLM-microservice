@@ -88,8 +88,9 @@ public class NotebookController {
     var types = List.copyOf(NotebookUploads.acceptedTypes());
     var files = own.fileLimits(courseId);
     var settings = status.settings();
-    var limits = new LimitsView(own.maxOwnSources(), files.maxFileBytes(), types, settings.maxNoteChars(),
-        files.maxFiles());
+    // El total sigue siendo de todas las fuentes propias, como ya lo lee el front.
+    var limits = new LimitsView(files.maxFiles() + own.maxLinksAndNotes(), files.maxFileBytes(), types,
+        settings.maxNoteChars(), files.maxFiles(), own.maxLinksAndNotes());
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
         NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),
@@ -315,17 +316,19 @@ public class NotebookController {
     }
   }
 
-  /** @param maxOwnSources fuentes propias por cuaderno
+  /** @param maxOwnSources total de fuentes propias: archivos más links y notas
    * @param maxFileBytes tamaño máximo de un archivo propio, en bytes
    * @param acceptedTypes tipos de archivo que se leen
    * @param maxNoteChars largo máximo de una nota propia, en caracteres
-   * @param maxFiles archivos propios que puede tener, de cualquier tipo */
+   * @param maxFiles archivos propios que puede tener, de cualquier tipo
+   * @param maxLinksAndNotes links y notas propios que puede tener */
   public record LimitsView(
       @JsonProperty("max_own_sources") int maxOwnSources,
       @JsonProperty("max_file_bytes") long maxFileBytes,
       @JsonProperty("accepted_types") List<String> acceptedTypes,
       @JsonProperty("max_note_chars") int maxNoteChars,
-      @JsonProperty("max_files") int maxFiles) { }
+      @JsonProperty("max_files") int maxFiles,
+      @JsonProperty("max_links_and_notes") int maxLinksAndNotes) { }
 
   /** @param items fuentes del curso y propias
    * @param labels etiquetas del alumno */

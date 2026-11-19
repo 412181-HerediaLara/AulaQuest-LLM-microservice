@@ -69,7 +69,7 @@ class NotebookControllerTest {
     when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     when(guard.allows(COURSE)).thenReturn(true);
-    when(own.maxOwnSources()).thenReturn(10);
+    when(own.maxLinksAndNotes()).thenReturn(10);
     when(own.fileLimits(COURSE)).thenReturn(
         new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(20L * 1024 * 1024, 10));
     when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
@@ -110,7 +110,9 @@ class NotebookControllerTest {
     assertThat(info.available()).isTrue();
     assertThat(info.remainingQuestions()).isEqualTo(33);
     assertThat(info.dailyQuota()).isEqualTo(40);
-    assertThat(info.limits().maxOwnSources()).isEqualTo(10);
+    // Total: 10 archivos (del curso) más 10 links y notas.
+    assertThat(info.limits().maxOwnSources()).isEqualTo(20);
+    assertThat(info.limits().maxLinksAndNotes()).isEqualTo(10);
     assertThat(info.limits().maxFileBytes()).isEqualTo(20L * 1024 * 1024);
     assertThat(info.limits().maxFiles()).isEqualTo(10);
     assertThat(info.limits().acceptedTypes()).contains("application/pdf", "text/markdown")
@@ -165,7 +167,7 @@ class NotebookControllerTest {
 
     String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
 
-    assertThat(json).contains("\"remaining_questions\":33", "\"daily_quota\":40", "\"max_own_sources\":10",
+    assertThat(json).contains("\"remaining_questions\":33", "\"daily_quota\":40", "\"max_own_sources\":20", "\"max_links_and_notes\":10",
         "\"max_file_bytes\":20971520", "\"accepted_types\"", "\"max_files\":10")
         .doesNotContain("remainingQuestions", "dailyQuota", "maxOwnSources");
   }

@@ -32,7 +32,7 @@ public class NotebookFileGate {
   }
 
   /** @return links y notas que puede tener un alumno; los archivos van aparte */
-  public int maxOwnSources() {
+  public int maxLinksAndNotes() {
     return ownSourcesLimit;
   }
 
@@ -69,7 +69,8 @@ public class NotebookFileGate {
     }
     if (sources.count(courseCohortId, learner) - files >= ownSourcesLimit) {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
-          "Ya tenés el máximo de links y notas propios", Map.of("maxOwnSources", ownSourcesLimit));
+          "Ya tenés el máximo de links y notas propios", Map.of("maxLinksAndNotes", ownSourcesLimit,
+              "maxOwnSources", ownSourcesLimit + limits(courseCohortId).maxFiles()));
     }
   }
 }

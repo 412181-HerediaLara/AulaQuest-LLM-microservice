@@ -162,7 +162,7 @@ class NotebookSourceServiceTest {
     assertThat(service.addFile(COURSE, ACTOR, "treinta.pdf", new byte[] {1}).state())
         .isEqualTo(NotebookSourceState.QUEUED);
     assertThat(service.addLink(COURSE, ACTOR, "https://example.org/pilas").kind()).isEqualTo(NotebookSourceKind.LINK);
-    assertThat(service.maxOwnSources()).isEqualTo(2);
+    assertThat(service.maxLinksAndNotes()).isEqualTo(2);
   }
 
   @Test
@@ -172,8 +172,10 @@ class NotebookSourceServiceTest {
     when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(1);
 
     assertThatThrownBy(() -> service.addLink(COURSE, ACTOR, "https://example.org/colas"))
-        .isInstanceOfSatisfying(CodedException.class,
-            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED));
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED);
+          assertThat(e.params()).containsEntry("maxLinksAndNotes", 2).containsEntry("maxOwnSources", 7);
+        });
     assertThat(service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1}).state()).isEqualTo(NotebookSourceState.QUEUED);
   }
 
