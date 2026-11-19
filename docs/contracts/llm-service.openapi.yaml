@@ -14,6 +14,10 @@ info:
 
     Solo cambios aditivos; las rutas `/evaluator-skills*` siguen igual. (1) `GET /evaluator-skill-catalog` suma el query opcional `include_own=true`: sin `course_cohort_id` devuelve las skills públicas más las privadas de quien llama; sin el parámetro nada cambia. `SkillCatalogEntry` suma `version` (número de versión). (2) Nuevo `GET /courses/{courseId}/evaluator-skill-attachments`: las versiones activas del curso en orden de ejecución, sin `content_markdown`. (3) Nuevo `PUT /courses/{courseId}/evaluator-skill-attachments`: reemplaza el conjunto activo del curso por las versiones enviadas, en ese orden (la lista puede ser vacía; un id repetido cuenta una vez). Una versión que no estaba activa tiene que estar disponible; todas juntas tienen que entrar en el tope de tamaño de la sección. Si el conjunto cambió y el curso tiene calibración vigente, responde el encabezado `X-Recalibration-Required: true`; la calibración no se expira.
 
+    **Evaluador sostenible, B6: el docente elige en la plataforma qué calibra.**
+
+    Solo cambios aditivos y compatibles. `POST /courses/{courseId}/calibration-bundles:validate` y `POST /courses/{courseId}/calibration-bundles` suman los query opcionales `challenge_id` y `kind`: el destino elegido manda sobre lo que escriba el archivo. Sin `kind` ni `challenge_id` en el archivo se completan con el destino; con otro destino, el error `BUNDLE_TARGET_MISMATCH` (validate: `valid: false`; create: 422 `RUBRIC_BUNDLE_INVALID`) lleva los ids de los dos destinos en `params`. Un archivo con el `challenge_id` correcto funciona igual que antes, y sin los parámetros decide el archivo. El esquema `rubric-bundle-v2` hace `kind` y `challenge_id` opcionales.
+
     **Evaluador sostenible, pendientes de la integración.**
 
     Solo cambios aditivos. `TeacherAttemptEvaluationResponse` (detalle docente de un intento) suma `uncalibrated`, como ya lo traía el listado (`TeacherEvaluationSummaryResponse`): solo viaja cuando es `true`. Los dos esquemas lo documentan ahora.
@@ -1685,7 +1689,10 @@ paths:
         Exige los mismos permisos que la escritura de rúbricas del curso (`llm.rubric.write`).
       operationId: validateCalibrationBundle
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {name: challenge_id, in: query, required: false, description: "Desafío que el docente eligió calibrar en la plataforma. Manda sobre lo que diga el archivo: si el archivo no trae `kind` ni `challenge_id`, se completan con este; si trae otro destino, 422 `RUBRIC_BUNDLE_INVALID` con `BUNDLE_TARGET_MISMATCH` en `/kind` o `/challenge_id` (params `file_kind`, `file_challenge_id`, `target_kind`, `target_challenge_id`, para que quien muestra el mensaje nombre los dos destinos). Sin este parámetro ni `kind`, decide el archivo como antes", schema: {type: string, format: uuid}}
+        - {name: kind, in: query, required: false, description: "`COURSE` si el docente eligió el curso entero: el archivo con un desafío se rechaza igual que con un desafío distinto. No se combina con `challenge_id`", schema: {type: string, enum: [COURSE, CHALLENGE]}}
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
@@ -1717,7 +1724,11 @@ paths:
         calibración activa), `[]` no deja ninguna y una lista las reemplaza; con COURSE, ausente equivale a ninguna.
       operationId: createCalibrationBundleDraft
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+        - {name: challenge_id, in: query, required: false, description: "Desafío que el docente eligió calibrar en la plataforma. Manda sobre lo que diga el archivo: si el archivo no trae `kind` ni `challenge_id`, se completan con este; si trae otro destino, 422 `RUBRIC_BUNDLE_INVALID` con `BUNDLE_TARGET_MISMATCH` en `/kind` o `/challenge_id` (params `file_kind`, `file_challenge_id`, `target_kind`, `target_challenge_id`, para que quien muestra el mensaje nombre los dos destinos). Sin este parámetro ni `kind`, decide el archivo como antes", schema: {type: string, format: uuid}}
+        - {name: kind, in: query, required: false, description: "`COURSE` si el docente eligió el curso entero: el archivo con un desafío se rechaza igual que con un desafío distinto. No se combina con `challenge_id`", schema: {type: string, enum: [COURSE, CHALLENGE]}}
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService.PackVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleSkill;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
@@ -125,6 +126,25 @@ public class CalibrationBundleDraftService {
    * @return errores y avisos con su ruta
    */
   public BundleValidation validate(UUID courseId, JsonNode bundle) {
+    return validate(courseId, bundle, null);
+  }
+
+  /**
+   * Valida sin guardar, contra el destino que el docente eligió.
+   * @param courseId curso
+   * @param bundle bundle en JSON, v1 o v2
+   * @param target destino elegido; nulo si el archivo decide
+   * @return errores y avisos con su ruta
+   */
+  public BundleValidation validate(UUID courseId, JsonNode bundle, BundleTarget target) {
+    try {
+      return validateResolved(courseId, BundleTargetResolver.apply(bundle, target));
+    } catch (InvalidRubricBundleException otherTarget) {
+      return new BundleValidation(otherTarget.violations(), List.of(), null, null);
+    }
+  }
+
+  private BundleValidation validateResolved(UUID courseId, JsonNode bundle) {
     BundleValidation base = validate(bundle);
     if (!base.valid() || base.v2() == null || !base.v2().inheritsRubric()) {
       return base;
@@ -181,7 +201,20 @@ public class CalibrationBundleDraftService {
    */
   @Transactional
   public Created create(UUID courseId, UUID idempotencyKey, JsonNode bundle, CallerIdentity actor) {
+    return create(courseId, idempotencyKey, bundle, null, actor);
+  }
+
+  /** @param courseId curso
+   * @param idempotencyKey clave del pedido
+   * @param rawBundle bundle en JSON, tal como llegó
+   * @param target destino elegido; nulo si el archivo decide
+   * @param actor docente, con su traza
+   * @return ids creados; un bundle inválido o de otro destino no crea nada */
+  @Transactional
+  public Created create(UUID courseId, UUID idempotencyKey, JsonNode rawBundle, BundleTarget target,
+      CallerIdentity actor) {
     confirmations.lockKey(courseId, idempotencyKey);
+    JsonNode bundle = BundleTargetResolver.apply(rawBundle, target);
     String requestHash = requestHash(bundle);
     Optional<UUID> previous = calibrations.findIdByCreationKey(courseId, idempotencyKey, actor);
     if (previous.isPresent()) {

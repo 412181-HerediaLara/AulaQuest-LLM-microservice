@@ -16,17 +16,21 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermiss
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -39,6 +43,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class CourseCalibrationBundleController {
   /** Cabecera de idempotencia, igual que las confirmaciones. */
   private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+  /** Forma canónica de un UUID. */
+  private static final java.util.regex.Pattern UUID_TEXT = java.util.regex.Pattern.compile(
+      "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+  /** Parámetro con el desafío que el docente eligió calibrar. */
+  private static final String CHALLENGE_ID = "challenge_id";
+  /** Parámetro con el tipo de destino elegido. */
+  private static final String KIND = "kind";
   /** Ruta de la pantalla de borradores, para el encabezado Location. */
   private static final String DRAFTS = "/api/llm/courses/";
 
@@ -68,8 +79,8 @@ public class CourseCalibrationBundleController {
 
   /** Valida el bundle sin guardar.
    * @param courseId curso
-   * @param requestId X-Request-Id
-   * @param traceparent traza W3C
+   * @param challengeId desafío elegido (opcional)
+   * @param kind {@code COURSE} si eligió el curso entero (opcional)
    * @param bundle bundle JSON, v1 o v2
    * @return errores y avisos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -77,17 +88,18 @@ public class CourseCalibrationBundleController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/calibration-bundles:validate")
   public ResponseEntity<ValidationResponse> validate(@PathVariable UUID courseId,
-      @RequestHeader(value = "X-Request-Id", required = false) String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent,
+      @RequestParam(value = CHALLENGE_ID, required = false) UUID challengeId,
+      @RequestParam(value = KIND, required = false) BundleKind kind,
       @RequestBody JsonNode bundle) {
     teacher(courseId);
-    return ResponseEntity.ok(ValidationResponse.from(drafts.validate(courseId, bundle)));
+    return ResponseEntity.ok(ValidationResponse.from(
+        drafts.validate(courseId, bundle, target(challengeId, kind))));
   }
 
   /** @param courseId curso
-   * @param idempotencyKey clave del pedido
-   * @param requestId X-Request-Id
-   * @param traceparent traza W3C
+   * @param headers Idempotency-Key, X-Request-Id y traceparent
+   * @param challengeId desafío elegido (opcional)
+   * @param kind {@code COURSE} si eligió el curso entero (opcional)
    * @param bundle bundle JSON, v1 o v2
    * @return 201 con los ids y avisos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -95,23 +107,47 @@ public class CourseCalibrationBundleController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/calibration-bundles")
   public ResponseEntity<CreatedResponse> create(@PathVariable UUID courseId,
-      @RequestHeader(value = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
-      @RequestHeader(value = "X-Request-Id", required = false) String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent,
+      @RequestHeader MultiValueMap<String, String> headers,
+      @RequestParam(value = CHALLENGE_ID, required = false) UUID challengeId,
+      @RequestParam(value = KIND, required = false) BundleKind kind,
       @RequestBody JsonNode bundle) {
     CallerIdentity actor = teacher(courseId);
-    if (idempotencyKey == null) {
-      throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
-          CatalogCodes.VALIDATION_REQUIRED, Map.of());
-    }
-    var traced = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), requestId, traceparent, actor.user());
+    BundleTarget target = target(challengeId, kind);
+    UUID idempotencyKey = idempotencyKey(headers);
+    var traced = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), headers.getFirst("X-Request-Id"),
+        headers.getFirst("traceparent"), actor.user());
     try {
-      var created = drafts.create(courseId, idempotencyKey, bundle, traced);
+      var created = drafts.create(courseId, idempotencyKey, bundle, target, traced);
       return ResponseEntity.created(URI.create(DRAFTS + courseId + "/calibration-drafts/" + created.draftId()))
           .body(CreatedResponse.from(created));
     } catch (InvalidRubricBundleException invalid) {
       throw RubricAuthoringDtos.coded(invalid);
     }
+  }
+
+  private static UUID idempotencyKey(MultiValueMap<String, String> headers) {
+    String raw = headers.getFirst(IDEMPOTENCY_KEY);
+    if (raw == null || !UUID_TEXT.matcher(raw.trim()).matches()) {
+      throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    return UUID.fromString(raw.trim());
+  }
+
+  // Lo que el docente eligió en la plataforma; sin nada elegido, el archivo decide.
+  private static BundleTarget target(UUID challengeId, BundleKind kind) {
+    if (challengeId != null) {
+      if (kind == BundleKind.COURSE) {
+        throw CatalogCodes.unprocessable("Elegí un desafío o el curso entero, no los dos", KIND,
+            CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+      }
+      return BundleTarget.challenge(challengeId);
+    }
+    if (kind == BundleKind.CHALLENGE) {
+      throw CatalogCodes.unprocessable("Falta challenge_id con kind CHALLENGE", CHALLENGE_ID,
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    return kind == null ? null : BundleTarget.course();
   }
 
   private CallerIdentity teacher(UUID courseId) {

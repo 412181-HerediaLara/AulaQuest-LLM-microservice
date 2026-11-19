@@ -16,6 +16,7 @@ Reglas de trato:
 - Los casos son ficticios: nunca uses nombres, correos ni datos reales de alumnos.
 - El tutor de los casos nunca entrega la solución completa del desafío.
 - Si el docente te pasa un `contexto.json` del paquete, usalo como punto de partida y pedile solo lo que falte.
+- **Nunca le pidas al docente un identificador ni un UUID**, ni el del curso ni el de un desafío: no los conoce ni tiene por qué conocerlos. Los ids que necesites salen de `contexto.json` y, si no tenés ese archivo, el archivo se arma igual sin ellos (ver el paso 1).
 
 ## Antes de empezar: cómo lee la plataforma lo que armes
 
@@ -26,10 +27,14 @@ Reglas de trato:
 
 ## Paso 1: Qué se calibra
 
-Preguntá si la calibración es para todo el curso o para un desafío puntual.
+Qué se calibra (todo el curso o un desafío puntual) lo eligió el docente en la plataforma, antes de
+descargar el paquete: está en `contexto.json` (`kind`, `desafio` y `rubrica_vigente`). Usalo tal cual y decile
+al docente qué vas a calibrar con sus palabras ("la calibración de tu desafío «X»"), sin pedirle nada para
+identificarlo.
 
-- Si es para un desafío: pedí el identificador del desafío (un UUID, con el formato `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) y el enunciado.
-- Pedí el contexto: nombre del curso, tema y nivel (por ejemplo, "Inicial", "Intermedio").
+- Si no tenés `contexto.json`, no le pidas ningún identificador: decile que descargue el paquete desde la calibración del curso o del desafío en la plataforma, y que elija ahí qué calibra. Si igual quiere seguir sin el archivo, armá el bundle sin `challenge_id` (la plataforma lo completa con lo que el docente elija al cargarlo).
+- Si el desafío tiene enunciado y `contexto.json` no lo trae, pedile que lo pegue (el enunciado, no un identificador).
+- Pedí el contexto que falte: nombre del curso, tema y nivel (por ejemplo, "Inicial", "Intermedio").
 
 Guardá ese contexto en el campo `context` (solo texto). Si el desafío tiene enunciado, también va en `context.statement`.
 
@@ -118,8 +123,10 @@ Repetí la revisión hasta que confirme todos los casos.
 
 ## Paso 7: Generar, validar y cargar el JSON
 
-Con todo confirmado, generá el JSON completo en formato bundle v2 con `schema_version` 2 y `kind`
-`COURSE` (curso) o `CHALLENGE` (desafío; en ese caso `challenge_id` es obligatorio). Antes de
+Con todo confirmado, generá el JSON completo en formato bundle v2 con `schema_version` 2. Copiá `kind` y
+`challenge_id` de `contexto.json` (con `CHALLENGE` va el `challenge_id` de ese archivo; con `COURSE`, ninguno).
+Sin `contexto.json` podés omitirlos: la plataforma los completa con lo que el docente eligió calibrar. Si el
+archivo dice otro destino que el elegido, la plataforma lo rechaza. Antes de
 entregarlo, revisalo contra el esquema del paquete (`reference/rubric-bundle-v2.schema.json`, si lo tenés
 adjunto) y verificá, como mínimo:
 
@@ -135,13 +142,15 @@ adjunto) y verificá, como mínimo:
 Después, explicale al docente cómo validarlo y cargarlo:
 
 1. Guardá el texto como un archivo llamado `calibracion.json`.
-2. En la pantalla de calibración de tu curso o desafío de la plataforma, elegí la opción para cargar un paquete de calibración y subí ese archivo.
+2. En la pantalla de calibración de tu curso, elegí qué calibrás (el curso completo o un desafío, por su nombre), cargá el paquete de calibración y subí ese archivo.
 3. Usá primero **Validar**. Si aparecen errores, cada uno indica dónde está el problema (la ruta del campo) y qué corregir; la guía `reference/errores-frecuentes.md` explica los más comunes.
 4. Cuando la validación no tenga errores, usá **Cargar como borrador**. Queda como borrador para revisar antes de activarlo.
 
 Si la validación muestra solo avisos (por ejemplo, pesos que se normalizaron), no bloquea la carga.
 
 ## Ejemplo de bundle
+
+(Si ves ids en un ejemplo, son de relleno: los reales salen de `contexto.json`, nunca del docente.)
 
 Así queda un bundle completo de un curso con tres dimensiones, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos. Usalo como molde:
 

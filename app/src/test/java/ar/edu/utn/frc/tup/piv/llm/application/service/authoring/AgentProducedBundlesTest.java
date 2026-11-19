@@ -55,6 +55,46 @@ class AgentProducedBundlesTest {
         .doesNotContain(GoldenSetLevelCoverage.CODE, GoldenSetLevelCoverage.INCOMPLETE);
   }
 
+  @Test
+  void aBundleWithoutKindNorChallengeIdLoadsAgainstTheChallengeTheTeacherChose() throws IOException {
+    java.util.UUID chosen = java.util.UUID.randomUUID();
+    var file = (com.fasterxml.jackson.databind.node.ObjectNode) MAPPER.readTree(
+        read("/bundle/rubric-bundle-v2-challenge.json"));
+    file.remove("kind");
+    file.remove("challenge_id");
+
+    var resolved = BundleTargetResolver.resolve(file, ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget
+        .challenge(chosen));
+    var result = RubricBundleValidator.validateAny(resolved.bundle());
+
+    assertThat(resolved.errors()).isEmpty();
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.v2().kind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind.CHALLENGE);
+    assertThat(result.v2().challengeId()).isEqualTo(chosen);
+  }
+
+  @Test
+  void aBundleWithAnotherChallengeIdIsNotLoadedAgainstTheChosenOne() throws IOException {
+    JsonNode file = MAPPER.readTree(read("/bundle/rubric-bundle-v2-challenge.json"));
+
+    var resolved = BundleTargetResolver.resolve(file, ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget
+        .challenge(java.util.UUID.randomUUID()));
+
+    assertThat(resolved.errors()).extracting(BundleViolation::code).containsExactly("BUNDLE_TARGET_MISMATCH");
+  }
+
+  @Test
+  void anOldBundleWithTheRightChallengeIdKeepsWorkingWithTheChosenTarget() throws IOException {
+    JsonNode file = MAPPER.readTree(read("/bundle/rubric-bundle-v2-challenge.json"));
+    java.util.UUID same = java.util.UUID.fromString(file.get("challenge_id").asText());
+
+    var resolved = BundleTargetResolver.resolve(file, ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget
+        .challenge(same));
+
+    assertThat(resolved.errors()).isEmpty();
+    assertThat(RubricBundleValidator.validateAny(resolved.bundle()).errors()).isEmpty();
+  }
+
   private static String read(String path) {
     try (InputStream in = AgentProducedBundlesTest.class.getResourceAsStream(path)) {
       if (in == null) {

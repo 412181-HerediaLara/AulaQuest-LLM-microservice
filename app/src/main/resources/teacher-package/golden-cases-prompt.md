@@ -43,6 +43,7 @@ Bajo es de 15 a 35, medio de 45 a 65 y alto de 75 a 95.
 - NUNCA escribas los puntajes, los números del objetivo, los niveles bajo, medio o alto, ni el nombre de la rúbrica o de sus claves dentro de la conversación: el alumno y el tutor hablan del desafío, no de la evaluación.
 - Usá datos inventados: sin nombres reales, correos ni datos personales.
 - El tutor nunca entrega la solución completa del desafío.
+- Nunca le pidas al docente un identificador ni un UUID: para armar casos solo necesitás el enunciado y el pedido.
 - Escribí todo en español, aunque el enunciado o el pedido estén en otro idioma. Dejá sin traducir los roles `STUDENT` y `TUTOR`, las claves del JSON y los nombres de código del desafío.
 
 Para cada clave escribí una justificación de hasta 25 palabras: qué hace o dice el alumno en la
