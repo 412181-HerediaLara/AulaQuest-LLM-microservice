@@ -144,6 +144,10 @@ class NotebookCourseSettingsControllerTest {
     putJson("{\"interaction_period\":\"YEARLY\"}").andExpect(status().isUnprocessableEntity());
     putJson("{\"max_files\":\"diez\"}").andExpect(status().isUnprocessableEntity());
     putJson("[1]").andExpect(status().isUnprocessableEntity());
+    putJson("{\"interaction_limt\":10}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("interaction_limt"));
+    // 2^44 + 1 MB da la vuelta a 1 MB si se multiplica sin control.
+    putJson("{\"max_file_mb\":17592186044417}").andExpect(status().isUnprocessableEntity());
     verify(port, never()).save(any(), any(), any());
   }
 
@@ -151,7 +155,18 @@ class NotebookCourseSettingsControllerTest {
   void resettingGoesBackToTheDefaultsWithA204() throws Exception {
     mvc.perform(delete(URL)).andExpect(status().isNoContent());
 
+    verify(port).lock(COURSE);
     verify(port).delete(COURSE);
+  }
+
+  @Test
+  void theChangeIsMergedUnderTheLockOfTheCourse() throws Exception {
+    putJson("{\"max_files\":3}").andExpect(status().isOk());
+
+    var order = org.mockito.Mockito.inOrder(port);
+    order.verify(port).lock(COURSE);
+    order.verify(port).find(COURSE);
+    order.verify(port).save(eq(COURSE), any(), eq(TEACHER));
   }
 
   @Test

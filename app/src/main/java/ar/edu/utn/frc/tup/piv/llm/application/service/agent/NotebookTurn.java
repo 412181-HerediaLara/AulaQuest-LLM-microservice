@@ -140,6 +140,26 @@ final class NotebookTurn {
     }
   }
 
+  /** Responde una sola vez: sin el gate de créditos, se toma la pregunta.
+   * @param <T> respuesta
+   * @param tracking seguimiento, o {@code null} si no hay clave del turno
+   * @param lease plazo de la toma
+   * @param body la respuesta
+   * @return lo que respondió */
+  <T> T exclusive(Tracking tracking, Duration lease, java.util.function.Supplier<T> body) {
+    NotebookRuntime runtime = runtime();
+    if (tracking == null || runtime == null) {
+      return body.get();
+    }
+    runtime.claimTurn(tracking.courseCohortId(), tracking.learnerId(), tracking.key(), lease);
+    try {
+      return body.get();
+    } catch (RuntimeException | Error failure) {
+      runtime.releaseTurn(tracking.courseCohortId(), tracking.learnerId(), tracking.key());
+      throw failure;
+    }
+  }
+
   /** @param tracking seguimiento, o {@code null} si no se puede cancelar
    * @return {@code false} si el alumno la canceló antes: no hay que guardarla */
   boolean complete(Tracking tracking) {

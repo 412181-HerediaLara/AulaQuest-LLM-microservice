@@ -57,6 +57,8 @@ public class AgentChatService {
   private static final int NEARBY_MAX = 3;
   /** Llamadas al modelo que puede hacer un turno: responder y condensar. */
   private static final int MODEL_CALLS_PER_TURN = 3;
+  /** Segundos de margen de la toma de una pregunta sobre el plazo del modelo. */
+  private static final long TURN_LEASE_MARGIN = 30;
   /** Respuesta cuando el modelo no devolvió texto. */
   static final String EMPTY_REPLY =
       "No pude armar una respuesta ahora. ¿Me lo preguntás de otra forma?";
@@ -221,8 +223,11 @@ public class AgentChatService {
     final Set<UUID> finalOwnSources = chosenOwnSources;
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
     var chosen = new Chosen(selection, finalOwnSources, notebook, ask.conversationId(), tracking, studentKey);
+    // Sin el gate de créditos, la key propia toma la pregunta: un doble envío
+    // con la misma clave no corre dos veces el RAG ni el modelo.
     Reply reply = studentKey != null
-        ? AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, chosen))
+        ? notebookTurn.exclusive(tracking, modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN).plusSeconds(TURN_LEASE_MARGIN),
+            () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, chosen)))
         : charged(courseCohortId, student, new Charge(attribution, key, text), chosen);
     // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
     // respuesta se descarta y la pregunta vuelve a la cuota.

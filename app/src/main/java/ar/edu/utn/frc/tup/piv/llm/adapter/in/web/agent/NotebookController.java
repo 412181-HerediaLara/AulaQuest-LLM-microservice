@@ -88,7 +88,7 @@ public class NotebookController {
     var types = List.copyOf(NotebookUploads.acceptedTypes());
     var files = own.fileLimits(courseId);
     var settings = status.settings();
-    var limits = new LimitsView(settings.maxOwnSources(), files.maxFileBytes(), types, settings.maxNoteChars(),
+    var limits = new LimitsView(own.maxOwnSources(courseId), files.maxFileBytes(), types, settings.maxNoteChars(),
         files.maxFiles());
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
@@ -303,11 +303,13 @@ public class NotebookController {
   public record InfoView(boolean available, @JsonUnwrapped NotebookStatusView.Quota quota, LimitsView limits,
       NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key) {
     /** @return interacciones que le quedan, o {@code null} con su key */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public Integer remainingQuestions() {
       return quota.remainingQuestions();
     }
 
     /** @return interacciones por período, o {@code null} con su key */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public Integer dailyQuota() {
       return quota.dailyQuota();
     }

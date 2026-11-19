@@ -252,6 +252,8 @@ public enum LlmErrorCode {
   LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED(HttpStatus.TOO_MANY_REQUESTS),
   /** La key del alumno falló al responder en el cuaderno: no cae a otra key. */
   LLM_STUDENT_KEY_FAILED(HttpStatus.FAILED_DEPENDENCY),
+  /** La misma pregunta del cuaderno ya se está respondiendo: no se corre dos veces. */
+  LLM_NOTEBOOK_TURN_IN_PROGRESS(HttpStatus.CONFLICT),
   /** La pregunta se canceló: reintentar con la misma clave no la procesa. */
   LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
   /** La pregunta ya terminó, así que no se puede cancelar. */

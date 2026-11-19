@@ -38,8 +38,8 @@ class NotebookInteractionAllowanceTest {
   /** Miércoles 18 a las 23:30 en Córdoba (02:30 UTC del jueves). */
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-19T02:30:00Z"), ZoneOffset.UTC);
   private static final LocalDate WEDNESDAY = LocalDate.of(2026, 11, 18);
-  private static final Slot COURSE_TODAY = new Slot(COURSE, STUDENT, WEDNESDAY, Lane.COURSE);
-  private static final Slot OWN_KEY_TODAY = new Slot(COURSE, STUDENT, WEDNESDAY, Lane.STUDENT_KEY);
+  private static final Slot COURSE_TODAY = new Slot(COURSE, STUDENT, "DAILY", WEDNESDAY, Lane.COURSE);
+  private static final Slot OWN_KEY_TODAY = new Slot(COURSE, STUDENT, "DAILY", WEDNESDAY, Lane.STUDENT_KEY);
 
   private final NotebookCourseSettingsPort settings = mock(NotebookCourseSettingsPort.class);
   private final InteractionUsagePort usage = mock(InteractionUsagePort.class);
@@ -109,7 +109,7 @@ class NotebookInteractionAllowanceTest {
     when(settings.find(COURSE)).thenReturn(Optional.of(new Stored(new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(null, null), new NotebookInteractionRule.Overrides(100, InteractionPeriod.WEEKLY)),
         UUID.randomUUID(), null)));
-    when(usage.consume(new Slot(COURSE, STUDENT, LocalDate.of(2026, 11, 16), Lane.COURSE), 100)).thenReturn(true);
+    when(usage.consume(new Slot(COURSE, STUDENT, "WEEKLY", LocalDate.of(2026, 11, 16), Lane.COURSE), 100)).thenReturn(true);
 
     assertThat(allowance.consume(COURSE, STUDENT, Lane.COURSE)).isEqualTo(LocalDate.of(2026, 11, 16));
     assertThat(allowance.usage(COURSE, STUDENT).resetsAt().toLocalDate()).isEqualTo(LocalDate.of(2026, 11, 23));

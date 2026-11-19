@@ -78,9 +78,8 @@ public class NotebookCourseSettingsController {
   public SettingsView put(@PathVariable UUID courseId, @RequestBody JsonNode request) {
     GatewayUserSupport.requireHumanAccount();
     var actor = courses.requireCourseEditor(courseId, authorization::require);
-    var current = settings.view(courseId).stored();
-    var change = NotebookSettingsChange.merge(current == null ? null : current.overrides(), request);
-    return SettingsView.of(settings.update(courseId, change, actor.delegatedUserId()));
+    var patch = NotebookSettingsChange.parse(request);
+    return SettingsView.of(settings.patch(courseId, patch, actor.delegatedUserId()));
   }
 
   /** @param courseId curso que vuelve a los defaults

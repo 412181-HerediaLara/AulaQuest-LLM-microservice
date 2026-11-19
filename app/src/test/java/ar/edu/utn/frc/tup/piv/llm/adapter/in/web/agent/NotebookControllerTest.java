@@ -69,6 +69,7 @@ class NotebookControllerTest {
     when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     when(guard.allows(COURSE)).thenReturn(true);
+    when(own.maxOwnSources(COURSE)).thenReturn(10);
     when(own.fileLimits(COURSE)).thenReturn(
         new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(20L * 1024 * 1024, 10));
     when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(

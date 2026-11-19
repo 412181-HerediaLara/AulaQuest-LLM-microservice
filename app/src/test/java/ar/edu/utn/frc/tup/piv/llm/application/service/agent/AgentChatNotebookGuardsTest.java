@@ -445,6 +445,18 @@ class AgentChatNotebookGuardsTest {
   }
 
   @Test
+  void aSecondRequestWithTheSameKeyWhileTheFirstRunsIsCutBeforeTheModel() {
+    when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
+    org.mockito.Mockito.doThrow(new CodedException("LLM_NOTEBOOK_TURN_IN_PROGRESS", "en curso"))
+        .when(runtime).claimTurn(any(), any(), any(), any());
+
+    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.code()).isEqualTo("LLM_NOTEBOOK_TURN_IN_PROGRESS"));
+    verify(models, never()).invokeAgentWithStudentKey(any(), any(), any());
+    assertThat(ownKeyUsed()).isZero();
+  }
+
+  @Test
   void aFailingStudentKeyIsA424AndNeverFallsBackToTheCourseKey() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
     when(models.invokeAgentWithStudentKey(any(), any(), any()))
@@ -456,6 +468,7 @@ class AgentChatNotebookGuardsTest {
     });
     assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(runtime).releaseTurn(eq(COURSE), eq(STUDENT), any());
   }
 
   @Test

@@ -86,6 +86,25 @@ Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas 
 - **El cupo por alumno de `QuotaRegistry.setLimit` no se perdió.** Solo lo llamaban los tests, y para
   `agent_chat` vivía en memoria. Ninguna ruta de producción lo usaba.
 
+## Segunda revisión del PR #528
+- **Tope total de fuentes.** Nunca queda por debajo de `max_files`: `NotebookFileGate.maxOwnSources` es
+  `max(max-own-sources, max_files)`. Lo usan las altas de archivos, links y notas, y se informa en
+  `limits.max_own_sources`.
+- **`PUT /settings`.**
+  - Rechaza con 422 los campos desconocidos y un `max_file_mb` que desborda al pasar a bytes (`Math.multiplyExact`).
+  - Lee, combina y guarda dentro de una transacción con `pg_advisory_xact_lock` del curso (`NotebookSettingsPatch`),
+    así dos docentes a la vez no se pisan.
+- **Turnos con key propia.** Sin el gate de créditos, el turno se toma antes de correr: `notebook_turns.updated_at` en
+  el futuro funciona como lease. Un segundo pedido con la misma `Idempotency-Key` mientras corre da 409
+  `LLM_NOTEBOOK_TURN_IN_PROGRESS`. Si falla, se suelta; si el proceso muere, vence solo. No requiere cambio de esquema.
+- **El 424** clasifica el `ProviderException` por categoría: `invalid_key` (401/403), `rate_limited` (429),
+  `quota_exhausted` (cuenta sin saldo), `timeout` y `provider_error`. Configuración inválida, pedido inválido y
+  bugs nuestros siguen como 500.
+- **V294** suma `period` a la clave del contador: cambiar el período no arrastra ni mezcla conteos.
+- **`InfoView`** marca con `@JsonIgnore` sus accesores de compatibilidad.
+- **Organización en otro hilo:** no aplica. `MultidomainBudgetGate` e `IndividualBudgetInvocation` ejecutan el
+  cuerpo en el mismo hilo (`body.get()`), así que el alcance de organización del pedido sigue vigente.
+
 ## Pruebas
 - Dominio: `NotebookFileLimitsTest`, `InteractionPeriodTest`.
 - Servicios:

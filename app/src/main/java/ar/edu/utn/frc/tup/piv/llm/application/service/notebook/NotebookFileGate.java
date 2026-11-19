@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import java.util.Map;
@@ -17,12 +18,35 @@ public class NotebookFileGate {
   private final NotebookCourseSettingsService courseLimits;
   /** Fuentes propias, para contar los archivos del alumno. */
   private final NotebookSourcePort sources;
+  /** Tope global de fuentes propias (archivos, links y notas). */
+  private final int ownSourcesLimit;
 
   /** @param courseLimitsParam topes por curso
-   * @param sourcesParam fuentes propias */
-  public NotebookFileGate(NotebookCourseSettingsService courseLimitsParam, NotebookSourcePort sourcesParam) {
+   * @param sourcesParam fuentes propias
+   * @param notebookParam límites globales del cuaderno */
+  public NotebookFileGate(NotebookCourseSettingsService courseLimitsParam, NotebookSourcePort sourcesParam,
+      NotebookSettings notebookParam) {
     this.courseLimits = courseLimitsParam;
     this.sources = sourcesParam;
+    this.ownSourcesLimit = notebookParam.maxOwnSources();
+  }
+
+  /** El tope total nunca queda por debajo del de archivos que fijó el docente:
+   * si subió los archivos a 30, el alumno puede tener 30 fuentes.
+   * @param courseCohortId curso
+   * @return fuentes propias que puede tener, de cualquier tipo */
+  public int maxOwnSources(UUID courseCohortId) {
+    return Math.max(ownSourcesLimit, limits(courseCohortId).maxFiles());
+  }
+
+  /** @param courseCohortId curso
+   * @param learner alumno, con su lock de altas tomado */
+  public void requireTotalRoom(UUID courseCohortId, UUID learner) {
+    int max = maxOwnSources(courseCohortId);
+    if (sources.count(courseCohortId, learner) >= max) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
+          "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", max));
+    }
   }
 
   /** @param courseCohortId curso

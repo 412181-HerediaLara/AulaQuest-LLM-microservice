@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Lo que fija el docente del cuaderno de su curso: topes de archivos y límite
  * de interacciones, dentro de los techos; sin nada fijado rigen los defaults. */
@@ -69,9 +70,23 @@ public class NotebookCourseSettingsService {
     return viewOf(settings.save(courseCohortId, overrides, actor));
   }
 
+  /** Lee, combina y guarda bajo el mismo lock: dos cambios a la vez no se pisan.
+   * @param courseCohortId curso
+   * @param patch lo que cambia; lo que no viene se conserva
+   * @param actor docente que lo cambia
+   * @return cómo queda */
+  @Transactional
+  public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
+    settings.lock(courseCohortId);
+    var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
+    return update(courseCohortId, patch.mergedWith(stored), actor);
+  }
+
   /** @param courseCohortId curso que vuelve a los defaults
    * @return cómo queda */
+  @Transactional
   public CourseSettings reset(UUID courseCohortId) {
+    settings.lock(courseCohortId);
     settings.delete(courseCohortId);
     return viewOf(null);
   }

@@ -97,6 +97,8 @@ public final class CatalogCodes {
   public static final String LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED = "LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED";
   /** La key del alumno falló al responder en el cuaderno: no cae a otra key. */
   public static final String LLM_STUDENT_KEY_FAILED = "LLM_STUDENT_KEY_FAILED";
+  /** La misma pregunta del cuaderno ya se está respondiendo. */
+  public static final String LLM_NOTEBOOK_TURN_IN_PROGRESS = "LLM_NOTEBOOK_TURN_IN_PROGRESS";
   /** La pregunta del cuaderno se canceló: no se procesa. */
   public static final String LLM_NOTEBOOK_TURN_CANCELLED = "LLM_NOTEBOOK_TURN_CANCELLED";
   /** La pregunta del cuaderno ya terminó: no se puede cancelar. */

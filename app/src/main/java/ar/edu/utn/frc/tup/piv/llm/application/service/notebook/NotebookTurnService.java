@@ -64,6 +64,26 @@ public class NotebookTurnService {
     }
   }
 
+  /** Toma la pregunta: un segundo pedido con la misma clave mientras se
+   * responde corta con 409 en lugar de responder dos veces.
+   * @param courseCohortId curso
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno
+   * @param lease plazo de la toma */
+  public void claim(UUID courseCohortId, UUID learnerId, UUID key, java.time.Duration lease) {
+    if (!turns.claim(courseCohortId, learnerId, key, lease)) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_IN_PROGRESS,
+          "Esta pregunta ya se está respondiendo", java.util.Map.of("key", key.toString()));
+    }
+  }
+
+  /** @param courseCohortId curso
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno que falló */
+  public void release(UUID courseCohortId, UUID learnerId, UUID key) {
+    turns.release(courseCohortId, learnerId, key);
+  }
+
   private static CodedException cancelled() {
     return new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
   }

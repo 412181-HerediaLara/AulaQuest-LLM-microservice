@@ -1,17 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
-import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
-import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
-import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** Arma el cambio del docente sobre lo que ya fijó: un campo que no viene se
- * conserva, uno en {@code null} vuelve al default y uno con valor lo reemplaza. */
+/** Lee el pedido del docente: distingue un campo que no vino de uno en
+ * {@code null} y rechaza los campos que no conoce, para que un error de
+ * tipeo no responda 200 sin cambiar nada. */
 final class NotebookSettingsChange {
   /** Campo del tope de tamaño. */
   private static final String MAX_FILE_MB = "max_file_mb";
@@ -21,63 +21,61 @@ final class NotebookSettingsChange {
   private static final String INTERACTION_LIMIT = "interaction_limit";
   /** Campo del período de las interacciones. */
   private static final String INTERACTION_PERIOD = "interaction_period";
+  /** Campos que se aceptan. */
+  private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, INTERACTION_LIMIT, INTERACTION_PERIOD);
 
   private NotebookSettingsChange() { }
 
-  /** @param stored lo fijado hasta ahora, o {@code null}
-   * @param request cuerpo del pedido
-   * @return el cambio completo */
-  static Change merge(NotebookCoursePolicy.Overrides stored, JsonNode request) {
+  /** @param request cuerpo del pedido
+   * @return el cambio parcial */
+  static NotebookSettingsPatch parse(JsonNode request) {
     if (request == null || !request.isObject()) {
-      throw CatalogCodes.unprocessable("El cuerpo tiene que ser un objeto JSON", "body",
-          CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of());
+      throw invalid("body", "tiene que ser un objeto JSON");
     }
-    var files = stored == null ? new NotebookFileLimits.Overrides(null, null) : stored.files();
-    var interactions = stored == null ? NotebookInteractionRule.Overrides.NONE : stored.interactions();
-    Long storedMb = files.maxFileBytes() == null ? null : files.maxFileBytes() / NotebookFileLimits.BYTES_PER_MB;
-    Long mb = request.has(MAX_FILE_MB) ? number(request, MAX_FILE_MB) : storedMb;
-    Long count = request.has(MAX_FILES) ? number(request, MAX_FILES) : toLong(files.maxFiles());
-    Long limit = request.has(INTERACTION_LIMIT) ? number(request, INTERACTION_LIMIT) : toLong(interactions.limit());
-    InteractionPeriod period = request.has(INTERACTION_PERIOD) ? period(request.get(INTERACTION_PERIOD))
-        : interactions.period();
-    Long bytes = !request.has(MAX_FILE_MB) ? files.maxFileBytes()
-        : mb == null ? null : mb * NotebookFileLimits.BYTES_PER_MB;
-    return new Change(bytes, toInt(count, MAX_FILES), toInt(limit, INTERACTION_LIMIT), period);
+    request.fieldNames().forEachRemaining(name -> {
+      if (!KNOWN.contains(name)) {
+        throw invalid(name, "no es un campo de la configuración del cuaderno");
+      }
+    });
+    return new NotebookSettingsPatch(number(request, MAX_FILE_MB), integer(request, MAX_FILES),
+        integer(request, INTERACTION_LIMIT), period(request));
   }
 
-  private static Long number(JsonNode request, String field) {
+  private static Field<Long> number(JsonNode request, String field) {
+    if (!request.has(field)) {
+      return Field.absent();
+    }
     JsonNode value = request.get(field);
     if (value.isNull()) {
-      return null;
+      return Field.of(null);
     }
-    if (!value.canConvertToLong() || !value.isIntegralNumber()) {
+    if (!value.isIntegralNumber() || !value.canConvertToLong()) {
       throw invalid(field, "tiene que ser un entero o null");
     }
-    return value.longValue();
+    return Field.of(value.longValue());
   }
 
-  private static Integer toInt(Long value, String field) {
-    if (value == null) {
-      return null;
-    }
-    if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
+  private static Field<Integer> integer(JsonNode request, String field) {
+    Field<Long> raw = number(request, field);
+    Long value = raw.value();
+    if (value != null && (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE)) {
       throw invalid(field, "está fuera de rango");
     }
-    return value.intValue();
+    return new Field<>(raw.present(), value == null ? null : value.intValue());
   }
 
-  private static Long toLong(Integer value) {
-    return value == null ? null : value.longValue();
-  }
-
-  private static InteractionPeriod period(JsonNode value) {
+  private static Field<InteractionPeriod> period(JsonNode request) {
+    if (!request.has(INTERACTION_PERIOD)) {
+      return Field.absent();
+    }
+    JsonNode value = request.get(INTERACTION_PERIOD);
     if (value.isNull()) {
-      return null;
+      return Field.of(null);
     }
     try {
-      return InteractionPeriod.valueOf(value.asText().strip().toUpperCase(Locale.ROOT));
+      return Field.of(InteractionPeriod.valueOf(value.asText().strip().toUpperCase(Locale.ROOT)));
     } catch (IllegalArgumentException unknown) {
-      throw CatalogCodes.unprocessable("El valor de " + INTERACTION_PERIOD + " tiene que ser DAILY, WEEKLY o MONTHLY",
+      throw CatalogCodes.unprocessable("El valor de interaction_period tiene que ser DAILY, WEEKLY o MONTHLY",
           INTERACTION_PERIOD, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of(), unknown);
     }
   }

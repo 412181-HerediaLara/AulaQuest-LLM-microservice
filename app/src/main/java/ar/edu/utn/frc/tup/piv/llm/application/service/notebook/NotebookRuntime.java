@@ -104,6 +104,21 @@ public class NotebookRuntime {
     return turns.complete(courseCohortId, learnerId, key);
   }
 
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno
+   * @param lease plazo de la toma */
+  public void claimTurn(UUID courseCohortId, UUID learnerId, UUID key, Duration lease) {
+    turns.claim(courseCohortId, learnerId, key, lease);
+  }
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param key Idempotency-Key del turno que falló */
+  public void releaseTurn(UUID courseCohortId, UUID learnerId, UUID key) {
+    turns.release(courseCohortId, learnerId, key);
+  }
+
   /** @return largo máximo de un resumen, en caracteres */
   public int summaryMaxChars() {
     return summaryLimit;

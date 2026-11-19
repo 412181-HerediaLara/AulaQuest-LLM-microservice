@@ -36,6 +36,12 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
 
   /** {@inheritDoc} */
   @Override
+  public void lock(UUID courseCohortId) {
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))", "notebook-settings:" + courseCohortId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<Stored> find(UUID courseCohortId) {
     return jdbc.query("select " + COLUMNS + " from llm.notebook_course_settings"
         + " where organization_id = ? and course_cohort_id = ?", (rs, n) -> map(rs),

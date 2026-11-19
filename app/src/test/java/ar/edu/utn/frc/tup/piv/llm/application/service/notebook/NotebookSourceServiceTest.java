@@ -44,13 +44,13 @@ class NotebookSourceServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new NotebookSourceService(port, new NotebookSettings(true, true, 2, 1000),
-        NotebookSourceServiceTest::publicOnly,
+    service = new NotebookSourceService(port, NotebookSourceServiceTest::publicOnly,
         org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
         new NotebookFileGate(new NotebookCourseSettingsService(courseSettings, new NotebookCourseBounds(
         new NotebookCoursePolicy(new NotebookFileLimits(1000, 5), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
         new NotebookFileLimits(5000, 50),
-        java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000))), port));
+        java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000))), port,
+        new NotebookSettings(true, true, 2, 1000)));
     when(courseSettings.find(any())).thenReturn(Optional.empty());
     when(port.findByHash(any(), any(), anyString())).thenReturn(Optional.empty());
     when(port.insert(any())).thenAnswer(call -> saved(call.getArgument(0)));
@@ -152,8 +152,21 @@ class NotebookSourceServiceTest {
   }
 
   @Test
+  void raisingTheFileTopAlsoRaisesTheTotalOfOwnSources() {
+    when(courseSettings.find(COURSE)).thenReturn(Optional.of(new NotebookCourseSettingsPort.Stored(
+        new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, 30),
+            NotebookInteractionRule.Overrides.NONE), UUID.randomUUID(), OffsetDateTime.now())));
+    when(port.count(COURSE, STUDENT)).thenReturn(10);
+    when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(10);
+
+    assertThat(service.addFile(COURSE, ACTOR, "once.pdf", new byte[] {1}).state()).isEqualTo(NotebookSourceState.QUEUED);
+    assertThat(service.maxOwnSources(COURSE)).isEqualTo(30);
+  }
+
+  @Test
   void aStudentCannotGoOverTheLimitOfOwnSources() {
-    when(port.count(COURSE, STUDENT)).thenReturn(2);
+    // El tope total es el mayor entre el global (2) y el de archivos del curso (5).
+    when(port.count(COURSE, STUDENT)).thenReturn(5);
 
     assertThatThrownBy(() -> service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1}))
         .isInstanceOfSatisfying(CodedException.class,

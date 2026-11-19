@@ -14,7 +14,7 @@ info:
 
     Key propia del alumno: si el curso lo permite (el interruptor del docente llega aparte; hasta entonces `llm.agent.notebook.student-key-default`, apagado), el alumno tiene una key activa y es del proveedor del modelo que el curso ya usa para el cuaderno, la respuesta sale por el AI Gateway con su key y ese modelo: no cuenta interacciones ni cobra créditos, y nunca usa la key del docente ni la del sistema para generar. Si su key falla responde 424 `LLM_STUDENT_KEY_FAILED` (`params.provider`, `params.reason`: `timeout` o `provider_error`) sin caer a otra key. `GET /agent/notebook` suma `key` (`source`: `student` o `course`, `has_key`, `applicable`, `reason`: `SWITCH_OFF`, `NO_KEY`, `PROVIDER_MISMATCH` o `NO_COURSE_MODEL`, `course_providers`); con `source: student`, `usage.unlimited` es true, `credits` es null y `remaining_questions`/`daily_quota` van en null (CAMBIA: antes nunca eran null). El embedding de la pregunta, la moderación y la lectura de las fuentes propias siguen con la key del sistema y no se cobran al alumno. Migración V294 (tabla nueva).
 
-    Ajustes de revisión: con la key propia las preguntas se cuentan aparte contra un techo antiabuso diario (`llm.agent.notebook.student-key-daily-ceiling`, 300), porque el embedding y la moderación siguen siendo de la plataforma; al llegar responde el mismo 429 con `params.lane: STUDENT_KEY` (y `COURSE` para el límite del docente). `GET /agent/notebook/messages` devuelve `remaining_questions` en null con la key propia. Una fila de otra organización responde 404, nunca 429 ni 500. El 424 `LLM_STUDENT_KEY_FAILED` solo cubre fallos del proveedor; un error interno sigue como 500. `PUT /settings` conserva lo que no se manda. Los techos de interacciones son por período (`ceilings.interaction_limits`: 200 por día, 1000 por semana, 3000 por mes; `ceilings.interaction_limit` es el del período que rige) y el techo por archivo baja a 24 MB, debajo del límite multipart.
+    Ajustes de revisión: con la key propia las preguntas se cuentan aparte contra un techo antiabuso diario (`llm.agent.notebook.student-key-daily-ceiling`, 300), porque el embedding y la moderación siguen siendo de la plataforma; al llegar responde el mismo 429 con `params.lane: STUDENT_KEY` (y `COURSE` para el límite del docente). `GET /agent/notebook/messages` devuelve `remaining_questions` en null con la key propia. Una fila de otra organización responde 404, nunca 429 ni 500. El 424 `LLM_STUDENT_KEY_FAILED` solo cubre fallos del proveedor; un error interno sigue como 500. `PUT /settings` conserva lo que no se manda, rechaza con 422 un campo desconocido o un `max_file_mb` que desborda, y combina bajo un lock del curso. `limits.max_own_sources` nunca queda por debajo de `limits.max_files`. Un segundo pedido con la misma `Idempotency-Key` mientras el primero responde con la key propia da 409 `LLM_NOTEBOOK_TURN_IN_PROGRESS` (nuevo) en lugar de responder dos veces. `LLM_STUDENT_KEY_FAILED` suma `reason` `invalid_key`, `rate_limited` y `quota_exhausted`. El contador de V294 incluye el tipo de período en la clave. Los techos de interacciones son por período (`ceilings.interaction_limits`: 200 por día, 1000 por semana, 3000 por mes; `ceilings.interaction_limit` es el del período que rige) y el techo por archivo baja a 24 MB, debajo del límite multipart.
 
     ## Cambios de la 4.105.0 (CAMBIA)
 
@@ -2051,7 +2051,7 @@ paths:
       responses: {'200': {description: The file tops of the course, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Set the file tops of the student notebook in the course'
-      description: 'Human teacher with write permission in the course. A field that is not sent keeps what was set; a field sent as null goes back to the default; a field with a value replaces it. Lowering a top deletes nothing: it only blocks new files. 422 VALIDATION_ERROR when a value is not between 1 and its ceiling (the interaction ceiling depends on the period that will rule) or the period is not DAILY, WEEKLY or MONTHLY. 404 when the course belongs to another organization. Since 4.106.0'
+      description: 'Human teacher with write permission in the course. A field that is not sent keeps what was set; a field sent as null goes back to the default; a field with a value replaces it; an unknown field is a 422. The change is read, merged and saved under a lock of the course, so two teachers at once do not overwrite each other. Lowering a top deletes nothing: it only blocks new files. 422 VALIDATION_ERROR when a value is not between 1 and its ceiling (the interaction ceiling depends on the period that will rule) or the period is not DAILY, WEEKLY or MONTHLY. 404 when the course belongs to another organization. Since 4.106.0'
       operationId: setNotebookCourseSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -9619,6 +9619,7 @@ components:
         - LLM_NOTEBOOK_FILE_LIMIT_REACHED
         - LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED
         - LLM_STUDENT_KEY_FAILED
+        - LLM_NOTEBOOK_TURN_IN_PROGRESS
         - LLM_NOTEBOOK_TURN_CANCELLED
         - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
         - UNKNOWN_SKILL_KEY
@@ -11830,7 +11831,7 @@ components:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]
       properties:
-        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook, of any kind; since 4.106.0 never below limits.max_files'}
         max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes; since 4.106.0 the top the teacher set for the course'}
         accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
         max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}

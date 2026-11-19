@@ -58,7 +58,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   public void ensureAvailable(UUID courseCohortId, UUID learnerId, Lane lane) {
     var rule = rule(courseCohortId, lane);
     LocalDate today = today();
-    if (counter.used(slot(courseCohortId, learnerId, rule.period().start(today), lane)) >= rule.limit()) {
+    if (counter.used(slot(courseCohortId, learnerId, rule, today, lane)) >= rule.limit()) {
       throw exhausted(rule, today, lane);
     }
   }
@@ -69,7 +69,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
     var rule = rule(courseCohortId, lane);
     LocalDate today = today();
     LocalDate start = rule.period().start(today);
-    if (!counter.consume(slot(courseCohortId, learnerId, start, lane), rule.limit())) {
+    if (!counter.consume(slot(courseCohortId, learnerId, rule, today, lane), rule.limit())) {
       throw exhausted(rule, today, lane);
     }
     return start;
@@ -79,7 +79,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   @Override
   public void release(UUID courseCohortId, UUID learnerId, Lane lane, LocalDate charged) {
     if (charged != null) {
-      counter.release(slot(courseCohortId, learnerId, charged, lane));
+      counter.release(new Slot(courseCohortId, learnerId, rule(courseCohortId, lane).period().name(), charged, lane));
     }
   }
 
@@ -88,7 +88,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   public Usage usage(UUID courseCohortId, UUID learnerId) {
     var rule = rule(courseCohortId, Lane.COURSE);
     LocalDate today = today();
-    int used = counter.used(slot(courseCohortId, learnerId, rule.period().start(today), Lane.COURSE));
+    int used = counter.used(slot(courseCohortId, learnerId, rule, today, Lane.COURSE));
     return new Usage(rule.limit(), used, rule.period().name(),
         rule.period().nextReset(today, window.zone()).toOffsetDateTime());
   }
@@ -98,8 +98,9 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
         : settings.policy(courseCohortId).interactions();
   }
 
-  private static Slot slot(UUID courseCohortId, UUID learnerId, LocalDate start, Lane lane) {
-    return new Slot(courseCohortId, learnerId, start, lane);
+  private static Slot slot(UUID courseCohortId, UUID learnerId, NotebookInteractionRule rule, LocalDate today,
+      Lane lane) {
+    return new Slot(courseCohortId, learnerId, rule.period().name(), rule.period().start(today), lane);
   }
 
   private LocalDate today() {

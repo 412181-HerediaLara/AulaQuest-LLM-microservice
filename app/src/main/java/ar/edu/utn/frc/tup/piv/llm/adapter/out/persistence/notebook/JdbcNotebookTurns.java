@@ -34,6 +34,8 @@ public class JdbcNotebookTurns implements NotebookTurnPort {
   private static final String STATUS_SQL = "select status from llm.notebook_turns" + KEY;
   /** Estado: se está respondiendo. */
   private static final String RUNNING = "RUNNING";
+  /** Milisegundos de un segundo, para el plazo de la toma. */
+  private static final double MILLIS_PER_SECOND = 1000.0;
   /** Estado: el alumno la canceló. */
   private static final String CANCELLED = "CANCELLED";
 
@@ -81,6 +83,23 @@ public class JdbcNotebookTurns implements NotebookTurnPort {
       return Status.CANCELLED;
     }
     return CANCELLED.equals(status(courseCohortId, learnerId, key)) ? Status.CANCELLED : Status.DONE;
+  }
+
+  // updated_at en el futuro marca la toma: solo una actualización a la vez la
+  // pasa de "libre" (en el pasado) a tomada, y vence sola si nadie la suelta.
+  /** {@inheritDoc} */
+  @Override
+  public boolean claim(UUID courseCohortId, UUID learnerId, UUID key, java.time.Duration lease) {
+    return jdbc.update("update llm.notebook_turns set updated_at = now() + make_interval(secs => ?)" + KEY
+        + " and status = 'RUNNING' and updated_at <= now()", lease.toMillis() / MILLIS_PER_SECOND,
+        organizations.organizationFilter(), courseCohortId, learnerId, key) > 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void release(UUID courseCohortId, UUID learnerId, UUID key) {
+    jdbc.update("update llm.notebook_turns set updated_at = now()" + KEY + " and status = 'RUNNING'",
+        organizations.organizationFilter(), courseCohortId, learnerId, key);
   }
 
   private String status(UUID courseCohortId, UUID learnerId, UUID key) {

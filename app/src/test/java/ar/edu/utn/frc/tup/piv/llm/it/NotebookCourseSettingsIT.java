@@ -30,6 +30,7 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   @Autowired JdbcNotebookCourseSettings repository;
   @Autowired NotebookCourseSettingsService settings;
   @Autowired NotebookSourceService sources;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcNotebookTurns turns;
   @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcInteractionUsage usage;
 
   private final UUID course = UUID.randomUUID();
@@ -87,15 +88,15 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot slot(java.time.LocalDate day) {
-    return new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, day,
-        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE);
+    return new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, "DAILY",
+        day, ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE);
   }
 
   @Test
   void aRowOfAnotherOrganizationIsA404NeverALimitReached() {
     var day = java.time.LocalDate.of(2026, 11, 18);
-    jdbc.update("insert into llm.agent_chat_interaction_usage (course_cohort_id, learner_id, period_start, lane,"
-        + " organization_id, used) values (?, ?, ?, 'COURSE', ?, 1)", course, student, java.sql.Date.valueOf(day),
+    jdbc.update("insert into llm.agent_chat_interaction_usage (course_cohort_id, learner_id, period, period_start,"
+        + " lane, organization_id, used) values (?, ?, 'DAILY', ?, 'COURSE', ?, 1)", course, student, java.sql.Date.valueOf(day),
         UUID.randomUUID());
 
     assertThatThrownBy(() -> usage.consume(slot(day), 5)).isInstanceOf(
@@ -103,10 +104,59 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void changingThePeriodStartsANewCountInsteadOfCarryingTheOldOne() {
+    var monday = java.time.LocalDate.of(2026, 11, 16);
+    var weekly = new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student,
+        "WEEKLY", monday, ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE);
+
+    assertThat(usage.consume(slot(monday), 1)).isTrue();
+    assertThat(usage.consume(weekly, 1)).isTrue();
+    assertThat(usage.used(slot(monday))).isEqualTo(1);
+  }
+
+  @Test
+  void twoTeachersChangingDifferentFieldsAtOnceKeepBoth() throws Exception {
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    var scope = organizationScope;
+    try {
+      var tasks = java.util.List.<java.util.concurrent.Callable<Object>>of(
+          () -> {
+            try (var bound = scope.bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
+              return settings.patch(course, new ar.edu.utn.frc.tup.piv.llm.application.service.notebook
+                  .NotebookSettingsPatch(field(5L), absent(), absent(), absent()), teacher);
+            }
+          },
+          () -> {
+            try (var bound = scope.bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
+              return settings.patch(course, new ar.edu.utn.frc.tup.piv.llm.application.service.notebook
+                  .NotebookSettingsPatch(absent(), field(3), absent(), absent()), teacher);
+            }
+          });
+      for (var result : pool.invokeAll(tasks)) {
+        result.get();
+      }
+    } finally {
+      pool.shutdown();
+    }
+    var stored = repository.find(course).orElseThrow().overrides().files();
+    assertThat(stored.maxFileBytes()).isEqualTo(5 * MB);
+    assertThat(stored.maxFiles()).isEqualTo(3);
+  }
+
+  private static <T> ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field<T> field(
+      T value) {
+    return ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field.of(value);
+  }
+
+  private static <T> ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field<T> absent() {
+    return ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field.absent();
+  }
+
+  @Test
   void theOwnKeyLaneIsCountedApartFromTheCourseLimit() {
     var day = java.time.LocalDate.of(2026, 11, 18);
-    var ownKey = new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, day,
-        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY);
+    var ownKey = new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, "DAILY",
+        day, ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY);
 
     assertThat(usage.consume(ownKey, 1)).isTrue();
     assertThat(usage.consume(ownKey, 1)).isFalse();
@@ -140,5 +190,17 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
     usage.release(slot(day));
     assertThat(usage.used(slot(day))).isEqualTo(4);
     assertThat(usage.used(slot(day.plusDays(1)))).isZero();
+  }
+
+  @Test
+  void aTurnIsClaimedOnceUntilItIsReleasedOrItsLeaseEnds() {
+    UUID key = UUID.randomUUID();
+    turns.begin(course, student, key);
+
+    assertThat(turns.claim(course, student, key, java.time.Duration.ofMinutes(2))).isTrue();
+    assertThat(turns.claim(course, student, key, java.time.Duration.ofMinutes(2))).isFalse();
+    turns.release(course, student, key);
+    assertThat(turns.claim(course, student, key, java.time.Duration.ZERO)).isTrue();
+    assertThat(turns.claim(course, student, key, java.time.Duration.ofMinutes(2))).isTrue();
   }
 }

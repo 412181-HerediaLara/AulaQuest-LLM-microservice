@@ -203,7 +203,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   void aStudentWithoutInteractionsLeftGetsA429WithRetryAfterAndWhenTheyReset() throws Exception {
     // El docente fija una interacción por día; la base guarda la que ya usó.
     courseSettings.update(course, new NotebookCourseSettingsService.Change(null, null, 1, null), UUID.randomUUID());
-    usage.consume(new InteractionUsagePort.Slot(course, student,
+    usage.consume(new InteractionUsagePort.Slot(course, student, "DAILY",
         java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Cordoba")), InteractionUsagePort.Lane.COURSE), 1);
 
     ask("hola", null).andExpect(status().isTooManyRequests())

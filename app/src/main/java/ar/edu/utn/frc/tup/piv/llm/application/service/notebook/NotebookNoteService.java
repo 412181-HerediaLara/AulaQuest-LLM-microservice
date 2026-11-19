@@ -32,6 +32,8 @@ public class NotebookNoteService {
   private final NotebookSourcePort sources;
   /** Límites del cuaderno. */
   private final NotebookSettings settings;
+  /** Tope total de fuentes propias del curso. */
+  private final NotebookFileGate files;
 
   /** Resultado de editar una nota.
    * @param source la fuente, con su estado
@@ -40,12 +42,14 @@ public class NotebookNoteService {
 
   /** @param notesParam notas propias
    * @param sourcesParam fuentes propias
-   * @param settingsParam límites del cuaderno */
+   * @param settingsParam límites del cuaderno
+   * @param filesParam tope total de fuentes del curso */
   public NotebookNoteService(NotebookNotePort notesParam, NotebookSourcePort sourcesParam,
-      NotebookSettings settingsParam) {
+      NotebookSettings settingsParam, NotebookFileGate filesParam) {
     this.notes = notesParam;
     this.sources = sourcesParam;
     this.settings = settingsParam;
+    this.files = filesParam;
   }
 
   /** Título, texto y formato de una nota, tal como los escribe el alumno.
@@ -73,10 +77,7 @@ public class NotebookNoteService {
     if (existing.isPresent()) {
       return existing.get();
     }
-    if (sources.count(courseCohortId, learner) >= settings.maxOwnSources()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
-          "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));
-    }
+    files.requireTotalRoom(courseCohortId, learner);
     // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
     // error real y no se puede consultar nada más en la transacción abortada.
     return notes.insert(new NewNote(courseCohortId, learner, NotebookUploads.displayName(title), format,

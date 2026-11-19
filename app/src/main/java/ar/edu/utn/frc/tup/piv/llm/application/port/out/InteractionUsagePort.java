@@ -31,7 +31,8 @@ public interface InteractionUsagePort {
 
   /** @param courseCohortId curso
    * @param learnerId alumno
+   * @param period DAILY, WEEKLY o MONTHLY
    * @param periodStart primer día del período
    * @param lane qué se cuenta */
-  record Slot(UUID courseCohortId, UUID learnerId, LocalDate periodStart, Lane lane) { }
+  record Slot(UUID courseCohortId, UUID learnerId, String period, LocalDate periodStart, Lane lane) { }
 }
