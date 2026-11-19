@@ -408,6 +408,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     assertThat(readBody(empty).get("configured").asBoolean()).isFalse();
     assertThat(readBody(empty).get("version").asInt()).isZero();
     assertThat(readBody(empty).get("distributable_credits").asText()).isEqualTo("0");
+    // LB5: cohorte en TRACKING y canal de Mercado apagado por defecto.
+    assertThat(readBody(empty).get("market_sales_enabled").asBoolean()).isFalse();
     fixTotal("1");
     call(human(post(BUDGET + "/students/" + S1 + "/top-ups/credits"), TEACHER, "PROFESSOR")
         .header(KEY, UUID.randomUUID()).content("{\"credits\":\"20000\",\"reason\":\"Prueba\"}"));

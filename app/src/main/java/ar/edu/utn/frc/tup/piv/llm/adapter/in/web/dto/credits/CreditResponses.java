@@ -227,13 +227,21 @@ public final class CreditResponses {
       @JsonProperty("financial_quality") FinancialQuality financialQuality,
       @JsonProperty("availability") Availability availability) { }
 
+  /** @param domain dominio de IA (tutor, assistant)
+   * @param used créditos descontados en ese dominio */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record CategoryUsage(@JsonProperty("domain") String domain,
+      @JsonProperty("used") StudentAmount used) { }
+
   /** @param metadata campo contractual
    * @param financial campo contractual
-   * @param physicalUsage campo contractual */
+   * @param physicalUsage campo contractual
+   * @param usageByCategory lo usado por dominio; vacío salvo en COSMETIC */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record StudentSummary(@JsonUnwrapped SummaryMetadata metadata,
       @JsonUnwrapped StudentFinance financial,
-      @JsonProperty("physical_usage") Usage physicalUsage) {
+      @JsonProperty("physical_usage") Usage physicalUsage,
+      @JsonProperty("usage_by_category") List<CategoryUsage> usageByCategory) {
     /** @return courseCohortId de la proyección */
     public UUID courseCohortId() {
       return metadata.courseCohortId();
@@ -386,12 +394,14 @@ public final class CreditResponses {
   /** @param identity campo contractual
    * @param posting campo contractual
    * @param evidence campo contractual
-   * @param domain dominio de IA que originó el movimiento; null si no hubo IA */
+   * @param domain dominio de IA que originó el movimiento; null si no hubo IA
+   * @param source INITIAL, PROFESSOR, ADMIN o MARKET; null si no es entrada */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record StudentMovement(@JsonUnwrapped MovementIdentity identity,
       @JsonUnwrapped StudentPosting posting,
       @JsonUnwrapped MovementEvidence evidence,
-      @JsonProperty("domain") String domain) {
+      @JsonProperty("domain") String domain,
+      @JsonProperty("source") String source) {
     /** @return id de la proyección */
     public String id() {
       return identity.id();

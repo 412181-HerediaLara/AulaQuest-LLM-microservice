@@ -76,8 +76,10 @@ class OpenAiCompatibleStableSessionIdTest {
   @Test
   void withoutSessionHeaderNothingExtraIsSent() {
     var names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    names.addAll(invoke(false, SESSION).headers().map().keySet());
+    var request = invoke(false, SESSION);
+    names.addAll(request.headers().map().keySet());
 
-    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type");
+    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type", "User-Agent");
+    assertThat(request.headers().firstValue("User-Agent")).contains("tpi-llm/1.0");
   }
 }

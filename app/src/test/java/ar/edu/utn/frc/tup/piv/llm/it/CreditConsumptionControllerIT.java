@@ -58,6 +58,9 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   void humanStudentAndAdminShareCreditsButNeverShareMonetaryOrAdministrativeDto() throws Exception {
     var mine = response(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
     assertThat(mine.path("balance").path("allocated").path("credits").asText()).isEqualTo("50000");
+    // Modo LEDGER por defecto: el desglose por categoría solo existe con el saldo cosmético.
+    assertThat(mine.path("usage_by_category").isArray()).isTrue();
+    assertThat(mine.path("usage_by_category").size()).isZero();
     assertThat(mine.toString()).doesNotContain("usd", "student_id", "actor_id", "request_id", "source_unit");
     var administrative = response(asHumanAdmin(get(ADMIN + "/credits").param("course_cohort_id", course.toString())
         .param("student_id", student.toString())));

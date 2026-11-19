@@ -96,6 +96,43 @@ class CreditResponseMapperTest {
   }
 
   @Test
+  void studentSummaryPublishesUsageByCategoryOnlyWhenTheReadModelHasIt() throws Exception {
+    var mapper = new CreditResponseMapper(settings(IndividualBudgetSettings.Mode.OFF));
+    var ledger = summary("1", "0", "0", "READY");
+    assertThat(mapper.student(ledger, PERIOD).usageByCategory()).isEmpty();
+    var cosmetic = new CreditReadModel.Summary(ledger.account(), ledger.asOf(), ledger.finance(), ledger.usage(),
+        List.of(new CreditReadModel.CategoryUsage("assistant", new BigDecimal("0.02")),
+            new CreditReadModel.CategoryUsage("tutor", new BigDecimal("0.09000001"))));
+    var mine = mapper.student(cosmetic, PERIOD);
+    assertThat(mine.usageByCategory()).extracting(CreditResponses.CategoryUsage::domain).containsExactly("assistant", "tutor");
+    assertThat(mine.usageByCategory().get(1).used().credits()).isEqualTo("9000");
+    var json = new ObjectMapper().findAndRegisterModules().writeValueAsString(mine);
+    assertThat(json).contains("\"usage_by_category\":[{\"domain\":\"assistant\",\"used\":{\"credits\":\"2000\"")
+        .doesNotContain("usd");
+  }
+
+  @Test
+  void studentMovementSourceNamesTheOriginOfEveryInflowAndStaysNullOtherwise() {
+    assertThat(CreditResponseMapper.movementSource("AUTO_INITIAL")).isEqualTo("INITIAL");
+    assertThat(CreditResponseMapper.movementSource("PROFESSOR_ASSIGNMENT")).isEqualTo("PROFESSOR");
+    assertThat(CreditResponseMapper.movementSource("PROFESSOR_TOP_UP")).isEqualTo("PROFESSOR");
+    assertThat(CreditResponseMapper.movementSource("ADMIN_POOL")).isEqualTo("ADMIN");
+    assertThat(CreditResponseMapper.movementSource("ADMIN_TOP_UP")).isEqualTo("ADMIN");
+    assertThat(CreditResponseMapper.movementSource("MARKET_PURCHASE")).isEqualTo("MARKET");
+    assertThat(CreditResponseMapper.movementSource("MARKET_WITHDRAWAL")).isEqualTo("MARKET");
+    assertThat(CreditResponseMapper.movementSource("COSMETIC_USAGE")).isNull();
+    assertThat(CreditResponseMapper.movementSource("PROVIDER_COST_SETTLEMENT")).isNull();
+    assertThat(CreditResponseMapper.movementSource(null)).isNull();
+    var purchase = new CreditReadModel.Movement("allocation:2", Instant.now(), "ALLOCATION", new CreditReadModel.Posting(
+        new BigDecimal("0.05"), null, null, null, null), new CreditReadModel.MovementEvidence("RECORDED", false,
+        new CreditReadModel.Origin(null, null, "MARKET_PURCHASE", null, null, null)), null);
+    var query = new CreditHistoryQuery(COURSE, STUDENT, CreditHistoryQuery.View.MOVEMENTS, null,
+        new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null));
+    var mine = CreditResponseMapper.studentHistory(new CreditReadModel.History(Instant.now(), List.of(purchase), null), query);
+    assertThat(mine.items().getFirst().source()).isEqualTo("MARKET");
+  }
+
+  @Test
   void physicalPriceIsHistoricalAndFinancialChargesAreNotAssumedFromUserScopeOrProviderCost() {
     Instant at = Instant.parse("2026-10-01T00:00:00Z");
     var price = new CreditReadModel.Price(new BigDecimal("0.010000"), new BigDecimal("0.020000"), "fixture-snapshot", at);
