@@ -166,6 +166,13 @@ CourseRubricAuthoringController.externalValidation	llm.rubric.write	ADMIN,DOCENT
 CourseRubricAuthoringController.promptPreview	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.preview	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+EvaluationTeamController.get	llm.catalog.read	ADMIN
+EvaluatorBaseGuideController.current	llm.catalog.read	ADMIN
+EvaluatorBaseGuideController.diff	llm.catalog.read	ADMIN
+EvaluatorBaseGuideController.history	llm.catalog.read	ADMIN
+EvaluatorBaseGuideController.revert	llm.catalog.write	ADMIN
+EvaluatorBaseGuideController.save	llm.catalog.write	ADMIN
+EvaluatorBaseGuideController.version	llm.catalog.read	ADMIN
 EvaluatorSkillsController.addFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.cloneSkill	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.getSkillContent	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -390,6 +397,7 @@ TeacherRuleController.list	llm.calibration.read	ADMIN,DOCENTE,PROFESSOR,PROFESSO
 TeacherRuleController.propose	llm.calibration.write	ADMIN,DOCENTE,PROFESSOR,TEACHER
 TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+VersionedSkillsController.attachments	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.clone	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.content	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -403,6 +411,7 @@ VersionedSkillsController.migrateFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,P
 VersionedSkillsController.promoteTag	llm.skill-admin.write	ADMIN
 VersionedSkillsController.reorder	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.replace	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+VersionedSkillsController.replaceAttachments	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.tags	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.transition	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.unfavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
