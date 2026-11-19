@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillUsageQueryUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.CourseSkillAttachmentService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCatalogQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillTagService;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
@@ -53,6 +54,7 @@ class VersionedSkillsControllerTest {
   private final SkillTagService tags = mock(SkillTagService.class);
   private final SkillCloneService clones = mock(SkillCloneService.class);
   private final SkillContextBudgetService budget = mock(SkillContextBudgetService.class);
+  private final CourseSkillAttachmentService attachments = mock(CourseSkillAttachmentService.class);
   private final CallerIdentity actor = new CallerIdentity(
       "admin-service", UUID.randomUUID(), "req-1", "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01");
   private MockMvc mvc;
@@ -66,7 +68,7 @@ class VersionedSkillsControllerTest {
     when(authorization.requirePermittedUser()).thenReturn(actor);
     mvc = MockMvcBuilders.standaloneSetup(
             new VersionedSkillsController(management, usage, authorization,
-                new SkillControllerServices(catalog, clones, tags, visibility, budget),
+                new SkillControllerServices(catalog, clones, tags, visibility, budget, attachments),
                 resourceAuthorization))
         .setControllerAdvice(new SkillProblemHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")

@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.113.0
+  version: 4.114.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.114.0 (evaluador sostenible, skills versionadas para el front)
+
+    Solo cambios aditivos; las rutas `/evaluator-skills*` siguen igual. (1) `GET /evaluator-skill-catalog` suma el query opcional `include_own=true`: sin `course_cohort_id` devuelve las skills públicas más las privadas de quien llama; sin el parámetro nada cambia. `SkillCatalogEntry` suma `version` (número de versión). (2) Nuevo `GET /courses/{courseId}/evaluator-skill-attachments`: las versiones activas del curso en orden de ejecución, sin `content_markdown`. (3) Nuevo `PUT /courses/{courseId}/evaluator-skill-attachments`: reemplaza el conjunto activo del curso por las versiones enviadas, en ese orden (la lista puede ser vacía; un id repetido cuenta una vez). Una versión que no estaba activa tiene que estar disponible; todas juntas tienen que entrar en el tope de tamaño de la sección. Si el conjunto cambió y el curso tiene calibración vigente, responde el encabezado `X-Recalibration-Required: true`; la calibración no se expira.
 
     ## Cambios de la 4.113.0 (evaluador sostenible, pendientes de la integración)
 
@@ -6794,6 +6798,7 @@ paths:
         - {name: visibility, in: query, schema: {type: string, enum: [PUBLIC, PRIVATE]}}
         - {name: state, in: query, schema: {type: string}}
         - {name: author_id, in: query, schema: {type: string, format: uuid}}
+        - {name: include_own, in: query, description: 'Con true y sin course_cohort_id suma las skills privadas de quien llama a las públicas.', schema: {type: boolean, default: false}}
       responses:
         '200': {description: Catálogo visible, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillCatalogEntry'}}}}}
         '403': {$ref: '#/components/responses/Problem'}
@@ -7061,6 +7066,34 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/evaluator-skill-attachments:
+    get:
+      summary: List the active course-level skill versions
+      operationId: listCourseEvaluatorSkillAttachments
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses:
+        '200': {description: Versiones activas del curso en orden de ejecución (sin content_markdown), content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillVersionResponse'}}}}}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    put:
+      summary: Replace the active course-level skill versions
+      operationId: replaceCourseEvaluatorSkillAttachments
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SkillAttachmentReplaceRequest'}}}}
+      responses:
+        '200':
+          description: Versiones activas luego del reemplazo, en orden de ejecución y sin content_markdown.
+          headers:
+            X-Recalibration-Required: {description: 'true si el conjunto cambió y el curso tiene calibración vigente; la calibración no se expira.', schema: {type: string, enum: ['true']}}
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillVersionResponse'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
     post:
       summary: Attach exact skill versions to a course or challenge
       operationId: attachEvaluatorSkillVersions
@@ -12663,6 +12696,11 @@ components:
       properties:
         challenge_id: {type: string, format: uuid}
         skill_version_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+    SkillAttachmentReplaceRequest:
+      type: object
+      required: [skill_version_ids]
+      properties:
+        skill_version_ids: {type: array, items: {type: string, format: uuid}, description: Versiones que quedan activas, en orden de ejecución. Puede ser vacía; un id repetido cuenta una vez.}
     SkillReplacementRequest:
       type: object
       required: [failed_run_id, old_skill_version_id, replacement_skill_version_id]
@@ -12699,8 +12737,9 @@ components:
         visibility: {type: string, enum: [PUBLIC, PRIVATE]}
     SkillCatalogEntry:
       type: object
-      required: [skill_version_id, artifact_id, skill_key, name, visibility, state, execution_order, tags]
+      required: [skill_version_id, artifact_id, skill_key, name, visibility, state, execution_order, tags, version]
       properties:
+        version: {type: integer, minimum: 1, description: Número de versión de la skill.}
         skill_version_id: {type: string, format: uuid}
         artifact_id: {type: string, format: uuid}
         skill_key: {type: string}

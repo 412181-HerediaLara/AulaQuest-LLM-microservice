@@ -156,6 +156,7 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
         .containsExactly(second.version(), first.version());
     assertThat(byCourse.get(1).executionOrder()).isEqualTo(2);
     assertThat(byCourse.get(1).tags()).containsExactly(tagName);
+    assertThat(byCourse.get(1).version()).isEqualTo(1);
     assertThat(byCourse.get(0).tags()).isEmpty();
     assertThat(byCourse.get(0).visibility()).isEqualTo("PRIVATE");
 

@@ -108,6 +108,10 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
                     limit 1) latest on true
       """;
 
+  /** Filtro de los adjuntos activos de un curso (parámetro: el curso). */
+  private static final String ACTIVE_COURSE_ROWS =
+      " where course_id = ? and challenge_id is null and is_active = true";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -299,6 +303,32 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
             + " skill_version_id, is_active, execution_order, attached_at)"
             + " values (?, null, ?, true, ?, now())",
             courseId, item.versionId(), item.executionOrder());
+      }
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public void replaceActiveAttachments(UUID courseId, List<UUID> versionIds) {
+    Set<UUID> keep = new HashSet<>(versionIds);
+    for (UUID active : jdbc.queryForList(
+        "select skill_version_id from llm.evaluator_skill_attachments"
+            + ACTIVE_COURSE_ROWS,
+        UUID.class, courseId)) {
+      if (!keep.contains(active)) {
+        jdbc.update("update llm.evaluator_skill_attachments set is_active = false,"
+            + " detached_at = now()" + ACTIVE_COURSE_ROWS + " and skill_version_id = ?",
+            courseId, active);
+      }
+    }
+    for (int order = 0; order < versionIds.size(); order++) {
+      int updated = jdbc.update("update llm.evaluator_skill_attachments set execution_order = ?"
+          + ACTIVE_COURSE_ROWS + " and skill_version_id = ?", order, courseId, versionIds.get(order));
+      if (updated == 0) {
+        jdbc.update("insert into llm.evaluator_skill_attachments (course_id, challenge_id,"
+            + " skill_version_id, is_active, execution_order, attached_at)"
+            + " values (?, null, ?, true, ?, now())", courseId, versionIds.get(order), order);
       }
     }
   }
