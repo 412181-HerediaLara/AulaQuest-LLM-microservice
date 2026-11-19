@@ -43,11 +43,13 @@ class OpenAiCompatibleSessionHeaderTest {
   }
 
   @Test
-  void withoutSessionHeaderInvokeSendsOnlyAuthorizationAndContentType() {
+  void withoutSessionHeaderInvokeSendsOnlyAuthorizationContentTypeAndUserAgent() {
+    var request = invoke(credential(false));
     var names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    names.addAll(invoke(credential(false)).headers().map().keySet());
+    names.addAll(request.headers().map().keySet());
 
-    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type");
+    assertThat(names).containsExactlyInAnyOrder("Authorization", "Content-Type", "User-Agent");
+    assertThat(request.headers().firstValue("User-Agent")).contains("tpi-llm/1.0");
   }
 
   @Test
