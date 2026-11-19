@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,25 +82,42 @@ public class EvaluationDoubtReleaseService {
     this.candidates = candidatesParam;
   }
 
-  /** Libera la duda vencida más antigua con la nota de la IA, sin revisar.
-   * Las tomadas por otra transacción se saltean (SKIP LOCKED).
-   * @return {@code true} si había una duda vencida y se liberó */
+  /** @param excluded intentos que no se devuelven
+   * @param limit máximo de intentos
+   * @return intentos con la duda vencida, de la más antigua a la más nueva */
+  public List<UUID> dueAttempts(Collection<UUID> excluded, int limit) {
+    return doubts.dueAttemptIds(clock.instant(), excluded, limit);
+  }
+
+  /** Libera la nota retenida de un intento si su duda sigue vencida, con la
+   * nota de la IA sin revisar. Transacción propia por intento: si falla, no
+   * arrastra a las demás. Una duda tomada por otro se saltea (SKIP LOCKED).
+   * @param attemptId intento a liberar
+   * @return {@code true} si se liberó; {@code false} si ya la resolvió otro,
+   *     la tiene otra transacción o dejó de estar vencida */
   @Transactional
-  public boolean releaseNextDue() {
-    List<EvaluationDoubt> due = doubts.lockDue(clock.instant(), 1);
+  public boolean releaseDue(UUID attemptId) {
+    Optional<EvaluationDoubt> due = doubts.lockDueByAttempt(attemptId, clock.instant());
     if (due.isEmpty()) {
       return false;
     }
-    EvaluationDoubt doubt = due.get(0);
+    EvaluationDoubt doubt = due.get();
     try (var ignored = organizations.bindOrganization(doubt.scope().organizationId())) {
       Instant now = clock.instant();
-      if (resolveAndPublish(
-          doubt, EvaluationDoubtState.AUTO_RELEASED, new EvaluationDoubt.Resolution(now, null, null), null)) {
+      boolean released = resolveAndPublish(
+          doubt, EvaluationDoubtState.AUTO_RELEASED, new EvaluationDoubt.Resolution(now, null, null), null);
+      if (released) {
         LOG.info("Nota liberada sin revisar al vencer el plazo [attempt={}, curso={}, vencia={}]",
             doubt.attemptId(), doubt.scope().courseCohortId(), doubt.releaseDueAt());
       }
+      return released;
     }
-    return true;
+  }
+
+  /** @param dueBefore instante de corte
+   * @return notas retenidas vencidas en ese instante o antes, sin liberar */
+  public long overdueCount(Instant dueBefore) {
+    return doubts.countDueBefore(dueBefore);
   }
 
   /** Toma la duda con su lock y decide si esta corrección puede seguir.

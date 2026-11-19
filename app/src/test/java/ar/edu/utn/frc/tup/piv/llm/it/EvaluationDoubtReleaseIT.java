@@ -1,12 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationDoubtReleaseService;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.EvaluationDoubtReleaseWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.DoubtTeamEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
@@ -26,6 +31,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +47,8 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
 
   @Autowired private EvaluationDoubtPort doubts;
   @Autowired private EvaluationDoubtReleaseService release;
+  @Autowired private EvaluationDoubtReleaseWorker worker;
+  @MockitoSpyBean private PublishedEvaluationQueryPort publishedEvaluations;
   @Autowired private PlatformTransactionManager transactionManager;
 
   private final UUID course = UUID.randomUUID();
@@ -219,7 +227,7 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
 
     try {
       tx.execute(status -> {
-        release.releaseNextDue();
+        release.releaseDue(attempt);
         throw new IllegalStateException("el outbox se cayó");
       });
     } catch (IllegalStateException expected) {
@@ -230,6 +238,45 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
     assertThat(outbox("SCORE_CALCULATED", attempt)).isEmpty();
     drain();
     drain();
+    assertThat(doubtRow(attempt).get("state")).isEqualTo("AUTO_RELEASED");
+    assertThat(outbox("SCORE_CALCULATED", attempt)).hasSize(1);
+  }
+
+  @Test
+  void aDoubtThatAlwaysFailsDoesNotStopTheOthersAndIsRetriedOnlyAfterItsBackoff() {
+    // La más vieja de todas: con el orden por antigüedad, antes frenaba a las demás en cada pasada.
+    UUID poisoned = held(LONG_AGO.minusSeconds(86_400));
+    UUID first = held(LONG_AGO.minusSeconds(60));
+    UUID second = held(LONG_AGO.minusSeconds(30));
+    doThrow(new IllegalStateException("se rompe siempre")).when(publishedEvaluations).findForRelease(poisoned);
+
+    drain();
+
+    assertThat(doubtRow(first).get("state")).isEqualTo("AUTO_RELEASED");
+    assertThat(doubtRow(second).get("state")).isEqualTo("AUTO_RELEASED");
+    assertThat(outbox("SCORE_CALCULATED", first)).hasSize(1);
+    assertThat(outbox("SCORE_CALCULATED", second)).hasSize(1);
+    assertThat(doubtRow(poisoned).get("state")).as("la que falla sigue abierta, sin evento").isEqualTo("UNDER_REVIEW");
+    assertThat(outbox("SCORE_CALCULATED", poisoned)).isEmpty();
+    verify(publishedEvaluations, times(1)).findForRelease(poisoned);
+
+    drain();
+
+    verify(publishedEvaluations, times(1)).findForRelease(poisoned);
+  }
+
+  @Test
+  void onceTheCauseIsFixedTheDoubtThatFailedIsReleasedExactlyOnce() {
+    UUID attempt = held(LONG_AGO.minusSeconds(86_400));
+    doThrow(new IllegalStateException("transitorio")).when(publishedEvaluations).findForRelease(attempt);
+    drain();
+    assertThat(doubtRow(attempt).get("state")).isEqualTo("UNDER_REVIEW");
+    org.mockito.Mockito.reset(publishedEvaluations);
+
+    // Sin esperar el backoff, el reintento manual (otra réplica, por ejemplo) la libera una sola vez.
+    assertThat(release.releaseDue(attempt)).isTrue();
+    assertThat(release.releaseDue(attempt)).isFalse();
+
     assertThat(doubtRow(attempt).get("state")).isEqualTo("AUTO_RELEASED");
     assertThat(outbox("SCORE_CALCULATED", attempt)).hasSize(1);
   }
@@ -357,9 +404,7 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
   // ---------------------------------------------------------------- helpers
 
   private void drain() {
-    while (release.releaseNextDue()) {
-      Thread.onSpinWait();
-    }
+    worker.releaseDue();
   }
 
   /** Nota retenida: evaluación publicada (72) más una duda abierta con vencimiento dado. */

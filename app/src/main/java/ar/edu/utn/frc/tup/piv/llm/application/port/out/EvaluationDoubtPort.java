@@ -48,6 +48,27 @@ public interface EvaluationDoubtPort {
    * @return dudas vencidas y bloqueadas, de la más antigua a la más nueva */
   List<EvaluationDoubt> lockDue(Instant now, int limit);
 
+  // Excluir los que fallan evita que una duda imposible de liberar, siempre
+  // la más vieja, tape a las demás.
+  /** Lista, sin bloquear, los intentos con duda abierta vencida, del más
+   * antiguo al más nuevo, sin los excluidos.
+   * @param now instante de corte
+   * @param excluded intentos que no se devuelven
+   * @param limit máximo de intentos a devolver
+   * @return intentos con duda vencida */
+  List<UUID> dueAttemptIds(Instant now, Collection<UUID> excluded, int limit);
+
+  /** Bloquea la duda de un intento solo si sigue abierta y vencida; si otra
+   * transacción la tiene, la saltea (SKIP LOCKED). Exige transacción abierta.
+   * @param attemptId intento
+   * @param now instante de corte
+   * @return la duda bloqueada, o vacío si ya no corresponde o la tiene otro */
+  Optional<EvaluationDoubt> lockDueByAttempt(UUID attemptId, Instant now);
+
+  /** @param dueBefore instante de corte
+   * @return dudas abiertas que vencieron en ese instante o antes */
+  long countDueBefore(Instant dueBefore);
+
   /** Resuelve la duda si sigue abierta: UNDER_REVIEW hacia un estado final,
    * validado por el dominio.
    * @param current duda tal como se leyó

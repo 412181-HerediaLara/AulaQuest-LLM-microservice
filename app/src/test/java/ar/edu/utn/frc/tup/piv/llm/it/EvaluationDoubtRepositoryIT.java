@@ -185,6 +185,99 @@ class EvaluationDoubtRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void dueAttemptIdsListsOnlyOpenOverdueOnesOldestFirstWithoutTheExcludedOnes() {
+    Instant base = Instant.parse("2033-01-01T00:00:00Z");
+    EvaluationDoubt early = open(base, null, null);
+    EvaluationDoubt later = open(base.plusSeconds(10), null, null);
+    EvaluationDoubt future = open(base.plusSeconds(10_000), null, null);
+    doubts.insert(later);
+    doubts.insert(future);
+    doubts.insert(early);
+    Instant cut = base.plusSeconds(100);
+
+    List<UUID> all = doubts.dueAttemptIds(cut, List.of(), 5_000);
+    List<UUID> withoutEarly = doubts.dueAttemptIds(cut, List.of(early.attemptId()), 5_000);
+    List<UUID> limited = doubts.dueAttemptIds(cut, List.of(), 1);
+
+    assertThat(all).contains(early.attemptId(), later.attemptId()).doesNotContain(future.attemptId());
+    assertThat(all.indexOf(early.attemptId())).isLessThan(all.indexOf(later.attemptId()));
+    assertThat(withoutEarly).contains(later.attemptId()).doesNotContain(early.attemptId());
+    assertThat(limited).hasSize(1);
+  }
+
+  @Test
+  void anExcludedOldestDoubtDoesNotHideTheNextOneEvenWithLimitOne() {
+    Instant base = Instant.parse("2000-01-01T00:00:00Z");
+    EvaluationDoubt oldest = open(base, null, null);
+    EvaluationDoubt next = open(base.plusSeconds(1), null, null);
+    doubts.insert(oldest);
+    doubts.insert(next);
+    List<UUID> everythingOlder = doubts.dueAttemptIds(base.plusSeconds(1), List.of(), 5_000);
+    List<UUID> excluded = new java.util.ArrayList<>(everythingOlder);
+    excluded.remove(next.attemptId());
+
+    assertThat(doubts.dueAttemptIds(base.plusSeconds(1), excluded, 1)).containsExactly(next.attemptId());
+  }
+
+  @Test
+  void lockDueByAttemptTakesOnlyThatDoubtWhileItIsOpenAndOverdue() {
+    Instant base = Instant.parse("2034-01-01T00:00:00Z");
+    EvaluationDoubt overdue = open(base, null, null);
+    EvaluationDoubt future = open(base.plusSeconds(10_000), null, null);
+    doubts.insert(overdue);
+    doubts.insert(future);
+
+    Optional<UUID> taken = tx.execute(status ->
+        doubts.lockDueByAttempt(overdue.attemptId(), base.plusSeconds(1)).map(EvaluationDoubt::attemptId));
+    Optional<UUID> notYet = tx.execute(status ->
+        doubts.lockDueByAttempt(future.attemptId(), base.plusSeconds(1)).map(EvaluationDoubt::attemptId));
+    Optional<UUID> unknown = tx.execute(status ->
+        doubts.lockDueByAttempt(UUID.randomUUID(), base.plusSeconds(1)).map(EvaluationDoubt::attemptId));
+
+    assertThat(taken).contains(overdue.attemptId());
+    assertThat(notYet).isEmpty();
+    assertThat(unknown).isEmpty();
+  }
+
+  @Test
+  void lockDueByAttemptSkipsTheDoubtAnotherTransactionHoldsAndRequiresATransaction() throws Exception {
+    Instant base = Instant.parse("2035-01-01T00:00:00Z");
+    EvaluationDoubt only = open(base, null, null);
+    doubts.insert(only);
+    CountDownLatch locked = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ExecutorService pool = Executors.newSingleThreadExecutor();
+    try {
+      var holder = pool.submit(() -> tx.execute(status -> {
+        doubts.lockDueByAttempt(only.attemptId(), base.plusSeconds(1));
+        locked.countDown();
+        awaitQuietly(release);
+        return true;
+      }));
+      assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+      Optional<EvaluationDoubt> other = tx.execute(status -> doubts.lockDueByAttempt(only.attemptId(), base.plusSeconds(1)));
+      release.countDown();
+      holder.get(10, TimeUnit.SECONDS);
+      assertThat(other).isEmpty();
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
+    assertThatThrownBy(() -> doubts.lockDueByAttempt(only.attemptId(), NOW)).isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void countDueBeforeCountsOnlyOpenDoubtsThatExpiredByThatInstant() {
+    Instant base = Instant.parse("2036-01-01T00:00:00Z");
+    long before = doubts.countDueBefore(base.plusSeconds(100));
+    doubts.insert(open(base, null, null));
+    doubts.insert(open(base.plusSeconds(10), null, null));
+    doubts.insert(open(base.plusSeconds(10_000), null, null));
+
+    assertThat(doubts.countDueBefore(base.plusSeconds(100))).isEqualTo(before + 2);
+  }
+
+  @Test
   void twoWorkersNeverTakeTheSameDueDoubt() throws Exception {
     Instant base = Instant.parse("2032-01-01T00:00:00Z");
     EvaluationDoubt only = open(base, null, null);

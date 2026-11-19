@@ -59,7 +59,7 @@ public class AttemptEvaluationServiceConfig {
   @Bean
   public RetryPolicy deferredRetryPolicy(
       @Value("${llm.evaluation.deferred-retry.batch-size:10}") int batchSize,
-      @Value("${llm.evaluation.deferred-retry.lease-minutes:10}") long leaseMinutes) {
+      @Value("${llm.evaluation.deferred-retry.lease-minutes:30}") long leaseMinutes) {
     return new RetryPolicy(batchSize, Duration.ofMinutes(leaseMinutes));
   }
 }

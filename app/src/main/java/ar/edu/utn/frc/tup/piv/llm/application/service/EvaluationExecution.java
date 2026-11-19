@@ -30,7 +30,7 @@ public final class EvaluationExecution {
    * @param manager administrador del datasource propio
    * @param leaseMinutes vigencia configurada del claim */
   public EvaluationExecution(EvaluationLeasePort claimsParam, PlatformTransactionManager manager,
-      @Value("${llm.evaluation.deferred-retry.lease-minutes:10}") long leaseMinutes) {
+      @Value("${llm.evaluation.deferred-retry.lease-minutes:30}") long leaseMinutes) {
     claims = claimsParam;
     transactions = new TransactionTemplate(manager);
     lease = Duration.ofMinutes(leaseMinutes);

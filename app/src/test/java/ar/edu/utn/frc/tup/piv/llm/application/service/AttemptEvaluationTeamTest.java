@@ -113,9 +113,12 @@ class AttemptEvaluationTeamTest {
     return new GoverningCalibration(UUID.randomUUID(), RUN, false, profile);
   }
 
+  private ReviewHoldPolicy holdPolicy = new ReviewHoldPolicy(Duration.ofHours(20), Duration.ofHours(1),
+      Duration.ofHours(1), Duration.ofHours(24), "");
+
   private AttemptEvaluationService service() {
     var policy = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(5));
-    var flow = new EvaluationTeamFlow(runner, policy, doubts, Duration.ofHours(20), organizations);
+    var flow = new EvaluationTeamFlow(runner, policy, doubts, holdPolicy, organizations);
     flow.setRules(rules);
     var service = new AttemptEvaluationService(new PromptSources(rubrics, skills, calibrated), models, published,
         mapper, new EvaluationConfig(configuredVersion, TIMEOUT, Duration.ofMinutes(30), 40), outcomes, null);
@@ -362,7 +365,7 @@ class AttemptEvaluationTeamTest {
   }
 
   @Test
-  void anAttemptWithoutAnyCloseTimeIsHeldFromNow() {
+  void anAttemptWithoutAnyCloseTimeIsNotHeldAndTheScoreIsPublished() {
     governedBy(governing(null));
     when(runner.evaluate(any())).thenReturn(doubtful());
     var unknown = new ClosedAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(),
@@ -372,8 +375,24 @@ class AttemptEvaluationTeamTest {
 
     var doubt = ArgumentCaptor.forClass(EvaluationDoubt.class);
     verify(doubts).insert(doubt.capture());
-    assertThat(doubt.getValue().state()).isEqualTo(EvaluationDoubtState.UNDER_REVIEW);
-    assertThat(doubt.getValue().releaseDueAt()).isAfter(Instant.now().plus(Duration.ofHours(19)));
+    assertThat(doubt.getValue().state()).isEqualTo(EvaluationDoubtState.NOT_HELD);
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), any(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_UNDER_REVIEW"), any(), any());
+  }
+
+  @Test
+  void theHoldFollowsTheMotorDeadlineOfTheOrganizationMinusTheMargin() {
+    holdPolicy = new ReviewHoldPolicy(Duration.ofHours(20), Duration.ofHours(1), Duration.ofHours(1),
+        Duration.ofHours(24), ORGANIZATION + "=PT10H");
+    governedBy(governing(null));
+    when(runner.evaluate(any())).thenReturn(doubtful());
+
+    service().evaluate(attempt);
+
+    var doubt = ArgumentCaptor.forClass(EvaluationDoubt.class);
+    verify(doubts).insert(doubt.capture());
+    assertThat(doubt.getValue().releaseDueAt())
+        .isEqualTo(closedAt.plus(Duration.ofHours(9)).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
   }
 
   @Test

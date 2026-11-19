@@ -54,14 +54,16 @@ spring:
       enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      # PracticeAttemptClosedListener evalúa dentro del hilo de consumo y una evaluación puede tardar hasta
-      # 2 x llm.evaluation.timeout-ms (la llamada y su único reintento por error de esquema). Si el lote tarda
-      # más que max.poll.interval.ms, Kafka expulsa al consumidor del grupo y reentrega los mensajes.
-      # Regla (la fija EvaluationKafkaPollConsistencyTest): max.poll.interval.ms >= max-poll-records x 2 x
-      # llm.evaluation.timeout-ms. Con 3 x 2 x 90 s = 9 min, 20 min deja más del doble de margen.
-      max-poll-records: ${KAFKA_CONSUMER_MAX_POLL_RECORDS:3}
+      # PracticeAttemptClosedListener evalúa dentro del hilo de consumo. El peor intento del equipo hace, una
+      # detrás de otra, hasta 5 llamadas de A, la de B y la del árbitro, y cada una puede gastar su timeout y
+      # un reintento: (5 + 1 + 1) x 2 x 90 s = 21 min. Si el lote tarda más que max.poll.interval.ms, Kafka
+      # expulsa al consumidor del grupo y reentrega los mensajes.
+      # Regla (la fija EvaluationKafkaPollConsistencyTest): max.poll.interval.ms >= max-poll-records x peor
+      # intento. Con 1 registro por poll y 30 min el peor caso (21 min) entra con holgura; el costo de un
+      # lote de 1 es nulo porque el hilo evalúa de a un registro de todos modos.
+      max-poll-records: ${KAFKA_CONSUMER_MAX_POLL_RECORDS:1}
       properties:
-        max.poll.interval.ms: ${KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS:1200000}
+        max.poll.interval.ms: ${KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS:1800000}
 management:
   server:
     port: ${MANAGEMENT_PORT:8087}
@@ -657,9 +659,27 @@ llm:
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:90000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
     review:
-      # Cuánto se retiene una nota dudosa, contado desde el cierre del intento. Motor cierra el intento
-      # a las 24 h: con 20 h queda margen para que el docente resuelva antes. Sin margen no se retiene.
+      # Cuánto se retiene una nota dudosa, contado desde el cierre del intento, para que el docente la revise
+      # y llm la libere antes de que Motor cierre el intento. La retención es la menor entre este tope y el
+      # plazo de Motor de la organización menos safety-margin; sin dato de cierre del intento no se retiene
+      # (NOT_HELD), y tampoco si lo que queda para revisar es menos que min-window.
       hold: ${LLM_EVALUATION_REVIEW_HOLD:PT20H}
+      safety-margin: ${LLM_EVALUATION_REVIEW_SAFETY_MARGIN:PT1H}
+      min-window: ${LLM_EVALUATION_REVIEW_MIN_WINDOW:PT1H}
+      # Plazo de cierre de Motor (t03.correction.practical_deadline_hours, 24 h). llm no lo recibe de Motor
+      # (ni ATTEMPT_CLOSED ni ningún evento o consulta lo traen): se configura acá y HAY QUE MANTENERLO
+      # ALINEADO. motor-deadlines pisa el valor por organización: "<orgId>=PT12H,<orgId>=PT30H".
+      motor-deadline: ${LLM_EVALUATION_REVIEW_MOTOR_DEADLINE:PT24H}
+      motor-deadlines: ${LLM_EVALUATION_REVIEW_MOTOR_DEADLINES:}
+      # Liberación de las notas vencidas: cada duda en su propia transacción. La que falla se aparta con
+      # backoff exponencial (base a máximo) y, tras max-failures seguidas, se marca para alarma. Si hay notas
+      # vencidas hace más de overdue-grace sin liberar se registra un error y se publica
+      # llm.evaluator.review.overdue (Motor cierra el intento sin la nota de la IA).
+      release-batch: ${LLM_EVALUATION_REVIEW_RELEASE_BATCH:50}
+      release-backoff-base: ${LLM_EVALUATION_REVIEW_RELEASE_BACKOFF_BASE:PT1M}
+      release-backoff-max: ${LLM_EVALUATION_REVIEW_RELEASE_BACKOFF_MAX:PT15M}
+      release-max-failures: ${LLM_EVALUATION_REVIEW_RELEASE_MAX_FAILURES:5}
+      overdue-grace: ${LLM_EVALUATION_REVIEW_OVERDUE_GRACE:PT5M}
     # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
     # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
     # generador siguen con 512. Medido en producción con deepseek-v4.1-flash: p50 1081 tokens, p99 4030 y
@@ -693,8 +713,9 @@ llm:
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
-      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (90 s).
-      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
+      # reintento) y vuelve a la cola. Debe superar el peor intento del equipo (21 min, ver
+      # EvaluationKafkaPollConsistencyTest): si no, otra réplica lo evaluaría en paralelo.
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:30}
     # Un curso con intentos esperando el dato de Cursos que pasa a sin IA se cierra (y su
     # transcripción se purga, sin vuelta atrás) solo si sigue sin IA al menos este tiempo.
     no-ai-confirmation-minutes: ${LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES:10}
