@@ -198,4 +198,43 @@ class CalibrationLevelsTest {
     KEYS.forEach(key -> single.put(key, List.of(60)));
     return single;
   }
+
+  @Test
+  void aDoubtfulCaseCountsInTheTotalButNeverAsAHitNorAsADistance() {
+    var human = List.of(scores(60, Map.of()), scores(90, Map.of()));
+    var team = List.of(scores(60, Map.of()), scores(25, Map.of()));
+
+    var outcome = CalibrationLevels.measure(human, team, ANCHORS, 1, java.util.Set.of(2));
+
+    // 5 notas acertadas del caso 1 sobre 10: el caso 2 es duda, aunque su nota de A esté lejos.
+    assertThat(outcome.agreement()).isEqualByComparingTo("0.5000");
+    assertThat(outcome.maxDistance()).isZero();
+    assertThat(outcome.doubtfulCases()).isEqualTo(1);
+  }
+
+  @Test
+  void aRunWhoseCasesAreAllDoubtfulHasNoAgreementAndFailsTheLevelRule() {
+    var human = List.of(scores(60, Map.of()));
+    var result = CalibrationMetrics.assessDynamic(
+        new CalibrationMetrics.DynamicCases(human, human, java.util.Set.of(1)), WEIGHTS, LEVELS, ANCHORS);
+
+    assertThat(result.levels().agreement()).isEqualByComparingTo("0");
+    assertThat(result.levels().doubtfulCases()).isEqualTo(1);
+    assertThat(result.maeFinal()).isEqualByComparingTo("0");
+    assertThat(result.passed()).isFalse();
+  }
+
+  @Test
+  void aDoubtfulCaseDoesNotEnterTheFinalErrorOfTheOthers() {
+    var human = List.of(scores(60, Map.of()), scores(90, Map.of()));
+    var team = List.of(scores(60, Map.of()), scores(25, Map.of()));
+
+    var withDoubt = CalibrationMetrics.assessDynamic(
+        new CalibrationMetrics.DynamicCases(human, team, java.util.Set.of(2)), WEIGHTS, POINTS, ANCHORS);
+    var without = CalibrationMetrics.assessDynamic(human, team, WEIGHTS, POINTS, ANCHORS);
+
+    assertThat(withDoubt.maeFinal()).isEqualByComparingTo("0");
+    assertThat(withDoubt.maxCaseFinalError()).isEqualByComparingTo("0");
+    assertThat(without.maxCaseFinalError()).isGreaterThan(withDoubt.maxCaseFinalError());
+  }
 }

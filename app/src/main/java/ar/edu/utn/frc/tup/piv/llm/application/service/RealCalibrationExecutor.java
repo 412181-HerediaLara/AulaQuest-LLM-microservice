@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationDeviations;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -97,9 +98,9 @@ public class RealCalibrationExecutor {
   /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide
    * si la corrida aprueba. */
   private final CalibrationThresholds limits;
-  /** Repeticiones por caso (`llm.calibration.repetitions`): cada caso se evalúa
-   * así de veces y se usa la mediana. */
-  private final int repetitions;
+  /** Llamadas extra por caso de un equipo completo en el peor caso: 1 de B y 1
+   * del árbitro. */
+  private static final int TEAM_EXTRA_CALLS = 2;
   /** Tope de tiempo de la corrida desde la primera llamada
    * (`llm.calibration.time-budget-ms`). */
   private final Duration timeBudget;
@@ -109,6 +110,8 @@ public class RealCalibrationExecutor {
   private final Clock clock;
   /** Quién paga cada corrida, o {@code null}: paga la organización. */
   private CalibrationRunFundingPort funding;
+  /** Resuelve cada caso con el equipo completo (A, B y el árbitro). */
+  private final CalibrationTeamCases teams;
 
   @Autowired
   RealCalibrationExecutor(
@@ -129,8 +132,7 @@ public class RealCalibrationExecutor {
     this.limits = Objects.requireNonNull(dependencies.limits(), "limits es obligatorio");
     this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
     this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
-    this.repetitions = Objects.requireNonNull(dependencies.repetitions(), "repetitions es obligatorio")
-        .repetitions();
+    Objects.requireNonNull(dependencies.repetitions(), "repetitions es obligatorio");
     CalibrationTimingProperties timing =
         Objects.requireNonNull(dependencies.timing(), "timing es obligatorio");
     this.timeBudget = timing.timeBudget();
@@ -143,6 +145,7 @@ public class RealCalibrationExecutor {
     this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy,
         dependencies.repetitions(), timing.callTimeout());
     this.prompts = new CalibrationEvaluationPrompts(json, policy.transcriptMaxChars());
+    this.teams = new CalibrationTeamCases(evaluator, prompts, json, runsParam);
     this.guard = guardParam;
     this.activation = handlers.activation();
     this.challengeActivation = handlers.challengeActivation();
@@ -173,7 +176,14 @@ public class RealCalibrationExecutor {
   /** Libera los hilos de las repeticiones al apagar la aplicación. */
   @jakarta.annotation.PreDestroy
   void shutdown() {
+    teams.close();
     evaluator.close();
+  }
+
+  /** @param resolverParam B y árbitro asignados al curso */
+  @Autowired(required = false)
+  void setTeamResolver(CalibrationTeamResolver resolverParam) {
+    teams.useResolver(resolverParam);
   }
 
   /** @param fundingParam quién paga cada corrida (fase 4c) */
@@ -224,7 +234,11 @@ public class RealCalibrationExecutor {
       // La cuota se reserva por llamadas: cada caso se invoca `repetitions`
       // veces. Sin llamadas (corrección o re-veredicto) no hay que reservar.
       // La paga el docente con su key: no consume la cuota de la organización.
-      int calls = (execution.content().cases().size() - reusedCount(execution, reused)) * repetitions;
+      // K7: cada caso puede llamar a A hasta el máximo de su regla, a B una vez y al
+      // árbitro una vez; se reserva el peor caso y se liquida lo que se usó.
+      CalibrationTeam team = teams.teamOf(execution);
+      int calls = (execution.content().cases().size() - reusedCount(execution, reused))
+          * (evaluator.maxCalls() + (team.complete() ? TEAM_EXTRA_CALLS : 0));
       if (quota != null && calls > 0 && teacherRun == null) {
         CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), calls);
         if (!attempt.proceed()) {
@@ -234,7 +248,7 @@ public class RealCalibrationExecutor {
       }
 
       var evaluationRun = new EvaluationRun(execution, credential, settings, measuredUsage, teacherRun);
-      boolean passed = executeRubric(runId, evaluationRun, thresholds, reused);
+      boolean passed = executeRubric(runId, evaluationRun, thresholds, reused, team);
       executionCompleted = true;
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
@@ -355,17 +369,35 @@ public class RealCalibrationExecutor {
     }
   }
 
+  /** Un caso evaluado: sus notas y, con equipo, lo que leyó cada miembro.
+   * @param repeated notas del caso, o el caso fallido
+   * @param outcomes resultado del equipo por dimensión; vacío sin equipo
+   * @param <K> tipo de la clave de dimensión */
+  private record CaseResult<K>(RepeatedScores<K> repeated, List<TeamDimensionOutcome> outcomes) { }
+
   private boolean executeRubric(
       UUID runId,
       EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     String kind = run.execution().content().rubricKind();
     if (kind == null || "DEFAULT_INSTITUTIONAL".equalsIgnoreCase(kind)) {
-      return executeStandardRubric(runId, run, thresholds, reused);
+      return executeStandardRubric(runId, run, thresholds, reused, team);
     }
-    return executeModularRubric(runId, run, thresholds, reused);
+    return executeModularRubric(runId, run, thresholds, reused, team);
+  }
+
+  // Guarda con el caso lo que leyó el equipo; devuelve si el caso quedó en duda.
+  private boolean saveTeam(UUID runId, CalibrationCase item, CaseResult<?> result)
+      throws com.fasterxml.jackson.core.JsonProcessingException {
+    return teams.save(runId, item, result.outcomes());
+  }
+
+  private void recordInference(UUID runId, EvaluationRun run, String fingerprint, CalibrationTeam team,
+      int doubtfulCases) throws com.fasterxml.jackson.core.JsonProcessingException {
+    runs.recordInference(runId, teams.policyJson(run, team, doubtfulCases), fingerprint);
   }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
@@ -373,7 +405,8 @@ public class RealCalibrationExecutor {
       UUID runId,
       EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     CalibrationRunExecution execution = run.execution();
     int total = execution.content().cases().size();
@@ -381,20 +414,25 @@ public class RealCalibrationExecutor {
     String fingerprint = null;
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
+    java.util.Set<Integer> doubtful = new java.util.TreeSet<>();
     ModularProfile profile = modularProfile(runId, execution);
     var cases = execution.content().cases();
-    var results = evaluator.<RepeatedScores<Dimension>>startCases(total, index -> standardScores(
-        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id())));
+    var results = evaluator.<CaseResult<Dimension>>startCases(total, index -> standardScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id()), team));
     try {
       for (var item : cases) {
         CaseSlot slot = slotOf(runId, completed + 1, total);
-        RepeatedScores<Dimension> repeated = results.await(completed);
+        CaseResult<Dimension> result = results.await(completed);
+        RepeatedScores<Dimension> repeated = result.repeated();
         if (repeated.failed()) {
           failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
         } else {
           fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
           Map<Dimension, Integer> model = repeated.median();
           runs.saveCase(runId, item, model, execution.scoring().weights(), repeated.repetitions());
+          if (saveTeam(runId, item, result)) {
+            doubtful.add(completed + 1);
+          }
           all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
         }
         runs.progress(runId, ++completed * PROGRESS_SCALE / total);
@@ -404,8 +442,8 @@ public class RealCalibrationExecutor {
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
     var metrics = CalibrationMetrics.assess(
-        all, execution.scoring().weights(), thresholds, execution.scoring().anchorScores());
-    runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
+        all, execution.scoring().weights(), thresholds, execution.scoring().anchorScores(), doubtful);
+    recordInference(runId, run, fingerprint, team, doubtful.size());
     boolean outdated = skillsChanged(runId, execution);
     closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(all), outdated);
     recordVerdict(
@@ -422,16 +460,29 @@ public class RealCalibrationExecutor {
     return new CaseSlot(runId, caseNumber, total);
   }
 
-  private RepeatedScores<Dimension> standardScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
-      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase) {
+  private CaseResult<Dimension> standardScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase, CalibrationTeam team) {
     if (reusedCase != null) {
-      return RepeatedScores.reused(dimensionScores(reusedCase.median()), reusedCase.repetitions());
+      return new CaseResult<>(RepeatedScores.reused(dimensionScores(reusedCase.median()),
+          reusedCase.repetitions()), teams.read(reusedCase.team()));
     }
     CalibrationRunExecution execution = run.execution();
+    if (team.complete()) {
+      List<String> keys = java.util.Arrays.stream(Dimension.values()).map(Dimension::name).toList();
+      var resolved = teams.resolve(slot, run, item,
+          new CalibrationTeamCases.ProfileInputs(profile.skills(), profile.effective(), keys), team,
+          named(item.humanScores()));
+      RepeatedScores<String> repeated = resolved.repeated();
+      return new CaseResult<>(repeated.failed() ? RepeatedScores.<Dimension>failed(repeated.failure())
+          : new RepeatedScores<>(dimensionScores(repeated.median()), repeated.fingerprint(), null,
+              repeated.repetitions()), resolved.outcomes());
+    }
     String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt(),
         profile.skills(), profile.effective());
-    return evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profile.hash()));
+    return new CaseResult<>(evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profile.hash())),
+        List.of());
   }
+
 
   /** Perfil con el que se evalúa una corrida modular.
    * @param skills skills activas de la corrida; vacío si hay perfil compilado
@@ -444,7 +495,8 @@ public class RealCalibrationExecutor {
       UUID runId,
       EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     CalibrationRunExecution execution = run.execution();
     int total = execution.content().cases().size();
@@ -454,13 +506,15 @@ public class RealCalibrationExecutor {
     List<Map<String, Integer>> allHuman = new ArrayList<>();
     List<Map<String, Integer>> allModel = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
+    java.util.Set<Integer> doubtful = new java.util.TreeSet<>();
     var cases = execution.content().cases();
-    var results = evaluator.<RepeatedScores<String>>startCases(total, index -> modularScores(
-        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id())));
+    var results = evaluator.<CaseResult<String>>startCases(total, index -> modularScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id()), team));
     try {
       for (var item : cases) {
         CaseSlot slot = slotOf(runId, completed + 1, total);
-        RepeatedScores<String> repeated = results.await(completed);
+        CaseResult<String> result = results.await(completed);
+        RepeatedScores<String> repeated = result.repeated();
         if (repeated.failed()) {
           failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
         } else {
@@ -468,6 +522,9 @@ public class RealCalibrationExecutor {
           Map<String, Integer> dynamicScores = repeated.median();
           runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights(),
               repeated.repetitions());
+          if (saveTeam(runId, item, result)) {
+            doubtful.add(completed + 1);
+          }
           allHuman.add(item.dynamicHumanScores());
           allModel.add(dynamicScores);
         }
@@ -478,9 +535,9 @@ public class RealCalibrationExecutor {
     }
     CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
     var metrics = CalibrationMetrics.assessDynamic(
-        allHuman, allModel, execution.scoring().dynamicWeights(), thresholds,
-        execution.scoring().anchorScores());
-    runs.recordInference(runId, json.writeValueAsString(run.settings().auditView()), fingerprint);
+        new CalibrationMetrics.DynamicCases(allHuman, allModel, doubtful),
+        execution.scoring().dynamicWeights(), thresholds, execution.scoring().anchorScores());
+    recordInference(runId, run, fingerprint, team, doubtful.size());
     boolean outdated = skillsChanged(runId, execution);
     closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(allHuman, allModel), outdated);
     recordVerdict(runId, execution.run().deployment().modelId(), metrics,
@@ -500,16 +557,22 @@ public class RealCalibrationExecutor {
     return new ModularProfile(activeSkills, effectiveProfile, profileHash);
   }
 
-  private RepeatedScores<String> modularScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
-      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase) {
+  private CaseResult<String> modularScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase, CalibrationTeam team) {
     if (reusedCase != null) {
-      return RepeatedScores.reused(reusedCase.median(), reusedCase.repetitions());
+      return new CaseResult<>(RepeatedScores.reused(reusedCase.median(), reusedCase.repetitions()),
+          teams.read(reusedCase.team()));
     }
     CalibrationRunExecution execution = run.execution();
+    if (team.complete()) {
+      var resolved = teams.resolve(slot, run, item, new CalibrationTeamCases.ProfileInputs(profile.skills(),
+          profile.effective(), execution.content().dimensionKeys()), team, item.dynamicHumanScores());
+      return new CaseResult<>(resolved.repeated(), resolved.outcomes());
+    }
     String prompt = promptModular(execution.content().rubric(), item, profile.skills(),
         execution.content().userPrompt(), profile.effective());
-    return evaluator.repeatCase(slot, run, prompt,
-        text -> parseScoresModular(text, execution.content().dimensionKeys(), profile.hash()));
+    return new CaseResult<>(evaluator.repeatCase(slot, run, prompt,
+        text -> parseScoresModular(text, execution.content().dimensionKeys(), profile.hash())), List.of());
   }
 
   // Si las skills cambiaron mientras corría, el resultado se guarda pero no se

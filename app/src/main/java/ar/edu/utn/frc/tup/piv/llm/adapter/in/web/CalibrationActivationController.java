@@ -6,6 +6,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationMetricsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -86,7 +87,9 @@ public class CalibrationActivationController {
     authorizeMutation(courseId);
     var preview = previews.preview(courseId, runId);
     String token = confirmations.issue(courseId, runId, Set.copyOf(preview.migrable()));
-    return new ActivationPreview(token, preview.migrable(), preview.locked());
+    // El equipo incompleto se muestra al activar, sin bloquearla.
+    var team = previews.team(runId).map(CalibrationMetricsResponse.TeamRun::of).orElse(null);
+    return new ActivationPreview(token, preview.migrable(), preview.locked(), team);
   }
 
   /** Activa la calibración vigente, migra lo confirmado en {@link #preview}.
@@ -122,11 +125,22 @@ public class CalibrationActivationController {
 
   /** @param previewToken token de confirmación emitido por la vista previa.
    * @param migrableChallengeIds desafíos elegibles para migrar.
-   * @param lockedChallengeIds desafíos bloqueados por la calibración. */
+   * @param lockedChallengeIds desafíos bloqueados por la calibración.
+   * @param team equipo que certificó la calibración; ausente si no usó equipo. */
   public record ActivationPreview(
       @JsonProperty("preview_token") String previewToken,
       @JsonProperty("migrable_challenge_ids") List<UUID> migrableChallengeIds,
-      @JsonProperty("locked_challenge_ids") List<UUID> lockedChallengeIds) { }
+      @JsonProperty("locked_challenge_ids") List<UUID> lockedChallengeIds,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      CalibrationMetricsResponse.TeamRun team) {
+    /** Vista previa sin el equipo de la calibración.
+     * @param previewTokenParam token de confirmación
+     * @param migrableParam desafíos migrables
+     * @param lockedParam desafíos bloqueados */
+    public ActivationPreview(String previewTokenParam, List<UUID> migrableParam, List<UUID> lockedParam) {
+      this(previewTokenParam, migrableParam, lockedParam, null);
+    }
+  }
 
   /** @param previewToken token de confirmación de la vista previa.
    * @param challengeIds desafíos elegidos para migrar. */

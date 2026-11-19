@@ -130,7 +130,7 @@ class CalibrationMetricsServiceTest {
   private DimensionError error() {
     return new DimensionError(run, UUID.randomUUID(), "AUTONOMY", BigDecimal.valueOf(90),
         BigDecimal.valueOf(60), BigDecimal.valueOf(30),
-        List.of(Map.of("AUTONOMY", 40), Map.of("AUTONOMY", 80)));
+        List.of(Map.of("AUTONOMY", 40), Map.of("AUTONOMY", 80)), null);
   }
 
   private CalibrationThresholds configuredThresholds(int dimension) {

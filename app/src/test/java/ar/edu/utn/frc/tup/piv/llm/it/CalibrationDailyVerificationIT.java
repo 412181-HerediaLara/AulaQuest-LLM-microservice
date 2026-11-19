@@ -143,4 +143,35 @@ class CalibrationDailyVerificationIT extends AbstractIntegrationIT {
         + " and payload->>'reason_code' = 'MODEL_IDENTITY_CHANGED'", Integer.class, own.toString(),
         ownRun.toString())).isEqualTo(1);
   }
+
+  @Test
+  void theCertifiedTeamBaselinesAreTheMembersTheCalibrationRecordedBesideA() {
+    UUID memberB = UUID.randomUUID();
+    UUID arbiter = UUID.randomUUID();
+    jdbc.update("update llm.calibration_runs set inference_policy = cast(? as jsonb) where id = ?",
+        "{\"team\":{\"complete\":true,\"missing\":[],\"doubtfulCases\":0,\"members\":{"
+            + "\"b\":{\"deploymentId\":\"" + memberB + "\",\"provider\":\"openai-compatible\","
+            + "\"model\":\"luna\",\"modelVersion\":\"6\",\"providerFingerprint\":\"fp-b\"},"
+            + "\"arbiter\":{\"deploymentId\":\"" + arbiter + "\",\"provider\":\"openai-compatible\","
+            + "\"model\":\"qwen\",\"modelVersion\":null,\"providerFingerprint\":null}}}}", courseRun);
+
+    var baselines = deployments.certifiedTeamBaselines(course, courseRun);
+
+    assertThat(baselines).extracting(member -> member.deploymentId()).containsExactlyInAnyOrder(memberB, arbiter);
+    var b = baselines.stream().filter(member -> member.deploymentId().equals(memberB)).findFirst().orElseThrow();
+    assertThat(b.model()).isEqualTo("luna");
+    assertThat(b.modelVersion()).isEqualTo("6");
+    assertThat(b.provider()).isEqualTo("openai-compatible");
+    assertThat(b.providerFingerprint()).isEqualTo("fp-b");
+  }
+
+  @Test
+  void aCalibrationWithoutTeamOrWithAnIncompleteOneCertifiesNoOtherMember() {
+    assertThat(deployments.certifiedTeamBaselines(course, courseRun)).isEmpty();
+    jdbc.update("update llm.calibration_runs set inference_policy = cast(? as jsonb) where id = ?",
+        "{\"team\":{\"complete\":false,\"missing\":[\"EVALUATOR_B\"],\"doubtfulCases\":0}}", courseRun);
+
+    assertThat(deployments.certifiedTeamBaselines(course, courseRun)).isEmpty();
+    assertThat(deployments.certifiedTeamBaselines(UUID.randomUUID(), courseRun)).isEmpty();
+  }
 }

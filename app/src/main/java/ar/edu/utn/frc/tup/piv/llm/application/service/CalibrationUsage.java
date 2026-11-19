@@ -22,10 +22,27 @@ final class CalibrationUsage {
   private int calls;
   /** Tokens reportados en las respuestas. */
   private long tokens;
+  /** Fingerprint de la última respuesta de cada miembro del equipo. */
+  private final java.util.Map<java.util.UUID, String> memberFingerprints = new java.util.HashMap<>();
 
   CalibrationUsage(Clock clockParam, Duration budgetParam) {
     this.clock = clockParam;
     this.budget = budgetParam;
+  }
+
+  /** Anota el fingerprint con que respondió un miembro del equipo.
+   * @param deploymentId deployment del miembro
+   * @param fingerprint fingerprint del proveedor, o nulo si no lo informó */
+  synchronized void memberFingerprint(java.util.UUID deploymentId, String fingerprint) {
+    if (fingerprint != null) {
+      memberFingerprints.put(deploymentId, fingerprint);
+    }
+  }
+
+  /** @param deploymentId deployment del miembro
+   * @return el último fingerprint con que respondió, o nulo */
+  synchronized String memberFingerprint(java.util.UUID deploymentId) {
+    return memberFingerprints.get(deploymentId);
   }
 
   synchronized void record(CalibrationProviderReply reply) {

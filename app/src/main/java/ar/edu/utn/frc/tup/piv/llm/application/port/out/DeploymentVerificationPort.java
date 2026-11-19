@@ -23,9 +23,9 @@ public interface DeploymentVerificationPort {
   Optional<ObservedDeployment> calibrationBaseline(UUID courseCohortId, UUID activationId);
 
   /**
-   * Miembros del equipo evaluador (A, B y árbitro) que certificaron la
-   * calibración, cada uno con su deployment. Punto de extensión: hasta que
-   * la calibración registre el equipo, la lista viene vacía.
+   * Miembros del equipo certificados además de A (B y el árbitro), tal como
+   * estaban al calibrar; A se verifica con {@link #calibrationBaseline}. Sin
+   * equipo o con equipo incompleto, la lista viene vacía.
    * @param courseCohortId calibration cohort
    * @param activationId calibration run identifier
    * @return baseline de cada miembro certificado

@@ -57,6 +57,7 @@ public class CalibrationRunMetricsController {
             m.absoluteError(),
             m.threshold(),
             null,
+            null,
             null))
         .toList();
     var dimensionItems = metricsService.findDimensions(courseCohorteId, runId).stream()
@@ -69,10 +70,12 @@ public class CalibrationRunMetricsController {
             m.absoluteError(),
             m.threshold(),
             m.dimension(),
-            m.unstable()))
+            m.unstable(),
+            CalibrationMetricsResponse.TeamView.of(m.team())))
         .toList();
     return new CalibrationMetricsResponse(
-        runId, java.util.stream.Stream.concat(metricItems.stream(), dimensionItems.stream()).toList());
+        runId, java.util.stream.Stream.concat(metricItems.stream(), dimensionItems.stream()).toList(),
+        metricsService.findTeam(courseCohorteId, runId).map(CalibrationMetricsResponse.TeamRun::of).orElse(null));
   }
 
   private CallerIdentity authorize(UUID courseId) {
