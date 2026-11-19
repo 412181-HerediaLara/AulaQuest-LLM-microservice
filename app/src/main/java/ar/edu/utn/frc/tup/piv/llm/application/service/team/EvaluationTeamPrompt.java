@@ -52,12 +52,23 @@ public final class EvaluationTeamPrompt {
    * @return el prompt de sistema del equipo y los pesos */
   public static EvaluatorPrompt.Rendered render(
       List<EffectiveDimension> dimensions, String skillSection, String teacherSection) {
+    return render(dimensions, skillSection, teacherSection, "");
+  }
+
+  /** @param dimensions dimensiones efectivas de la rúbrica
+   * @param skillSection skills del curso, delimitadas; vacío si no hay
+   * @param teacherSection instrucciones del docente; vacío si no hay
+   * @param rulesSection reglas del docente de {@link TeacherRulesSection}; vacío si no hay
+   * @return el prompt de sistema del equipo y los pesos */
+  public static EvaluatorPrompt.Rendered render(List<EffectiveDimension> dimensions, String skillSection,
+      String teacherSection, String rulesSection) {
     Map<String, BigDecimal> weights = new LinkedHashMap<>();
     dimensions.forEach(dimension -> weights.put(dimension.key(), dimension.weight()));
     String keys = String.join(", ", dimensions.stream().map(d -> d.key().toLowerCase(Locale.ROOT)).toList());
     String prompt = OPENING + EvaluatorPrompt.dimensionLines(dimensions)
         + (teacherSection == null ? "" : teacherSection)
         + (skillSection == null ? "" : skillSection)
+        + (rulesSection == null ? "" : rulesSection)
         + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH);
     return new EvaluatorPrompt.Rendered(prompt, weights);
   }

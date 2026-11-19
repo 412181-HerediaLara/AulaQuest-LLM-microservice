@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLaunchPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
@@ -58,6 +60,10 @@ public class CalibrationDraftService {
       skillProfileSnapshots;
   /** Publica al lanzar la rúbrica y el golden set, sin expirar la vigente. */
   private final CalibrationLaunchPort launches;
+  /** Reglas del docente: se congelan con la corrida; nulo sin memoria. */
+  private CourseEvaluatorRulesPort teacherRules;
+  /** Organización dueña de la corrida, para congelar las reglas; nulo sin memoria. */
+  private OrganizationScopeContext organizationScope;
 
   @org.springframework.beans.factory.annotation.Autowired
   CalibrationDraftService(
@@ -76,6 +82,14 @@ public class CalibrationDraftService {
     this.runDispatcher = runDispatcherParam;
     this.skillProfileSnapshots = launchSupportParam.skillProfileSnapshots();
     this.launches = launchSupportParam.launches();
+  }
+
+  /** @param rulesParam reglas del docente a congelar con cada corrida
+   * @param scopeParam organización de la operación */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTeacherRules(CourseEvaluatorRulesPort rulesParam, OrganizationScopeContext scopeParam) {
+    this.teacherRules = rulesParam;
+    this.organizationScope = scopeParam;
   }
 
   /** @param authorizationParam resource authorization
@@ -423,6 +437,11 @@ public class CalibrationDraftService {
       runDispatcher.bindEffectiveProfile(runId, profileSnapshotId);
     }
     runDispatcher.snapshot(runId);
+    // La foto de las reglas del docente se toma en la misma transacción que inicia
+    // la corrida: es la que van a ver A, B y el árbitro al certificar y al evaluar.
+    if (teacherRules != null && organizationScope != null) {
+      teacherRules.snapshotForRun(organizationScope.organizationForWrite(), courseId, runId);
+    }
   }
 
   /** Abandons an editable private draft.

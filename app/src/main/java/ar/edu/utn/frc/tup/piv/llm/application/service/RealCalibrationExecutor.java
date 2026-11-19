@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
@@ -184,6 +185,12 @@ public class RealCalibrationExecutor {
   @Autowired(required = false)
   void setTeamResolver(CalibrationTeamResolver resolverParam) {
     teams.useResolver(resolverParam);
+  }
+
+  /** @param rulesParam reglas del docente congeladas con cada corrida */
+  @Autowired(required = false)
+  void setTeacherRules(CourseEvaluatorRulesPort rulesParam) {
+    teams.useRules(rulesParam);
   }
 
   /** @param fundingParam quién paga cada corrida (fase 4c) */

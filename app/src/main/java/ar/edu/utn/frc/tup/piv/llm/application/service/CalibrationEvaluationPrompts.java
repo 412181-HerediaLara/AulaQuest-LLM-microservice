@@ -96,11 +96,20 @@ final class CalibrationEvaluationPrompts {
   // instrucciones, skills y perfil; devuelve nivel, puntaje y cita por clave.
   String promptTeam(String rubric, CalibrationCase item, String userPrompt,
       List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys) {
+    return promptTeam(rubric, item, userPrompt, skills, effectiveProfile, keys, "");
+  }
+
+  // Con las reglas del docente de la foto congelada de la corrida (sección ya
+  // armada por TeacherRulesSection); la conversación se recorta como la del
+  // evaluador de intentos.
+  String promptTeam(String rubric, CalibrationCase item, String userPrompt,
+      List<CalibrationEvaluatorSkill> skills, String effectiveProfile, List<String> keys, String rulesSection) {
     StringBuilder extra = new StringBuilder();
     appendTeacherInstructions(extra, userPrompt);
     appendSkillsAndProfile(extra, skills, effectiveProfile);
+    extra.append(rulesSection == null ? "" : rulesSection);
     return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
-        + "\nConversación: " + item.transcript() + "\nContexto: " + item.challengeContext() + '\n';
+        + "\nConversación: " + transcriptOf(item) + "\nContexto: " + item.challengeContext() + '\n';
   }
 
   /** @param rubric rúbrica aplicable

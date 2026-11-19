@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamRunner;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -40,6 +43,8 @@ public class EvaluationTeamFlow {
   private final Duration holdPeriod;
   /** Organización de la operación en curso, dueña de la duda. */
   private final OrganizationScopeContext organizationScope;
+  /** Reglas del docente congeladas con la calibración; nulo si no hay memoria. */
+  private CourseEvaluatorRulesPort rules;
 
   /** @param runnerParam ejecutor del equipo
    * @param policyParam fuente del perfil por defecto
@@ -59,6 +64,20 @@ public class EvaluationTeamFlow {
     this.organizationScope = organizationScopeParam;
   }
 
+
+  /** @param rulesParam reglas congeladas del docente */
+  @Autowired(required = false)
+  void setRules(CourseEvaluatorRulesPort rulesParam) {
+    this.rules = rulesParam;
+  }
+
+  /** @param calibrationRunId calibración que gobierna, o nulo si la rúbrica no está calibrada
+   * @param courseId curso dueño de esa calibración
+   * @return las reglas de la foto congelada de esa calibración (nunca las
+   *     vigentes del curso); vacío si no hay calibración */
+  List<FrozenRule> frozenRules(UUID calibrationRunId, UUID courseId) {
+    return rules == null || calibrationRunId == null ? List.of() : rules.frozenRulesFor(calibrationRunId, courseId);
+  }
 
   /** @return ejecutor del equipo */
   EvaluationTeamRunner teamRunner() {

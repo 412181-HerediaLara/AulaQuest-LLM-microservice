@@ -1,17 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamEvaluationException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,14 +75,17 @@ final class TeamScoring {
    *     justificación no es publicable */
   Scored run(ClosedAttempt attempt, JsonNode usable, Inputs inputs) {
     EvaluationProfile profile = choice.profileOf(inputs.chosen(), team.defaultProfile(), legacyTimeout);
+    // Las reglas del docente salen de la foto congelada de la calibración que gobierna.
+    var frozen = team.frozenRules(inputs.chosen().runId(), attempt.courseCohortId());
     var rubric = EvaluationTeamPrompt.render(inputs.rubric().dimensions(), inputs.directives().section(),
-        ExplainedEvaluatorPrompt.teacherSection(inputs.teacherPrompt()));
+        ExplainedEvaluatorPrompt.teacherSection(inputs.teacherPrompt()), TeacherRulesSection.of(frozen));
     var screened = EvaluatorTranscriptScreen.screen(usable);
     var userPrompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(usable).asContext(),
         screened.sanitized(), transcriptMaxChars);
     var request = new EvaluationTeamRunner.Request(rubric, userPrompt,
         EvaluationTeamPrompt.turnCount(screened.sanitized()), profile,
-        EvaluationTeamFlow.rulesOf(inputs.rubric().dimensions(), inputs.directives().instructions()));
+        withTeacherRules(EvaluationTeamFlow.rulesOf(inputs.rubric().dimensions(),
+            inputs.directives().instructions()), frozen));
     TeamResult result = AiCallScope.with(
         new AiCallAttribution(AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
         () -> team.teamRunner().evaluate(request));
@@ -86,6 +93,12 @@ final class TeamScoring {
       LOG.warn("Intento {} evaluado sin parte del equipo {}", attempt.attemptId(), result.degraded());
     }
     return scored(result, rubric, inputs);
+  }
+
+  private static List<ArbiterRule> withTeacherRules(List<ArbiterRule> base, List<FrozenRule> frozen) {
+    List<ArbiterRule> all = new ArrayList<>(base);
+    all.addAll(TeacherRulesSection.arbiterRules(frozen));
+    return List.copyOf(all);
   }
 
   private Scored scored(TeamResult result, EvaluatorPrompt.Rendered rubric, Inputs inputs) {

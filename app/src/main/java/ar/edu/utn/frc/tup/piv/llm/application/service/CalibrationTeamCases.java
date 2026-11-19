@@ -4,11 +4,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +34,8 @@ final class CalibrationTeamCases implements AutoCloseable {
   private final CalibrationRunExecutionPort runs;
   /** B y árbitro asignados al curso; nulo cuando no hay equipo (A solo). */
   private CalibrationTeamResolver resolver;
+  /** Reglas del docente congeladas con la corrida; nulo sin memoria. */
+  private CourseEvaluatorRulesPort rules;
 
   CalibrationTeamCases(CalibrationCaseEvaluator caseEvaluator, CalibrationEvaluationPrompts promptsParam,
       ObjectMapper jsonParam, CalibrationRunExecutionPort runsParam) {
@@ -44,6 +51,16 @@ final class CalibrationTeamCases implements AutoCloseable {
 
   // La calibración de un curso certifica al equipo; la institucional califica al
   // candidato a evaluador A y no usa equipo.
+  void useRules(CourseEvaluatorRulesPort rulesParam) {
+    this.rules = rulesParam;
+  }
+
+  // Las reglas de la foto congelada al iniciar la corrida, nunca las vigentes del curso.
+  private List<FrozenRule> frozenRules(CalibrationRunExecution execution) {
+    return rules == null || execution.courseId() == null ? List.of()
+        : rules.frozenRulesFor(execution.run().identity().id(), execution.courseId());
+  }
+
   boolean applies(CalibrationRunExecution execution) {
     return resolver != null && execution.courseId() != null
         && !STAGE_PLATFORM.equals(execution.run().identity().stage());
@@ -59,10 +76,13 @@ final class CalibrationTeamCases implements AutoCloseable {
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human) {
     CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
+    List<FrozenRule> frozen = frozenRules(execution);
     String prompt = prompts.promptTeam(rubric, item, execution.content().userPrompt(), inputs.skills(),
-        inputs.effective(), inputs.keys());
+        inputs.effective(), inputs.keys(), TeacherRulesSection.of(frozen));
+    List<ArbiterRule> arbiterRules = new ArrayList<>(CalibrationArbiterRules.of(rubric, inputs.skills()));
+    arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, CalibrationArbiterRules.of(rubric, inputs.skills())));
+        prompt, List.copyOf(arbiterRules)));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
         CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()));
   }
