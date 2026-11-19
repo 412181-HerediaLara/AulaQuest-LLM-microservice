@@ -14,8 +14,9 @@ public class EvaluationAvailabilityService {
    * pendientes. */
   private final CalibrationWorkflowService.CalibrationWorkflowStore store;
 
-  /** Habilita la compuerta de calibración. Apagado por defecto hasta que
-   * {@code PendingEvaluationWorker} sea capaz de evaluar las filas encoladas. */
+  /** Cola vieja por desafío ({@code pending_evaluations}), retirada: nada
+   * evalúa lo que se encola ahí. La compuerta vigente es {@link CalibrationGate}
+   * y no depende de este valor. Apagado por defecto. */
   private final boolean gateEnabled;
 
   /** Compuerta de la bolsa del curso (US #7901), apagada por defecto. */
@@ -35,7 +36,7 @@ public class EvaluationAvailabilityService {
   @Autowired
   public EvaluationAvailabilityService(
       CalibrationWorkflowService.CalibrationWorkflowStore s,
-      @Value("${llm.evaluations.calibration-gate-enabled:false}") boolean gateEnabledParam,
+      @Value("${llm.evaluations.pending-queue-enabled:false}") boolean gateEnabledParam,
       CourseBudgetGate budgetParam,
       EvaluationEngineSelector enginesParam,
       NoAiConfirmation noAiParam) {

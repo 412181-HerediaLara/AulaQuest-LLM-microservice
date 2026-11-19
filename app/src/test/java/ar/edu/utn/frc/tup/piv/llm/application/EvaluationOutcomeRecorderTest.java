@@ -312,4 +312,117 @@ class EvaluationOutcomeRecorderTest {
         null,
         UUID.randomUUID());
   }
+
+  // --- Compuerta de calibración (decisión 8) ---
+
+  private final ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationGate gate =
+      mock(ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationGate.class);
+
+  private EvaluationOutcomeRecorder gated() {
+    recorder.setCalibrationGate(gate);
+    return recorder;
+  }
+
+  private java.util.function.Consumer<Runnable> inline() {
+    return Runnable::run;
+  }
+
+  @Test
+  void anAttemptOfAnUncalibratedCourseParksWithItsTranscriptInsteadOfBeingEvaluated() {
+    when(gate.holds(attempt.challengeId(), attempt.courseCohortId())).thenReturn(true);
+    when(deferred.deferredSince(attempt.attemptId())).thenReturn(Optional.empty());
+
+    var outcome = gated().unlessCourseWaits(
+        attempt, ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine.MODEL,
+        () -> { throw new AssertionError("no debe evaluar"); }, inline());
+
+    assertThat(outcome).isEqualTo(
+        ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome
+            .CALIBRATION_PENDING);
+    var parked = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
+    verify(deferred).park(parked.capture(), eq(EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT));
+    assertThat(parked.getValue().transcript()).isEqualTo(attempt.transcript());
+  }
+
+  @Test
+  void anAttemptThatWaitedPastTheLimitIsEvaluatedAnyway() {
+    when(gate.holds(attempt.challengeId(), attempt.courseCohortId())).thenReturn(true);
+    var since = Instant.now().minusSeconds(80_000);
+    when(deferred.deferredSince(attempt.attemptId())).thenReturn(Optional.of(since));
+    when(gate.expired(eq(since), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+
+    var outcome = gated().unlessCourseWaits(
+        attempt, ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine.MODEL,
+        () -> ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome
+            .COMPLETED, inline());
+
+    assertThat(outcome).isEqualTo(
+        ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+    verify(deferred, org.mockito.Mockito.never()).park(org.mockito.ArgumentMatchers.any(), eq(
+        EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT));
+  }
+
+  @Test
+  void aCalibratedCourseIsEvaluatedWithoutWaiting() {
+    when(gate.holds(attempt.challengeId(), attempt.courseCohortId())).thenReturn(false);
+
+    var outcome = gated().unlessCourseWaits(
+        attempt, ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine.MODEL,
+        () -> ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome
+            .COMPLETED, inline());
+
+    assertThat(outcome).isEqualTo(
+        ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome.COMPLETED);
+  }
+
+  @Test
+  void onlyAnUncalibratedEvaluationUnderTheGateIsMarked() {
+    assertThat(recorder.evaluatedUncalibrated(false)).as("sin compuerta").isFalse();
+    recorder.setCalibrationGate(gate);
+    when(gate.enabled()).thenReturn(true);
+    assertThat(recorder.evaluatedUncalibrated(false)).isTrue();
+    assertThat(recorder.evaluatedUncalibrated(true)).isFalse();
+    when(gate.enabled()).thenReturn(false);
+    assertThat(recorder.evaluatedUncalibrated(false)).as("compuerta apagada").isFalse();
+  }
+
+  @Test
+  void theSweepWakesWhatIsCalibratedOrExpiredAndKeepsWhatStillWaits() {
+    var organization = UUID.randomUUID();
+    var now = Instant.now();
+    var calibrated = new ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), organization, now);
+    var expired = new ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), organization, now.minusSeconds(80_000));
+    var waiting = new ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), organization, now);
+    var orphan = new ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt(
+        UUID.randomUUID(), UUID.randomUUID(), null, null, now);
+    when(deferred.parkedAttemptsAfter(EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT, null, 10))
+        .thenReturn(java.util.List.of(calibrated, expired, waiting, orphan));
+    when(gate.holds(calibrated.challengeId(), calibrated.courseCohortId())).thenReturn(false);
+    when(gate.holds(expired.challengeId(), expired.courseCohortId())).thenReturn(true);
+    when(gate.holds(waiting.challengeId(), waiting.courseCohortId())).thenReturn(true);
+    when(gate.expired(eq(expired.since()), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+    when(deferred.wakeParkedAttempt(org.mockito.ArgumentMatchers.any(), eq(
+        EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT))).thenReturn(true);
+    var bound = new java.util.ArrayList<UUID>();
+
+    int resumed = gated().resumeCalibrationParked(10, (org, work) -> {
+      bound.add(org);
+      work.run();
+    });
+
+    assertThat(resumed).isEqualTo(2);
+    assertThat(bound).containsOnly(organization);
+    verify(deferred).wakeParkedAttempt(calibrated.attemptId(), EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT);
+    verify(deferred).wakeParkedAttempt(expired.attemptId(), EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT);
+    verify(deferred, org.mockito.Mockito.never()).wakeParkedAttempt(
+        waiting.attemptId(), EvaluationOutcomeRecorder.CALIBRATION_GATE_WAIT);
+  }
+
+  @Test
+  void theSweepDoesNothingWithoutTheGate() {
+    assertThat(recorder.resumeCalibrationParked(10, (org, work) -> work.run())).isZero();
+  }
 }

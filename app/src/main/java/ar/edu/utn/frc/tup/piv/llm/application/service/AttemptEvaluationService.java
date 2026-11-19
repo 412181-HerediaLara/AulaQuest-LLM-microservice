@@ -169,19 +169,19 @@ public class AttemptEvaluationService {
       UUID courseCohortId,
       UUID learnerId) { }
 
-  /** @param rubricVersionId versión de rúbrica aplicada
-   * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
-   * @param score puntaje resultante
-   * @param dimensions puntajes por dimensión
-   * @param justifications justificación breve por dimensión (US #4423)
-   * @param evaluator proveedor y modelo evaluadores */
+  // Versión y clase de rúbrica, puntaje, puntajes por dimensión, su
+  // justificación breve (US #4423), proveedor y modelo evaluadores, y si la
+  // nota salió sin calibración tras la espera de la compuerta (solo viaja si
+  // es verdadero). `//` y no Javadoc: PMD CommentSize.
   public record ScoreDetails(
       UUID rubricVersionId,
       RubricKind rubricKind,
       int score,
       Map<String, Integer> dimensions,
       Map<String, String> justifications,
-      EvaluatorInfo evaluator) { }
+      EvaluatorInfo evaluator,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+      boolean uncalibrated) { }
 
   /** Evento con el puntaje calculado de un intento.
    * @param identity identidad del intento
@@ -232,6 +232,11 @@ public class AttemptEvaluationService {
     /** @return proveedor y modelo evaluadores */
     public EvaluatorInfo evaluator() {
       return details.evaluator();
+    }
+
+    /** @return si salió sin calibración tras vencer la espera */
+    public boolean uncalibrated() {
+      return details.uncalibrated();
     }
   }
 
@@ -444,7 +449,8 @@ public class AttemptEvaluationService {
       // El congelado va en la misma escritura que la nota: el primer intento
       // calificado es el que llegó a publicarla.
       write(() -> {
-        if (publishScore(attempt, evaluation, effectiveRubric, start, choice.runId())) {
+        if (publishScore(attempt, evaluation, effectiveRubric, start, choice.runId(),
+            outcomes.evaluatedUncalibrated(choice.calibrated()))) {
           CalibrationFreeze.of(calibratedRubrics).onFirstGradedAttempt(attempt, choice);
         }
       });
@@ -554,15 +560,11 @@ public class AttemptEvaluationService {
   }
 
   // Publica la nota y la encola; con duda la retiene (`SCORE_UNDER_REVIEW`).
-  /** @param attempt intento evaluado
-   * @param evaluation respuesta validada
-   * @param rubric rúbrica usada
-   * @param start inicio de la evaluación
-   * @param calibrationRunId calibración que rigió, o nulo
-   * @return {@code false} si otro consumidor ya la había publicado */
+  // `uncalibrated` marca la nota sin calibración tras la espera; false si
+  // otro consumidor ya la había publicado. Sin Javadoc: PMD CommentSize.
   private boolean publishScore(
       ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, Instant start,
-      UUID calibrationRunId) {
+      UUID calibrationRunId, boolean uncalibrated) {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
@@ -601,7 +603,8 @@ public class AttemptEvaluationService {
                 score.overall(),
                 dimensions,
                 EvaluationRubricChoice.orderedJustifications(evaluation.explained().justifications(), rubric),
-                new EvaluatorInfo(result.provider(), result.model()))),
+                new EvaluatorInfo(result.provider(), result.model()),
+                uncalibrated)),
         start);
     LOG.info(
         "Intento {} evaluado [score={}, proveedor={}, rubricKind={}]",

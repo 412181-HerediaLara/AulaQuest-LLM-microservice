@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
@@ -22,8 +23,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -42,6 +44,9 @@ public class EvaluationOutcomeRecorder {
   /** Motivo interno de espera de un intento cuyo curso Cursos no informó (el
    * nombre es histórico): nunca sale en un evento. */
   public static final String RULES_ENGINE_PENDING = "RULES_ENGINE_PENDING";
+  /** Motivo interno de espera de un intento cuyo curso no tiene calibración
+   * aprobada y vigente con la compuerta encendida: nunca sale en un evento. */
+  public static final String CALIBRATION_GATE_WAIT = "CALIBRATION_GATE_WAIT";
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
   /** Evento publicado cuando un intento agota sus reintentos. */
@@ -67,6 +72,11 @@ public class EvaluationOutcomeRecorder {
   private DeferredEvaluationScopeNotifier scopeNotifier;
   /** Retención de política del evaluador; sin ella nada se retiene. */
   private EvaluatorPolicyHold policyHold;
+  /** Compuerta de calibración; sin ella nada espera calibración. */
+  private CalibrationGate calibrationGate;
+  /** Último intento revisado entre los que esperan calibración; null vuelve a
+   * empezar. En memoria, como {@code rulesCursor}. */
+  private final AtomicReference<UUID> calibrationCursor = new AtomicReference<>();
   /** Último curso revisado entre los que esperan al motor de reglas; null
    * vuelve a empezar. Vive en memoria: con varias réplicas cada una recorre
    * por su cuenta (repite trabajo, no se equivoca: despertar es idempotente). */
@@ -133,6 +143,12 @@ public class EvaluationOutcomeRecorder {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setPolicyHold(EvaluatorPolicyHold policyHoldParam) {
     this.policyHold = policyHoldParam;
+  }
+
+  /** @param gateParam compuerta de calibración */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setCalibrationGate(CalibrationGate gateParam) {
+    this.calibrationGate = gateParam;
   }
 
   /** @param attemptId intento a buscar
@@ -300,7 +316,58 @@ public class EvaluationOutcomeRecorder {
     if (deferToPolicy(attempt, writes)) {
       return EvaluationOutcome.POLICY_PENDING;
     }
+    if (deferToCalibrationGate(attempt, writes)) {
+      return EvaluationOutcome.CALIBRATION_PENDING;
+    }
     return deferToBudget(attempt, writes) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
+  }
+
+  // Con la compuerta encendida, un curso sin calibración aprobada y vigente
+  // espera con su transcripción hasta que se calibre o venza el plazo; vencido,
+  // se evalúa igual (sin calibrar) para que Motor no cierre sin nota.
+  private boolean deferToCalibrationGate(ClosedAttempt attempt, Consumer<Runnable> writes) {
+    if (calibrationGate == null
+        || !calibrationGate.holds(attempt.challengeId(), attempt.courseCohortId())
+        || calibrationGate.expired(deferred.deferredSince(attempt.attemptId()).orElse(null), Instant.now())) {
+      return false;
+    }
+    LOG.info("Intento {} esperando: el curso no tiene calibración aprobada y vigente", attempt.attemptId());
+    writes.accept(() -> park(attempt, CALIBRATION_GATE_WAIT));
+    return true;
+  }
+
+  /** @param calibrated si la evaluación salió de una calibración vigente
+   * @return si la nota sale "sin calibrar" tras la espera de la compuerta */
+  public boolean evaluatedUncalibrated(boolean calibrated) {
+    return !calibrated && calibrationGate != null && calibrationGate.enabled();
+  }
+
+  /** Despierta, de a una página por pasada, los intentos que esperaban
+   * calibración y ya la tienen, o vencieron el plazo. Idempotente.
+   * @param limit máximo de intentos a revisar en esta pasada
+   * @param binder corre el trabajo con la organización de la fila
+   * @return intentos que volvieron a la cola de reintentos */
+  public int resumeCalibrationParked(int limit, BiConsumer<UUID, Runnable> binder) {
+    if (calibrationGate == null) {
+      return 0;
+    }
+    List<ParkedAttempt> page = deferred.parkedAttemptsAfter(CALIBRATION_GATE_WAIT, calibrationCursor.get(), limit);
+    calibrationCursor.set(page.size() < limit ? null : page.get(page.size() - 1).attemptId());
+    int[] resumed = {0};
+    for (ParkedAttempt parked : page) {
+      if (parked.organizationId() == null) {
+        LOG.warn("El intento {} que espera calibración no tiene organización", parked.attemptId());
+        continue;
+      }
+      binder.accept(parked.organizationId(), () -> {
+        boolean ready = !calibrationGate.holds(parked.challengeId(), parked.courseCohortId())
+            || calibrationGate.expired(parked.since(), Instant.now());
+        if (ready && deferred.wakeParkedAttempt(parked.attemptId(), CALIBRATION_GATE_WAIT)) {
+          resumed[0]++;
+        }
+      });
+    }
+    return resumed[0];
   }
 
   // La política de la organización corta el evaluador (OFF, o TEACHER_KEY_ONLY

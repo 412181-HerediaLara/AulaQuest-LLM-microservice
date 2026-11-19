@@ -257,6 +257,53 @@ public class DeferredEvaluationRepository {
         reason);
   }
 
+  /** Página de intentos estacionados por un motivo, en orden de id, con lo que
+   * hace falta para decidir si ya pueden seguir.
+   * @param reason motivo con el que esperan
+   * @param after último intento de la página anterior, o null para empezar
+   * @param limit máximo de intentos
+   * @return intentos posteriores a {@code after}, en orden de id */
+  public List<ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt> parkedAttemptsAfter(
+      String reason, UUID after, int limit) {
+    return jdbc.query(
+        """
+        select attempt_id, course_cohort_id, challenge_id, organization_id, created_at
+        from llm.deferred_evaluations
+        where state = 'DEFERRED' and next_retry_at is null and next_attempt_at is null
+          and last_reason = ?
+          and (cast(? as uuid) is null or attempt_id > cast(? as uuid))
+        order by attempt_id
+        limit ?
+        """,
+        (rs, row) -> new ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt(
+            rs.getObject("attempt_id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("challenge_id", UUID.class),
+            rs.getObject("organization_id", UUID.class),
+            rs.getObject("created_at", java.time.OffsetDateTime.class).toInstant()),
+        reason,
+        after,
+        after,
+        limit);
+  }
+
+  /** Devuelve a la cola un intento estacionado: queda vencido ahora.
+   * @param attemptId intento estacionado
+   * @param reason motivo con el que esperaba
+   * @return si estaba estacionado y se despertó */
+  public boolean wakeParkedAttempt(UUID attemptId, String reason) {
+    return jdbc.update(
+            """
+            update llm.deferred_evaluations
+            set next_retry_at = now(), next_attempt_at = now(), updated_at = now()
+            where attempt_id = ? and state = 'DEFERRED'
+              and next_retry_at is null and next_attempt_at is null and last_reason = ?
+            """,
+            attemptId,
+            reason)
+        == 1;
+  }
+
   /** Cierra sin evaluar los intentos estacionados de un curso que quedó sin
    * IA y purga su transcripción (D3), como {@link #markCompleted}.
    * @param courseCohortId curso confirmado sin IA

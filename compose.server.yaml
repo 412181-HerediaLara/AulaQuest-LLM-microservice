@@ -120,6 +120,7 @@ services:
       # de la calibración vigente del desafío o del curso (sin ella, la institucional); las skills, de las
       # activas del curso.
       LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED: "${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:-false}"
+      LLM_EVALUATIONS_CALIBRATION_GATE_ORGANIZATIONS: "${LLM_EVALUATIONS_CALIBRATION_GATE_ORGANIZATIONS:-}"
       LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED: "${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:-false}"
       # Corrección de prácticos por inferencia (contrato 0.2.0, PRACTICAL_GRADER). Apagado: sin rutas ni worker
       # (404). Encendido necesita un modelo asignado a practical_grader y que el Gateway dé a
