@@ -154,9 +154,10 @@ class RequiredResourceControllerTest {
 
   @Test
   void mapsCalibrationReadFailureTo503() throws Exception {
-    when(status.course(any())).thenThrow(new DataAccessResourceFailureException("db down"));
+    when(status.execute(eq(RequiredResource.ResourceType.CHALLENGE), any(), any()))
+        .thenThrow(new DataAccessResourceFailureException("db down"));
 
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COURSE))
+    mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status", COURSE, CHALLENGE))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.code").value("CALIBRATION_STATUS_UNAVAILABLE"));
   }
@@ -173,7 +174,7 @@ class RequiredResourceControllerTest {
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "no docente"))
         .when(courses).requireCourseTeacher(eq(COURSE), any());
 
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COURSE))
+    mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status", COURSE, CHALLENGE))
         .andExpect(status().isForbidden());
     verifyNoInteractions(status);
   }
