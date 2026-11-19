@@ -268,7 +268,22 @@ public class AgentChatService {
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, charge.text(), chosen)));
   }
 
+  // Con la key del alumno la interacción se gasta antes de buscar y clasificar:
+  // embedding y clasificador son de la plataforma y un turno cortado también
+  // cuenta contra el techo diario. Con la key del curso, un turno cortado no
+  // gasta pregunta.
   private Reply answer(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen) {
+    boolean ownKey = chosen.studentKey() != null;
+    Slot early = ownKey ? limits.allowance().consume(courseCohortId, student.delegatedUserId(), Lane.STUDENT_KEY)
+        : null;
+    return TurnCharge.releasingOnFailure(limits.allowance(), early, () -> {
+      Reply reply = respond(courseCohortId, student, text, chosen, ownKey);
+      return ownKey ? reply.charged(early) : reply;
+    });
+  }
+
+  private Reply respond(UUID courseCohortId, CallerIdentity student, String text, Chosen chosen,
+      boolean charged) {
     AgentChatSources.Selection selection = chosen.selection();
     boolean notebook = chosen.notebook();
     List<DocumentChunk> evidence = List.of();
@@ -294,16 +309,13 @@ public class AgentChatService {
     if (cut.isPresent()) {
       return new Reply(cut.get(), AgentReply.Kind.OFF_TOPIC, List.of());
     }
-    UUID learner = student.delegatedUserId();
-    Lane lane = chosen.studentKey() == null ? Lane.COURSE : Lane.STUDENT_KEY;
-    Slot charge = limits.allowance().consume(courseCohortId, learner, lane);
-    try {
-      return generateReply(courseCohortId, student, text, chosen,
-          new Retrieved(evidence, nearby, notebook, found)).charged(charge);
-    } catch (RuntimeException | Error failure) {
-      limits.allowance().release(charge);
-      throw failure;
+    var retrieved = new Retrieved(evidence, nearby, notebook, found);
+    if (charged) {
+      return generateReply(courseCohortId, student, text, chosen, retrieved);
     }
+    Slot charge = limits.allowance().consume(courseCohortId, student.delegatedUserId(), Lane.COURSE);
+    return TurnCharge.releasingOnFailure(limits.allowance(), charge,
+        () -> generateReply(courseCohortId, student, text, chosen, retrieved).charged(charge));
   }
 
   /** @param evidence fragmentos que respaldan la pregunta
