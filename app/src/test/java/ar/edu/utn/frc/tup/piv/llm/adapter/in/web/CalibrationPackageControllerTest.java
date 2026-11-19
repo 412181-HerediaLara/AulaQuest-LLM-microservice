@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.PackageQuery;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationPackageService;
@@ -50,7 +51,7 @@ class CalibrationPackageControllerTest {
 
   @Test
   void theCoursePackageIsAZipAttachmentNamedAfterTheCourse() {
-    ResponseEntity<byte[]> response = controller.courseCalibrationPackage(COURSE, null, "req-1", null);
+    ResponseEntity<byte[]> response = controller.courseCalibrationPackage(COURSE, new PackageQuery(null, null, null), "req-1", null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getHeaders().getContentType()).hasToString("application/zip");
@@ -63,7 +64,8 @@ class CalibrationPackageControllerTest {
 
   @Test
   void theChallengeQueryParameterSelectsTheChallengePackage() {
-    ResponseEntity<byte[]> response = controller.courseCalibrationPackage(COURSE, CHALLENGE, "req-2", null);
+    var query = new PackageQuery(CHALLENGE, "Programación I", "Recursión");
+    ResponseEntity<byte[]> response = controller.courseCalibrationPackage(COURSE, query, "req-2", null);
 
     assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
         .contains("calibracion-desafio-" + CHALLENGE + ".zip");
@@ -74,7 +76,7 @@ class CalibrationPackageControllerTest {
     doThrow(new IllegalStateException("sin acceso al curso"))
         .when(authorization).requireCourseTeacher(any(), any());
 
-    assertThatThrownBy(() -> controller.courseCalibrationPackage(COURSE, null, "req-3", null))
+    assertThatThrownBy(() -> controller.courseCalibrationPackage(COURSE, new PackageQuery(null, null, null), "req-3", null))
         .isInstanceOf(IllegalStateException.class);
     verifyNoInteractions(packs);
   }
@@ -90,7 +92,7 @@ class CalibrationPackageControllerTest {
   @Test
   void theCoursePackageDeclaresTheSamePermissionAsReadingTheCourseCalibration() throws NoSuchMethodException {
     Method method = CalibrationPackageController.class.getMethod("courseCalibrationPackage",
-        UUID.class, UUID.class, String.class, String.class);
+        UUID.class, PackageQuery.class, String.class, String.class);
     RequirePermission permission = method.getAnnotation(RequirePermission.class);
 
     assertThat(permission.value()).isEqualTo("llm.calibrations.read");

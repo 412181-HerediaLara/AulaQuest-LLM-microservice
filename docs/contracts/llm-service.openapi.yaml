@@ -6797,6 +6797,8 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/CourseId'}
         - {name: challenge_id, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
+        - {name: course_name, in: query, required: false, description: "Name of the course, as the caller already knows it; goes to contexto.json (curso.nombre). Without it the package asks the teacher only for the name", schema: {type: string, maxLength: 200}}
+        - {name: challenge_title, in: query, required: false, description: "Title of the challenge, as the caller already knows it; goes to contexto.json (desafio.titulo)", schema: {type: string, maxLength: 200}}
         - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
         - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
       responses:

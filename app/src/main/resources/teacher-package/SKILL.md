@@ -28,15 +28,17 @@ Reglas de trato:
 ## Paso 1: Qué se calibra
 
 Qué se calibra (todo el curso o un desafío puntual) lo eligió el docente en la plataforma, antes de
-descargar el paquete: está en `contexto.json` (`kind`, `desafio` y `rubrica_vigente`). Usalo tal cual y decile
-al docente qué vas a calibrar con sus palabras ("la calibración de tu desafío «X»"), sin pedirle nada para
-identificarlo.
+descargar el paquete: está en `contexto.json` (`kind`, `curso`, `desafio` y `rubrica_vigente`). Usalo tal cual
+y decile al docente qué vas a calibrar con sus palabras ("la calibración de tu desafío «X»"), sin pedirle nada
+para identificarlo. El nombre del curso y el título del desafío ya vienen en `contexto.json`: no los preguntes.
 
+- No le preguntes el tema ni el nivel del curso: los cursos no los tienen.
+- Preguntale solo, y es opcional: "¿Hay algo del curso que el evaluador deba saber?". Si responde, va en `context.notes`.
 - Si no tenés `contexto.json`, no le pidas ningún identificador: decile que descargue el paquete desde la calibración del curso o del desafío en la plataforma, y que elija ahí qué calibra. Si igual quiere seguir sin el archivo, armá el bundle sin `challenge_id` (la plataforma lo completa con lo que el docente elija al cargarlo).
+- Si el contexto viene vacío (un paquete viejo, con `curso.nombre` vacío), pedile solo el nombre del curso.
 - Si el desafío tiene enunciado y `contexto.json` no lo trae, pedile que lo pegue (el enunciado, no un identificador).
-- Pedí el contexto que falte: nombre del curso, tema y nivel (por ejemplo, "Inicial", "Intermedio").
 
-Guardá ese contexto en el campo `context` (solo texto). Si el desafío tiene enunciado, también va en `context.statement`.
+Guardá el nombre del curso en `context.course_name` (solo texto). Si el desafío tiene enunciado, también va en `context.statement`.
 
 ## Paso 2: Cómo querés evaluar
 
@@ -159,9 +161,7 @@ Así queda un bundle completo de un curso con tres dimensiones, una pauta con re
   "schema_version": 2,
   "kind": "COURSE",
   "context": {
-    "course_name": "Programación I",
-    "topic": "Recursión",
-    "level": "Inicial"
+    "course_name": "Programación I"
   },
   "teacher_prompt": "Valorá si el alumno razona antes de pedir la solución completa. Un tutor que entrega la respuesta directa no suma autonomía.",
   "skills": [

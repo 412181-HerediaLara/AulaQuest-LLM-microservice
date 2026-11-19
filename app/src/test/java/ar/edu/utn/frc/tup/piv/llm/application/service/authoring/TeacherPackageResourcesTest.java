@@ -131,6 +131,15 @@ class TeacherPackageResourcesTest {
   }
 
   @Test
+  void theGuideDoesNotAskForTopicNorLevelAndOnlyOffersAnOptionalNoteAboutTheCourse() {
+    String skill = TeacherPackageResources.skill();
+
+    assertThat(skill).contains("No le preguntes el tema ni el nivel")
+        .contains("¿Hay algo del curso que el evaluador deba saber?")
+        .contains("pedile solo el nombre del curso").doesNotContain("nombre del curso, tema y nivel");
+  }
+
+  @Test
   void theSchemaMakesKindAndChallengeIdOptionalBecauseThePlatformCompletesThem() throws IOException {
     JsonNode schema = MAPPER.readTree(TeacherPackageResources.schemaBytes());
 

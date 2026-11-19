@@ -2,9 +2,7 @@
   "schema_version": 2,
   "kind": "COURSE",
   "context": {
-    "course_name": "Programación I",
-    "topic": "Recursión",
-    "level": "Inicial"
+    "course_name": "Programación I"
   },
   "teacher_prompt": "Valorá si el alumno razona antes de pedir la solución completa. Un tutor que entrega la respuesta directa no suma autonomía.",
   "skills": [
