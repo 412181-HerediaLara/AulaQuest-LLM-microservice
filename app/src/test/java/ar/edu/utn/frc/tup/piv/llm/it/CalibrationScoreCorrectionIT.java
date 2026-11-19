@@ -38,7 +38,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 // parallel-cases=1: el proveedor de prueba guioniza las primeras llamadas (malformedFirst, dispersedFirst) y
 // asume que son las del primer caso, o sea casos en serie.
 @TestPropertySource(properties = {"llm.calibration.parallel-cases=1", "llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8",
-    "llm.calibration.repetitions=3", "llm.calibration.parallel-repetitions=3"})
+    "llm.calibration.repetitions=3", "llm.calibration.parallel-repetitions=3",
+    // El proveedor guionizado espera tres llamadas por caso: sin escalón (modo fijo equivalente).
+    "llm.calibration.staged.initial-calls=3", "llm.calibration.staged.max-calls=3"})
 class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
   /** Notas que el proveedor de prueba devuelve; coinciden con las de referencia del caso. */
   private static final Map<String, Integer> SCORES = Map.of(

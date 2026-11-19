@@ -46,6 +46,25 @@ class CalibrationMetricsServiceTest {
   }
 
   @Test
+  void theStabilityShownIsTheDecisionOfTheStagedRuleNotAnotherThreshold() {
+    // Dos repeticiones que difieren 18: la regla escalonada las da por firmes (coinciden a 20), así que
+    // la métrica no puede mostrarlas como inestables con el umbral de duda de 15 de las cinco llamadas.
+    when(port.belongsToCourse(course, run)).thenReturn(true);
+    when(port.findDimensionsByRun(run)).thenReturn(List.of(new DimensionError(run, UUID.randomUUID(), "AUTONOMY",
+        BigDecimal.valueOf(70), BigDecimal.valueOf(69), BigDecimal.valueOf(1),
+        List.of(Map.of("AUTONOMY", 60), Map.of("AUTONOMY", 78)))));
+    var staged = new ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties(2, 5, 10, 20);
+
+    assertThat(new CalibrationMetricsService(port, configuredThresholds(10),
+        new CalibrationRepetitionProperties(5, 15), staged).findDimensions(course, run))
+        .singleElement().extracting(DimensionMetric::unstable).isEqualTo(false);
+    // Sin escalón (modo fijo), la misma regla de siempre: 18 supera 15.
+    assertThat(new CalibrationMetricsService(port, configuredThresholds(10),
+        new CalibrationRepetitionProperties(5, 15)).findDimensions(course, run))
+        .singleElement().extracting(DimensionMetric::unstable).isEqualTo(true);
+  }
+
+  @Test
   void returnsDimensionMetricsOfAnOwnedRun() {
     var service = new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3));
     when(port.belongsToCourse(course, run)).thenReturn(true);

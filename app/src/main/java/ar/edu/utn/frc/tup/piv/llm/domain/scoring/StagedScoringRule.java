@@ -124,6 +124,22 @@ public record StagedScoringRule(int initialCalls, int maxCalls, int agreementFin
     return resolved(valid, callsMade);
   }
 
+  /** La misma decisión que {@link #decide} sobre notas ya guardadas: la
+   * métrica no puede discrepar de la regla. Si la primera tanda coincide, el
+   * caso es firme aunque la dispersión supere {@code doubtSpread}.
+   * @param dimensions notas por dimensión de cada repetición válida guardada
+   * @return true si la regla declaró dudoso el caso */
+  public boolean isDoubtful(List<Map<String, Integer>> dimensions) {
+    if (dimensions == null || dimensions.size() < COMPARABLE) {
+      return false;
+    }
+    if (!isFixed() && dimensions.size() <= initialCalls
+        && spreadAbove(dimensions, agreementDimension).isEmpty()) {
+      return false;
+    }
+    return CaseStability.isUnstable(dimensions, doubtSpread);
+  }
+
   private StagedScoringDecision resolved(List<Repetition> valid, int callsMade) {
     List<Map<String, Integer>> dimensions = dimensionsOf(valid);
     if (!CaseStability.isUnstable(dimensions, doubtSpread)) {

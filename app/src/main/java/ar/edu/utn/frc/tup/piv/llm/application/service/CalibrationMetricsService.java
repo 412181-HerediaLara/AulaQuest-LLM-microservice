@@ -4,10 +4,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CaseStability;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
+import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -25,17 +26,31 @@ public final class CalibrationMetricsService {
    * salvo que la configuración de `llm.calibration.verdict` haya cambiado
    * después de la corrida. */
   private final CalibrationThresholds limits;
-  /** Dispersión a partir de la cual un caso es inestable. */
-  private final int spread;
+  /** Regla con la que se juzgan los casos: la misma que decide la nota, para
+   * que la estabilidad que se muestra y la duda que se declara no discrepen. */
+  private final StagedScoringRule rule;
 
   /** @param metricsParam metrics persistence
    * @param limitsParam umbrales de calibración (`llm.calibration.verdict`)
    * @param repetitionsParam repeticiones y umbral de inestabilidad */
   public CalibrationMetricsService(CalibrationMetricsPort metricsParam,
       CalibrationThresholds limitsParam, CalibrationRepetitionProperties repetitionsParam) {
+    this(metricsParam, limitsParam, repetitionsParam, null);
+  }
+
+  /** @param metricsParam metrics persistence
+   * @param limitsParam umbrales de calibración (`llm.calibration.verdict`)
+   * @param repetitionsParam repeticiones y umbral de inestabilidad
+   * @param stagedParam regla escalonada configurada, o nulo para el modo fijo */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationMetricsService(CalibrationMetricsPort metricsParam,
+      CalibrationThresholds limitsParam, CalibrationRepetitionProperties repetitionsParam,
+      StagedScoringProperties stagedParam) {
     metrics = metricsParam;
     limits = limitsParam;
-    spread = repetitionsParam.unstableSpread();
+    rule = stagedParam == null
+        ? StagedScoringRule.fixed(repetitionsParam.repetitions(), repetitionsParam.unstableSpread())
+        : stagedParam.toRule(repetitionsParam.unstableSpread());
   }
 
   /** Reads safe metrics.
@@ -70,7 +85,7 @@ public final class CalibrationMetricsService {
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit,
-            CaseStability.isUnstable(item.repetitions(), spread)))
+            rule.isDoubtful(item.repetitions())))
         .toList();
   }
 
@@ -85,7 +100,7 @@ public final class CalibrationMetricsService {
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit,
-            CaseStability.isUnstable(item.repetitions(), spread)))
+            rule.isDoubtful(item.repetitions())))
         .toList();
   }
 
