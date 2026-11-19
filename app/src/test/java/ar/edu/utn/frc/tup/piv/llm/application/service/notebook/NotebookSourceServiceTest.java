@@ -49,7 +49,8 @@ class NotebookSourceServiceTest {
         org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
         new NotebookFileGate(new NotebookCourseSettingsService(courseSettings, new NotebookCourseBounds(
         new NotebookCoursePolicy(new NotebookFileLimits(1000, 5), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
-        new NotebookCoursePolicy(new NotebookFileLimits(5000, 50), new NotebookInteractionRule(1000, InteractionPeriod.MONTHLY)))), port));
+        new NotebookFileLimits(5000, 50),
+        java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000))), port));
     when(courseSettings.find(any())).thenReturn(Optional.empty());
     when(port.findByHash(any(), any(), anyString())).thenReturn(Optional.empty());
     when(port.insert(any())).thenAnswer(call -> saved(call.getArgument(0)));

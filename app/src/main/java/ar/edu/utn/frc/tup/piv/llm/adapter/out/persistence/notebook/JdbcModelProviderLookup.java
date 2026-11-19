@@ -19,6 +19,7 @@ public class JdbcModelProviderLookup implements ModelProviderLookupPort {
     this.jdbc = jdbcParam;
   }
 
+  // Un despliegue cuyo proveedor no se reconoce no tiene id público: vacío.
   /** {@inheritDoc} */
   @Override
   public Optional<String> providerOf(UUID deploymentId) {
@@ -26,6 +27,6 @@ public class JdbcModelProviderLookup implements ModelProviderLookupPort {
         + " c.public_configuration->>'baseUrl' base_url from llm.model_deployments d"
         + " left join llm.provider_credentials c on c.id = d.credential_id where d.id = ?",
         (rs, n) -> ByokProviderId.of(rs.getString("provider_key"), rs.getString("base_url")), deploymentId)
-        .stream().findFirst();
+        .stream().filter(java.util.Objects::nonNull).findFirst();
   }
 }

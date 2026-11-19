@@ -18,7 +18,7 @@ public class NotebookStatusService {
   private static final BigDecimal CREDITS_PER_USD = BigDecimal.valueOf(100_000);
 
   /** Límites globales del cuaderno. */
-  private final NotebookSettings settings;
+  private final NotebookSettings notebook;
   /** Interacciones por curso, alumno y período. */
   private final AgentChatAllowance allowance;
   /** Con qué key responde. */
@@ -32,7 +32,7 @@ public class NotebookStatusService {
    * @param budgetParam saldo de créditos del alumno */
   public NotebookStatusService(NotebookSettings settingsParam, AgentChatAllowance allowanceParam,
       NotebookKeyResolver keysParam, IndividualBudgetService budgetParam) {
-    this.settings = settingsParam;
+    this.notebook = settingsParam;
     this.allowance = allowanceParam;
     this.keys = keysParam;
     this.budget = budgetParam;
@@ -40,7 +40,7 @@ public class NotebookStatusService {
 
   /** @return límites globales del cuaderno */
   public NotebookSettings settings() {
-    return settings;
+    return notebook;
   }
 
   /** @param courseCohortId curso
@@ -53,6 +53,16 @@ public class NotebookStatusService {
     }
     return new Status(key, allowance.usage(courseCohortId, student.delegatedUserId()),
         credits(courseCohortId, student));
+  }
+
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @return interacciones que le quedan, o {@code null} si responde con su key */
+  public Integer remaining(UUID courseCohortId, CallerIdentity student) {
+    if (keys.resolve(courseCohortId, student).use() != null) {
+      return null;
+    }
+    return allowance.usage(courseCohortId, student.delegatedUserId()).remaining();
   }
 
   private Credits credits(UUID courseCohortId, CallerIdentity student) {

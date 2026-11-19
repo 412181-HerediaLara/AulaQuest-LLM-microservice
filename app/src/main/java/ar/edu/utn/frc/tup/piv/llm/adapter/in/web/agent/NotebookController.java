@@ -150,7 +150,7 @@ public class NotebookController {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     conversations.requireOwned(courseId, student, conversationId);
-    return new AgentChatController.ChatView(true, chat.remainingQuestions(courseId, student.delegatedUserId()),
+    return new AgentChatController.ChatView(true, status.remaining(courseId, student),
         chat.history(courseId, student, conversationId).stream().map(AgentChatController.MessageView::of).toList());
   }
 

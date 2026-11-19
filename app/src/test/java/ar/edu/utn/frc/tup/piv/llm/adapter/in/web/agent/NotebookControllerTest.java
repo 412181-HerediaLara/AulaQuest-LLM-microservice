@@ -143,6 +143,17 @@ class NotebookControllerTest {
   }
 
   @Test
+  void theMessagesWithTheStudentKeySayNullRemaining() throws Exception {
+    signIn();
+    when(status.remaining(eq(COURSE), any())).thenReturn(null);
+    when(chat.history(eq(COURSE), any(), isNull())).thenReturn(List.of());
+
+    String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.messages(COURSE, null));
+
+    assertThat(json).contains("\"remaining_questions\":null");
+  }
+
+  @Test
   void theWireNamesAreSnakeCase() throws Exception {
     signIn();
 
@@ -388,7 +399,7 @@ class NotebookControllerTest {
   void theMessagesOfAConversationAreItsOwnHistory() {
     signIn();
     UUID conversation = UUID.randomUUID();
-    when(chat.remainingQuestions(COURSE, STUDENT)).thenReturn(7);
+    when(status.remaining(eq(COURSE), any())).thenReturn(7);
     when(chat.history(eq(COURSE), any(), eq(conversation)))
         .thenReturn(List.of(message("student", "hola", null), message("agent", "¡Hola!", "small_talk")));
 

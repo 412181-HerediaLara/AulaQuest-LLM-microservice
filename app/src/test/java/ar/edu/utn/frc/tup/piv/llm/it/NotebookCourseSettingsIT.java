@@ -86,6 +86,33 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
     assertThat(sources.fileLimits(course).maxFiles()).isEqualTo(1);
   }
 
+  private ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot slot(java.time.LocalDate day) {
+    return new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, day,
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE);
+  }
+
+  @Test
+  void aRowOfAnotherOrganizationIsA404NeverALimitReached() {
+    var day = java.time.LocalDate.of(2026, 11, 18);
+    jdbc.update("insert into llm.agent_chat_interaction_usage (course_cohort_id, learner_id, period_start, lane,"
+        + " organization_id, used) values (?, ?, ?, 'COURSE', ?, 1)", course, student, java.sql.Date.valueOf(day),
+        UUID.randomUUID());
+
+    assertThatThrownBy(() -> usage.consume(slot(day), 5)).isInstanceOf(
+        ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+  }
+
+  @Test
+  void theOwnKeyLaneIsCountedApartFromTheCourseLimit() {
+    var day = java.time.LocalDate.of(2026, 11, 18);
+    var ownKey = new ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot(course, student, day,
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY);
+
+    assertThat(usage.consume(ownKey, 1)).isTrue();
+    assertThat(usage.consume(ownKey, 1)).isFalse();
+    assertThat(usage.used(slot(day))).isZero();
+  }
+
   @Test
   void manyQuestionsAtTheSameTimeNeverGoOverTheLimit() throws Exception {
     var day = java.time.LocalDate.of(2026, 11, 18);
@@ -96,7 +123,7 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
       for (int i = 0; i < 20; i++) {
         tasks.add(() -> {
           try (var bound = scope.bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
-            return usage.consume(course, student, day, 5);
+            return usage.consume(slot(day), 5);
           }
         });
       }
@@ -108,10 +135,10 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
     } finally {
       pool.shutdown();
     }
-    assertThat(usage.used(course, student, day)).isEqualTo(5);
+    assertThat(usage.used(slot(day))).isEqualTo(5);
 
-    usage.release(course, student, day);
-    assertThat(usage.used(course, student, day)).isEqualTo(4);
-    assertThat(usage.used(course, student, day.plusDays(1))).isZero();
+    usage.release(slot(day));
+    assertThat(usage.used(slot(day))).isEqualTo(4);
+    assertThat(usage.used(slot(day.plusDays(1)))).isZero();
   }
 }

@@ -180,10 +180,11 @@ public class AgentChatController {
   }
 
   /** @param available si el agente responde en el curso
-   * @param remainingQuestions preguntas que le quedan hoy al alumno
+   * @param remainingQuestions interacciones que le quedan, o null con su key
    * @param messages últimos mensajes, del más viejo al más nuevo */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
   public record ChatView(boolean available,
-      @JsonProperty("remaining_questions") int remainingQuestions, List<MessageView> messages) { }
+      @JsonProperty("remaining_questions") Integer remainingQuestions, List<MessageView> messages) { }
 
   /** @param question pregunta del alumno
    * @param reply respuesta del agente */

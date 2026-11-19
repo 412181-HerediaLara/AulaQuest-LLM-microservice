@@ -66,6 +66,26 @@ Fecha: 2026-11-18. Migraciones V293 y V294 (tablas nuevas), aprobadas por Lucas 
 - **Siguen con la key del sistema y no se cobran al alumno**: el embedding de la pregunta (tiene que coincidir con el
   índice), la moderación y la lectura de las fuentes propias.
 
+## Ajustes por la revisión del PR #528
+- **Techo antiabuso con key propia.** V294 suma `lane` (`COURSE` / `STUDENT_KEY`) a la clave del contador.
+  - Con key propia, cada pregunta cuenta contra `llm.agent.notebook.student-key-daily-ceiling` (300 por día),
+    porque el embedding y la moderación siguen saliendo de la plataforma.
+  - No cobra créditos ni consume el límite del docente.
+  - Al llegar responde el mismo 429, con `params.lane`.
+- **`GET /agent/notebook/messages`** devuelve `remaining_questions` en null con key propia (`ChatView` pasa a
+  `Integer`).
+- **Fila de otra organización.** En la configuración y en el contador responde 404
+  (`OrganizationScopeUnavailableException`, como el resto de los recursos ajenos), nunca 500 ni 429.
+- **El 424 `LLM_STUDENT_KEY_FAILED`** solo cubre los fallos del proveedor: `ModelTimeoutException`,
+  `ModelUnavailableException` y `ProviderUnavailableException`. Un error interno sigue como 500.
+- **`JdbcModelProviderLookup`** ignora un proveedor sin id público, en lugar de tirar un NPE.
+- **`PUT /settings`.** Un campo que no viene se conserva; un `null` explícito vuelve al default.
+- **Techos de interacciones por período** (`interaction-limit-ceilings`): 200 por día, 1000 por semana y 3000 por
+  mes. El techo por archivo baja a 24 MB, por debajo del multipart (25 MB), para que un archivo grande llegue siempre
+  al 413 propio.
+- **El cupo por alumno de `QuotaRegistry.setLimit` no se perdió.** Solo lo llamaban los tests, y para
+  `agent_chat` vivía en memoria. Ninguna ruta de producción lo usaba.
+
 ## Pruebas
 - Dominio: `NotebookFileLimitsTest`, `InteractionPeriodTest`.
 - Servicios:

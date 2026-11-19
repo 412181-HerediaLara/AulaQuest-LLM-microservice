@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -15,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSelection
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import java.nio.charset.StandardCharsets;
@@ -200,11 +200,11 @@ public class AgentChatService {
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     var tracking = notebook && requestKey != null ? notebookTurn.begin(courseCohortId, student, key) : null;
     inputGuard.check(text, learner.toString(), notebook);
-    // Con la key del alumno no cuenta interacciones ni cobra créditos.
+    // Con la key del alumno no cobra créditos y cuenta contra el techo
+    // antiabuso, porque embedding y moderación siguen siendo de la plataforma.
     var studentKey = notebook ? notebookTurn.studentKey(courseCohortId, student) : null;
-    if (studentKey == null) {
-      limits.allowance().ensureAvailable(courseCohortId, learner);
-    }
+    Lane lane = studentKey == null ? Lane.COURSE : Lane.STUDENT_KEY;
+    limits.allowance().ensureAvailable(courseCohortId, learner, lane);
 
     Set<UUID> chosenOwnSources = Set.of();
     AgentChatSources.Selection selection;
@@ -227,7 +227,7 @@ public class AgentChatService {
     // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
     // respuesta se descarta y la pregunta vuelve a la cuota.
     if (!notebookTurn.complete(tracking)) {
-      limits.allowance().release(courseCohortId, learner, reply.chargedDay());
+      limits.allowance().release(courseCohortId, learner, lane, reply.chargedDay());
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
     }
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
@@ -289,12 +289,13 @@ public class AgentChatService {
       return new Reply(cut.get(), AgentReply.Kind.OFF_TOPIC, List.of());
     }
     UUID learner = student.delegatedUserId();
-    LocalDate chargedDay = chosen.studentKey() == null ? limits.allowance().consume(courseCohortId, learner) : null;
+    Lane lane = chosen.studentKey() == null ? Lane.COURSE : Lane.STUDENT_KEY;
+    LocalDate chargedDay = limits.allowance().consume(courseCohortId, learner, lane);
     try {
       return generateReply(courseCohortId, student, text, chosen,
           new Retrieved(evidence, nearby, notebook, found)).charged(chargedDay);
     } catch (RuntimeException | Error failure) {
-      limits.allowance().release(courseCohortId, learner, chargedDay);
+      limits.allowance().release(courseCohortId, learner, lane, chargedDay);
       throw failure;
     }
   }
@@ -328,7 +329,8 @@ public class AgentChatService {
     AgentConversation.Model model = (system, user) -> {
       // Cada llamada al modelo vuelve a mirar si el alumno canceló.
       notebookTurn.checkpoint(chosen.tracking());
-      return generate(student, system, user, chosen.studentKey());
+      return StudentKeyReplies.generate(models, new StudentKeyReplies.Prompt(system, user, modelTimeout),
+          student, chosen.studentKey());
     };
     AgentReply.Parsed parsed = AgentReply.parse(model.generate(prompts.system(), userPrompt), supported,
         !material.isEmpty());
@@ -368,14 +370,6 @@ public class AgentChatService {
 
   private Set<UUID> readyOwnSources(UUID courseCohortId, CallerIdentity student) {
     return notebookTurn.readySources(courseCohortId, student);
-  }
-
-  private String generate(CallerIdentity student, String system, String user,
-      StudentKeyUse studentKey) {
-    var result = studentKey != null
-        ? StudentKeyReplies.invoke(models, new StudentKeyReplies.Prompt(system, user, modelTimeout), studentKey)
-        : models.invokeWithActor(ModelFunction.AGENT, system, user, modelTimeout, student);
-    return result != null && result.text() != null ? result.text() : "";
   }
 
   // La clave identifica el turno, no las fuentes: un reintento con la misma

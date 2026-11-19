@@ -96,4 +96,14 @@ class NotebookStatusServiceTest {
     verify(allowance, never()).usage(any(), any());
     verify(budget, never()).mine(any(), any());
   }
+
+  @Test
+  void theRemainingOfTheMessagesIsNullOnlyWithTheStudentKey() {
+    assertThat(service.remaining(COURSE, ACTOR)).isEqualTo(35);
+
+    var use = new StudentKeyUse(new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID()), "openai");
+    when(keys.resolve(COURSE, ACTOR)).thenReturn(new NotebookKeyChoice(use, null, List.of("openai"), true));
+
+    assertThat(service.remaining(COURSE, ACTOR)).isNull();
+  }
 }

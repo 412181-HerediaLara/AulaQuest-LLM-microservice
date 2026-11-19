@@ -12,18 +12,20 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
-import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** El docente fija los topes de archivos y el límite de interacciones del
- * curso dentro de los techos; sin nada fijado rigen los defaults. */
+ * curso dentro de los techos, uno por período; sin nada fijado rigen los
+ * defaults. */
 class NotebookCourseSettingsServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID TEACHER = UUID.randomUUID();
@@ -33,7 +35,8 @@ class NotebookCourseSettingsServiceTest {
 
   private final NotebookCourseSettingsPort port = mock(NotebookCourseSettingsPort.class);
   private final NotebookCourseSettingsService service = new NotebookCourseSettingsService(port,
-      new NotebookCourseBounds(new NotebookSettings(true, true, 10, 20 * MB), 10, 25 * MB, 50, 40, 1000));
+      new NotebookCourseBounds(new NotebookSettings(true, true, 10, 20 * MB), 10, 24 * MB, 50, 40,
+          "DAILY=200, weekly=1000,MONTHLY=3000"));
 
   @Test
   void withoutAnythingSetTheDefaultsRule() {
@@ -44,8 +47,9 @@ class NotebookCourseSettingsServiceTest {
     assertThat(view.stored()).isNull();
     assertThat(view.effective()).isEqualTo(DEFAULTS);
     assertThat(view.defaults()).isEqualTo(DEFAULTS);
-    assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(25 * MB, 50));
-    assertThat(view.ceilings().interactions().limit()).isEqualTo(1000);
+    assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(24 * MB, 50));
+    assertThat(view.ceilings().interactions()).isEqualTo(Map.of(InteractionPeriod.DAILY, 200,
+        InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
     assertThat(service.policy(COURSE)).isEqualTo(DEFAULTS);
   }
 
@@ -73,24 +77,35 @@ class NotebookCourseSettingsServiceTest {
   }
 
   @Test
-  void theCeilingsAreTheMostTheTeacherCanSet() {
+  void eachPeriodHasItsOwnCeiling() {
     when(port.save(any(), any(), any())).thenAnswer(call -> new Stored(call.getArgument(1), TEACHER, null));
 
-    var view = service.update(COURSE, new Change(25 * MB, 50, 1000, null), TEACHER);
-
-    assertThat(view.effective().files()).isEqualTo(new NotebookFileLimits(25 * MB, 50));
-    assertThat(view.effective().interactions().limit()).isEqualTo(1000);
+    assertThat(service.update(COURSE, new Change(24 * MB, 50, 200, null), TEACHER).effective().interactions().limit())
+        .isEqualTo(200);
+    assertThat(service.update(COURSE, new Change(null, null, 3000, InteractionPeriod.MONTHLY), TEACHER)
+        .effective().interactions().limit()).isEqualTo(3000);
+    assertRefused(new Change(null, null, 201, null), "interaction_limit");
+    assertRefused(new Change(null, null, 1001, InteractionPeriod.WEEKLY), "interaction_limit");
   }
 
   @Test
   void aValueOverTheCeilingOrNotPositiveIsRefusedWithTheField() {
-    assertRefused(new Change(25 * MB + 1, null, null, null), "max_file_mb");
+    assertRefused(new Change(24 * MB + 1, null, null, null), "max_file_mb");
     assertRefused(new Change(0L, null, null, null), "max_file_mb");
     assertRefused(new Change(null, 51, null, null), "max_files");
     assertRefused(new Change(null, 0, null, null), "max_files");
-    assertRefused(new Change(null, null, 1001, null), "interaction_limit");
     assertRefused(new Change(null, null, 0, null), "interaction_limit");
     verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void aCeilingIsRequiredForEveryPeriod() {
+    var defaults = DEFAULTS;
+    var files = new NotebookFileLimits(1, 1);
+    assertThatThrownBy(() -> new NotebookCourseBounds(defaults, files, Map.of(InteractionPeriod.DAILY, 1)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new NotebookCourseBounds(new NotebookSettings(true, true, 1, 1), 1, 1, 1, 1, "DAILY"))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

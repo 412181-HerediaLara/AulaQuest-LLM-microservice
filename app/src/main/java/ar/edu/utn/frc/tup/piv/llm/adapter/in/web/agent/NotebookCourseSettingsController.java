@@ -8,18 +8,17 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseSettings;
-import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.OffsetDateTime;
-import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -69,18 +68,18 @@ public class NotebookCourseSettingsController {
     return SettingsView.of(settings.view(courseId));
   }
 
-  /** @param courseId curso
-   * @param request lo nuevo; un {@code null} vuelve al default
+  /** Un campo que no viene se conserva; uno en {@code null} vuelve al default.
+   * @param courseId curso
+   * @param request lo que cambia
    * @return cómo queda */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = WRITE, legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping
-  public SettingsView put(@PathVariable UUID courseId, @RequestBody Change request) {
+  public SettingsView put(@PathVariable UUID courseId, @RequestBody JsonNode request) {
     GatewayUserSupport.requireHumanAccount();
     var actor = courses.requireCourseEditor(courseId, authorization::require);
-    Long bytes = request.maxFileMb() == null ? null : request.maxFileMb() * NotebookFileLimits.BYTES_PER_MB;
-    var change = new NotebookCourseSettingsService.Change(bytes, request.maxFiles(), request.interactionLimit(),
-        period(request.interactionPeriod()));
+    var current = settings.view(courseId).stored();
+    var change = NotebookSettingsChange.merge(current == null ? null : current.overrides(), request);
     return SettingsView.of(settings.update(courseId, change, actor.delegatedUserId()));
   }
 
@@ -95,26 +94,6 @@ public class NotebookCourseSettingsController {
     settings.reset(courseId);
     return ResponseEntity.noContent().build();
   }
-
-  private static InteractionPeriod period(String value) {
-    if (value == null) {
-      return null;
-    }
-    try {
-      return InteractionPeriod.valueOf(value.strip().toUpperCase(Locale.ROOT));
-    } catch (IllegalArgumentException unknown) {
-      throw CatalogCodes.unprocessable("El período tiene que ser DAILY, WEEKLY o MONTHLY", "interaction_period",
-          CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("allowed", "DAILY,WEEKLY,MONTHLY"), unknown);
-    }
-  }
-
-  /** @param maxFileMb tope por archivo en MB, o null para el default
-   * @param maxFiles cantidad de archivos, o null para el default
-   * @param interactionLimit interacciones por período, o null para el default
-   * @param interactionPeriod DAILY, WEEKLY o MONTHLY, o null para el default */
-  public record Change(@JsonProperty("max_file_mb") Integer maxFileMb, @JsonProperty("max_files") Integer maxFiles,
-      @JsonProperty("interaction_limit") Integer interactionLimit,
-      @JsonProperty("interaction_period") String interactionPeriod) { }
 
   /** @param maxFileMb tope por archivo en MB
    * @param maxFiles cantidad de archivos
@@ -140,22 +119,37 @@ public class NotebookCourseSettingsController {
     }
   }
 
+  /** @param maxFileMb tope por archivo en MB
+   * @param maxFiles cantidad de archivos
+   * @param interactionLimit techo de interacciones del período que rige
+   * @param interactionLimits techo de interacciones de cada período */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record CeilingsView(@JsonProperty("max_file_mb") long maxFileMb, @JsonProperty("max_files") int maxFiles,
+      @JsonProperty("interaction_limit") int interactionLimit,
+      @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits) {
+    static CeilingsView of(CourseSettings view) {
+      var ceilings = view.ceilings();
+      var byPeriod = new TreeMap<String, Integer>();
+      ceilings.interactions().forEach((period, limit) -> byPeriod.put(period.name(), limit));
+      return new CeilingsView(ceilings.files().maxFileMb(), ceilings.files().maxFiles(),
+          ceilings.interactions().get(view.effective().interactions().period()), byPeriod);
+    }
+  }
+
   /** @param configured lo fijado; un campo en null usa el default
    * @param effective lo que rige para los alumnos
    * @param defaults lo que rige sin nada fijado
-   * @param ceilings lo más alto que se puede fijar (el período no tiene techo)
+   * @param ceilings lo más alto que se puede fijar
    * @param updatedAt último cambio, o null si nunca se fijó
    * @param updatedBy quién lo fijó */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record SettingsView(@JsonUnwrapped Values configured, Values effective, Values defaults,
-      Values ceilings, @JsonProperty("updated_at") OffsetDateTime updatedAt,
+      CeilingsView ceilings, @JsonProperty("updated_at") OffsetDateTime updatedAt,
       @JsonProperty("updated_by") UUID updatedBy) {
     static SettingsView of(CourseSettings view) {
       var stored = view.stored();
-      var ceilings = Values.of(view.ceilings());
       return new SettingsView(Values.ofStored(stored == null ? null : stored.overrides()),
-          Values.of(view.effective()), Values.of(view.defaults()),
-          new Values(ceilings.maxFileMb(), ceilings.maxFiles(), ceilings.interactionLimit(), null),
+          Values.of(view.effective()), Values.of(view.defaults()), CeilingsView.of(view),
           stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy());
     }
   }

@@ -46,16 +46,23 @@ public class NotebookCourseSettingsService {
     return viewOf(settings.find(courseCohortId).orElse(null));
   }
 
-  /** @param courseCohortId curso
+  /** Reemplaza todo lo fijado; quien quiera conservar un valor lo manda igual.
+   * @param courseCohortId curso
    * @param change lo nuevo; cada campo en {@code null} vuelve al default
    * @param actor docente que lo cambia
    * @return cómo queda */
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
-    var ceilings = bounds.ceilings();
-    requireRange(change.maxFileBytes(), ceilings.files().maxFileBytes(), MAX_FILE_MB, ceilings.files().maxFileMb());
-    requireRange(change.maxFiles(), ceilings.files().maxFiles(), MAX_FILES, ceilings.files().maxFiles());
-    requireRange(change.interactionLimit(), ceilings.interactions().limit(), INTERACTION_LIMIT,
-        ceilings.interactions().limit());
+    var files = bounds.fileCeilings();
+    requireRange(change.maxFileBytes(), files.maxFileBytes(), MAX_FILE_MB, files.maxFileMb());
+    requireRange(change.maxFiles(), files.maxFiles(), MAX_FILES, files.maxFiles());
+    // El techo depende del período que va a regir, fijado o el default.
+    var period = change.interactionPeriod() != null ? change.interactionPeriod()
+        : bounds.defaults().interactions().period();
+    int ceiling = bounds.interactionCeiling(period);
+    requireRange(change.interactionLimit(), ceiling, INTERACTION_LIMIT, ceiling);
+    if (change.interactionLimit() == null && bounds.defaults().interactions().limit() > ceiling) {
+      throw outOfRange(INTERACTION_LIMIT, ceiling);
+    }
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()));
@@ -72,14 +79,18 @@ public class NotebookCourseSettingsService {
   private CourseSettings viewOf(Stored stored) {
     var defaults = bounds.defaults();
     return new CourseSettings(stored, defaults.overriddenBy(stored == null ? null : stored.overrides()),
-        defaults, bounds.ceilings());
+        defaults, new Ceilings(bounds.fileCeilings(), bounds.interactionCeilings()));
   }
 
   private static void requireRange(Number value, long max, String field, long shownMax) {
     if (value != null && (value.longValue() <= 0 || value.longValue() > max)) {
-      throw CatalogCodes.unprocessable("El valor de " + field + " tiene que estar entre 1 y " + shownMax,
-          field, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", shownMax));
+      throw outOfRange(field, shownMax);
     }
+  }
+
+  private static RuntimeException outOfRange(String field, long shownMax) {
+    return CatalogCodes.unprocessable("El valor de " + field + " tiene que estar entre 1 y " + shownMax,
+        field, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", shownMax));
   }
 
   /** Cambio que pide el docente; cada campo en {@code null} vuelve al default.
@@ -90,10 +101,14 @@ public class NotebookCourseSettingsService {
   public record Change(Long maxFileBytes, Integer maxFiles, Integer interactionLimit,
       InteractionPeriod interactionPeriod) { }
 
+  /** @param files lo más alto en archivos
+   * @param interactions lo más alto en interacciones, por período */
+  public record Ceilings(NotebookFileLimits files, Map<InteractionPeriod, Integer> interactions) { }
+
   /** @param stored lo fijado por el docente, o {@code null} si no fijó nada
    * @param effective lo que rige
    * @param defaults lo que rige sin nada fijado
    * @param ceilings lo más alto que se puede fijar */
   public record CourseSettings(Stored stored, NotebookCoursePolicy effective, NotebookCoursePolicy defaults,
-      NotebookCoursePolicy ceilings) { }
+      Ceilings ceilings) { }
 }

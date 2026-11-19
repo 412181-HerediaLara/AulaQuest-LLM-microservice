@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy.Overrides;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
@@ -46,8 +47,9 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
   public Stored save(UUID courseCohortId, Overrides overrides, UUID updatedBy) {
     var files = overrides.files();
     var interactions = overrides.interactions();
-    // El curso es de una sola organización: otra no pisa la fila ajena.
-    return jdbc.queryForObject("insert into llm.notebook_course_settings (course_cohort_id, organization_id,"
+    // El curso es de una sola organización: otra no pisa la fila ajena y
+    // responde 404 como cualquier recurso de otra organización.
+    return jdbc.query("insert into llm.notebook_course_settings (course_cohort_id, organization_id,"
         + " max_file_bytes, max_files, interaction_limit, interaction_period, updated_by, updated_at)"
         + " values (?, ?, ?, ?, ?, ?, ?, now()) on conflict (course_cohort_id) do update set"
         + " max_file_bytes = excluded.max_file_bytes, max_files = excluded.max_files,"
@@ -56,7 +58,8 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
         + " where llm.notebook_course_settings.organization_id = excluded.organization_id"
         + " returning " + COLUMNS, (rs, n) -> map(rs), courseCohortId, organizations.organizationForWrite(),
         files.maxFileBytes(), files.maxFiles(), interactions.limit(),
-        interactions.period() == null ? null : interactions.period().name(), updatedBy);
+        interactions.period() == null ? null : interactions.period().name(), updatedBy).stream().findFirst()
+        .orElseThrow(OrganizationScopeUnavailableException::new);
   }
 
   /** {@inheritDoc} */

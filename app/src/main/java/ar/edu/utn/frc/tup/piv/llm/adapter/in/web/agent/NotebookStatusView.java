@@ -9,8 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /** Lo que el alumno ve arriba del cuaderno: interacciones, créditos y key. */
-final class NotebookStatusView {
-  private NotebookStatusView() { }
+interface NotebookStatusView {
 
   /** Campos viejos del contador, en null cuando responde con su key.
    * @param remainingQuestions interacciones que le quedan

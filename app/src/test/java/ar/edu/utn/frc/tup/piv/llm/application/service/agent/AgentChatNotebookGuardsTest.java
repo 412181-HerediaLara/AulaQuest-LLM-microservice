@@ -407,8 +407,31 @@ class AgentChatNotebookGuardsTest {
 
     assertThat(turn.reply().kind()).isEqualTo("material");
     assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(ownKeyUsed()).isEqualTo(1);
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(policy, never()).personalFirst(any());
+  }
+
+  private int ownKeyUsed() {
+    return QuotaRegistryAllowance.OWN_KEY_CEILING - quota.getRemaining(QuotaRegistryAllowance.OWN_KEY, STUDENT.toString());
+  }
+
+  @Test
+  void withTheStudentKeyTheAbuseCeilingStillStopsTheNotebookBeforeTheModel() {
+    when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
+    quota.exhaustQuota(QuotaRegistryAllowance.OWN_KEY, STUDENT.toString());
+
+    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOf(QuotaExceededException.class);
+    verify(models, never()).invokeAgentWithStudentKey(any(), any(), any());
+  }
+
+  @Test
+  void anInternalErrorWithTheStudentKeyIsNotBlamedOnTheKeyAndGivesTheTurnBack() {
+    when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
+    when(models.invokeAgentWithStudentKey(any(), any(), any())).thenThrow(new IllegalArgumentException("bug"));
+
+    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(ownKeyUsed()).isZero();
   }
 
   @Test
@@ -424,7 +447,8 @@ class AgentChatNotebookGuardsTest {
   @Test
   void aFailingStudentKeyIsA424AndNeverFallsBackToTheCourseKey() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
-    when(models.invokeAgentWithStudentKey(any(), any(), any())).thenThrow(new IllegalStateException("401"));
+    when(models.invokeAgentWithStudentKey(any(), any(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException("401"));
 
     assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOfSatisfying(CodedException.class, e -> {
       assertThat(e.code()).isEqualTo("LLM_STUDENT_KEY_FAILED");

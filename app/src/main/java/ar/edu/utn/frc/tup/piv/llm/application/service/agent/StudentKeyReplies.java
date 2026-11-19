@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import java.time.Duration;
 import java.util.Map;
 
@@ -27,13 +29,26 @@ final class StudentKeyReplies {
     try {
       return models.invokeAgentWithStudentKey(ModelFunction.AGENT,
           new ModelInvocationService.AgentPrompt(prompt.system(), prompt.user(), prompt.timeout()), key.call());
-    } catch (CodedException coded) {
-      throw coded;
     } catch (ModelTimeoutException timeout) {
       throw failed(key, TIMEOUT, timeout);
-    } catch (RuntimeException failure) {
+    } catch (ModelUnavailableException | ProviderUnavailableException failure) {
+      // Solo lo que falló del lado del proveedor culpa a la key; un error
+      // nuestro sigue como 500.
       throw failed(key, PROVIDER_ERROR, failure);
     }
+  }
+
+  /** Genera con la key del alumno si responde con ella; si no, con la del curso.
+   * @param models AI Gateway
+   * @param prompt instrucciones, pedido y plazo
+   * @param student alumno autenticado
+   * @param key key del alumno, o {@code null} para la del curso
+   * @return el texto del modelo, vacío si no devolvió nada */
+  static String generate(ModelInvocationService models, Prompt prompt,
+      ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity student, StudentKeyUse key) {
+    var result = key != null ? invoke(models, prompt, key)
+        : models.invokeWithActor(ModelFunction.AGENT, prompt.system(), prompt.user(), prompt.timeout(), student);
+    return result != null && result.text() != null ? result.text() : "";
   }
 
   private static CodedException failed(StudentKeyUse key, String reason, RuntimeException cause) {

@@ -306,6 +306,8 @@ class OpenApiContractTest {
     assertThat((List<String>) settings.get("required")).contains("interaction_limit", "interaction_period");
     assertThat((Map<String, Object>) ((Map<String, Object>) schemas().get("NotebookKey")).get("properties"))
         .containsKeys("source", "has_key", "applicable", "reason", "course_providers");
+    assertThat((Map<String, Object>) ((Map<String, Object>) schemas().get("NotebookCeilings")).get("properties"))
+        .containsKeys("interaction_limit", "interaction_limits");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).
