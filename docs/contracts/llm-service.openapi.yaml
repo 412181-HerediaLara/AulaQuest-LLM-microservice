@@ -3312,7 +3312,7 @@ paths:
   /admin/student-keys/providers:
     get:
       summary: Providers the students of the organization may use, with their own switch
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los proveedores con modelos marcados por el ADMIN y `chatgpt-codex` aunque no tenga modelos, si la regla del servidor lo admite. `provider_label` es el nombre del primer modelo del proveedor. Orden: `openai`, `gemini`, `anthropic` primero y el resto por `provider` ascendente. Sin fila de interruptor, habilitado.'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los proveedores distintos de la lista admitida por la regla del servidor, aunque no tengan modelos marcados por el ADMIN, más `chatgpt-codex` si esa regla lo admite. `provider_label` es el nombre del primer modelo del proveedor. Orden: `openai`, `gemini`, `anthropic` primero y el resto por `provider` ascendente. Sin fila de interruptor, habilitado.'
       operationId: listStudentKeyProviders
       security: [{gatewayUser: []}]
       responses: {'200': {description: The providers, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
@@ -8245,7 +8245,7 @@ components:
         provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
         provider_label: {type: string, description: 'Nombre para mostrar; en `chatgpt-codex` sin modelos, `ChatGPT (Codex)`.'}
         enabled: {type: boolean, description: Si el proveedor se ofrece a los alumnos; sin fila, habilitado.}
-        models_total: {type: integer, minimum: 0, description: Modelos de ese proveedor que el ADMIN habilitó.}
+        models_total: {type: integer, minimum: 0, description: Total de modelos de ese proveedor, con marca o sin ella.}
         models_enabled: {type: integer, minimum: 0, description: Los que tienen el Agente de código habilitado.}
     StudentKeyProviderList:
       type: object
