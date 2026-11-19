@@ -57,6 +57,8 @@ class ProposedCaseTeamScorerTest {
   private static final UUID MODEL_B = UUID.fromString("00000000-0000-4000-8000-0000000000bb");
   private static final UUID MODEL_ARBITER = UUID.fromString("00000000-0000-4000-8000-0000000000dd");
   private static final UUID KEY = UUID.fromString("00000000-0000-4000-8000-0000000000cc");
+  // Sin cita del turno del alumno no hay nivel (team-1.0).
+  private static final String CITATION = "\"citation\":{\"turn\":0,\"text\":\"no sé\"}";
   private static final String SOLO_A = "{\"schemaVersion\":\"1.0\",\"scores\":"
       + "[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]}";
 
@@ -110,8 +112,8 @@ class ProposedCaseTeamScorerTest {
 
   private static String reading(String level, int claridad, int autonomia) {
     return "{\"schemaVersion\":\"team-1.0\",\"dimensions\":["
-        + "{\"unitId\":\"autonomia\",\"level\":\"MEDIUM\",\"score\":" + autonomia + "},"
-        + "{\"unitId\":\"claridad\",\"level\":\"" + level + "\",\"score\":" + claridad + "}]}";
+        + "{\"unitId\":\"autonomia\",\"level\":\"MEDIUM\",\"score\":" + autonomia + "," + CITATION + "},"
+        + "{\"unitId\":\"claridad\",\"level\":\"" + level + "\",\"score\":" + claridad + "," + CITATION + "}]}";
   }
 
   private void answer(UUID deployment, String text) {

@@ -111,7 +111,6 @@ CourseEvaluatorNoticeController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTO
 CourseEvaluatorNoticeController.pending	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.activeCalibration	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.assignments	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseEvaluationStatusController.pendingEvaluations	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.addCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.baseVersions	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.copyFromBase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -386,6 +385,9 @@ TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROF
 TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+TeacherRuleController.decide	llm.calibration.write	ADMIN,DOCENTE,PROFESSOR,TEACHER
+TeacherRuleController.list	llm.calibration.read	ADMIN,DOCENTE,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+TeacherRuleController.propose	llm.calibration.write	ADMIN,DOCENTE,PROFESSOR,TEACHER
 TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

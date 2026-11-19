@@ -58,6 +58,11 @@ class RubricBundleV2ValidatorTest {
     return violations.stream().map(v -> v.path() + "|" + v.code()).toList();
   }
 
+  // Un set de 3 a 5 casos se acepta con un aviso de niveles por criterio (decisión 13): acá no es el tema.
+  private static List<BundleViolation> notices(BundleValidation result) {
+    return result.warnings().stream().filter(v -> !"LEVELS_INCOMPLETE".equals(v.code())).toList();
+  }
+
   private static String message(BundleValidation result, String path) {
     return result.errors().stream().filter(v -> v.path().equals(path)).findFirst().orElseThrow().message();
   }
@@ -67,7 +72,8 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(course());
 
     assertThat(result.errors()).isEmpty();
-    assertThat(result.warnings()).isEmpty();
+    assertThat(notices(result)).isEmpty();
+    assertThat(keys(result.warnings())).containsOnly("/golden_cases|LEVELS_INCOMPLETE");
     assertThat(result.valid()).isTrue();
     RubricBundleV2 bundle = result.v2();
     assertThat(bundle.kind()).isEqualTo(BundleKind.COURSE);
@@ -93,7 +99,7 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(challenge());
 
     assertThat(result.valid()).isTrue();
-    assertThat(result.warnings()).isEmpty();
+    assertThat(notices(result)).isEmpty();
     RubricBundleV2 bundle = result.v2();
     assertThat(bundle.kind()).isEqualTo(BundleKind.CHALLENGE);
     assertThat(bundle.challengeId()).isEqualTo(UUID.fromString(CHALLENGE_ID));
@@ -150,7 +156,7 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(root);
 
     assertThat(result.valid()).isTrue();
-    assertThat(keys(result.warnings())).contains("/extra|UNKNOWN_FIELD", "/dimensions/0/foo|UNKNOWN_FIELD",
+    assertThat(keys(notices(result))).contains("/extra|UNKNOWN_FIELD", "/dimensions/0/foo|UNKNOWN_FIELD",
         "/golden_cases/0/bar|UNKNOWN_FIELD", "/golden_cases/0/reference_scores/zzz|UNKNOWN_FIELD");
   }
 
@@ -162,7 +168,7 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(root);
 
     assertThat(result.valid()).isTrue();
-    assertThat(keys(result.warnings())).containsExactly("/golden_cases/0/score_source|SCORE_SOURCE_MISSING");
+    assertThat(keys(notices(result))).containsExactly("/golden_cases/0/score_source|SCORE_SOURCE_MISSING");
     assertThat(result.v2().goldenCases().get(0).scoreSources()).containsOnly(
         java.util.Map.entry("autonomia", ReferenceScoreSource.TEACHER),
         java.util.Map.entry("claridad", ReferenceScoreSource.TEACHER),
@@ -197,7 +203,7 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(root);
 
     assertThat(result.valid()).isTrue();
-    assertThat(keys(result.warnings())).containsExactly("/dimensions|WEIGHTS_NORMALIZED");
+    assertThat(keys(notices(result))).containsExactly("/dimensions|WEIGHTS_NORMALIZED");
     List<BigDecimal> weights = result.v2().dimensions().stream().map(RubricBundleV2.Dimension::weight).toList();
     assertThat(weights).containsExactly(new BigDecimal("41.67"), new BigDecimal("25.00"), new BigDecimal("33.33"));
     assertThat(weights.stream().reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("100");
@@ -283,7 +289,7 @@ class RubricBundleV2ValidatorTest {
 
     assertThat(result.errors()).isEmpty();
     assertThat(result.valid()).isTrue();
-    assertThat(keys(result.warnings()))
+    assertThat(keys(notices(result)))
         .containsExactly("/dimensions/0/levels/low/reference_score|REFERENCE_SCORE_DEFAULTED");
     assertThat(result.v2().dimensions().get(0).anchors().low().referenceScore()).isEqualTo(25);
     assertThat(result.v2().dimensions().get(0).anchors().medium().referenceScore()).isEqualTo(60);
@@ -489,7 +495,7 @@ class RubricBundleV2ValidatorTest {
     assertThat(result.valid()).isTrue();
     assertThat(result.v1()).isNotNull();
     assertThat(result.v2()).isNull();
-    assertThat(result.warnings()).isEmpty();
+    assertThat(notices(result)).isEmpty();
   }
 
   @Test
@@ -522,6 +528,6 @@ class RubricBundleV2ValidatorTest {
     BundleValidation result = RubricBundleValidator.validateAny(root);
 
     assertThat(result.valid()).isTrue();
-    assertThat(result.warnings()).isEmpty();
+    assertThat(notices(result)).isEmpty();
   }
 }

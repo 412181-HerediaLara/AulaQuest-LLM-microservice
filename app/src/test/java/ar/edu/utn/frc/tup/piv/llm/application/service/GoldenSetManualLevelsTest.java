@@ -107,7 +107,7 @@ class GoldenSetManualLevelsTest {
 
   @Test
   void publishRejectsASixCaseSetWithoutCoverageAndPublishesOneWithIt() {
-    draftCases(0, 0, 1, 1, 2);
+    draftCases(0, 0, 1, 1, 1, 2);
     when(repository.publishDraft(COURSE, VERSION)).thenReturn(true);
     assertThatThrownBy(() -> service.publish(COURSE, VERSION, actor))
         .isInstanceOf(GoldenSetCoverageException.class);

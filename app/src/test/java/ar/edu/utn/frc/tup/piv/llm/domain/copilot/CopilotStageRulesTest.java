@@ -64,7 +64,7 @@ class CopilotStageRulesTest {
 
     assertThat(codes).containsExactly(Code.SCOPE_SET, Code.DIMENSIONS_COUNT, Code.WEIGHTS_SUM_100,
         Code.CRITERIA_ALL, Code.LEVELS_ALL, Code.SKILLS_DECIDED, Code.CASES_COUNT, Code.CASE_NOTES_CONFIRMED,
-        Code.REHEARSAL_DONE, Code.SUMMARY_APPROVED);
+        Code.LEVELS_INCOMPLETE, Code.REHEARSAL_DONE, Code.SUMMARY_APPROVED);
   }
 
   @Test

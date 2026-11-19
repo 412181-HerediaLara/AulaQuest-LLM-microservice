@@ -266,9 +266,19 @@ class CopilotPatchParserTest {
   }
 
   @Test
-  void requestCasesNeedBetweenOneAndFiveCasesWithKnownTargets() {
-    var sixCases = parse("""
+  void requestCasesNeedBetweenOneAndTwelveCasesWithKnownTargets() {
+    var thirteenCases = parse("""
         [{"op":"request_cases","cases":[
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
+          {"targets":{"claridad":1}}]}]
+        """);
+    var twelveCases = parse("""
+        [{"op":"request_cases","cases":[
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
+          {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
           {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}},
           {"targets":{"claridad":1}},{"targets":{"claridad":1}},{"targets":{"claridad":1}}]}]
         """);
@@ -279,7 +289,8 @@ class CopilotPatchParserTest {
         [{"op":"request_cases","cases":[{"targets":{"claridad":80,"autonomia":30}}]}]
         """);
 
-    assertThat(codesWithPaths(sixCases)).containsExactly("/patch/0/cases|COUNT_OUT_OF_RANGE");
+    assertThat(codesWithPaths(thirteenCases)).containsExactly("/patch/0/cases|COUNT_OUT_OF_RANGE");
+    assertThat(twelveCases.valid()).isTrue();
     assertThat(codesWithPaths(unknownTarget)).containsExactly("/patch/0/cases/0/targets/inventada|UNKNOWN_DIMENSION");
     assertThat(valid.valid()).isTrue();
     assertThat(valid.ops().get(0)).isInstanceOf(CopilotPatchOp.RequestCases.class);
