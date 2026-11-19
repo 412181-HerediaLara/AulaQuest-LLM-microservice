@@ -301,7 +301,8 @@ class RagBenchmarkServiceTest {
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.NoActiveDocumentsException.class)
-        .hasMessageContaining("documentos activos");
+        .hasMessageContaining("documentos activos disponibles")
+        .hasMessageContaining("ventana de disponibilidad");
     verify(repository, never()).saveRun(any(), any());
   }
 

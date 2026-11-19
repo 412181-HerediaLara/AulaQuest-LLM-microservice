@@ -571,11 +571,11 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(spanish.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
     assertThat(detected.verdict().matchedTerms()).containsExactly("avoids", "full", "scan", "table");
     assertThat(detected.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
-    assertThat(detected.correctorVersion()).isEqualTo("open-answer-no-ai-v3");
+    assertThat(detected.correctorVersion()).isEqualTo("open-answer-no-ai-v5");
     assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
   }
 
-  // Con detección, las reglas que no son las de v2 llevan sus valores sobre v3; y las de v1 también,
+  // Con detección, las reglas que no son las de v2 llevan sus valores sobre v5; y las de v1 también,
   // porque v1 nunca detectó el idioma.
   @Test
   void withTheLanguageDetectedOtherRulesSayTheirValuesOverV3() {
@@ -584,7 +584,18 @@ class OpenAnswerCorrectionServiceTest {
 
     var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
 
-    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v3-custom-m10-stmt");
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v5-custom-m10-stmt");
+  }
+
+  // Registro 2026-11-16: v5 incluye el enunciado condicional; apagado, la versión lo dice.
+  @Test
+  void withTheConditionalStatementOffTheVersionSaysNocov() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v5-custom-m0-nostmt-nocov");
   }
 
   // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
@@ -599,7 +610,7 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(withStatement.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m0-stmt");
   }
 
-  // Registro 2026-11-08: con la detección y la negación es v4. El material niega "cambios", así
+  // Registros 2026-11-08 y 2026-11-16: con la detección y la negación es v6. El material niega "cambios", así
   // que la respuesta que también lo niega cuenta y la que lo afirma no.
   @Test
   void withTheNegationATermCountsOnlyWithThePolarityOfTheReferenceAndTheVersionIsV4() {
@@ -613,7 +624,7 @@ class OpenAnswerCorrectionServiceTest {
 
     assertThat(negatedLikeTheMaterial.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
     assertThat(negatedLikeTheMaterial.correctorVersion())
-        .isEqualTo(OpenAnswerCorrectionService.NEGATION_CORRECTOR_VERSION).isEqualTo("open-answer-no-ai-v4");
+        .isEqualTo(OpenAnswerCorrectionService.NEGATION_CORRECTOR_VERSION).isEqualTo("open-answer-no-ai-v6");
     assertThat(affirmed.verdict().missingTerms()).contains("cambios");
     assertThat(affirmed.verdict().correct()).isFalse();
   }

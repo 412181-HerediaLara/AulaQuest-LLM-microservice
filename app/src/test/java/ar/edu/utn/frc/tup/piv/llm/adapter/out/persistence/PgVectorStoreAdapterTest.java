@@ -24,7 +24,7 @@ class PgVectorStoreAdapterTest {
 
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final RagEmbeddingDiagnostics diagnostics = mock(RagEmbeddingDiagnostics.class);
-  private final PgVectorStoreAdapter adapter = new PgVectorStoreAdapter(jdbc, diagnostics);
+  private final PgVectorStoreAdapter adapter = new PgVectorStoreAdapter(jdbc, diagnostics, SectionAvailabilityFilter.disabled());
 
   @Test
   void aNonPositiveTopKReturnsEmptyWithoutQuerying() {

@@ -220,7 +220,8 @@ mismo turno usan lo guardado aunque la política o el estado de la key hayan cam
 responde `STUDENT_KEY_REQUIRED`, y si se rotó o se borró entre dos pasos del mismo turno, `STUDENT_KEY_CHANGED`: nunca
 pasa al sistema a mitad de un turno. Si las condiciones 1 a 4 no se cumplen no se escribe nada.
 
-La llamada usa el modelo que el curso fijó para ese proveedor y función, y la key del alumno. Solo entra a la llamada si
+La llamada usa el primero utilizable de los modelos que el curso fijó para ese proveedor y función (la política admite
+varios, en orden de prioridad; ver el `PUT` de `/courses/{id}/student-key-policy`), y la key del alumno. Solo entra a la llamada si
 el host del proveedor está en la lista permitida y con el endpoint fijo del catálogo; no usa créditos de la plataforma ni
 `IndividualBudgetInvocation`, no tiene respaldo dentro del turno y `api.openai.com` recibe `"store": false`. Al terminar bien
 la key queda `ACTIVE` con su último uso. `store:false` solo se manda a `api.openai.com`, donde está documentado; a los
@@ -231,6 +232,12 @@ todos menos `gemini`; con valores es una lista permitida).
 desarrollo y tests); se rechazan los nombres internos, las IP literales no públicas y los hosts que resuelven a loopback, redes
 privadas, link-local o metadatos (se revisa en cada llamada, sobre las direcciones que resuelve el host); las
 redirecciones no se siguen. Si se configura `llm.student-keys.allowed-hosts`, además el host tiene que estar en la lista.
+
+**Codex.** El proveedor `chatgpt-codex` (cuenta de ChatGPT del alumno) se conecta por autorización de dispositivo
+iniciada por el servidor (`/me/assistant-key/chatgpt-codex/device-authorization` y su `poll`), no cargando una key. Una
+vez conectado se comporta como una key más: sus tokens viven en el Vault, el refresh se serializa por credencial y toda
+llamada usa la Responses API con `store: false`. Tampoco entra por defecto: hay que listarlo en `llm.student-keys.admitted-providers`. Diseño en
+[ADR-035](../00-gobierno-y-evolucion/adr/ADR-035-integracion-con-codex-y-modelos-habilitados.md).
 
 **Errores.** ProblemDetail 424, `code` `LLM_STUDENT_KEY`, con estos miembros de primer nivel:
 
@@ -320,4 +327,4 @@ solo cuando el proveedor lo informa.
 - Economía: dominio `assistant` en `ai_call_log`; presupuesto individual por el mismo camino del tutor
   (operación lógica `assistant.step`).
 
-El agente de código (`code_agent`) admite la key personal del docente activada para el curso, con la misma política de disponibilidad y respaldo que el Tutor. La política de keys de alumnos determina si la key del alumno precede a la fuente configurada de la función.
+El agente de código (`code_agent`) admite la key personal del docente activada para el curso, con la misma política de disponibilidad y respaldo que el Tutor. En `TEACHER_KEY_ONLY` el turno sale, en este orden, con la key del alumno (si la política de keys de alumnos del curso la admite), con la key del docente y, solo si la política tiene respaldo, con la organización; sin ninguna responde 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`. Con `STUDENT_ONLY` y sin key del alumno que sirva responde 424 `LLM_STUDENT_KEY` y no pasa al docente. Un fallo del proveedor a mitad de un paso no se reintenta con otra key: falla el paso y el turno siguiente vuelve a elegir. El nivel `SOCRATIC_TUTOR` con el tutor en `TEACHER_KEY_ONLY` sigue cortado en la admisión.

@@ -131,7 +131,7 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   void strictConfiguredModeFallsBackWhenNoLevelAdmitsStudentKeys() throws Exception {
     UUID strict = course(ONLY);
     for (String[] setting : List.of(new String[] {"tutor", "OFF"},
-        new String[] {"code_agent", "TEACHER_KEY_ONLY"})) {
+        new String[] {"code_agent", "OFF"})) {
       jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at)"
           + " values (?,?,?,?,now()) on conflict (organization_id,function) do update set mode = excluded.mode",
           TestOrganization.ID, setting[0], setting[1], TEACHER);
@@ -153,7 +153,7 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     assertThat(view.get("byok_available").asBoolean()).isFalse();
     assertThat(level(view, "SOCRATIC_TUTOR").get("unavailable_reason").asText()).isEqualTo("FUNCTION_DISABLED");
     assertThat(mode.get("levels").get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
-    assertThat(mode.get("levels").get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+    assertThat(mode.get("levels").get(1).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
   }
 
   @Test

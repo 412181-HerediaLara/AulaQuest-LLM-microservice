@@ -1,0 +1,477 @@
+{
+  "_meta": {
+    "task": "B8-G03-02 (plan G03 issue #416): fixtures trazables de Accounting",
+    "synthetic": true,
+    "ratified_contract": false,
+    "notice": "Datos sintéticos que reproducen la forma de CoinHoldStatusResponse en el snapshot indicado. No ratifican la opción B ni ningún formato pendiente (C1-C8): sirven para probar que G03 nunca acredita con evidencia parcial, ajena o ilegible.",
+    "source": {
+      "repository": "2026-P4-BE/tpi-accounting",
+      "sha": "9d632d3c5f630328d6a41df943e184f4776a08a6",
+      "verified_on": "2026-11-06",
+      "files": [
+        "src/main/java/ar/edu/utn/frc/tup/p4/dtos/coinholds/CoinHoldStatusResponse.java",
+        "src/main/java/ar/edu/utn/frc/tup/p4/entity/coinholds/HoldPurchaseReference.java",
+        "src/main/java/ar/edu/utn/frc/tup/p4/entity/coinholds/HoldOrderType.java",
+        "src/main/java/ar/edu/utn/frc/tup/p4/entity/coinholds/HoldStatus.java",
+        "src/main/java/ar/edu/utn/frc/tup/p4/entity/coinholds/HoldReleaseReason.java",
+        "src/main/java/ar/edu/utn/frc/tup/p4/services/impl/coinholds/CoinHoldQueryServiceImpl.java",
+        "src/test/java/ar/edu/utn/frc/tup/p4/coinholds/CoinHoldQueryControllerSecurityTest.java"
+      ],
+      "endpoints": [
+        "GET /api/accounting/holds/{holdId}",
+        "GET /api/accounting/holds?course_id=&student_id=&order_id="
+      ]
+    },
+    "producer_gap": "Mercado 2026-P4-BE/tpi-market@560670d0bf0b6e78411f34517323b8ba58fbbe5d no envía offer_id ni credits_quantity al crear el hold (BankHoldRequestDto, C3): hoy un hold real se parece a committed_without_purchase_reference, no a committed_complete.",
+    "reservation": {
+      "description": "Términos durables de la reserva G03 contra los que se comparan los casos. Nunca se usan para completar un cuerpo de Accounting.",
+      "organization_id": "a0000000-0000-4000-8000-000000000001",
+      "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+      "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+      "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+      "order_type": "DIRECT_PURCHASE",
+      "offer_id": "1234",
+      "credits_quantity": 5000,
+      "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11"
+    }
+  },
+  "cases": {
+    "committed_complete": {
+      "kind": "complete",
+      "producible_by_accounting": true,
+      "description": "Débito confirmado con todos los vínculos de la reserva (forma requerida por la opción B).",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "pending_complete": {
+      "kind": "complete",
+      "producible_by_accounting": true,
+      "description": "Monedas retenidas sin débito: PENDING en Accounting, HELD en el puerto G03.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "PENDING",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "pending_expired_by_clock": {
+      "kind": "complete",
+      "producible_by_accounting": true,
+      "description": "PENDING con expires_at vencido: Accounting lo libera recién en la próxima corrida del job. G03 no debe inferir RELEASED por el reloj (C5).",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "PENDING",
+        "expires_at": "2020-01-01T00:00:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "released_ttl_expired": {
+      "kind": "complete",
+      "producible_by_accounting": true,
+      "description": "Hold liberado por vencimiento del TTL directo (300 s en Accounting).",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "RELEASED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": "TTL_EXPIRED",
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "committed_without_purchase_reference": {
+      "kind": "partial",
+      "producible_by_accounting": true,
+      "missing": ["offer_id", "credits_quantity"],
+      "description": "Lo que devuelve hoy un hold real: Mercado no envía oferta ni cantidad (C3). No verificable; no se completa desde la reserva.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": null,
+        "credits_quantity": null
+      }
+    },
+    "committed_offer_only": {
+      "kind": "partial",
+      "producible_by_accounting": true,
+      "missing": ["credits_quantity"],
+      "description": "Metadatos independientes en Accounting: llega la oferta sin la cantidad.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": null
+      }
+    },
+    "committed_credits_only": {
+      "kind": "partial",
+      "producible_by_accounting": true,
+      "missing": ["offer_id"],
+      "description": "Metadatos independientes en Accounting: llega la cantidad sin la oferta.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": null,
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_order": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "order_id",
+      "description": "Prueba completa de otra orden: payment_evidence_mismatch.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "0d9e8f7a-6b5c-4d3e-9f2a-1b0c9d8e7f6a",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_student": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "student_id",
+      "description": "Prueba completa de otro alumno: payment_evidence_mismatch.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_organization": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "organization_id",
+      "description": "Prueba completa atribuida a otra organización: payment_evidence_mismatch.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "b0000000-0000-4000-8000-000000000002",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_cohort": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "course_id",
+      "description": "Prueba completa de otra cohorte: debe fallar cuando el puerto compare cohorte (B8-G03-04).",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_offer": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "offer_id",
+      "description": "Prueba completa de otra oferta: comparación literal, payment_evidence_mismatch.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "9999",
+        "credits_quantity": 5000
+      }
+    },
+    "foreign_credits": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "credits_quantity",
+      "description": "Prueba completa de otra cantidad: payment_evidence_mismatch, sin truncar.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 10000
+      }
+    },
+    "foreign_hold": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "hold_id",
+      "description": "Prueba completa de otro hold: mismatch o conflicto de replay según el estado de la orden.",
+      "body": {
+        "hold_id": "e1d2c3b4-a596-4877-8695-a4b3c2d1e0f9",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "auction_bid": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "order_type",
+      "description": "Tipo AUCTION_BID con oferta y cantidad: no habilita una compra directa B8.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "AUCTION_BID",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "prefixed_offer_pending_c1": {
+      "kind": "foreign",
+      "producible_by_accounting": true,
+      "differs_in": "offer_id",
+      "pending_decision": "C1",
+      "description": "Formato de Mercado market-offer:{id}. Mientras C1 no se decida, no equivale al decimal: comparación literal, sin alias ni normalización.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "market-offer:1234",
+        "credits_quantity": 5000
+      }
+    },
+    "unknown_status": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "status",
+      "description": "Estado fuera de PENDING/COMMITTED/RELEASED: payment_unverifiable, nunca terminal.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "CANCELLED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "missing_organization": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "organization_id",
+      "description": "Identidad parcial. El código observado siempre la toma de la cuenta; caso defensivo: payment_unverifiable, no se completa con la organización de la reserva.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": null,
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000
+      }
+    },
+    "credits_fraction": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "credits_quantity",
+      "description": "Cantidad decimal: ilegible para Integer, nunca se redondea.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 5000.5
+      }
+    },
+    "credits_text": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "credits_quantity",
+      "description": "Cantidad como texto: no se acepta coerción.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": "5000"
+      }
+    },
+    "credits_overflow": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "credits_quantity",
+      "description": "Integer.MAX_VALUE + 1: fuera del rango de Accounting (C2), nunca se trunca.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 2147483648
+      }
+    },
+    "credits_zero": {
+      "kind": "hostile",
+      "producible_by_accounting": false,
+      "invalid_field": "credits_quantity",
+      "description": "Cantidad cero: Accounting exige mayor que cero.",
+      "body": {
+        "hold_id": "5f0d6a8e-3c2b-4f71-9e4a-2b7c1d9e0a11",
+        "order_id": "8c4b2e1a-6d3f-4a90-b7e5-1f2a3b4c5d6e",
+        "order_type": "DIRECT_PURCHASE",
+        "amount": 250,
+        "status": "COMMITTED",
+        "expires_at": "2026-11-04T12:05:00Z",
+        "release_reason": null,
+        "organization_id": "a0000000-0000-4000-8000-000000000001",
+        "student_id": "3e9a7b2c-1d4f-4e6a-8b0c-9d2e1f3a4b5c",
+        "course_id": "c7d1e2f3-a4b5-4c6d-8e7f-0a1b2c3d4e5f",
+        "offer_id": "1234",
+        "credits_quantity": 0
+      }
+    }
+  }
+}

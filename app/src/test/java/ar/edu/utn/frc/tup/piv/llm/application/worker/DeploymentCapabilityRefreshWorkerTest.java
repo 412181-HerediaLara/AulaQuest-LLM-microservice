@@ -135,6 +135,24 @@ class DeploymentCapabilityRefreshWorkerTest {
   }
 
   @Test
+  void aManualSnapshotThatTheProviderStillDoesNotPublishIsNeverDeleted() {
+    var manual = new DeploymentRef(UUID.randomUUID(), "opencode-go", "model-m", "v1",
+        UUID.randomUUID(), "MANUAL");
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
+        .thenReturn(List.of(manual));
+    when(certification.certifyAll(any()))
+        .thenReturn(new CertificationOutcome(List.of(), List.of(manual.id()), List.of()));
+
+    worker.refreshOnce();
+    clock.advance(Duration.ofMillis(BACKOFF_MS));
+    worker.refreshOnce();
+
+    verify(deployments, org.mockito.Mockito.never()).clearSnapshot(any());
+    verify(deployments, org.mockito.Mockito.never()).mergeSnapshot(any(), any());
+    verify(certification, org.mockito.Mockito.times(2)).certifyAll(List.of(manual));
+  }
+
+  @Test
   void theScheduledTickLeavesTheWorkOnItsOwnLane() {
     when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
         .thenReturn(List.of(first));

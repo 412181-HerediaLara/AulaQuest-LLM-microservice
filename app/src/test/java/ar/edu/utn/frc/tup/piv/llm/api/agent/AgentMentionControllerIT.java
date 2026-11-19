@@ -488,7 +488,8 @@ class AgentMentionControllerIT {
     private final Map<UUID, RagDocument> docs = new ConcurrentHashMap<>();
 
     SimulatedRagDocumentRepository() {
-      super(null, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+      super(null, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext(),
+          ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter.disabled());
     }
 
     void saveDoc(RagDocument doc) {

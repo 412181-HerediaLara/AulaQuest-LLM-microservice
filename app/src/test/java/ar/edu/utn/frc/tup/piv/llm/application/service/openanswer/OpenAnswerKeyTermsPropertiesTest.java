@@ -13,6 +13,16 @@ class OpenAnswerKeyTermsPropertiesTest {
 
     assertThat(properties.materialTermsOrDefault()).isZero();
     assertThat(properties.excludesStatementTerms()).isTrue();
+    assertThat(properties.countsStatementTermsWhenCovered()).isTrue();
+  }
+
+  // Registro 2026-11-16: el enunciado condicional se puede apagar.
+  @Test
+  void theConditionalStatementCanBeTurnedOff() {
+    var properties = new OpenAnswerKeyTermsProperties(null, null, false);
+
+    assertThat(properties.countsStatementTermsWhenCovered()).isFalse();
+    assertThat(properties.excludesStatementTerms()).isTrue();
   }
 
   @Test

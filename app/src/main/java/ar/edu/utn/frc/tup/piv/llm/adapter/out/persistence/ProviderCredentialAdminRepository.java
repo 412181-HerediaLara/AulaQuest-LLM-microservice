@@ -248,9 +248,14 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
 
   private List<Model> modelsWhere(String filter, UUID credentialId) {
     return jdbc.query(
-        "select d.id,d.model_id,coalesce(d.capabilities->>'kind','chat') kind from llm.model_deployments d"
+        "select d.id,d.model_id,coalesce(d.capabilities->>'kind','chat') kind,"
+            + " case when jsonb_typeof(d.capabilities->'context_window_tokens')='number'"
+            + " and (d.capabilities->>'context_window_tokens')::numeric>=1024"
+            + " then case when d.capabilities->>'source'='MANUAL' then 'MANUAL' else 'PROVIDER' end"
+            + " end limits_source from llm.model_deployments d"
             + " where credential_id=?" + filter + " order by d.created_at,d.model_id",
-        (rs, row) -> new Model(rs.getObject("id", UUID.class), rs.getString("model_id"), rs.getString("kind")),
+        (rs, row) -> new Model(rs.getObject("id", UUID.class), rs.getString("model_id"), rs.getString("kind"),
+            rs.getString("limits_source")),
         credentialId);
   }
 

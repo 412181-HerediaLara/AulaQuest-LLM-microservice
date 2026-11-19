@@ -8,6 +8,7 @@ Regla de oro: ninguna key, ni completa ni en fragmento, va en este archivo, en l
 
 - Los proveedores salen de los modelos que el ADMIN marca en `/admin/byok-models` (cualquier adaptador; véase la sección 7). Gemini sigue **apagado por defecto**: `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` vacío admite todos menos `gemini` (`application.yml`, `admitted-providers`).
 - Mientras `gemini` no figure explícitamente en esa lista, no se puede dar de alta ni usar una key de Gemini.
+- La integración con Codex (`chatgpt-codex`) tampoco entra por defecto: hay que listarla en `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS`; su verificación manual es la sección 8.
 - Este checklist completo, con evidencia, es lo que hay que tener antes de encenderlo. Un modelo nuevo para el nivel socrático requiere además la sección 4.
 
 ## 2. Requisitos
@@ -88,3 +89,23 @@ El proveedor del alumno sale de un modelo de chat que el ADMIN habilita; no hay 
 | ☐ | Si el host no publica `GET /models`, `probe_mode=CHAT_1_TOKEN` | La prueba de la key gasta un token con ese modelo. |
 | ☐ | Si `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` tiene valores, sumar el identificador | Vacío admite todos menos Gemini. |
 | ☐ | Probar con una key propia de quien verifica: alta, prueba de conexión y un turno en cada nivel que corresponda | La key no va en logs ni capturas. |
+
+## 8. Codex — cuenta de ChatGPT (`chatgpt-codex`)
+
+La conexión no usa una key: el servidor inicia la autorización de dispositivo y el alumno completa el código en la URL
+de verificación. Antes de encenderlo, con una cuenta de ChatGPT real (Plus o Pro) de quien verifica:
+
+| ✔ | Verificación | Resultado esperado | Fecha | Responsable | Evidencia |
+|---|---|---|---|---|---|
+| ☐ | Autorización de dispositivo | El `poll` responde `PENDING` y después `CONNECTED` con la key enmascarada | | | |
+| ☐ | Handle vencido o ajeno | 410 sin texto del proveedor | | | |
+| ☐ | Refresh | El access token vencido se renueva y el refresh token rotado queda en el Vault | | | |
+| ☐ | Destino de la llamada | Solo `chatgpt.com/backend-api/codex`, Responses API | | | |
+| ☐ | Pedido con `store:false` | El cuerpo enviado lleva `store` en `false` (captura sin la cabecera `Authorization`) | | | |
+| ☐ | Turno `ASSISTED`, `AGENT` y `SOCRATIC` con un modelo de Codex | Los tres responden | | | |
+| ☐ | Key inválida o sin acceso | 424 `LLM_STUDENT_KEY` con `reason` `STUDENT_KEY_INVALID`, sin texto del proveedor | | | |
+| ☐ | Cuota agotada | 424 `LLM_STUDENT_KEY` con `reason` `STUDENT_KEY_QUOTA` | | | |
+| ☐ | `ai_call_log` | `credential_scope=STUDENT`, `routing_reason=STUDENT` | | | |
+
+El ADMIN da de alta solo los modelos que funcionan con una cuenta de ChatGPT (`POST /admin/byok-models/catalog`) y los
+marca por función con `PUT /admin/byok-models`. Diseño en [ADR-035](../00-gobierno-y-evolucion/adr/ADR-035-integracion-con-codex-y-modelos-habilitados.md).

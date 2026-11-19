@@ -5,29 +5,36 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADM
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokMarkRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokModelItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokModelsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokModelsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.CatalogModelRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Mark;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokModelService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** El ADMIN marca los modelos del sistema que los cursos pueden fijar para la
- * key del alumno. */
+ * key del alumno y administra el catálogo de Codex. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/byok-models")
 public class ByokModelAdminController {
-  /** Casos de uso de las marcas. */
+  /** Casos de uso de las marcas y del catálogo. */
   private final ByokModelService service;
 
-  /** @param serviceParam casos de uso de las marcas */
+  /** @param serviceParam casos de uso de las marcas y del catálogo */
   public ByokModelAdminController(ByokModelService serviceParam) {
     this.service = serviceParam;
   }
@@ -52,5 +59,28 @@ public class ByokModelAdminController {
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     List<Mark> marks = request.models().stream().map(ByokMarkRequest::toMark).toList();
     return ByokModelsResponse.from(service.replace(marks, actor));
+  }
+
+  /** @param request proveedor y modelo a dar de alta en el catálogo
+   * @return el modelo creado */
+  @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @PostMapping("/catalog")
+  @ResponseStatus(HttpStatus.CREATED)
+  public ByokModelItem createCatalogModel(@RequestBody CatalogModelRequest request) {
+    HumanPrincipalSupport.requireUser();
+    if (request == null) {
+      throw CatalogCodes.unprocessable("provider y model_id son obligatorios.", "provider",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    return ByokModelItem.from(service.addCatalogModel(request.provider(), request.modelId()));
+  }
+
+  /** @param deploymentId despliegue del catálogo a dar de baja */
+  @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @DeleteMapping("/catalog/{deploymentId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteCatalogModel(@PathVariable UUID deploymentId) {
+    HumanPrincipalSupport.requireUser();
+    service.removeCatalogModel(deploymentId);
   }
 }

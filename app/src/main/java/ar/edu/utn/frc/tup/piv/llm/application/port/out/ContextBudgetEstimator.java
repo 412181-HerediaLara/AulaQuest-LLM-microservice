@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContextBudget;
 import java.util.Map;
+import java.util.Set;
 
 /** Provider-neutral token counting boundary; never invokes a model provider. */
 public interface ContextBudgetEstimator {
@@ -20,4 +21,11 @@ public interface ContextBudgetEstimator {
    * @return stable tokenizer identifier suitable for certification metadata
    */
   String tokenizerIdFor(String model);
+
+  /**
+   * Tokenizer identifiers this estimator can report, i.e. the ones a certified
+   * snapshot may legitimately carry.
+   * @return stable, immutable set of tokenizer identifiers
+   */
+  Set<String> supportedTokenizerIds();
 }

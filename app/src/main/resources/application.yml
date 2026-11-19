@@ -78,7 +78,8 @@ llm:
   # BYOK del asistente: el alumno usa su propia API key en la práctica si el curso lo habilita.
   # El proveedor sale de los modelos que el ADMIN habilita en /admin/byok-models (cualquier adaptador;
   # la URL es siempre la del despliegue del ADMIN). admitted-providers vacío admite todos menos gemini
-  # (apagado hasta listarlo: no se confirmó su política de retención); con valores es una lista permitida
+  # (apagado hasta listarlo: no se confirmó su política de retención); la cuenta de ChatGPT
+  # (chatgpt-codex) tampoco entra por defecto: se enciende por despliegue listándola; con valores es una lista permitida
   # de identificadores (openai, gemini, anthropic, api-groq-com...). allowed-hosts vacío no suma
   # restricción; con valores limita además los hosts de salida. allow-insecure-http solo para
   # desarrollo y tests: admite http y destinos internos. El consentimiento vigente se versiona y la key
@@ -93,6 +94,14 @@ llm:
       saves-per-hour: ${LLM_STUDENT_KEYS_SAVES_PER_HOUR:5}
     consent-version: ${LLM_STUDENT_KEYS_CONSENT_VERSION:byok-v1}
     quota-cooldown: ${LLM_STUDENT_KEYS_QUOTA_COOLDOWN:PT1H}
+  # Integración con Codex: el alumno conecta su cuenta de ChatGPT desde el dispositivo.
+  chatgpt-codex:
+    client-id: ${LLM_CHATGPT_CODEX_CLIENT_ID:app_EMoamEEZ73f0CkXaXp7hrann}
+    auth-base-url: ${LLM_CHATGPT_CODEX_AUTH_BASE_URL:https://auth.openai.com}
+    base-url: ${LLM_CHATGPT_CODEX_BASE_URL:https://chatgpt.com/backend-api/codex}
+    originator: ${LLM_CHATGPT_CODEX_ORIGINATOR:tpi-llm}
+    refresh-skew: ${LLM_CHATGPT_CODEX_REFRESH_SKEW:PT10M}
+    login-state-key: ${LLM_CHATGPT_CODEX_LOGIN_STATE_KEY:}
   # Presupuesto de IA de la plataforma para lo que arma el admin (apagado por defecto).
   platform-ai:
     enabled: ${LLM_PLATFORM_AI_ENABLED:false}
@@ -907,9 +916,13 @@ llm:
     # Con exclude-statement-terms en true, material.statement-terms-first no tiene efecto: el
     # enunciado ya no cuenta, así que no se prioriza. corrector_version dice qué reglas corrieron:
     # v2 con 0/true, v1 con 10/false, y v2-custom-m<N>-stmt|nostmt con otra combinación.
+    # statement-terms-when-covered (registro 2026-11-16): con el stemmer, las palabras del enunciado
+    # que están en la referencia vuelven, pero solo cuentan si la respuesta cubre otro término
+    # ("normalizar" y "normalización" son el mismo término). En false suma -nocov a la versión.
     key-terms:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
+      statement-terms-when-covered: ${LLM_OPEN_ANSWER_STATEMENT_TERMS_WHEN_COVERED:true}
     # Idioma del camino sin IA (registros 2026-11-07): en true, detecta si la pregunta y la respuesta
     # están en español, inglés o portugués (contando sus palabras vacías), usa las palabras vacías
     # de cada una y lleva cada término a su raíz con el stemmer propio (LightStemmer);
@@ -1054,10 +1067,15 @@ llm:
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Todas las lecturas del RAG (tutor, bienvenida, agente, generador y listados): dejan fuera el material
+    #   de una sección, o de su unidad, fuera de la ventana que Cursos informó por courses.events
+    #   (llm.rag_section_availability, SDD 18). Se compara contra now() en cada consulta y no depende de que
+    #   Cursos responda. La ventana se guarda siempre, con el flag encendido o apagado.
     # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
     #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
-    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
-    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    # - Generador del docente: misma regla de ventana que el resto (cerrado antes de abrir y después de
+    #   cerrar, SDD 18 D3). Por HTTP suma solo las ventanas vencidas que Cursos informe; una sección con
+    #   condiciones de grupo sigue disponible, y si Cursos no responde queda el corte por eventos.
     section-availability:
       enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de

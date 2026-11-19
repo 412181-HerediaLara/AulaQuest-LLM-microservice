@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Valida los modelos que un curso pide fijar: proveedor, función y unicidad. */
+/** Valida los modelos que un curso pide fijar: proveedor, función y que cada
+ * despliegue aparezca una sola vez. Se admiten varios modelos del mismo
+ * proveedor y función, en el orden en que vienen. */
 final class PolicyChoiceValidator {
   /** Funciones en las que se fija un modelo. */
   private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.TUTOR,
@@ -28,7 +30,7 @@ final class PolicyChoiceValidator {
   /** @param organization organización del curso
    * @param choices modelos pedidos, en orden */
   void require(UUID organization, List<ModelChoice> choices) {
-    Set<String> pairs = new HashSet<>();
+    Set<String> deployments = new HashSet<>();
     for (ModelChoice choice : choices) {
       if (catalog.find(organization, choice.provider()).isEmpty()) {
         throw invalid("El proveedor no está admitido.");
@@ -36,8 +38,10 @@ final class PolicyChoiceValidator {
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {
         throw invalid("La función no es válida.");
       }
-      if (!pairs.add(choice.provider() + "|" + choice.functionOrDefault())) {
-        throw invalid("Hay un solo modelo por proveedor y función.");
+      boolean repeated = choice.deploymentId() != null
+          && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
+      if (repeated) {
+        throw invalid("El mismo modelo no puede repetirse.");
       }
     }
   }

@@ -122,6 +122,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas: GET y PUT /admin/byok-models, las marcas BYOK por modelo y función.
   // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
   // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
+  // + 4 rutas de la integración con Codex: POST /me/assistant-key/chatgpt-codex/device-authorization
+  //   y su /poll, POST y DELETE /admin/byok-models/catalog.
   // 399: con las excepciones por curso y sus operaciones masivas, el descubrimiento real da 399.
   // + 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
   // 333: inventario de controladores de producción. El descubrimiento filtra
@@ -145,7 +147,11 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // desafío en la 4.104.0: 4 de /challenge-calibrations (create, draft, rebase y reviews) y 4 de sub-calibración
   // (runs, activation POST y DELETE y governing); 5 del Modo A del curso y 12 de casos nuevos con IA en la 4.105.0),
   // más GET /courses/{courseId}/calibration/challenges (panel "Desafíos del curso").
-  private static final int INVENTARIO_ESPERADO = 459;
+  // 461: las 459 de arriba más PUT y DELETE /admin/provider-credentials/{credentialId}/deployments/{deploymentId}/
+  // capability-limits (alta manual auditada de los límites de un modelo, ADMIN, documentadas en el contrato).
+  // 466: las 461 más 5 rutas de develop que trae la integración del alta de límites (Codex y disponibilidad de
+  // secciones del material), ya clasificadas en el documento de endpoints M2M.
+  private static final int INVENTARIO_ESPERADO = 466;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -197,6 +203,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("POST /api/llm/admin/provider-credentials",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/deployments",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/admin/provider-credentials/{credentialId}/deployments/{deploymentId}/capability-limits",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/test-model",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),

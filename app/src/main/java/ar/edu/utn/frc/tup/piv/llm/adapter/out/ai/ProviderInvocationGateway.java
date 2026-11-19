@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ChatGptCodexTokenRefresher;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
@@ -68,6 +69,8 @@ public class ProviderInvocationGateway {
   private final MeterRegistry meters;
   /** Organización de la llamada (M3); ausente solo en fixtures anteriores. */
   private final OrganizationScopeContext organizations;
+  /** Refresco de la cuenta de ChatGPT; ausente en fixtures anteriores. */
+  private ChatGptCodexTokenRefresher tokenRefresher;
 
   /** Atajo con el puerto de secretos y sin observaciones de despliegue.
    * @param registryParam catálogo de adaptadores de proveedor instalados.
@@ -121,6 +124,13 @@ public class ProviderInvocationGateway {
     this.meters = metersParam;
     this.organizations = organizationsParam;
     this.studentEndpoints = endpointsParam;
+  }
+
+  /** @param tokenRefresherParam refresco de la cuenta de ChatGPT; sin él las
+   *     credenciales se usan tal como están en el Vault */
+  @Autowired(required = false)
+  void setTokenRefresher(ChatGptCodexTokenRefresher tokenRefresherParam) {
+    this.tokenRefresher = tokenRefresherParam;
   }
 
   /** @param hostsParam hosts de salida de la key del alumno, separados por
@@ -219,8 +229,8 @@ public class ProviderInvocationGateway {
       });
       return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> format == null
-              ? adapter.invoke(material, sent) : adapter.invoke(material, sent, format))));
+          () -> measured(PROVIDER_STAGE, credential,
+              () -> dispatch(adapter, credential, material, sent, format))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -250,11 +260,11 @@ public class ProviderInvocationGateway {
       });
       return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(
-          material,
-          storageRule(credential, new ProviderInvocation(
-              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout())),
-          onDelta))));
+          () -> measured(PROVIDER_STAGE, credential, () -> dispatchStream(adapter, credential,
+              material,
+              storageRule(credential, new ProviderInvocation(
+                  invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout())),
+              onDelta))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -282,7 +292,8 @@ public class ProviderInvocationGateway {
       ProviderReply reply = available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential,
           invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, sent, listener, control))));
+          () -> measured(PROVIDER_STAGE, credential,
+              () -> dispatchStream(adapter, credential, material, sent, listener, control))));
       if (deploymentObservations != null && deploymentId != null) {
         deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
       }
@@ -459,20 +470,89 @@ public class ProviderInvocationGateway {
   }
 
   private ProviderCredentialMaterial resolveMaterial(ProviderCredentialPort.Credential credential) {
+    if (tokenRefresher != null && tokenRefresher.supports(credential)) {
+      return refreshedMaterial(credential);
+    }
     try {
       var secrets =
           secretStore.resolve(
               credential.secretHandle());
       return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(), secrets);
     } catch (SecretStoreUnavailableException unavailable) {
-      // HU 10088: no es una falla del proveedor; el registro y la respuesta lo
-      // dicen así.
-      throw new ProviderException("SECRET_STORE_UNAVAILABLE", "El almacén de claves no está disponible",
-          unavailable, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+      throw storeUnavailable(unavailable);
     } catch (Exception exception) {
       throw new ProviderException(
           "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);
     }
+  }
+
+  // La cuenta de ChatGPT del alumno: sus fallas de refresco ya son del
+  // proveedor y se propagan tal cual.
+  private ProviderCredentialMaterial refreshedMaterial(ProviderCredentialPort.Credential credential) {
+    try {
+      return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(),
+          tokenRefresher.refreshIfNeeded(credential));
+    } catch (SecretStoreUnavailableException unavailable) {
+      throw storeUnavailable(unavailable);
+    }
+  }
+
+  // HU 10088: no es una falla del proveedor; el registro y la respuesta lo
+  // dicen así.
+  private static ProviderException storeUnavailable(SecretStoreUnavailableException unavailable) {
+    return new ProviderException("SECRET_STORE_UNAVAILABLE", "El almacén de claves no está disponible",
+        unavailable, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+  }
+
+
+  private ProviderReply dispatch(ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter adapter,
+      ProviderCredentialPort.Credential credential, ProviderCredentialMaterial material, ProviderInvocation sent,
+      ResponseFormat format) {
+    try {
+      return format == null ? adapter.invoke(material, sent) : adapter.invoke(material, sent, format);
+    } catch (ProviderException failure) {
+      ProviderCredentialMaterial refreshed = retryable(failure, credential);
+      adapter.validate(refreshed);
+      return format == null ? adapter.invoke(refreshed, sent) : adapter.invoke(refreshed, sent, format);
+    }
+  }
+
+  private ProviderReply dispatchStream(ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter adapter,
+      ProviderCredentialPort.Credential credential, ProviderCredentialMaterial material, ProviderInvocation sent,
+      Consumer<String> onDelta) {
+    try {
+      return adapter.stream(material, sent, onDelta);
+    } catch (ProviderException failure) {
+      ProviderCredentialMaterial refreshed = retryable(failure, credential);
+      adapter.validate(refreshed);
+      return adapter.stream(refreshed, sent, onDelta);
+    }
+  }
+
+  private ProviderReply dispatchStream(ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter adapter,
+      ProviderCredentialPort.Credential credential, ProviderCredentialMaterial material, ProviderInvocation sent,
+      ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener listener,
+      ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl control) {
+    try {
+      return adapter.stream(material, sent, listener, control);
+    } catch (ProviderException failure) {
+      ProviderCredentialMaterial refreshed = retryable(failure, credential);
+      adapter.validate(refreshed);
+      return adapter.stream(refreshed, sent, listener, control);
+    }
+  }
+
+  // Un 401 del adaptador con la cuenta de ChatGPT se reintenta una sola vez con
+  // el token refrescado; el resto de las credenciales conserva su
+  // comportamiento.
+  private ProviderCredentialMaterial retryable(ProviderException failure,
+      ProviderCredentialPort.Credential credential) {
+    if (tokenRefresher == null || !tokenRefresher.supports(credential)
+        || !ChatGptCodexTokenRefresher.unauthorized(failure)) {
+      throw failure;
+    }
+    return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(),
+        tokenRefresher.refreshAfterUnauthorized(credential));
   }
 
   /** Inferencia explícita; conserva la autorización del controller.
