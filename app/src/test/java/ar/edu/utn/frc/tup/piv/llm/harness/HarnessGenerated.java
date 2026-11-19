@@ -101,7 +101,7 @@ final class HarnessGenerated {
    * Pedido de la propuesta asistida, con la rúbrica del set (pesos y anclas) como la manda el front.
    *
    * @param set set base (no se modifica)
-   * @return cuerpo de {@code POST /synthetic-golden-set-cases}
+   * @return pedido al servicio del generador (forma del contrato retirado)
    */
   static ObjectNode proposalBody(ObjectNode set) {
     ObjectNode body = JSON.createObjectNode();

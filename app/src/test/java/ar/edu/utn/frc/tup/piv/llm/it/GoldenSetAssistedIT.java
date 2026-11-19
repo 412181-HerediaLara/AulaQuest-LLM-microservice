@@ -3,15 +3,20 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,8 +25,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-/** Golden set asistido de punta a punta: la IA propone casos con notas
- * sugeridas y el docente carga uno con el flujo de siempre (DRAFT). */
+/** Generador de casos del golden set asistido: la IA propone casos con notas objetivo. Sin ruta HTTP
+ * (decisión 19): se prueba el caso de uso, que sigue vivo en la cola de autoría. */
 @Import(TestCourseOwnershipConfiguration.class)
 class GoldenSetAssistedIT extends AbstractIntegrationIT {
   private static final String ANCHORS = "\"anchors\":{\"low\":{\"behavior\":\"bajo\",\"reference_score\":20},"
@@ -32,6 +37,7 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
       + ANCHORS + "},{\"key\":\"claridad\",\"name\":\"Claridad\",\"weight\":40,\"description\":\"Explica\"," + ANCHORS + "}]}";
 
   @Autowired private AuthoringJobRunner runner;
+  @Autowired private EvaluatorAuthoringService authoring;
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
   @BeforeEach
@@ -58,45 +64,39 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theTeacherLoadsAnAssistedCaseWithItsTargetAsReference() throws Exception {
+  void theGeneratorProposesCasesWithTheTargetAsReference() throws Exception {
     UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
-    var accepted = body(mvc.perform(asHumanTeacher(post(base), course).content(BODY)).andExpect(status().isAccepted()));
-    assertThat(accepted.path("state").asText()).isEqualTo("QUEUED");
+    var input = json.readValue(BODY, ProposeInput.class).toDomain();
+    var actor = new CallerIdentity("test", TEACHER, "assisted-" + UUID.randomUUID(), null);
+    var queued = authoring.submit(
+        new EvaluatorAuthoringService.Submission(course, AuthoringJobKind.GOLDEN_SET_PROPOSAL, input, null), actor);
+    assertThat(queued.status()).isEqualTo(AuthoringJobStatus.QUEUED);
 
     while (runner.runNext()) {
       // Corre lo encolado por este y otros tests del mismo contexto.
     }
 
-    var proposal = body(mvc.perform(asHumanTeacher(get(base + "/" + accepted.path("id").asText()), course))
-        .andExpect(status().isOk()));
-    assertThat(proposal.path("state").asText()).isEqualTo("COMPLETED");
-    assertThat(proposal.path("items")).hasSize(3);
-    JsonNode high = proposal.path("items").get(2);
-    assertThat(high.path("review_state").asText()).isEqualTo("DRAFT");
-    assertThat(high.path("suggestion").path("target_level").asText()).isIn("LOW", "MEDIUM", "HIGH");
+    var job = authoring.find(course, AuthoringJobKind.GOLDEN_SET_PROPOSAL, queued.id()).orElseThrow();
+    assertThat(job.status()).isEqualTo(AuthoringJobStatus.COMPLETED);
+    var result = json.readValue(job.payload().result(), GoldenSetProposalResult.class);
+    assertThat(result.cases()).hasSize(3);
+    var high = result.cases().get(2);
+    assertThat(high.targetLevel()).isIn("LOW", "MEDIUM", "HIGH");
     // La referencia es el vector objetivo del caso (bandas 15..35, 45..65, 75..95), no la nota del evaluador.
-    var scores = high.path("suggestion").path("reference_scores");
-    assertThat(scores.path("autonomia").asInt()).isBetween(15, 95);
-    assertThat(scores.path("claridad").asInt()).isBetween(15, 95);
-    assertThat(high.path("suggestion").path("generator_version").asText()).isEqualTo("golden-case-v6"); // v6: target-mode=LEVELS por defecto
-
-    String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
-    String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))
-        .andExpect(status().isCreated())).path("id").asText();
-    var caseBody = json.createObjectNode();
-    caseBody.set("transcript", high.path("transcript"));
-    caseBody.set("challengeContext", high.path("challengeContext"));
-    caseBody.set("reference_scores", high.path("suggestion").path("reference_scores"));
-    caseBody.set("score_justifications", high.path("suggestion").path("score_justifications"));
-    mvc.perform(asHumanTeacher(post(goldenSets + "/" + version + "/cases"), course).content(caseBody.toString()))
-        .andExpect(status().isCreated());
+    assertThat(high.referenceScores().get("autonomia")).isBetween(15, 95);
+    assertThat(high.referenceScores().get("claridad")).isBetween(15, 95);
+    assertThat(result.provenance().generatorVersion()).isEqualTo("golden-case-v6"); // v6: target-mode=LEVELS por defecto
   }
 
-  @Test
-  void withoutARubricTheRouteRejectsTheRequestAsValidation() throws Exception {
-    UUID course = UUID.randomUUID();
-    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
-        course).content("{\"count\":2}")).andExpect(status().isBadRequest());
+  /** Pedido tal como lo armaba el front; el contrato HTTP se retiró, el caso de uso sigue. */
+  private record ProposeInput(Integer count, @JsonProperty("teacher_prompt") String teacherPrompt,
+      @JsonProperty("challenge_context") Context challengeContext, List<RubricDimensionRequest> dimensions) {
+    GoldenSetProposalInput toDomain() {
+      return new GoldenSetProposalInput(teacherPrompt, challengeContext.statement(),
+          challengeContext.externalChallengeId(), dimensions.stream().map(RubricDimensionRequest::toDomain).toList(),
+          count);
+    }
   }
+
+  private record Context(@JsonProperty("external_challenge_id") String externalChallengeId, String statement) { }
 }

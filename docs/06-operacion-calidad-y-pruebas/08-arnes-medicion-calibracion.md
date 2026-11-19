@@ -32,7 +32,7 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 
 - `skills=si`: el bundle lleva una skill en línea (`harness/skill-tutoria-socratica.md`, unos 2.100 caracteres de Markdown) que queda adjunta al borrador y viaja en el prompt de evaluación.
 - `skills=no`: el bundle no lleva ninguna skill.
-- No es una etiqueta: con el proveedor falso el arnés cuenta, por corrida, cuántos pedidos recibidos llevaban la marca de la skill (`HARNESS-SKILL-MARK-7F3A`) y falla la corrida (`HARNESS_ERROR`) si con `skills=si` no llegan todos o con `skills=no` llega alguno. El resultado queda en el checkpoint (`promptCheck`, por ejemplo `skills 15/15` o `skills 0/15`).
+- No es una etiqueta: con el proveedor falso el arnés cuenta, por corrida, cuántos pedidos recibidos llevaban la marca de la skill (`HARNESS-SKILL-MARK-7F3A`) y falla la corrida (`HARNESS_ERROR`) si con `skills=no` llega alguno o si con `skills=si` llevan la marca menos de la mitad (la medición del efecto del paquete agrega, a propósito, una pasada sin paquete por caso, que no lleva la skill; por eso con `skills=si` el resultado típico es `skills 10/20`). El resultado queda en el checkpoint (`promptCheck`, por ejemplo `skills 15/15` o `skills 0/15`).
 
 ## Credencial
 
@@ -165,10 +165,10 @@ Mide otra cosa que el ruido: si los casos que arma la propuesta asistida por pun
 
 **Qué hace, por set** (`harness.generatedSets`, 6 por defecto; el set `i` usa la rúbrica —dimensiones, pesos y anclas— del set `(i-1) mod N` de `harness.sets`, rotando los 4 existentes):
 
-1. Arma el pedido con la rúbrica del set y llama a `POST /api/llm/courses/{curso}/synthetic-golden-set-cases` (5 casos), el mismo camino que usa el front. El modelo generador es el despliegue real del arnés (`function_model_config` `generator` apuntado al mismo despliegue que evalúa). Procesa la cola de autoría y consulta `GET /{proposalId}` hasta `COMPLETED`; si falla reintenta la propuesta hasta 3 veces.
+1. Arma el pedido con la rúbrica del set y encola el trabajo `GOLDEN_SET_PROPOSAL` llamando directo a `EvaluatorAuthoringService` (5 casos), el mismo caso de uso que consume la cola de autoría. La ruta HTTP `synthetic-golden-set-cases` se retiró (decisión 19, sin llamador en el producto); el arnés ya no pasa por ella. El modelo generador es el despliegue real del arnés (`function_model_config` `generator` apuntado al mismo despliegue que evalúa). Procesa la cola de autoría y consulta `GET /{proposalId}` hasta `COMPLETED`; si falla reintenta la propuesta hasta 3 veces.
 2. Confirma los 5 casos **tal cual llegan**: `reference_scores` = vector objetivo y `score_source = TARGET` en todas las dimensiones, igual que si el docente los aceptara sin tocarlos (`POST /calibration-bundles`).
 3. Lanza la calibración real (5 repeticiones en paralelo, defaults del código) y espera el veredicto. Las notas del evaluador por caso son la mediana de las repeticiones (`model_scores`).
-4. Guarda el set generado (conversaciones, objetivo, justificaciones y el ensayo, que la API no expone y se lee del resultado guardado del trabajo) y la medición en el checkpoint (`generated` y `measured`). Reanudar con el mismo comando no vuelve a generar lo ya generado ni a medir lo ya medido. Si hay varias variantes, cada set se genera una vez y se calibra bajo cada una: conviene fijar `-Dharness.variant='skills=no'`, que es lo que usa el docente.
+4. Guarda el set generado (conversaciones, objetivo, justificaciones y el ensayo, que se lee del resultado guardado del trabajo) y la medición en el checkpoint (`generated` y `measured`). Reanudar con el mismo comando no vuelve a generar lo ya generado ni a medir lo ya medido. Si hay varias variantes, cada set se genera una vez y se calibra bajo cada una: conviene fijar `-Dharness.variant='skills=no'`, que es lo que usa el docente.
 
 **Conteo y tope.** Las llamadas de generación (propuesta y ensayo) se cuentan aparte de las de calibración y ambas cuentan en `harness.maxCalls` (`HarnessCheckpoint.totalCalls`). Una propuesta son unas 10 llamadas (5 del generador y 5 del ensayo) y una calibración 25.
 

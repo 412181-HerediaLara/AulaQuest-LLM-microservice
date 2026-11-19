@@ -12,7 +12,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessCheckpoint.ReferenceRecord;
@@ -30,6 +39,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -88,6 +98,7 @@ abstract class CalibrationHarnessSupport extends AbstractIntegrationIT {
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository calibrationRuns;
   @Autowired AuthoringJobRunner authoringRunner;
+  @Autowired EvaluatorAuthoringService authoringService;
   @Autowired GoldenSetProposalProperties proposalProperties;
   @Autowired CalibrationRepetitionProperties calibrationProperties;
   @Autowired EvaluationTeamSettings evaluationTeamSettings;
@@ -505,27 +516,54 @@ abstract class CalibrationHarnessSupport extends AbstractIntegrationIT {
   }
 
   /**
-   * Pide la propuesta por la API del servicio y espera su estado terminal, procesando la cola de autoría.
+   * Pide la propuesta al servicio del generador (el mismo caso de uso que consumen el copiloto y la cola de
+   * autoría) y espera su estado terminal, procesando la cola. Es código de prueba: no hay ruta HTTP para esto.
    * Un reintento interno del trabajo (vuelve a QUEUED) no la abandona: la espera propia es mayor que
    * {@code RUN_TIMEOUT}, que sigue rigiendo las corridas de calibración.
+   *
+   * @return {@code id}, {@code state} e {@code items} con la forma que lee {@link HarnessGenerated#casesOf}
    */
   private JsonNode propose(ObjectNode requestBody, Duration timeout) throws Exception {
     UUID course = UUID.randomUUID();
     ownCourse(course);
-    String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
-    JsonNode proposal = body(mvc.perform(asHumanTeacher(post(base), course)
-            .header("Idempotency-Key", UUID.randomUUID().toString())
-            .header("X-Request-Id", "harness-gen-" + UUID.randomUUID())
-            .content(json.writeValueAsString(requestBody)))
-        .andExpect(status().isAccepted()));
-    String proposalId = proposal.path("id").asText();
+    List<RubricDimensionSpec> dimensions = new ArrayList<>();
+    for (JsonNode dimension : requestBody.get("dimensions")) {
+      dimensions.add(json.treeToValue(dimension, RubricDimensionRequest.class).toDomain());
+    }
+    var input = new GoldenSetProposalInput(requestBody.path("teacher_prompt").asText(),
+        requestBody.path("challenge_context").path("statement").asText(), null, dimensions,
+        requestBody.path("count").asInt());
+    var actor = new CallerIdentity("harness", TEACHER, "harness-gen-" + UUID.randomUUID(), null);
+    AuthoringJob job = authoringService.submit(
+        new EvaluatorAuthoringService.Submission(course, AuthoringJobKind.GOLDEN_SET_PROPOSAL, input, null), actor);
     long deadline = System.nanoTime() + timeout.toNanos();
-    while (!isAuthoringTerminal(proposal.path("state").asText()) && System.nanoTime() < deadline) {
+    while (!isAuthoringTerminal(job.status().name()) && System.nanoTime() < deadline) {
       boolean ran = authoringRunner.runNext();
-      proposal = body(mvc.perform(asHumanTeacher(get(base + "/" + proposalId), course))
-          .andExpect(status().isOk()));
-      if (!ran && !isAuthoringTerminal(proposal.path("state").asText())) {
+      job = authoringService.find(course, AuthoringJobKind.GOLDEN_SET_PROPOSAL, job.id()).orElseThrow();
+      if (!ran && !isAuthoringTerminal(job.status().name())) {
         Thread.sleep(1_000);
+      }
+    }
+    return proposalOf(job);
+  }
+
+  /** Arma la respuesta de la propuesta a partir del trabajo; sin casos hasta que termina con resultado. */
+  private JsonNode proposalOf(AuthoringJob job) throws IOException {
+    ObjectNode proposal = json.createObjectNode().put("id", job.id().toString()).put("state", job.status().name());
+    ArrayNode items = proposal.putArray("items");
+    if (job.payload().result() != null) {
+      GoldenSetProposalResult result = json.readValue(job.payload().result(), GoldenSetProposalResult.class);
+      for (ProposedGoldenCase proposed : result.cases()) {
+        ObjectNode item = items.addObject();
+        ArrayNode transcript = item.putArray("transcript");
+        for (int position = 0; position < proposed.transcript().size(); position++) {
+          var turn = proposed.transcript().get(position);
+          transcript.addObject().put("role", turn.role()).put("content", turn.content()).put("position", position);
+        }
+        ObjectNode suggestion = item.putObject("suggestion");
+        suggestion.put("target_level", proposed.targetLevel());
+        suggestion.set("reference_scores", json.valueToTree(proposed.referenceScores()));
+        suggestion.set("score_justifications", json.valueToTree(proposed.scoreJustifications()));
       }
     }
     return proposal;
@@ -595,7 +633,9 @@ abstract class CalibrationHarnessSupport extends AbstractIntegrationIT {
   private static String verifySkillsInPrompt(HarnessFakeProvider fake, int mark, Variant variant) {
     int[] counts = fake.skillPromptsSince(mark);
     String check = "skills " + counts[0] + "/" + counts[1];
-    if (counts[1] > 0 && variant.skills() && counts[0] != counts[1]) {
+    // La medición del efecto del paquete docente agrega, por caso, una pasada sin paquete (sin skill) a propósito:
+    // a lo sumo una por cada pasada completa, así que la mitad o más de los pedidos tiene que llevarla.
+    if (counts[1] > 0 && variant.skills() && (counts[0] == 0 || counts[0] < counts[1] - counts[0])) {
       throw new IllegalStateException("variante skills=si pero solo " + check + " pedidos llevaron la skill");
     }
     if (!variant.skills() && counts[0] != 0) {
