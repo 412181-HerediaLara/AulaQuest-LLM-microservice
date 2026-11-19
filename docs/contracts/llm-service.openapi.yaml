@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.110.0
+  version: 4.111.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.111.0 (evaluador sostenible, coherencia del equipo)
+
+    Solo cambios aditivos y compatibles. `PUT /model-assignments/{function}` y las asignaciones por curso (`PUT /courses/{courseId}/model-assignments/{function}`) suman `warning` (opcional, ausente si no hay): al asignar `EVALUATOR_B` de la misma familia de modelos que el evaluador principal que rige (misma línea: el prefijo del id del modelo antes del primer guion o dígito) responde `{code: EVALUATOR_B_SAME_FAMILY, message}` sin bloquear la asignación. Cambiar `EVALUATOR_B` o `EVALUATOR_ARBITER` no suspende la calibración vigente: emite `CALIBRATION_TEAM_CHANGED` (AsyncAPI 9.28.0). `llm.calibration.unstable-spread` pasa a 20 por defecto (el acuerdo por dimensión de la regla escalonada), así que `unstable` en las métricas de calibración usa 20.
 
     ## Cambios de la 4.110.0 (alta manual de límites de un modelo)
 
@@ -3145,7 +3149,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: 'Asignación aplicada. `warning` solo viaja si se asignó EVALUATOR_B de la misma familia que el evaluador principal', content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}, inherited_from: {type: string, nullable: true, description: 'Siempre null'}, warning: {$ref: '#/components/schemas/AssignmentWarning'}}}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/agent:
     delete:
       summary: Remove the global AGENT model (the agent is left without a global model)
@@ -10780,6 +10784,14 @@ components:
         inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.95.0 (AGENT no longer takes the TUTOR model)'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
+        warning: {$ref: '#/components/schemas/AssignmentWarning'}
+    AssignmentWarning:
+      type: object
+      description: 'Advertencia que acompaña a una asignación válida sin bloquearla'
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [EVALUATOR_B_SAME_FAMILY], description: 'Identificador estable para que el front elija su texto; no se muestra tal cual'}
+        message: {type: string, description: 'Explicación en español'}
     CourseModelDeployment:
       type: object
       required: [id, provider, model_id, state, kind, credential_id, credential_scope, mine]
@@ -13201,7 +13213,7 @@ components:
               human_score: {type: number}
               model_score: {type: number}
               absolute_error: {type: number}
-              unstable: {type: boolean, description: "Solo en los ítems por dimensión (rúbrica global): true si en alguna dimensión la diferencia entre la mayor y la menor nota de las repeticiones válidas del caso supera `llm.calibration.unstable-spread` (15 por defecto). Ausente en rúbricas jerárquicas; false si el caso no tiene repeticiones guardadas."}
+              unstable: {type: boolean, description: "Solo en los ítems por dimensión (rúbrica global): true si en alguna dimensión la diferencia entre la mayor y la menor nota de las repeticiones válidas del caso supera `llm.calibration.unstable-spread` (20 por defecto, igual que el acuerdo por dimensión de la regla escalonada). Ausente en rúbricas jerárquicas; false si el caso no tiene repeticiones guardadas."}
               threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
               team:
                 type: object

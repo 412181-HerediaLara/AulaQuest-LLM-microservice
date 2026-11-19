@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADM
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.AssignmentWarningView;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -124,9 +125,10 @@ public class ModelAssignmentController {
       throw CatalogCodes.unprocessable("modelDeploymentId es obligatorio", "model_deployment_id",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
-    assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
+    var outcome = assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
     // inherited_from viaja siempre nulo: no se repite el que mande el cliente.
-    return new Assignment(body.modelDeploymentId());
+    return new Assignment(body.modelDeploymentId(), null,
+        outcome == null ? null : AssignmentWarningView.of(outcome.warning()));
   }
 
   /** @param function valor de la ruta de función
@@ -193,13 +195,25 @@ public class ModelAssignmentController {
         .orElseThrow(() -> CourseModelAssignmentController.unknownFunction(raw, "function", null));
   }
 
+  /** @param modelDeploymentId deployment asignado
+   * @param inheritedFrom siempre nulo desde la 4.95.0
+   * @param warning advertencia que no bloquea (el segundo evaluador es de la
+   *     misma familia que el principal); ausente si no hay */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
-                           @JsonProperty("inherited_from") String inheritedFrom) {
+                           @JsonProperty("inherited_from") String inheritedFrom,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) AssignmentWarningView warning) {
     /** Sin herencia: {@code inherited_from} viaja siempre nulo (4.95.0).
      * @param modelDeploymentIdParam deployment asignado */
     public Assignment(UUID modelDeploymentIdParam) {
-      this(modelDeploymentIdParam, null);
+      this(modelDeploymentIdParam, null, null);
+    }
+
+    /** Pedido o lectura sin advertencia.
+     * @param modelDeploymentIdParam deployment asignado
+     * @param inheritedFromParam siempre nulo */
+    public Assignment(UUID modelDeploymentIdParam, String inheritedFromParam) {
+      this(modelDeploymentIdParam, inheritedFromParam, null);
     }
   }
 

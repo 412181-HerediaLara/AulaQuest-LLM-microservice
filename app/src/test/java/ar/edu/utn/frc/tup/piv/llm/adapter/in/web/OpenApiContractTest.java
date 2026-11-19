@@ -278,7 +278,7 @@ class OpenApiContractTest {
     // del docente), la 4.107.0 (notas dudosas),
     // la 4.106.0 (ola 1), la 4.105.0 (retiro del Modo A del curso), la 4.103.0 (corrector de prácticos) y la
     // 4.104.0 (calibración de desafíos) siguen en el historial.
-    assertThat(info.get("version")).isEqualTo("4.110.0");
+    assertThat(info.get("version")).isEqualTo("4.111.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.110.0")
         .contains("## Cambios de la 4.109.0")
         .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
