@@ -101,9 +101,10 @@ public class TeacherRuleController {
   }
 
   private Scope scope(UUID course, boolean write) {
+    // Solo una persona con permiso gestiona las reglas.
     var actor = write
-        ? courses.requireCourseEditor(course, identity::requirePermittedUser)
-        : courses.requireCourseManager(course, identity::requirePermittedUser);
+        ? courses.requireCourseEditor(course, () -> identity.requirePermittedUser())
+        : courses.requireCourseManager(course, () -> identity.requirePermittedUser());
     UUID organization = organizations.organizationId().orElseThrow(OrganizationScopeUnavailableException::new);
     return new Scope(organization, course, actor.delegatedUserId());
   }
@@ -114,7 +115,8 @@ public class TeacherRuleController {
 
   private static RuleView view(Rule rule, boolean withoutEffect) {
     return new RuleView(rule.id(), rule.attemptId(), rule.criterion(), rule.dimension(), rule.state(),
-        "SYSTEM", rule.approvedBy(), rule.enteredVersion(), rule.conflicts(), withoutEffect);
+        "SYSTEM", rule.approvedBy(), rule.enteredVersion(),
+        rule.conflicts().stream().map(ConflictView::from).toList(), withoutEffect);
   }
 
   public record ProposalRequest(@JsonProperty("attempt_id") @NotNull UUID attemptId) { }
@@ -123,10 +125,16 @@ public class TeacherRuleController {
   public record RuleView(UUID id, @JsonProperty("origin_attempt_id") UUID originAttemptId,
       String criterion, String dimension, String state, @JsonProperty("proposed_by") String proposedBy,
       @JsonProperty("approved_by") UUID approvedBy, @JsonProperty("entered_version") Long enteredVersion,
-      List<FrozenRule> conflicts,
+      List<ConflictView> conflicts,
       @JsonProperty("without_effect_on_new_cases")
       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
       boolean withoutEffectOnNewCases) { }
+  // Regla con la que choca una propuesta.
+  public record ConflictView(UUID id, String dimension, String criterion) {
+    static ConflictView from(FrozenRule rule) {
+      return new ConflictView(rule.id(), rule.dimension(), rule.criterion());
+    }
+  }
   public record RuleList(List<RuleView> items, @JsonProperty("active_count") long activeCount,
       @JsonProperty("active_limit") int activeLimit, long version) { }
   public record DecisionView(RuleView rule, long version,

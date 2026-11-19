@@ -61,43 +61,35 @@ public class CourseGoldenSetService {
   /** Auditoría por el puerto de aplicación; puede ser {@code null} en tests. */
   private final AuditRecordPort auditRecords;
   /** Cobertura de niveles de las altas y publicaciones; nula en tests. */
-  private final GoldenSetCoverageGate coverage;
+  private GoldenSetCoverageGate coverage;
 
   /** @param goldenSetsParam repositorio del golden set por curso
    * @param auditParam registro de auditoría
-   * @param expirationsParam servicio de expiración de calibraciones
-   * @param coverageParam cobertura de niveles por criterio */
+   * @param expirationsParam servicio de expiración de calibraciones */
   @Autowired
   public CourseGoldenSetService(
       CourseGoldenSetRepository goldenSetsParam,
       AuditRepository auditParam,
-      CalibrationExpirationService expirationsParam,
-      GoldenSetCoverageGate coverageParam) {
+      CalibrationExpirationService expirationsParam) {
     this.goldenSets = goldenSetsParam;
     this.details = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
     this.maintenance = goldenSetsParam;
     this.auditRecords = auditParam;
-    this.coverage = coverageParam;
   }
 
-  /** Sin cobertura de niveles, para tests que no la ejercen.
-   * @param goldenSetsParam repositorio del golden set por curso
-   * @param auditParam registro de auditoría
-   * @param expirationsParam servicio de expiración de calibraciones */
-  public CourseGoldenSetService(
-      CourseGoldenSetRepository goldenSetsParam,
-      AuditRepository auditParam,
-      CalibrationExpirationService expirationsParam) {
-    this(goldenSetsParam, auditParam, expirationsParam, null);
+  /** @param coverageParam cobertura de niveles por criterio */
+  @Autowired(required = false)
+  void setCoverage(GoldenSetCoverageGate coverageParam) {
+    this.coverage = coverageParam;
   }
 
   /** Constructor de conveniencia sin auditoría ni expiración de calibraciones
    * (para tests).
    * @param goldenSetsParam repositorio del golden set por curso */
   public CourseGoldenSetService(CourseGoldenSetRepository goldenSetsParam) {
-    this(goldenSetsParam, null, null, null);
+    this(goldenSetsParam, null, null);
   }
 
   /** @param courseId id del curso/cohorte

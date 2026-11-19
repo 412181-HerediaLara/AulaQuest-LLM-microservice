@@ -39,7 +39,12 @@ class GoldenSetManualLevelsTest {
   private final CourseGoldenSetRepository repository = mock(CourseGoldenSetRepository.class);
   private final GoldenSetVerificationCasesPort port = mock(GoldenSetVerificationCasesPort.class);
   private final GoldenSetCoverageGate gate = new GoldenSetCoverageGate(port);
-  private final CourseGoldenSetService service = new CourseGoldenSetService(repository, null, null, gate);
+  private final CourseGoldenSetService service = withCoverage(new CourseGoldenSetService(repository, null, null), gate);
+
+  private static CourseGoldenSetService withCoverage(CourseGoldenSetService built, GoldenSetCoverageGate gate) {
+    built.setCoverage(gate);
+    return built;
+  }
 
   @BeforeEach
   void draftPreparedForARubric() {
