@@ -32,10 +32,14 @@ public enum Assistance {
     return this != SOCRATIC_TUTOR;
   }
 
-  /** @return whether prose lines that look like code are hidden: the single rule shared by the
-   * JSON and streaming output guards. AGENT writes code and config in prose too (its blocks
-   * keep the line cap and the expected-solution check still runs), so it is the only level
-   * that does not hide them. */
+  /**
+   * Single rule shared by the JSON and streaming output guards. AGENT
+   * writes code and config in prose too (its blocks keep the line cap and
+   * the expected-solution check still runs), so it is the only level that
+   * does not hide code-shaped prose lines.
+   *
+   * @return whether prose lines that look like code are hidden
+   */
   public boolean hidesCodeShapedProse() {
     return this != AGENT;
   }

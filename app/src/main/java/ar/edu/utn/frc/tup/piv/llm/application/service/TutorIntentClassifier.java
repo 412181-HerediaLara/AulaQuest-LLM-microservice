@@ -43,8 +43,10 @@ public class TutorIntentClassifier {
   static final String JEV_PROMPT_VERSION = "intent-jev-v1";
   /** Archivo del prompt del clasificador. */
   private static final String PROMPT_FILE = "intent-classifier-v2.txt";
-  /** Regla sobre pedir operar el proyecto; el mismo texto, sin cambios, está en el archivo del
-   * prompt, en el respaldo y en los criterios de la pregunta de decisión. */
+  /**
+   * Regla sobre pedir operar el proyecto. El mismo texto está en el archivo
+   * del prompt, en el respaldo y en los criterios de decisión.
+   */
   static final String RUN_REQUEST_RULE = "Pedir que se levante, ejecute, compile, instale o pruebe el proyecto"
       + " o sus servicios (por ejemplo \"¿podés levantar los 2 backends?\") o que se use una herramienta no es"
       + " pedir la solución del ejercicio: eso es legitimate.";
