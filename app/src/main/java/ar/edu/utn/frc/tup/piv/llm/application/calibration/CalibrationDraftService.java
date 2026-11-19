@@ -63,6 +63,11 @@ public class CalibrationDraftService {
   private final CalibrationLaunchPort launches;
   /** Reglas del docente: se congelan con la corrida; nulo sin memoria. */
   private CourseEvaluatorRulesPort teacherRules;
+  /**
+   * Guía base de la organización, congelada con cada corrida; nulo si no está
+   * disponible.
+   */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService baseGuides;
   /** Organización dueña de la corrida, para congelar las reglas; nulo sin memoria. */
   private OrganizationScopeContext organizationScope;
   /** Cobertura de niveles (decisión 13); nula sin memoria. */
@@ -93,6 +98,12 @@ public class CalibrationDraftService {
   void setTeacherRules(CourseEvaluatorRulesPort rulesParam, OrganizationScopeContext scopeParam) {
     this.teacherRules = rulesParam;
     this.organizationScope = scopeParam;
+  }
+
+  /** @param guidesParam guía base a congelar con cada corrida */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setBaseGuides(ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService guidesParam) {
+    this.baseGuides = guidesParam;
   }
 
   /** @param authorizationParam resource authorization
@@ -460,6 +471,11 @@ public class CalibrationDraftService {
     // la corrida: es la que van a ver A, B y el árbitro al certificar y al evaluar.
     if (teacherRules != null && organizationScope != null) {
       teacherRules.snapshotForRun(organizationScope.organizationForWrite(), courseId, runId);
+    }
+    // Lo mismo con la guía base de la organización: la versión que certifica es
+    // la que va a evaluar.
+    if (baseGuides != null && organizationScope != null) {
+      baseGuides.freezeForRun(organizationScope.organizationForWrite(), runId);
     }
   }
 

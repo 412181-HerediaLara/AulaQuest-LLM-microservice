@@ -49,18 +49,19 @@ class FlywayMigrationResolutionTest {
   void v303IsAnIntentionalGapAndTheEvaluatorMigrationsAreContiguousOtherwise() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V303__*.sql")).isEmpty();
-    for (String version : new String[] {"301", "302", "304", "305", "306", "307", "308", "309", "310"}) {
+    for (String version : new String[] {"301", "302", "304", "305", "306", "307", "308", "309", "310", "311"}) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
   }
 
-  /** V309 es del camino 2 (ensayo con el equipo) y V310 la limpieza: desde V304 el único hueco es V303. */
+  /** V309 es del camino 2 (ensayo con el equipo), V310 la limpieza y V311 la guía base del evaluador: desde V304
+   * el único hueco es V303. */
   @Test
   void v310IsTheCleanupAndTheHeadIsContiguousWithV309() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V310__retire_dead_tables_and_columns.sql")).hasSize(1);
-    for (String version : new String[] {"311", "312"}) {
+    for (String version : new String[] {"312", "313"}) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql")).as("V" + version).isEmpty();
     }
   }

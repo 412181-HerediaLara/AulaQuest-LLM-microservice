@@ -170,6 +170,18 @@ public final class CatalogCodes {
   /** El borrador de calibración ya no se puede editar. */
   public static final String LLM_CALIBRATION_DRAFT_NOT_EDITABLE =
       "LLM_CALIBRATION_DRAFT_NOT_EDITABLE";
+  /** El texto o el motivo de la guía base del evaluador no es válido. */
+  public static final String LLM_BASE_GUIDE_INVALID = "LLM_BASE_GUIDE_INVALID";
+  /** La versión de la guía base del evaluador no existe. */
+  public static final String LLM_BASE_GUIDE_VERSION_NOT_FOUND = "LLM_BASE_GUIDE_VERSION_NOT_FOUND";
+  /**
+   * Otra persona guardó la guía base del evaluador después de la versión que se
+   * leyó.
+   */
+  public static final String LLM_BASE_GUIDE_VERSION_CONFLICT = "LLM_BASE_GUIDE_VERSION_CONFLICT";
+  /** El cambio de la guía base toca el piso y falta la confirmación explícita. */
+  public static final String LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED =
+      "LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED";
   /** El curso no tiene una calibración activa para comparar. */
   public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
   /** La rúbrica candidata es la activa del curso. */

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamEvaluationException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
@@ -110,6 +111,8 @@ public class AttemptEvaluationService {
   /** Equipo de evaluadores y retención de la nota dudosa; null solo en
    * fixtures históricos, que evalúan con una sola llamada como antes. */
   private EvaluationTeamFlow team;
+  /** Guía base de la organización; nulo si no está disponible. */
+  private BaseGuideService baseGuides;
   /** Evaluación con el equipo; null cuando no hay equipo. */
   private TeamScoring teamScoring;
 
@@ -356,6 +359,18 @@ public class AttemptEvaluationService {
     this.evidence = new AttemptEvidenceGate(publishedParam, outcomesParam);
   }
 
+  /** @param guidesParam guía base de la organización y de cada calibración */
+  @Autowired(required = false)
+  void setBaseGuides(BaseGuideService guidesParam) {
+    this.baseGuides = guidesParam;
+  }
+
+  // La guía base de la calibración que gobierna; sin calibración, la vigente de
+  // la organización.
+  private String baseGuideSection(UUID governingRunId) {
+    return baseGuides == null ? "" : baseGuides.forEvaluation(governingRunId).section();
+  }
+
   /** @param teamParam equipo de evaluadores (A escalonado, B y árbitro) y
    *     retención de la nota dudosa */
   @Autowired(required = false)
@@ -435,7 +450,7 @@ public class AttemptEvaluationService {
       var directives = skillDirectives.resolve(attempt.courseCohortId(), attempt.challengeId());
       var sensitive = EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions());
       var evaluation = team == null
-          ? singleCall(attempt, usable, effectiveRubric, teacherPrompt, directives, sensitive)
+          ? singleCall(attempt, usable, effectiveRubric, teacherPrompt, directives, sensitive, choice.runId())
           : withTeam(attempt, usable,
               new TeamScoring.Inputs(choice, effectiveRubric, teacherPrompt, directives, sensitive));
       // El congelado va en la misma escritura que la nota: el primer intento
@@ -470,11 +485,14 @@ public class AttemptEvaluationService {
 
   // El evaluador de siempre: una sola llamada, sin equipo ni retención.
   private ModelEvaluation singleCall(ClosedAttempt attempt, JsonNode usable, EffectiveRubric effectiveRubric,
-      String teacherPrompt, EvaluatorSkillDirectives.Resolved directives, List<String> sensitive) {
+      String teacherPrompt, EvaluatorSkillDirectives.Resolved directives, List<String> sensitive,
+      UUID choiceRunId) {
+    // La guía base va siempre y primero: el piso manda sobre lo del docente.
     var rubric =
         ExplainedEvaluatorPrompt.render(
             effectiveRubric.dimensions(),
-            ExplainedEvaluatorPrompt.teacherSection(teacherPrompt) + directives.section());
+            baseGuideSection(choiceRunId) + ExplainedEvaluatorPrompt.teacherSection(teacherPrompt)
+                + directives.section());
     var result = invokeModel(attempt, rubric, usable);
     return evaluationFrom(result, rubric, effectiveRubric, sensitive);
   }

@@ -155,7 +155,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // lista de corridas, audit-events, required-resources, calibration-status del curso, resumen de diferidas,
   // propuestas de actualización, casos sintéticos (2), borradores de prompt (2), borradores admin (2), apelación
   // del alumno y presets (4).
-  private static final int INVENTARIO_ESPERADO = 448;
+  // 454: las 448 más 6 rutas de la guía base del evaluador de la organización (/evaluator-base-guide: la vigente, el
+  // historial, una versión, las diferencias, guardar una versión nueva y volver a una anterior), ADMIN, con
+  // @RequirePermission y documentadas en el contrato.
+  private static final int INVENTARIO_ESPERADO = 454;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

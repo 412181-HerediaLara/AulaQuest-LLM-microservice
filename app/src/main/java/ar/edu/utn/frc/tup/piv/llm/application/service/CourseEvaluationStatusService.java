@@ -71,6 +71,18 @@ public class CourseEvaluationStatusService {
         && skillsVersions.isGoverningOutdated(active.calibrationRunId(), active.courseId());
   }
 
+  /**
+   * La organización puede publicar otra guía base: la evaluación sigue con la
+   * que se certificó y hay que recalibrar para que rija la nueva.
+   * @param active calibración activa del curso
+   * @return true si la guía base vigente de la organización difiere de la que
+   *     congeló la calibración
+   */
+  public boolean baseGuideOutdated(ActiveCalibration active) {
+    return skillsVersions != null
+        && skillsVersions.isBaseGuideOutdated(active.calibrationRunId(), active.courseId());
+  }
+
   /** @param courseId id del curso/cohorte
    * @return la calibración activa del curso, si tiene una */
   public Optional<ActiveCalibration> activeCalibration(UUID courseId) {

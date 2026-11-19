@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
@@ -77,15 +78,19 @@ final class TeamScoring {
     EvaluationProfile profile = choice.profileOf(inputs.chosen(), team.defaultProfile(), legacyTimeout);
     // Las reglas del docente salen de la foto congelada que gobierna.
     var frozen = team.frozenRules(inputs.chosen().runId(), attempt.courseCohortId());
+    // La guía base es la de la calibración que gobierna (la que se certificó);
+    // sin calibración, la vigente.
+    BaseGuideContext guide = team.baseGuide(inputs.chosen().runId());
     var rubric = EvaluationTeamPrompt.render(inputs.rubric().dimensions(), inputs.directives().section(),
-        ExplainedEvaluatorPrompt.teacherSection(inputs.teacherPrompt()), TeacherRulesSection.of(frozen));
+        ExplainedEvaluatorPrompt.teacherSection(inputs.teacherPrompt()), TeacherRulesSection.of(frozen),
+        guide.section());
     var screened = EvaluatorTranscriptScreen.screen(usable);
     var userPrompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(usable).asContext(),
         screened.sanitized(), transcriptMaxChars);
     var request = new EvaluationTeamRunner.Request(rubric, userPrompt,
         EvaluationTeamPrompt.turnCount(screened.sanitized()), profile,
         withTeacherRules(EvaluationTeamFlow.rulesOf(inputs.rubric().dimensions(),
-            inputs.directives().instructions()), frozen), team.defaultProfile());
+            inputs.directives().instructions()), frozen, guide), team.defaultProfile(), guide);
     TeamResult result = AiCallScope.with(
         new AiCallAttribution(AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
         () -> team.teamRunner().evaluate(request));
@@ -95,8 +100,10 @@ final class TeamScoring {
     return scored(result, rubric, inputs);
   }
 
-  private static List<ArbiterRule> withTeacherRules(List<ArbiterRule> base, List<FrozenRule> frozen) {
-    List<ArbiterRule> all = new ArrayList<>(base);
+  private static List<ArbiterRule> withTeacherRules(List<ArbiterRule> base, List<FrozenRule> frozen,
+      BaseGuideContext guide) {
+    List<ArbiterRule> all = new ArrayList<>(guide.arbiterRules());
+    all.addAll(base);
     all.addAll(TeacherRulesSection.arbiterRules(frozen));
     return List.copyOf(all);
   }
