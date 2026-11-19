@@ -236,6 +236,25 @@ class CopilotHandoffServiceTest {
     verify(store, never()).applyTurnResult(any());
   }
 
+  // Cruce: aunque la sesión esté en SUMMARY con el resumen aprobado, una propuesta PENDING de FOCUS
+  // (lo que propuso el modelo y el docente no aceptó) bloquea la entrega. Solo cuenta lo aplicado.
+  @Test
+  void unaPropuestaPendienteDeFocusBloqueaLaEntregaAunEstandoEnSummary() {
+    CopilotSession ready = ready(REVISION);
+    ObjectNode meta = (ObjectNode) ready.draftMeta().deepCopy();
+    meta.putArray("pending_proposals").addObject().put("id", UUID.randomUUID().toString())
+        .put("stage", "FOCUS").put("status", "PENDING");
+    stub(session(CopilotStage.SUMMARY, REVISION, ready.bundleDraft(), meta));
+
+    assertThatThrownBy(() -> service.handoff(COURSE, SESSION, REVISION, ACTOR))
+        .isInstanceOfSatisfying(Conflict.class, e -> {
+          assertThat(e.code()).isEqualTo("COPILOT_STAGE_INCOMPLETE");
+          assertThat(e.errors()).extracting(Violation::code).contains("PROPOSAL_PENDING");
+        });
+    verify(drafts, never()).create(any(), any(), any(), any());
+    verify(store, never()).applyTurnResult(any());
+  }
+
   @Test
   void fueraDeSummaryNoSeEntregaAunConTodoCompleto() {
     stub(session(CopilotStage.REHEARSAL, REVISION, CopilotPatchFixtures.completeDraft(),

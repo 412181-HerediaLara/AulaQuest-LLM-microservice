@@ -54,6 +54,9 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
   @Autowired private CopilotHandoffService handoffs;
   @Autowired private CopilotSessionStore store;
 
+  /** Referencia por marca de caso (CASO-COP-&lt;orden&gt;): la nota que el proveedor local responde a ese caso. */
+  private volatile Map<String, Map<String, Integer>> referenceByMark = Map.of();
+
   @BeforeEach
   void copilotModel() {
     seedFakeFunctionAssignment("calibration_copilot", FakeProviderAdapter.CALIBRATION_COPILOT_MODEL_ID);
@@ -97,14 +100,17 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
     // Casos generados: usan las claves de la rúbrica del curso.
     CopilotSession inCases = sessions.owned(course, sid, ACTOR);
     CopilotTurn generate = cases.generate(inCases, revision,
-        List.of(Map.of("autonomia", 80, "claridad", 80), Map.of("autonomia", 80, "claridad", 80),
-            Map.of("autonomia", 80, "claridad", 80)), ACTOR, UUID.randomUUID());
+        // Seis casos con 2 objetivos bajos, 2 medios y 2 altos por criterio (cobertura de niveles).
+        List.of(Map.of("autonomia", 80, "claridad", 80), Map.of("autonomia", 20, "claridad", 20),
+            Map.of("autonomia", 50, "claridad", 50), Map.of("autonomia", 50, "claridad", 80),
+            Map.of("autonomia", 20, "claridad", 20), Map.of("autonomia", 80, "claridad", 50)),
+        ACTOR, UUID.randomUUID());
     drain();
     assertThat(sessions.turn(course, sid, generate.id(), ACTOR).turn().status())
         .isEqualTo(CopilotTurnStatus.SUCCEEDED);
     CopilotSession generated = store.find(TestOrganization.ID, course, sid).orElseThrow();
     JsonNode goldenCases = generated.bundleDraft().path("golden_cases");
-    assertThat(goldenCases).hasSize(3);
+    assertThat(goldenCases).hasSize(6);
     for (JsonNode golden : goldenCases) {
       assertThat(golden.path("reference_scores").fieldNames()).toIterable()
           .containsExactlyInAnyOrder("autonomia", "claridad");
@@ -113,7 +119,7 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
     // Confirmar, saltear el ensayo, llegar al resumen y aprobarlo.
     revision = generated.revision();
     ArrayNode judgment = json.createArrayNode();
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 6; i++) {
       judgment.addObject().put("op", "confirm_case_notes").put("case", i);
       judgment.addObject().put("op", "skip_rehearsal").put("case", i);
     }
@@ -138,11 +144,10 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
         .isEqualTo(draftId);
 
     // Corrida con el proveedor local: aprueba y rige el desafío; el curso queda igual.
-    // Los casos se generan por nivel: el objetivo de «alto» es el ancla de la rúbrica (90), no el 80 pedido.
-    providerScore = 90;
-    UUID run = launchAndRun(course, json.createObjectNode().put("draft_id", draftId.toString()),
-        COURSE_DIMENSIONS);
-    providerScore = 80;
+    // Las conversaciones del copiloto son iguales entre casos: cada uno lleva su marca y el proveedor responde la
+    // referencia de ESE caso, como un evaluador perfecto (25, 60 y 90 según el nivel pedido).
+    markCasesForProvider(draftId);
+    UUID run = launchAndRun(course, json.createObjectNode().put("draft_id", draftId.toString()), COURSE_DIMENSIONS);
     assertThat(stateOf(run)).isEqualTo("PASSED");
     assertThat(assignedRun(challenge)).isEqualTo(run);
     assertThat(activeRunOf(course)).isEqualTo(courseRun);
@@ -269,6 +274,40 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
         CopilotStage.SUMMARY, bundle, CopilotDraftJson.toJson(meta, null, List.of()), 12, 3, now, now,
         CopilotPolicy.expiresAfter(now));
     return store.createOrGetActive(fresh).session();
+  }
+
+  /**
+   * Marca cada caso entregado con su orden en la conversación y guarda su referencia: el proveedor local responde la
+   * nota de ese caso. Se hace antes de lanzar la corrida, porque la corrida lee los casos del conjunto del borrador.
+   */
+  private void markCasesForProvider(UUID draftId) throws Exception {
+    UUID goldenSet = jdbc.queryForObject("select resource_version_id from llm.calibration_draft_resources"
+        + " where draft_id = ? and resource_kind = 'GOLDEN_SET'", UUID.class, draftId);
+    List<Map<String, Object>> rows = jdbc.queryForList("select id, case_order, reference_scores::text as scores"
+        + " from llm.golden_set_cases where golden_set_version_id = ? order by case_order", goldenSet);
+    assertThat(rows).hasSize(6);
+    Map<String, Map<String, Integer>> byMark = new java.util.HashMap<>();
+    for (Map<String, Object> row : rows) {
+      int order = ((Number) row.get("case_order")).intValue();
+      String mark = "CASO-COP-" + order;
+      Map<String, Integer> reference = new java.util.HashMap<>();
+      json.readTree(row.get("scores").toString()).fields()
+          .forEachRemaining(entry -> reference.put(entry.getKey(), entry.getValue().asInt()));
+      byMark.put(mark, reference);
+      ArrayNode transcript = json.createArrayNode()
+          .add(json.createObjectNode().put("role", "STUDENT").put("content", "Caso " + mark + ": no sé por dónde empezar."))
+          .add(json.createObjectNode().put("role", "TUTOR").put("content", "¿Qué datos de entrada tenés?"));
+      jdbc.update("update llm.golden_set_cases set transcript = cast(? as jsonb) where id = ?",
+          transcript.toString(), UUID.fromString(row.get("id").toString()));
+    }
+    referenceByMark = byMark;
+  }
+
+  /** Nota de la referencia del caso que nombra el pedido; si ninguna marca lo nombra, la nota por defecto. */
+  @Override
+  protected int scoreFor(String request, String key) {
+    return referenceByMark.entrySet().stream().filter(entry -> request.contains(entry.getKey())).findFirst()
+        .map(entry -> entry.getValue().getOrDefault(key, providerScore)).orElse(providerScore);
   }
 
   private void drain() {

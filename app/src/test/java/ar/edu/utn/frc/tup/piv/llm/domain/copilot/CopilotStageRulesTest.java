@@ -46,6 +46,19 @@ class CopilotStageRulesTest {
     assertThat(checklist.get(2)).isEqualTo(base.get(2));
   }
 
+  // Cruce: una propuesta pendiente de CRITERIA sigue bloqueando la etapa aunque el ensayo del equipo
+  // haya escrito su detalle en el draft_meta (ver CopilotDraftMetaCrossTest).
+  @Test
+  void aProposalPendingInCriteriaBlocksTheMoveToSkills() {
+    var base = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
+    var meta = MAPPER.createObjectNode();
+    meta.putArray("pending_proposals").addObject().put("stage", "CRITERIA").put("status", "PENDING");
+    var checklist = CopilotStageRules.withPending(base, meta);
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.PROPOSAL_PENDING)).isFalse();
+    assertThat(CopilotStageRules.checkMove(CopilotStage.CRITERIA, CopilotStage.SKILLS, checklist).code())
+        .isEqualTo(CopilotStageRules.STAGE_INCOMPLETE);
+  }
+
   @Test
   void aCompleteDraftCompletesEveryCheckedStageInOrder() {
     var checklist = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
