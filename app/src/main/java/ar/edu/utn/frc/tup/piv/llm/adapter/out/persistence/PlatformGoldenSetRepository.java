@@ -124,7 +124,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
                 rs.getObject(COL_BASED_ON, UUID.class),
                 shared.caseDetails(rs.getObject(COL_ID, UUID.class)),
                 rs.getObject("prepared_for_rubric_version_id", UUID.class),
-                CourseGoldenSetRepository.preparedDimensionKeys(rs)),
+                CourseGoldenSetRepository.preparedDimensionKeys(rs), null),
             versionId, organizations.organizationFilter())
         .stream().findFirst();
   }

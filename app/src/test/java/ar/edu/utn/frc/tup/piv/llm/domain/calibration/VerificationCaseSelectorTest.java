@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 
 class VerificationCaseSelectorTest {
   /** Anclas 20 / 50 / 80 en las dos dimensiones. */
-  private static final List<List<Integer>> ANCHORS = List.of(List.of(20, 50, 80), List.of(20, 50, 80));
+  private static final Map<String, List<Integer>> ANCHORS =
+      Map.of("a", List.of(20, 50, 80), "b", List.of(20, 50, 80));
 
   private static Map<String, Integer> score(int value) {
     return Map.of("a", value, "b", value);
@@ -90,9 +91,32 @@ class VerificationCaseSelectorTest {
   @Test
   void aRubricWithoutThreeAnchorsDoesNotRequireCoverage() {
     var chosen = VerificationCaseSelector.select(existing(50, 50, 50, 50, 50, 50),
-        List.of(candidate(50), candidate(52)), List.of(List.of(20, 80)));
+        List.of(candidate(50), candidate(52)), Map.of("a", List.of(20, 80)));
 
     assertThat(chosen).hasSize(2);
+  }
+
+  @Test
+  void coverageIsMeasuredPerCriterionOnItsOwnScale() {
+    // Diez casos guardados sin ningún alto en "a": los dos lugares libres se
+    // llenan con candidatos altos en "a" y los candidatos sobrantes salen.
+    var existing = List.of(pair(20, 20), pair(20, 50), pair(50, 80), pair(50, 20), pair(20, 50),
+        pair(20, 80), pair(50, 20), pair(50, 50), pair(20, 80), pair(20, 20));
+    var newest = List.of(pair(20, 20), pair(50, 50)).stream().map(scores -> new Candidate(UUID.randomUUID(), scores))
+        .toList();
+    var highA1 = new Candidate(UUID.randomUUID(), pair(80, 50));
+    var highA2 = new Candidate(UUID.randomUUID(), pair(80, 20));
+    var candidates = new ArrayList<>(newest);
+    candidates.add(highA1);
+    candidates.add(highA2);
+
+    var chosen = VerificationCaseSelector.select(existing, candidates, ANCHORS);
+
+    assertThat(chosen).containsExactlyInAnyOrder(highA1, highA2);
+  }
+
+  private static Map<String, Integer> pair(int a, int b) {
+    return Map.of("a", a, "b", b);
   }
 
   @Test

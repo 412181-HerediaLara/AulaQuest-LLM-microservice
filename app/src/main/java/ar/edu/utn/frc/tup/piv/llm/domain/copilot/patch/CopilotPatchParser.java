@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -48,7 +50,7 @@ public final class CopilotPatchParser {
   /** Cantidad mínima y máxima de casos en un pedido de generación. */
   public static final int MIN_CASES_REQUEST = 1;
   /** @see #MIN_CASES_REQUEST */
-  public static final int MAX_CASES_REQUEST = 5;
+  public static final int MAX_CASES_REQUEST = 12;
   /** Cota de pesos y notas. */
   private static final int SCORE_MIN = 0;
   /** Cota superior de pesos y notas. */
@@ -499,12 +501,18 @@ public final class CopilotPatchParser {
 
     CopilotPatchOp requestCases(JsonNode node, Set<String> known) {
       JsonNode cases = node.get("cases");
+      if (cases == null && !known.isEmpty()) {
+        var targets = TargetScorePlan.planLevels(known.stream().sorted().toList(),
+            GoldenSetProposalInput.DEFAULT_CASES, 0L);
+        return new CopilotPatchOp.RequestCases(targets.stream()
+            .map(CopilotPatchOp.CaseRequest::new).toList());
+      }
       if (cases == null || !cases.isArray()) {
         r.add("cases", CopilotPatchViolation.REQUIRED, "Tiene que ser un arreglo de casos");
         return null;
       }
       if (cases.size() < MIN_CASES_REQUEST || cases.size() > MAX_CASES_REQUEST) {
-        r.add("cases", CopilotPatchViolation.COUNT_OUT_OF_RANGE, "Entre 1 y 5 casos por pedido");
+        r.add("cases", CopilotPatchViolation.COUNT_OUT_OF_RANGE, "Entre 1 y 12 casos por pedido");
         return null;
       }
       var requests = new ArrayList<CopilotPatchOp.CaseRequest>();

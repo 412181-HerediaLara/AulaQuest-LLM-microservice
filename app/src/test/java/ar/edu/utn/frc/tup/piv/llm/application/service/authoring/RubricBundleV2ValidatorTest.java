@@ -408,7 +408,7 @@ class RubricBundleV2ValidatorTest {
   void twelveCasesPassOnlyWithOneCasePerLevel() {
     assertThat(keys(RubricBundleValidator.validateAny(twelve(20, 60, 90)).errors())).isEmpty();
     assertThat(keys(RubricBundleValidator.validateAny(twelve(20, 60)).errors()))
-        .containsExactly("/golden_cases|LEVELS_MISSING");
+        .containsOnly("/golden_cases|LEVELS_MISSING");
   }
 
   @Test

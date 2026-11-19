@@ -68,7 +68,7 @@ public final class CopilotDraftJson {
    * @return {@code draft_meta} nuevo
    */
   public static ObjectNode toJson(CopilotDraftMeta meta, JsonNode previous, List<Map<String, Integer>> newCaseRequests) {
-    ObjectNode out = JSON.objectNode();
+    ObjectNode out = CopilotCasesPolicy.keepCasesPolicy(JSON.objectNode(), previous);
     ArrayNode cases = out.putArray("case_status");
     for (CaseStatus status : meta.caseStatus()) {
       ObjectNode item = cases.addObject();

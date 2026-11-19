@@ -124,10 +124,11 @@ final class CopilotTurnSaver {
       CopilotPatchApplier.Result applied, boolean clearPending) {
     CopilotSession session = ref.session();
     Instant now = clock.instant();
-    ObjectNode meta = clearPending
+    ObjectNode meta = CopilotCasesPolicy.keepCasesPolicy(clearPending
         ? CopilotDraftJson.toJson(applied.draftMeta(), null, List.of())
         : CopilotDraftJson.toJson(applied.draftMeta(), session.draftMeta(),
-            applied.caseRequests().stream().map(CopilotPatchOp.CaseRequest::targets).toList());
+            applied.caseRequests().stream().map(CopilotPatchOp.CaseRequest::targets).toList()),
+        session.draftMeta());
     CopilotTurn copilot = new CopilotTurn(UUID.randomUUID(), session.id(), ref.organization(), ref.course(), 0,
         CopilotAuthor.COPILOT, CopilotTurnKind.MESSAGE, reply.message(), CopilotDraftJson.opsToJson(reply.ops()),
         quickOptions(reply.quickOptions()), turn.focus(), CopilotTurnStatus.SUCCEEDED, null, null, null,

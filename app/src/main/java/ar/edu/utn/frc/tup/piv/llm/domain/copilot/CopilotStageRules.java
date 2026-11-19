@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotLevel;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
-import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -45,10 +44,6 @@ public final class CopilotStageRules {
   private static final int MIN_DIMENSIONS = 1;
   /** Máximo de dimensiones del checklist de FOCUS. */
   private static final int MAX_DIMENSIONS = 5;
-  /** Mínimo de casos del checklist de CASES. */
-  private static final int MIN_CASES = 3;
-  /** Máximo de casos del checklist de CASES. */
-  private static final int MAX_CASES = 5;
   /** Suma exacta de los pesos. */
   private static final BigDecimal TOTAL_WEIGHT = BigDecimal.valueOf(100);
   /** Clave de las dimensiones en el bundle. */
@@ -108,6 +103,17 @@ public final class CopilotStageRules {
    */
   public static List<StageChecklist> evaluate(JsonNode bundleDraft,
       CopilotDraftMeta draftMeta, boolean bundleValid) {
+    return evaluate(bundleDraft, draftMeta, bundleValid, false);
+  }
+
+  /** Evalúa la política nueva cuando la sesión lleva la marca cases_policy.
+   * @param bundleDraft bundle v2 parcial
+   * @param draftMeta metadatos del borrador
+   * @param bundleValid si el bundle es válido
+   * @param newPolicy si se exige cobertura completa
+   * @return checklist por etapa */
+  public static List<StageChecklist> evaluate(JsonNode bundleDraft,
+      CopilotDraftMeta draftMeta, boolean bundleValid, boolean newPolicy) {
     Objects.requireNonNull(bundleDraft, "bundleDraft es obligatorio");
     Objects.requireNonNull(draftMeta, "draftMeta es obligatorio");
     var dimensions = elements(bundleDraft, DIMENSIONS);
@@ -125,7 +131,7 @@ public final class CopilotStageRules {
         StageChecklist.of(CopilotStage.SKILLS,
             List.of(skillsItem(draftMeta.skillsDecision(), skills))),
         StageChecklist.of(CopilotStage.CASES,
-            casesItems(dimensions, cases, statuses)),
+            CopilotCasesChecklist.items(dimensions, cases, statuses, newPolicy)),
         StageChecklist.of(CopilotStage.REHEARSAL,
             List.of(rehearsalItem(cases, statuses))),
         StageChecklist.of(CopilotStage.SUMMARY,
@@ -265,22 +271,10 @@ public final class CopilotStageRules {
     return Item.of(Code.SKILLS_DECIDED, ok);
   }
 
-  private static List<Item> casesItems(List<JsonNode> dimensions,
-      List<JsonNode> cases, Map<Integer, CaseStatus> statuses) {
-    int count = cases.size();
-    boolean countOk = count >= MIN_CASES && count <= MAX_CASES;
-    boolean confirmed = !cases.isEmpty() && allCases(cases,
-        (index, golden) -> statusOf(statuses, index).status()
-            == ReviewStatus.CONFIRMED && hasNotesFor(golden, dimensions));
-    return List.of(
-        new Item(Code.CASES_COUNT, countOk, Map.of("count", count)),
-        Item.of(Code.CASE_NOTES_CONFIRMED, confirmed));
-  }
-
   private static Item rehearsalItem(List<JsonNode> cases,
       Map<Integer, CaseStatus> statuses) {
-    boolean ok = !cases.isEmpty() && allCases(cases, (index, golden) -> {
-      RehearsalState state = statusOf(statuses, index).rehearsal();
+    boolean ok = !cases.isEmpty() && CopilotCasesChecklist.allCases(cases, (index, golden) -> {
+      RehearsalState state = CopilotCasesChecklist.statusOf(statuses, index).rehearsal();
       return state == RehearsalState.DONE
           || state == RehearsalState.SKIPPED;
     });
@@ -302,13 +296,6 @@ public final class CopilotStageRules {
         .orElse(false);
   }
 
-  private static boolean hasNotesFor(JsonNode golden,
-      List<JsonNode> dimensions) {
-    JsonNode scores = golden.path("reference_scores");
-    return dimensions.stream()
-        .allMatch(d -> isNumber(scores.get(d.path("key").asText(""))));
-  }
-
   private static boolean belongsToResetStages(String path) {
     return path.startsWith(DIMENSIONS) || path.startsWith(GOLDEN_CASES)
         || SKILLS_DECISION_PATH.equals(path)
@@ -320,39 +307,6 @@ public final class CopilotStageRules {
     Map<Integer, CaseStatus> byIndex = new HashMap<>();
     draftMeta.caseStatus().forEach(s -> byIndex.put(s.index(), s));
     return byIndex;
-  }
-
-  /**
-   * Estado de un caso; sin registro figura por revisar y sin ensayo.
-   *
-   * @param statuses estados por índice
-   * @param index posición del caso
-   * @return el estado del caso
-   */
-  private static CaseStatus statusOf(Map<Integer, CaseStatus> statuses,
-      int index) {
-    return statuses.getOrDefault(index, CaseStatus.initial(index));
-  }
-
-  private static boolean allCases(List<JsonNode> cases, CaseCheck check) {
-    for (int i = 0; i < cases.size(); i++) {
-      if (!check.test(i, cases.get(i))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /** Chequeo de un caso por índice. */
-  @FunctionalInterface
-  private interface CaseCheck {
-
-    /**
-     * @param index posición del caso
-     * @param golden caso del bundle
-     * @return si el caso cumple
-     */
-    boolean test(int index, JsonNode golden);
   }
 
   private static BundleKind kindOf(JsonNode bundle) {

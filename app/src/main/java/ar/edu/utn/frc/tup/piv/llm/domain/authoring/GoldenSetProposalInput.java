@@ -14,7 +14,7 @@ public record GoldenSetProposalInput(String teacherPrompt, String challengeState
   /** Casos máximos: los mismos que admite una versión de golden set. */
   public static final int MAX_CASES = 12;
   /** Casos que se proponen cuando el pedido no indica cuántos. */
-  public static final int DEFAULT_CASES = 5;
+  public static final int DEFAULT_CASES = 6;
   /** Largo máximo de los textos del docente. */
   private static final int MAX_TEXT = 4000;
   /** Largo máximo del identificador del desafío. */

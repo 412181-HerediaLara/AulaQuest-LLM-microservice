@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.Reso
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.RunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetCoverageGate;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -64,6 +65,8 @@ public class CalibrationDraftService {
   private CourseEvaluatorRulesPort teacherRules;
   /** Organización dueña de la corrida, para congelar las reglas; nulo sin memoria. */
   private OrganizationScopeContext organizationScope;
+  /** Cobertura de niveles (decisión 13); nula sin memoria. */
+  private GoldenSetCoverageGate coverage;
 
   @org.springframework.beans.factory.annotation.Autowired
   CalibrationDraftService(
@@ -104,6 +107,12 @@ public class CalibrationDraftService {
       CalibrationDraftRunPort runDispatcherParam) {
     this(authorizationParam, draftsParam, auditParam, skillsParam, budgetParam,
         runDispatcherParam, new CalibrationLaunchSupport(null, null));
+  }
+
+  /** @param coverageParam cobertura de niveles (decisión 13) */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setLevelCoverage(GoldenSetCoverageGate coverageParam) {
+    this.coverage = coverageParam;
   }
 
   /** Creates a private skill and appends its version to an editable draft.
@@ -386,6 +395,7 @@ public class CalibrationDraftService {
           "El golden set debe tener al menos "
               + GoldenSetRules.MIN_GOLDEN_SET_CASES + " casos.");
     }
+    requireLevelCoverage(selection);
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable(
           "IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey", CatalogCodes.VALIDATION_REQUIRED, Map.of());
@@ -424,6 +434,15 @@ public class CalibrationDraftService {
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
     return new CalibrationDraftRunPort.DeploymentTarget(deploymentId);
+  }
+
+  /** Mide la cobertura de niveles del set con la rúbrica del borrador, antes de
+   * publicar nada (decisión 13): con seis o más casos sin cobertura, 422.
+   * @param selection set y rúbrica del borrador */
+  private void requireLevelCoverage(ResourceSelection selection) {
+    if (coverage != null && selection.rubricVersionId() != null && selection.goldenSetVersionId() != null) {
+      coverage.requireForCalibration(selection.goldenSetVersionId(), selection.rubricVersionId());
+    }
   }
 
   private void prepare(UUID runId, UUID courseId, CalibrationDraft draft, UUID deploymentId,

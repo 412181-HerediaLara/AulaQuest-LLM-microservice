@@ -47,8 +47,12 @@ public record StageChecklist(CopilotStage stage, List<Item> items, boolean compl
     LEVELS_ALL,
     /** Decidió usar skills o no; con uso, al menos una skill. */
     SKILLS_DECIDED,
-    /** Entre tres y cinco casos. Detalle: count. */
+    /** Casos del checklist: seis o más, con cobertura. Detalle: count. */
     CASES_COUNT,
+    /** Faltan casos por nivel y criterio. */
+    LEVELS_MISSING,
+    /** Cobertura incompleta en un set anterior. */
+    LEVELS_INCOMPLETE,
     /** Casos confirmados y con nota para cada dimensión vigente. */
     CASE_NOTES_CONFIRMED,
     /** Cada caso ensayado o salteado, ninguno desactualizado. */

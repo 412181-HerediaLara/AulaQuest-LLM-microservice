@@ -192,9 +192,11 @@ class RubricBundleValidatorTest {
 
   @Test
   void moreThanFiveCasesNeedOneCasePerLevel() {
-    assertThat(errorsFor(twelveCases(20, 55))).containsExactly("golden_cases:LEVELS_MISSING");
-    assertThat(errors(twelveCases(20, 55)).get(0).message()).contains("HIGH").doesNotContain("LOW", "MEDIUM");
-    assertThat(errorsFor(twelveCases(30))).containsExactly("golden_cases:LEVELS_MISSING");
+    // Un error por criterio: cada uno con su propia escala de anclas.
+    assertThat(errorsFor(twelveCases(20, 55))).containsOnly("golden_cases:LEVELS_MISSING");
+    assertThat(errors(twelveCases(20, 55))).isNotEmpty().allSatisfy(error -> assertThat(error.params())
+        .containsKeys("criterion", "missing"));
+    assertThat(errorsFor(twelveCases(30))).containsOnly("golden_cases:LEVELS_MISSING");
   }
 
   @Test

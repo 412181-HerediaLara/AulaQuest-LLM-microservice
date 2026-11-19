@@ -38,6 +38,12 @@ final class BundleIssues {
     warnings.add(new BundleViolation(path, code, message));
   }
 
+  /** @param violation error o aviso de cobertura
+   * @param warning si corresponde a un aviso */
+  void coverage(BundleViolation violation, boolean warning) {
+    (warning ? warnings : errors).add(violation);
+  }
+
   /** @return cuántos errores hay hasta ahora; sirve para saber si una sección
    * falló */
   int errorCount() {

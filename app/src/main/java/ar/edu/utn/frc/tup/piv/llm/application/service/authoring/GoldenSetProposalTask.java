@@ -3,15 +3,20 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetCoverageException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -61,6 +66,29 @@ public final class GoldenSetProposalTask implements AuthoringTask {
     return run(input, ThreadLocalRandom.current().nextLong());
   }
 
+  // Cada criterio necesita dos casos por nivel con sus propias anclas
+  // (decisión 13). El plan de niveles ya lo cumple con seis casos; si el
+  // borrador se aparta de los objetivos, la propuesta no se entrega.
+  private static void requireLevelCoverage(GoldenSetProposalInput request, List<ProposedGoldenCase> cases) {
+    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
+    request.dimensions().forEach(dimension -> anchors.put(dimension.key(), anchorsOf(dimension.anchors())));
+    List<BundleViolation> gaps = GoldenSetLevelCoverage.issues(cases.size(),
+        cases.stream().map(ProposedGoldenCase::referenceScores).toList(), anchors).stream()
+        .filter(issue -> !GoldenSetLevelCoverage.isWarning(issue))
+        .toList();
+    if (!gaps.isEmpty()) {
+      throw new GoldenSetCoverageException(gaps);
+    }
+  }
+
+  private static List<Integer> anchorsOf(RubricAnchors anchors) {
+    if (anchors == null) {
+      return List.of();
+    }
+    return List.of(anchors.low().referenceScore(), anchors.medium().referenceScore(),
+        anchors.high().referenceScore());
+  }
+
   // La semilla elige los vectores objetivo; los tests la fijan.
   String run(String input, long seed) {
     GoldenSetProposalInput request = json.read(input, GoldenSetProposalInput.class);
@@ -78,6 +106,7 @@ public final class GoldenSetProposalTask implements AuthoringTask {
       cases.add(best.drafted());
       modelId = best.modelId();
     }
+    requireLevelCoverage(request, cases);
     return json.write(new GoldenSetProposalResult(request.challengeStatement(), request.externalChallengeId(),
         cases, new GoldenSetProposalResult.Provenance(drafter.generatorVersion(), modelId), request.rubricVersionId()));
   }

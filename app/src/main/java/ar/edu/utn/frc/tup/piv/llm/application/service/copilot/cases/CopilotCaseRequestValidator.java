@@ -32,14 +32,14 @@ final class CopilotCaseRequestValidator {
   private CopilotCaseRequestValidator() {
   }
 
-  // Reglas de la generación: etapa CASES, de 1 a 5 casos por pedido, tope total
-  // de 5, objetivos con las claves exactas del borrador y notas de 0 a 100.
+  // Reglas de la generación: etapa CASES, de 1 a 12 casos por pedido, tope total
+  // de 12, objetivos con las claves exactas del borrador y notas de 0 a 100.
   static void validateCases(CopilotSession session, JsonNode bundle, List<Map<String, Integer>> targets) {
     if (session.stage() != CASES_STAGE) {
       throw rejected("Los casos se piden en la etapa CASES");
     }
     if (targets == null || targets.isEmpty() || targets.size() > MAX_CASES) {
-      throw rejected("Se piden de 1 a 5 casos por vez");
+      throw rejected("Se piden de 1 a 12 casos por vez");
     }
     Set<String> keys = new HashSet<>(CopilotBundleView.keysOf(bundle));
     if (keys.isEmpty()) {
@@ -47,7 +47,7 @@ final class CopilotCaseRequestValidator {
     }
     int existing = CopilotBundleView.goldenCasesOf(bundle).size();
     if (existing + targets.size() > MAX_CASES) {
-      throw rejected("El borrador ya tiene " + existing + " casos; el tope es 5");
+      throw rejected("El borrador ya tiene " + existing + " casos; el tope es 12");
     }
     validateTargets(targets, keys);
   }

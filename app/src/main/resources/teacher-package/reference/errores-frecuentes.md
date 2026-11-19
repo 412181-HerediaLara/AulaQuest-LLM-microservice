@@ -22,7 +22,8 @@ y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 | `KEYS_DUPLICATED` | Dos dimensiones tienen la misma `key`. | Cambiá una de las claves para que sea única. |
 | `KEYS_MISMATCH` | En un caso, las claves de `reference_scores` no son exactamente las claves de las dimensiones: faltan o sobran. | Poné una nota por cada dimensión, con el mismo nombre de clave. |
 | `ROLES_MISSING` | Una conversación no tiene turnos de `STUDENT` y de `TUTOR` a la vez. | Agregá al menos un turno de cada rol. |
-| `LEVELS_MISSING` | Con más de 5 casos, ninguno tiene la nota de referencia de un nivel (bajo, medio o alto). | Agregá o ajustá casos hasta cubrir los tres niveles; el mensaje dice cuáles faltan. |
+| `LEVELS_MISSING` | Con 6 o más casos, a algún criterio le faltan casos de un nivel (bajo, medio o alto): hacen falta al menos 2 por nivel en cada criterio. | Agregá o ajustá casos hasta tener 2 bajos, 2 medios y 2 altos por criterio; el detalle dice qué criterio y qué nivel faltan. |
+| `LEVELS_INCOMPLETE` | Con 3 a 5 casos, a algún criterio le faltan casos de un nivel. Es un aviso: no bloquea. | Llegá a 6 casos con 2 por nivel en cada criterio para que el set quede completo. |
 | `LEVELS_NOT_ORDERED` | En los niveles de una dimensión, las notas no van en orden creciente. | Hacé que se cumpla `low` < `medium` < `high`. |
 | `SKILL_SHAPE` | Una skill tiene las dos formas a la vez (`key` y `name`/`markdown`) o ninguna. | Usá `{"key": "..."}` para una skill del catálogo, o `{"name": "...", "markdown": "..."}` para una propia, nunca las dos. |
 
