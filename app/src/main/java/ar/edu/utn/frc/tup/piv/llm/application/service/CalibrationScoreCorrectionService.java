@@ -245,7 +245,7 @@ public class CalibrationScoreCorrectionService {
       for (CaseChange change : changes) {
         applyChange(courseId, next.id(), nextCases, change, actor);
       }
-      goldenSets.publishForCalibration(courseId, next.id(), actor);
+      goldenSets.publishCorrection(courseId, next.id(), actor);
       corrections.repointOpenDrafts(courseId, source.goldenSetVersionId(), next.id());
       goldenVersionId = next.id();
     }

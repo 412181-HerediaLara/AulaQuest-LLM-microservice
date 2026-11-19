@@ -119,7 +119,7 @@ class CalibrationScoreCorrectionServiceTest {
     assertEquals(runId, result.parentRunId());
     assertEquals(next, result.goldenSetVersionId());
     verify(goldenSets).updateCase(eq(courseId), eq(next), eq(nextCase), any(), eq(actor));
-    verify(goldenSets).publishForCalibration(courseId, next, actor);
+    verify(goldenSets).publishCorrection(courseId, next, actor);
     verify(corrections).repointOpenDrafts(courseId, golden, next);
     verify(audit).record(eq("calibration.score_corrected"), any(), eq(derived), eq(actor), any());
   }

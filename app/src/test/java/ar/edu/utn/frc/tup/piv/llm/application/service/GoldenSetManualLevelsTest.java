@@ -117,4 +117,26 @@ class GoldenSetManualLevelsTest {
     assertThatCode(() -> service.publish(COURSE, VERSION, actor)).doesNotThrowAnyException();
     verify(repository).publishDraft(COURSE, VERSION);
   }
+
+  /** Caso real: el docente corrigió la nota de un caso de una corrida fallida y
+   * el set derivado (seis casos) quedó sin dos casos por nivel; antes, publicar
+   * esa versión devolvía 422 LEVELS_MISSING y la corrección se perdía. */
+  @Test
+  void aCorrectionPublishesTheDerivedSetEvenIfTheLevelsNoLongerCover() {
+    draftCases(0, 0, 1, 1, 1, 2);
+    when(repository.publishDraft(COURSE, VERSION)).thenReturn(true);
+
+    assertThatCode(() -> service.publishCorrection(COURSE, VERSION, actor)).doesNotThrowAnyException();
+
+    verify(repository).publishDraft(COURSE, VERSION);
+  }
+
+  @Test
+  void aCorrectionStillRequiresAnExistingDraft() {
+    draftCases(0, 0, 1, 1, 1, 2);
+    when(repository.publishDraft(COURSE, VERSION)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.publishCorrection(COURSE, VERSION, actor))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
+  }
 }
