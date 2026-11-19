@@ -245,7 +245,7 @@ final class CalibrationEffectMeasurer {
   }
 
   /** @param overall efecto sobre todos los casos
-   * @param newCases efecto sin los casos de origen de las reglas nuevas, o nulo */
+   * @param newCases efecto de la corrida si entraron reglas nuevas en la versión, o nulo */
   private record Measured(CalibrationEffect.Result overall, CalibrationEffect.Result newCases) { }
 
   private Measured measure(UUID runId,
@@ -277,35 +277,19 @@ final class CalibrationEffectMeasurer {
     var overall = CalibrationEffect.compare(
         measurement(request, request.with().model(), doubtful),
         measurement(request, withoutScores, doubtful), properties.tolerance());
-    return new Measured(overall, newCasesEffect(request, withoutScores, doubtful));
+    return new Measured(overall, newCasesEffect(request, overall));
   }
 
-  // Una regla no se mide con el caso que la originó: el mismo efecto sin esos
-  // casos. Nulo si ninguna regla entró en esta versión o si no queda ningún
-  // otro caso para medir.
-  private CalibrationEffect.Result newCasesEffect(
-      Request request, List<Map<String, Integer>> withoutScores, Set<Integer> doubtful) {
+  // Las reglas nuevas se miden con el golden set del docente: si alguna entró
+  // en la versión que congeló la corrida, su efecto es el de la corrida. Nulo
+  // si ninguna regla entró en esta versión.
+  private CalibrationEffect.Result newCasesEffect(Request request, CalibrationEffect.Result overall) {
     var execution = request.execution();
-    if (rules == null || execution.courseId() == null) {
+    if (rules == null || execution.courseId() == null
+        || rules.newRuleIds(execution.run().identity().id(), execution.courseId()).isEmpty()) {
       return null;
     }
-    Set<UUID> origins = rules.newRuleOriginCases(execution.run().identity().id(), execution.courseId());
-    if (origins.isEmpty()) {
-      return null;
-    }
-    Set<Integer> excluded = new TreeSet<>(doubtful);
-    var cases = execution.content().cases();
-    for (int index = 0; index < cases.size(); index++) {
-      if (origins.contains(cases.get(index).id())) {
-        excluded.add(index + 1);
-      }
-    }
-    if (excluded.size() >= cases.size()) {
-      return null;
-    }
-    return CalibrationEffect.compare(
-        measurement(request, request.with().model(), excluded),
-        measurement(request, withoutScores, excluded), properties.tolerance());
+    return overall;
   }
 
   // La respuesta guardada con la misma entrada o, si no hay, una evaluación

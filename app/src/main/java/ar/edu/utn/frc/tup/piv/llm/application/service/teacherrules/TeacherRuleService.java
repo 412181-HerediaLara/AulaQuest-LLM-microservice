@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Decision
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.DecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.SourceCase;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorTranscriptScreen;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -49,8 +48,6 @@ public class TeacherRuleService {
   private final TeacherRuleStore rules;
   /** Copilot proposal and contradiction check. */
   private final TeacherRuleProposalPort copilot;
-  /** Resolved case references. */
-  private final VerificationCandidatesPort candidates;
   /** Course policy for copilot calls. */
   private final CourseAiGuard aiGuard;
   /** Maximum approved rules. */
@@ -60,12 +57,11 @@ public class TeacherRuleService {
 
   /** @param rulesParam rule store
    * @param copilotParam copilot gateway port
-   * @param candidatesParam verification case port
    * @param aiGuardParam course AI policy
    * @param limitParam maximum approved rules
    * @param transcriptLimitParam evaluator transcript budget */
   public TeacherRuleService(TeacherRuleStore rulesParam, TeacherRuleProposalPort copilotParam,
-      VerificationCandidatesPort candidatesParam, CourseAiGuard aiGuardParam,
+      CourseAiGuard aiGuardParam,
       @Value("${llm.evaluation.teacher-rules.max-active:15}") int limitParam,
       @Value("${llm.evaluation.transcript.max-chars:60000}") int transcriptLimitParam) {
     if (limitParam < 1 || transcriptLimitParam < 1) {
@@ -73,7 +69,6 @@ public class TeacherRuleService {
     }
     rules = rulesParam;
     copilot = copilotParam;
-    candidates = candidatesParam;
     aiGuard = aiGuardParam;
     maxActiveRules = limitParam;
     transcriptLimit = transcriptLimitParam;
@@ -122,7 +117,6 @@ public class TeacherRuleService {
     List<FrozenRule> conflicts = approved.stream().filter(rule -> proposal.conflicts().contains(rule.id())).toList();
     Rule rule = new Rule(UUID.randomUUID(), attempt, proposal.criterion().strip(), proposal.dimension(),
         "PROPOSED", null, null, conflicts);
-    candidates.recordResolved(scope.organization(), scope.course(), attempt);
     return rules.saveProposal(scope.organization(), scope.course(), rule);
   }
 

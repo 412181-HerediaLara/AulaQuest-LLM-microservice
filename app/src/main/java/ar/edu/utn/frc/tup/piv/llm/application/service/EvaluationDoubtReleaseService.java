@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForReleas
 import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.AttemptIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluatorInfo;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
@@ -28,7 +27,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,8 +52,6 @@ public class EvaluationDoubtReleaseService {
   private final OrganizationScopeContext organizations;
   /** Reloj del vencimiento. */
   private final Clock clock;
-  /** Candidatos de verificación; nulo sin memoria. */
-  private VerificationCandidatesPort candidates;
 
   /** @param doubtsParam dudas de la IA sobre una nota
    * @param publishedParam evaluaciones publicadas
@@ -73,12 +69,6 @@ public class EvaluationDoubtReleaseService {
     this.events = eventsParam;
     this.organizations = organizationsParam;
     this.clock = clockParam;
-  }
-
-  /** @param candidatesParam candidatos de verificación del curso */
-  @Autowired(required = false)
-  public void setCandidates(VerificationCandidatesPort candidatesParam) {
-    this.candidates = candidatesParam;
   }
 
   /** Libera la duda vencida más antigua con la nota de la IA, sin revisar.
@@ -172,7 +162,6 @@ public class EvaluationDoubtReleaseService {
     if (resolved.isEmpty()) {
       return false;
     }
-    recordCandidate(doubt, target);
     PublishedEvaluationForRelease evaluation =
         published
             .findForRelease(doubt.attemptId())
@@ -191,17 +180,6 @@ public class EvaluationDoubtReleaseService {
         scoreOf(doubt, evaluation, corrected),
         doubt.scope().courseCohortId());
     return true;
-  }
-
-  // Lo que el docente resolvió pasa a ser candidato a caso de la próxima
-  // calibración, en la misma transacción. Solo cuenta si un docente decidió:
-  // la liberación sin revisar no es una referencia.
-  private void recordCandidate(EvaluationDoubt doubt, EvaluationDoubtState target) {
-    if (candidates != null
-        && (target == EvaluationDoubtState.CONFIRMED || target == EvaluationDoubtState.CORRECTED)) {
-      candidates.recordResolved(
-          doubt.scope().organizationId(), doubt.scope().courseCohortId(), doubt.attemptId());
-    }
   }
 
   private static ScoreCalculated scoreOf(
