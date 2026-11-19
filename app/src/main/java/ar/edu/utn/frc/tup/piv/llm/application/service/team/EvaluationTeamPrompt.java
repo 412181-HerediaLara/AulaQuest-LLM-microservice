@@ -8,7 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TurnCitation;
 import com.fasterxml.jackson.databind.JsonNode;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.DimensionVerdict;
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,7 +21,8 @@ import java.util.Map;
 public final class EvaluationTeamPrompt {
   /** Apertura del prompt de sistema del equipo. */
   static final String OPENING =
-      "Eres un evaluador que puntúa una transcripción de tutoría según las dimensiones de esta rúbrica."
+      "Aplicá la guía base y las pautas del docente que siguen; citá sus ids en rules.\n"
+          + "Eres un evaluador que puntúa una transcripción de tutoría según las dimensiones de esta rúbrica."
           + " Para cada dimensión elegís el nivel que mejor describe lo que hizo el alumno (low, medium o"
           + " high, según las anclas), un puntaje entero de 0 a 100 y el turno del alumno que justifica"
           + " tu elección. El nivel se elige contra las anclas; el puntaje se ubica dentro del rango de ese"
@@ -30,23 +33,31 @@ public final class EvaluationTeamPrompt {
       "\nRespondé únicamente un JSON, sin Markdown ni texto alrededor, con esta forma:\n"
           + "{\"schemaVersion\":\"" + EvaluationTeamParser.SCHEMA_VERSION + "\",\"dimensions\":["
           + "{\"unitId\":\"<clave>\",\"level\":\"low|medium|high\",\"score\":<entero 0-100>,"
-          + "\"citation\":{\"turn\":<índice>,\"text\":\"<cita textual corta>\"}}]}\n"
+          + "\"citation\":{\"turn\":<índice>,\"text\":\"<cita textual corta>\"},"
+          + "\"rules\":[\"<id de regla>\"],\"justification\":\"<una frase>\"}]}\n"
           + "Reglas del formato:\n"
           + "- Un objeto por dimensión, con exactamente estas claves de unitId, sin repetir ni omitir: %s.\n"
           + "- citation.turn es el índice (desde 0) del turno del alumno dentro de la transcripción;"
           + " citation.text es un fragmento textual de ese turno de hasta %d caracteres.\n"
           + "- Toda dimensión necesita su cita: sin cita, el nivel no es válido. Citá solo turnos del alumno"
           + " que existan; no inventes ni parafrasees.\n"
+          + "- rules lista los ids de las reglas que pesaron en esa dimensión, tal como figuran entre corchetes o"
+          + " en negrita en la guía base (P1 a P5, A1 a A6), en las reglas del docente (docente:…) y en las"
+          + " skills; puede ir vacía si ninguna pesó. Un id que no figure en esas listas se descarta."
+          + " justification es una sola frase de hasta " + DimensionVerdict.MAX_JUSTIFICATION + " caracteres.\n"
           + "- Primero elegí el nivel contra las anclas; después ubicá el puntaje DENTRO del rango de ese nivel"
           + " (si la rúbrica trae RANGOS DE PUNTAJE POR NIVEL, esos son los rangos; un puntaje fuera del rango de"
           + " tu nivel se corrige al borde).\n"
-          + "- La nota de referencia de un ancla es el centro típico de su nivel, no un valor fijo: copiarla"
-          + " solo es correcto si la conducta del alumno coincide exactamente con el ancla. Si la cumple en parte,"
-          + " de forma intermitente o con una sola evidencia, puntuá por debajo del centro; si la cumple de forma"
-          + " más sostenida o completa que el ancla, por encima, sin salir del rango.\n"
-          + "- La cita es la evidencia que sostiene ese puntaje: si es débil o única, el puntaje se acerca al borde"
-          + " inferior del rango.\n"
-          + "- No incluyas razonamiento ni otros campos.\n";
+          + "- Regla de puntaje, simétrica: si la conducta del ancla se cumple tal cual, el puntaje es la nota de"
+          + " referencia del ancla (el centro típico del nivel); más arriba dentro del rango si además muestra"
+          + " rasgos del nivel siguiente o la sostiene en varios turnos; más abajo si la cumple solo en parte."
+          + " Los tres movimientos valen lo mismo: no hay un sesgo por defecto hacia arriba ni hacia abajo.\n"
+          + "- Elegir el nivel y ubicar el puntaje son dos decisiones distintas. La regla A1 de la guía (ante la"
+          + " duda, la inferior) se aplica solo entre dos anclas contiguas, al elegir el nivel; nunca para bajar el"
+          + " puntaje dentro del rango del nivel que ya elegiste.\n"
+          + "- La cita es la evidencia que sostiene el nivel; el puntaje dentro del rango lo fija la regla de"
+          + " puntaje de arriba.\n"
+          + "- No incluyas razonamiento fuera de justification ni otros campos.\n";
 
   private EvaluationTeamPrompt() { }
 
@@ -164,7 +175,31 @@ public final class EvaluationTeamPrompt {
    *     si no cumple el esquema
    */
   public static TeamEvaluation parse(String text, EvaluatorPrompt.Rendered rubric, int turnCount) {
+    return parse(text, rubric, turnCount, null);
+  }
+
+  /** @param text respuesta cruda del modelo
+   * @param rubric prompt renderizado, con las dimensiones de la rúbrica
+   * @param turnCount cantidad de turnos enviados, de {@link #turnCount}
+   * @param ruleIds ids de las reglas de la corrida, contra los que se valida lo
+   *     que el evaluador cita en {@code rules}; nulo para no validar
+   * @return la evaluación validada, un veredicto con cita por dimensión
+   * @throws ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException
+   *     si no cumple el esquema
+   */
+  public static TeamEvaluation parse(String text, EvaluatorPrompt.Rendered rubric, int turnCount,
+      Collection<String> ruleIds) {
     List<String> keys = rubric.keys().stream().map(key -> key.toLowerCase(Locale.ROOT)).toList();
-    return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turnCount, rubric.bands());
+    return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turnCount, rubric.bands(), ruleIds);
+  }
+
+  /** Deja en el log los ids de regla que un evaluador citó y no existen en la corrida.
+   * @param log logger de quien llama
+   * @param member miembro que respondió (A o B)
+   * @param evaluation lectura ya validada */
+  public static void logDiscardedRules(org.slf4j.Logger log, String member, TeamEvaluation evaluation) {
+    evaluation.verdicts().values().stream().filter(verdict -> !verdict.discardedRules().isEmpty())
+        .forEach(verdict -> log.warn("El evaluador {} citó reglas inexistentes en {}: {} (se descartan)", member,
+            verdict.dimension(), verdict.discardedRules()));
   }
 }

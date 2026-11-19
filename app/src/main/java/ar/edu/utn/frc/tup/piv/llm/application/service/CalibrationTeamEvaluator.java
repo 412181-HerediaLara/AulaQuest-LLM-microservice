@@ -131,11 +131,13 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     int turns = EvaluationTeamPrompt.turnCount(request.item().transcript());
     // B corre en otro hilo y lleva la organización de la llamada, como A:
     // sin ella el gateway rechaza su key y todo caso queda en duda.
+    List<String> ruleIds = request.rules().stream().map(ArbiterRule::id).toList();
     CompletableFuture<TeamEvaluation> evaluationB = CompletableFuture.supplyAsync(
-        AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns, request.bands())),
+        AiCallScope.propagate(() -> readB(run, team.evaluatorB(), request.prompt(), lowered, turns,
+            request.bands(), ruleIds)),
         memberThreads);
     CalibrationCaseEvaluator.TeamRepeated readingsA = evaluator.repeatTeamCase(slot, run, request.prompt(),
-        text -> parse(text, lowered, turns, request.bands()));
+        text -> parse(text, lowered, turns, request.bands(), ruleIds, "A"));
     TeamEvaluation b = await(evaluationB);
     AtomicReference<String> arbiterSha = new AtomicReference<>();
     if (readingsA.scores().failed()) {
@@ -151,12 +153,12 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
   }
 
   private TeamEvaluation readB(EvaluationRun run, CalibrationTeam.Member member, String prompt,
-      List<String> keys, int turns, Map<String, ScoreBands> bands) {
+      List<String> keys, int turns, Map<String, ScoreBands> bands, List<String> ruleIds) {
     for (int attempt = 0; attempt < B_ATTEMPTS; attempt++) {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt,
             CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
-        return parse(reply.text(), keys, turns, bands);
+        return parse(reply.text(), keys, turns, bands, ruleIds, "B");
       } catch (ProviderException failure) {
         LOG.warn("El evaluador B no respondió en la calibración {} (intento {} de {}) [código={}]",
             run.execution().run().identity().id(), attempt + 1, B_ATTEMPTS, failure.code());
@@ -168,9 +170,13 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     return null;
   }
 
-  private static TeamEvaluation parse(String text, List<String> keys, int turns, Map<String, ScoreBands> bands) {
+  private static TeamEvaluation parse(String text, List<String> keys, int turns, Map<String, ScoreBands> bands,
+      List<String> ruleIds, String member) {
     try {
-      return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turns, bands);
+      TeamEvaluation parsed = EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turns, bands,
+          ruleIds);
+      EvaluationTeamPrompt.logDiscardedRules(LOG, member, parsed);
+      return parsed;
     } catch (InvalidModelResponseException invalid) {
       throw new IllegalArgumentException(invalid.getMessage(), invalid);
     }
@@ -196,7 +202,8 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
       int median = repeated.scores().median().get(key);
       DimensionVerdict nearest = repeated.readings().stream().map(reading -> reading.verdicts().get(key))
           .min(Comparator.comparingInt(verdict -> Math.abs(verdict.score() - median))).orElseThrow();
-      verdicts.add(new DimensionVerdict(key, nearest.level(), median, nearest.citation()));
+      verdicts.add(new DimensionVerdict(key, nearest.level(), median, nearest.citation(), nearest.rules(),
+          nearest.discardedRules(), nearest.justification()));
     }
     return TeamEvaluation.of(verdicts);
   }

@@ -7,13 +7,22 @@ public sealed interface ArbiterDecision {
 
   /** El árbitro le da la razón a un lado citando una regla.
    * @param side lado elegido
-   * @param ruleId regla citada, que existe entre las que recibió el árbitro */
-  record Chosen(ArbiterSide side, String ruleId) implements ArbiterDecision {
+   * @param ruleId regla citada, que existe entre las que recibió el árbitro
+   * @param justification una frase con el porqué; vacía si no la dio */
+  record Chosen(ArbiterSide side, String ruleId, String justification) implements ArbiterDecision {
+    /** Sin justificación.
+     * @param side lado elegido
+     * @param ruleId regla citada */
+    public Chosen(ArbiterSide side, String ruleId) {
+      this(side, ruleId, "");
+    }
+
     /** Exige lado y regla. */
     public Chosen {
       if (side == null || ruleId == null || ruleId.isBlank()) {
         throw new IllegalArgumentException("Elegir un lado exige citar una regla");
       }
+      justification = DimensionVerdict.clip(justification);
     }
   }
 

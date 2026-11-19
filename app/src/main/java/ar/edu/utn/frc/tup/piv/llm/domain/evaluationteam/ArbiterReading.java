@@ -4,18 +4,33 @@ package ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam;
  * @param decision {@code CHOSEN} o {@code DOUBT}
  * @param side lado elegido, solo si eligió
  * @param rule regla citada, solo si eligió
- * @param reason motivo, solo si declaró duda */
-public record ArbiterReading(String decision, ArbiterSide side, String rule, String reason) {
+ * @param reason motivo, solo si declaró duda
+ * @param justification una frase con el porqué de la elección; vacía si no la dio */
+public record ArbiterReading(String decision, ArbiterSide side, String rule, String reason, String justification) {
   /** Decisión de elegir un lado. */
   public static final String CHOSEN = "CHOSEN";
   /** Decisión de declarar duda. */
   public static final String DOUBT = "DOUBT";
 
+  /** Normaliza la justificación ausente. */
+  public ArbiterReading {
+    justification = justification == null ? "" : justification;
+  }
+
+  /** Sin justificación.
+   * @param decision {@code CHOSEN} o {@code DOUBT}
+   * @param side lado elegido
+   * @param rule regla citada
+   * @param reason motivo de la duda */
+  public ArbiterReading(String decision, ArbiterSide side, String rule, String reason) {
+    this(decision, side, rule, reason, "");
+  }
+
   /** @param decision decisión validada del árbitro
    * @return la lectura equivalente */
   public static ArbiterReading of(ArbiterDecision decision) {
     return switch (decision) {
-      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(), null);
+      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(), null, chosen.justification());
       case ArbiterDecision.Doubt doubt -> new ArbiterReading(DOUBT, null, null, doubt.reason());
     };
   }

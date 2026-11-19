@@ -191,7 +191,9 @@ public class EvaluationTeamRunner {
           new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
           new ModelInvocationService.ProfileSettings(settings, defaults, request.certified().evaluator()),
           profile.callTimeout(), List.copyOf(request.rubric().keys()));
-      TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
+      TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount(),
+          ruleIds(request));
+      EvaluationTeamPrompt.logDiscardedRules(LOG, "A", evaluation);
       return Call.valid(new ACall(result, evaluation), repetitionOf(request.rubric(), evaluation));
     } catch (InvalidModelResponseException invalid) {
       invalids.add(invalid);
@@ -216,7 +218,15 @@ public class EvaluationTeamRunner {
     var result = invokeMember(ModelFunction.EVALUATOR_B,
         new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
         new ModelInvocationService.ProfileSettings(settings, null, request.certified().evaluatorB()), request);
-    return EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
+    TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount(),
+        ruleIds(request));
+    EvaluationTeamPrompt.logDiscardedRules(LOG, "B", evaluation);
+    return evaluation;
+  }
+
+  // Los ids que A y B pueden citar en rules: los de las reglas de la corrida.
+  private static List<String> ruleIds(Request request) {
+    return request.rules().stream().map(ArbiterRule::id).toList();
   }
 
   // Con despliegue certificado la llamada sale por él; sin calibración que lo

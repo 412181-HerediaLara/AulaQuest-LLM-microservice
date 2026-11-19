@@ -36,6 +36,88 @@ class EvaluationTeamParserTest {
     assertThat(evaluation.verdicts().get("clarity").level()).isEqualTo(EvaluationLevel.MEDIUM);
   }
 
+  private static String withRules(String key, String extra) {
+    return "{\"unitId\":\"" + key + "\",\"level\":\"medium\",\"score\":55,\"citation\":" + CITE + extra + "}";
+  }
+
+  @Test
+  void theOldFormatWithoutRulesOrJustificationStillParses() {
+    var evaluation = EvaluationTeamParser.parse(
+        json(entry("autonomy", "\"high\"", "88", CITE), entry("clarity", "\"low\"", "10", CITE)), KEYS, 5,
+        java.util.Map.of(), List.of("P1"));
+
+    var verdict = evaluation.verdicts().get("autonomy");
+    assertThat(verdict.rules()).isEmpty();
+    assertThat(verdict.discardedRules()).isEmpty();
+    assertThat(verdict.justification()).isEmpty();
+  }
+
+  @Test
+  void citedRulesAreValidatedAgainstTheRunAndUnknownOnesAreDiscardedAndRecorded() {
+    var evaluation = EvaluationTeamParser.parse(json(
+        withRules("autonomy", ",\"rules\":[\"P1\",\"a4\",\"P1\",\"docente:7\",\"X1\",\"\",5],"
+            + "\"justification\":\"  cumple el ancla  \""),
+        withRules("clarity", ",\"rules\":\"P1\"")), KEYS, 5, java.util.Map.of(),
+        List.of("P1", "A4", "docente:7"));
+
+    var autonomy = evaluation.verdicts().get("autonomy");
+    assertThat(autonomy.rules()).containsExactly("P1", "A4", "docente:7");
+    assertThat(autonomy.discardedRules()).containsExactly("X1");
+    assertThat(autonomy.justification()).isEqualTo("cumple el ancla");
+    assertThat(evaluation.verdicts().get("clarity").rules()).isEmpty();
+  }
+
+  @Test
+  void withoutRuleIdsToCheckAgainstEveryCitedIdIsKept() {
+    var evaluation = EvaluationTeamParser.parse(json(withRules("autonomy", ",\"rules\":[\"Q7\"]"),
+        withRules("clarity", "")), KEYS, 5);
+
+    assertThat(evaluation.verdicts().get("autonomy").rules()).containsExactly("Q7");
+  }
+
+  @Test
+  void aLongJustificationIsCutAndRulesSurviveTheScoreCorrection() {
+    var bands = java.util.Map.of("autonomy", ScoreBands.of(List.of(20, 60, 90)).orElseThrow());
+    var evaluation = EvaluationTeamParser.parse(json(
+        withRules("autonomy", ",\"rules\":[\"A1\"],\"justification\":\"" + "y".repeat(500) + "\""),
+        withRules("clarity", "")), KEYS, 5, bands, List.of("A1"));
+
+    var verdict = evaluation.verdicts().get("autonomy");
+    assertThat(verdict.justification()).hasSize(DimensionVerdict.MAX_JUSTIFICATION);
+    assertThat(verdict.score()).isEqualTo(55);
+    var corrected = EvaluationTeamParser.parse(json(
+        "{\"unitId\":\"autonomy\",\"level\":\"low\",\"score\":80,\"citation\":" + CITE
+            + ",\"rules\":[\"A1\"],\"justification\":\"j\"}", withRules("clarity", "")), KEYS, 5, bands,
+        List.of("A1")).verdicts().get("autonomy");
+    assertThat(corrected.score()).isEqualTo(40);
+    assertThat(corrected.rules()).containsExactly("A1");
+    assertThat(corrected.justification()).isEqualTo("j");
+  }
+
+  @Test
+  void memberReadingsAndArbiterReadingsCarryRulesAndReadOldStoredOnes() throws Exception {
+    var verdict = new DimensionVerdict("autonomy", EvaluationLevel.HIGH, 80, new TurnCitation(1, "x"),
+        List.of("P1"), List.of("Z9"), "j");
+    var reading = MemberReading.of(verdict);
+    assertThat(reading.rules()).containsExactly("P1");
+    assertThat(reading.discardedRules()).containsExactly("Z9");
+    assertThat(reading.justification()).isEqualTo("j");
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var old = mapper.readValue("{\"level\":\"HIGH\",\"score\":80,\"turn\":1,\"citation\":\"x\"}",
+        MemberReading.class);
+    assertThat(old.rules()).isEmpty();
+    assertThat(old.justification()).isEmpty();
+    assertThat(mapper.readValue(mapper.writeValueAsString(reading), MemberReading.class)).isEqualTo(reading);
+
+    var chosen = ArbiterResponseParser.parse("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+        + "{\"dimension\":\"a\",\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"P1\","
+        + "\"justification\":\"porque sí\"}]}").get("a");
+    var arbiter = ArbiterReading.of(chosen);
+    assertThat(arbiter.justification()).isEqualTo("porque sí");
+    assertThat(ArbiterReading.of(new ArbiterDecision.Doubt("duda")).justification()).isEmpty();
+    assertThat(new ArbiterDecision.Chosen(ArbiterSide.A, "P1").justification()).isEmpty();
+  }
+
   @Test
   void aLevelWithoutCitationIsNotValid() {
     assertThatThrownBy(() -> EvaluationTeamParser.parse(

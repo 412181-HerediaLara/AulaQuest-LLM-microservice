@@ -52,7 +52,7 @@ public final class ArbiterResponseParser {
       Optional<ArbiterSide> side = ArbiterSide.parse(entry.path("side").asText(null));
       String rule = entry.path("rule").asText("").trim();
       if (side.isPresent() && !rule.isEmpty()) {
-        return new ArbiterDecision.Chosen(side.get(), rule);
+        return new ArbiterDecision.Chosen(side.get(), rule, entry.path("justification").asText(""));
       }
       return new ArbiterDecision.Doubt("El árbitro eligió sin indicar el lado o la regla que cita");
     }
