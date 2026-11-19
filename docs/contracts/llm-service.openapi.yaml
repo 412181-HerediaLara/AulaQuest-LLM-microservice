@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 4.107.0 (memoria del docente)
 
-    Endpoints aditivos para proponer, revisar y retirar reglas por curso y consultar candidatos de verificación.
+    Endpoints aditivos para proponer, revisar y retirar reglas por curso y consultar candidatos de verificación. `skills_outdated` también se presenta cuando cambió el conjunto aprobado de reglas desde la calibración vigente. Los errores 409 incluyen `LLM_TEACHER_RULE_CONFLICT` (resolver contradicciones) y `LLM_TEACHER_RULE_LIMIT` (consolidar o retirar una regla). Si el copiloto no responde o produce una salida inválida se devuelve 503 `LLM_TEACHER_RULE_COPILOT_UNAVAILABLE`, sin contenido del proveedor.
 
     ## Cambios de la 4.106.0 (evaluador sostenible, ola 1)
 
@@ -4703,6 +4703,7 @@ paths:
         '200': {description: Rules and active budget, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRuleList'}}}}
         '401': {$ref: '#/components/responses/TeacherRuleProblem'}
         '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/TeacherRuleProblem'}
         '503': {$ref: '#/components/responses/TeacherRuleProblem'}
   /courses/{courseId}/teacher-rule-proposals:
     post:
@@ -4743,7 +4744,7 @@ paths:
   /courses/{courseId}/verification-candidates:
     get:
       summary: List resolved cases eligible for calibration verification
-      description: A missing source transcript invalidates a candidate; the response warns when candidates cannot be used or exceed the available twelve-case budget.
+      description: A missing source transcript invalidates a candidate. Overflow counts candidates above twelve; the calibration flow must calculate additional overflow after the Golden Set is selected.
       operationId: listVerificationCandidates
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -4751,6 +4752,7 @@ paths:
         '200': {description: Candidate references and warnings, content: {application/json: {schema: {$ref: '#/components/schemas/VerificationCandidateList'}}}}
         '401': {$ref: '#/components/responses/TeacherRuleProblem'}
         '403': {$ref: '#/components/responses/TeacherRuleProblem'}
+        '404': {$ref: '#/components/responses/TeacherRuleProblem'}
         '503': {$ref: '#/components/responses/TeacherRuleProblem'}
   /courses/{courseId}/evaluator-skills:
     get:
@@ -7912,6 +7914,11 @@ components:
         detail: {type: string}
         instance: {type: string, format: uri-reference}
         code: {type: string}
+        params:
+          type: object
+          additionalProperties: true
+          properties:
+            conflict_rule_ids: {type: array, items: {type: string, format: uuid}}
         request_id: {type: string}
         traceparent: {type: string}
     TeacherRule:

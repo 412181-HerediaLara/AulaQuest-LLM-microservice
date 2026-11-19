@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.Arrays;
@@ -100,5 +101,12 @@ class CalibrationSkillsVersionsTest {
     when(skills.isGoverningSkillsOutdated(courseId, runId)).thenReturn(false);
 
     assertThat(versions.isGoverningOutdated(runId, courseId)).isFalse();
+  }
+  @Test
+  void governingCalibrationWarnsWhenTeacherRulesChanged() {
+    var rules = mock(CourseEvaluatorRulesPort.class);
+    var withRules = new CalibrationSkillsVersions(skills, rules);
+    when(rules.isGoverningOutdated(runId, courseId)).thenReturn(true);
+    assertThat(withRules.isGoverningOutdated(runId, courseId)).isTrue();
   }
 }

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.List;
@@ -15,9 +16,21 @@ public class CalibrationSkillsVersions {
   /** Catálogo de skills y versión registrada por corrida. */
   private final CalibrationEvaluatorSkillsPort skills;
 
+  /** Teacher rules recorded with the governing calibration, if available. */
+  private final CourseEvaluatorRulesPort teacherRules;
+
   /** @param skillsParam catálogo de skills y versión registrada por corrida */
   public CalibrationSkillsVersions(CalibrationEvaluatorSkillsPort skillsParam) {
     this.skills = skillsParam;
+    this.teacherRules = null;
+  }
+
+  /** @param skillsParam skill catalog
+   * @param rulesParam teacher rules snapshot reader */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationSkillsVersions(CalibrationEvaluatorSkillsPort skillsParam, CourseEvaluatorRulesPort rulesParam) {
+    this.skills = skillsParam;
+    this.teacherRules = rulesParam;
   }
 
   /** Lee las skills activas del curso y registra su versión en la corrida.
@@ -63,7 +76,8 @@ public class CalibrationSkillsVersions {
    * @param courseId curso de la corrida
    * @return true si hay que recalibrar para que rijan las skills actuales */
   public boolean isGoverningOutdated(UUID runId, UUID courseId) {
-    return skills.isGoverningSkillsOutdated(courseId, runId);
+    return skills.isGoverningSkillsOutdated(courseId, runId)
+        || teacherRules != null && teacherRules.isGoverningOutdated(runId, courseId);
   }
 
   private static EvaluatorSkillSetVersion versionOf(List<CalibrationEvaluatorSkill> active) {

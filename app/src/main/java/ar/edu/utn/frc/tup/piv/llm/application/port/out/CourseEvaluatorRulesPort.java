@@ -1,0 +1,32 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Reads the immutable teacher rule snapshot governing an evaluation. */
+public interface CourseEvaluatorRulesPort {
+  /**
+   * @param calibrationRunId calibration that governs the evaluation
+   * @param courseId course that owns that calibration
+   * @return rules recorded with that run, never the course's current rules
+   */
+  List<FrozenRule> frozenRulesFor(UUID calibrationRunId, UUID courseId);
+
+  /** Records the current version for a run inside the caller's transaction.
+   * @param organizationId owning organization
+   * @param courseId owning course
+   * @param calibrationRunId run starting calibration */
+  void snapshotForRun(UUID organizationId, UUID courseId, UUID calibrationRunId);
+
+  /** @param calibrationRunId calibration to check
+   * @param courseId owning course
+   * @return true when this governing run has an older rule set */
+  boolean isGoverningOutdated(UUID calibrationRunId, UUID courseId);
+
+  /**
+   * @param id stable citable rule identifier
+   * @param dimension optional rubric dimension
+   * @param criterion abstract criterion approved by the teacher
+   */
+  record FrozenRule(UUID id, String dimension, String criterion) { }
+}
