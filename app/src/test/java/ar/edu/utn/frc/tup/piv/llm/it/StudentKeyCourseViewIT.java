@@ -73,11 +73,10 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     deployment(openaiTutor, openaiCredential, "openai-compatible", "openai-tutor-model");
     enable(openaiCode, false, true);
     enable(geminiCode, false, true);
-    enable(openaiTutor, true, false);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     course = course(THEN);
     pin(course, "openai", "code_agent", openaiCode, "openai-model");
     pin(course, "gemini", "code_agent", geminiCode, "gemini-model");
-    pin(course, "openai", "tutor", openaiTutor, "openai-tutor-model");
     when(memberships.membership(any(), eq(student), any())).thenReturn(new Membership("STUDENT", "ACTIVE"));
   }
 
@@ -95,11 +94,9 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     assertThat(only.get("admitted_providers")).extracting(JsonNode::asText).containsExactly("gemini", "openai");
     assertThat(only.get("levels")).hasSize(3);
     JsonNode tutor = level(only, "SOCRATIC_TUTOR");
-    assertThat(tutor.get("source").asText()).isEqualTo("STUDENT_BACKUP");
-    assertThat(tutor.get("provider").asText()).isEqualTo("openai");
-    assertThat(tutor.get("skipped_keys")).hasSize(1);
-    assertThat(tutor.get("skipped_keys").get(0).get("provider").asText()).isEqualTo("gemini");
-    assertThat(tutor.get("skipped_keys").get(0).get("reason").asText()).isEqualTo("no_model_for_function");
+    assertThat(tutor.get("source").asText()).isEqualTo("SYSTEM");
+    assertThat(tutor.get("provider").isNull()).isTrue();
+    assertThat(tutor.path("skipped_keys").size()).isZero();
     assertThat(tutor.get("unavailable_reason").isNull()).isTrue();
     JsonNode ask = level(only, "ASSISTED");
     assertThat(ask.get("source").asText()).isEqualTo("STUDENT_PRIMARY");
@@ -258,7 +255,6 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     UUID strict = course(ONLY);
     pin(strict, "openai", "code_agent", openaiCode, "openai-model");
     pin(strict, "gemini", "code_agent", geminiCode, "gemini-model");
-    pin(strict, "openai", "tutor", openaiTutor, "openai-tutor-model");
     for (UUID target : List.of(course, strict)) {
       assertThat(viewSources(target)).isEqualTo(chainSources(target));
     }
@@ -270,7 +266,7 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
     for (UUID target : List.of(course, strict)) {
       assertThat(viewSources(target)).isEqualTo(chainSources(target));
     }
-    assertThat(viewSources(course)).containsExactly("STUDENT_BACKUP", "STUDENT_BACKUP", "STUDENT_BACKUP");
+    assertThat(viewSources(course)).containsExactly("SYSTEM", "STUDENT_BACKUP", "STUDENT_BACKUP");
 
     // Sin ninguna key que sirva: el modo mixto cae al sistema y el estricto corta.
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
@@ -280,7 +276,7 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
       assertThat(viewSources(target)).isEqualTo(chainSources(target));
     }
     assertThat(viewSources(course)).containsExactly("SYSTEM", "SYSTEM", "SYSTEM");
-    assertThat(viewSources(strict)).containsExactly("NONE", "NONE", "NONE");
+    assertThat(viewSources(strict)).containsExactly("SYSTEM", "NONE", "NONE");
   }
 
   // El resultado de la vista, nivel por nivel, tal como sale por HTTP.

@@ -78,6 +78,7 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
         + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
         + " values (?,?,false,true,?,now(),true,?,now())", TestOrganization.ID, deployment, TEACHER, TEACHER);
     catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
   }
 
   @AfterEach

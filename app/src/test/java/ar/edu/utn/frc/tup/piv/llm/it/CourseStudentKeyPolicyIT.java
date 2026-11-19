@@ -66,11 +66,12 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     foreignOrganizationDeployment = deployment("gemini", "{}", "GLOBAL", null, otherOrganization, "gemini-other-org");
     otherCourseDeployment = deployment("gemini", "{}", "COURSE", UUID.randomUUID(), TestOrganization.ID,
         "gemini-other-course");
-    enable(geminiDeployment, true, true);
-    enable(openAiDeployment, true, true);
-    enable(groqDeployment, true, true);
-    enable(foreignOrganizationDeployment, true, true);
-    enable(otherCourseDeployment, true, true);
+    enable(geminiDeployment, false, true);
+    enable(openAiDeployment, false, true);
+    enable(groqDeployment, false, true);
+    enable(foreignOrganizationDeployment, false, true);
+    enable(otherCourseDeployment, false, true);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     hideCatalogModelsLeftByOtherTests(geminiDeployment, openAiDeployment, groqDeployment,
         foreignOrganizationDeployment, otherCourseDeployment);
   }
@@ -78,10 +79,13 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ? and deployment_id = ?",
         TestOrganization.ID, deployment);
+    if (!codeAgent) {
+      return;
+    }
     jdbc.update("insert into llm.byok_enabled_model (organization_id, deployment_id, tutor_enabled,"
         + " code_agent_enabled, updated_by, updated_at, accepted_for_assisted_levels, accepted_by,"
-        + " accepted_at) values (?, ?, ?, ?, ?, now(), true, ?, now())", TestOrganization.ID,
-        deployment, tutor, codeAgent, TEACHER, TEACHER);
+        + " accepted_at) values (?, ?, false, true, ?, now(), true, ?, now())", TestOrganization.ID,
+        deployment, TEACHER, TEACHER);
   }
 
   private static String pinFunction(String mode, String provider, String function, UUID deployment) {
@@ -160,12 +164,11 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     assertThat(policy.get("assessment_mode").asText()).isEqualTo("SYSTEM_ONLY");
     assertThat(policy.get("models")).isEmpty();
     assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).containsExactly("openai", "gemini");
-    assertThat(policy.get("available_models")).hasSize(4);
-    assertThat(values(policy.get("available_models"), "function"))
-        .containsExactlyInAnyOrder("tutor", "code_agent", "tutor", "code_agent");
+    assertThat(policy.get("available_models")).hasSize(2);
+    assertThat(values(policy.get("available_models"), "function")).containsExactlyInAnyOrder("code_agent",
+        "code_agent");
     assertThat(values(policy.get("available_models"), "deployment_id"))
-        .containsExactlyInAnyOrder(geminiDeployment.toString(), geminiDeployment.toString(),
-            openAiDeployment.toString(), openAiDeployment.toString())
+        .containsExactlyInAnyOrder(geminiDeployment.toString(), openAiDeployment.toString())
         .doesNotContain(groqDeployment.toString(), foreignOrganizationDeployment.toString(),
             otherCourseDeployment.toString());
     assertThat(policy.get("available_models").get(0).get("display_name").asText()).isNotBlank();
@@ -222,19 +225,17 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void onlyWhatTheAdminEnabledForEachFunctionIsOfferedAndPinned() throws Exception {
-    enable(geminiDeployment, true, false);
+  void onlyWhatTheAdminEnabledForCodeAgentIsOfferedAndPinned() throws Exception {
+    enable(geminiDeployment, false, false);
     enable(openAiDeployment, false, true);
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
-    assertThat(policy.get("available_models")).hasSize(2);
-    assertThat(policy.get("available_models").findValuesAsText("function")).containsExactlyInAnyOrder("tutor",
-        "code_agent");
+    assertThat(policy.get("available_models")).hasSize(1);
+    assertThat(policy.get("available_models").findValuesAsText("function")).containsExactly("code_agent");
+    assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).contains("openai");
 
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 200);
-    JsonNode problem = asProfessor(put(policyUri()).content(
-        pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
-    assertThat(problem.toString()).contains("BYOK_MODEL_NOT_ENABLED");
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", openAiDeployment)), 200);
     // Sin ningún modelo habilitado el proveedor deja de estar admitido en la organización.
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);
     assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", null, openAiDeployment)),
@@ -244,47 +245,45 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @Test
   void aProviderOutsideTheCatalogCannotBePinned() throws Exception {
     JsonNode problem = asProfessor(put(policyUri()).content(
-        pinFunction("STUDENT_ONLY", "anthropic", "tutor", groqDeployment)), 422);
+        pinFunction("STUDENT_ONLY", "anthropic", "code_agent", groqDeployment)), 422);
     assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
     assertThat(problem.toString()).doesNotContain("BYOK_MODEL_NOT_ENABLED");
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "tutor", groqDeployment)), 422);
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", groqDeployment)), 422);
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "moderator", geminiDeployment)),
         422);
   }
 
   @Test
-  void aModelIsPinnedPerProviderAndFunctionAndAbsentFunctionMeansCodeAgent() throws Exception {
+  void aModelIsPinnedPerProviderAndAbsentFunctionMeansCodeAgent() throws Exception {
     String both = "{\"practice_mode\":\"STUDENT_THEN_SYSTEM\",\"models\":["
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"},"
         + "{\"provider\":\"gemini\",\"deployment_id\":\"" + geminiDeployment + "\"},"
-        + "{\"provider\":\"openai\",\"function\":\"tutor\",\"deployment_id\":\"" + openAiDeployment
+        + "{\"provider\":\"openai\",\"function\":\"code_agent\",\"deployment_id\":\"" + openAiDeployment
         + "\"}]}";
 
     JsonNode saved = asProfessor(put(policyUri()).content(both), 200);
 
-    assertThat(values(saved.get("models"), "function")).containsExactly("tutor", "code_agent", "tutor");
+    assertThat(values(saved.get("models"), "function")).containsExactly("code_agent", "code_agent");
     assertThat(saved.get("models")).allSatisfy(model -> assertThat(model.get("valid").asBoolean()).isTrue());
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().models()).hasSize(1)
-        .allSatisfy(model -> assertThat(model.provider()).isEqualTo("gemini"));
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(3);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().models()).hasSize(2);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(2);
 
     String repeated = "{\"practice_mode\":\"STUDENT_ONLY\",\"models\":["
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"},"
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"}]}";
+        + "{\"provider\":\"gemini\",\"function\":\"code_agent\",\"deployment_id\":\"" + geminiDeployment + "\"},"
+        + "{\"provider\":\"gemini\",\"function\":\"code_agent\",\"deployment_id\":\"" + geminiDeployment + "\"}]}";
     asProfessor(put(policyUri()).content(repeated), 422);
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(3);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(2);
   }
 
   @Test
   void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndCannotBeSavedAgain() throws Exception {
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 200);
-    enable(geminiDeployment, false, true);
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
+    enable(geminiDeployment, false, false);
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
 
     assertThat(policy.get("models")).hasSize(1);
     assertThat(policy.get("models").get(0).get("valid").asBoolean()).isFalse();
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 422);
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
   }
 
   @Test

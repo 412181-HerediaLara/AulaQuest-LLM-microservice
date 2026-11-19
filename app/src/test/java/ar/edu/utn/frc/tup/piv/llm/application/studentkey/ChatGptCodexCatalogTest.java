@@ -34,7 +34,8 @@ class ChatGptCodexCatalogTest {
 
   private static StudentKeyCatalog catalog(String admitted) {
     var catalog = new StudentKeyCatalog(admitted, "byok-v1", FakeByokModels.openAiAndGemini()
-        .with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE), false);
+        .with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE), false,
+        StudentKeySettingsFixtures.allOn());
     catalog.configureCodex(CODEX_BASE_URL, ORIGINATOR);
     return catalog;
   }
@@ -47,7 +48,8 @@ class ChatGptCodexCatalogTest {
         mock(StudentAssistantKeyPort.class), mock(ProviderCredentialPort.class),
         mock(ProviderCredentialAdminPort.class), mock(ProviderCredentialAdminService.class),
         mock(ProviderSecretStorePort.class), mock(ProviderCatalogPort.class), organizations,
-        mock(ChatGptCodexTokenRefresher.class), CLOCK, mock(StudentEndpointCheckPort.class)), mock(PlatformTransactionManager.class), 10, 5);
+        mock(ChatGptCodexTokenRefresher.class), CLOCK, mock(StudentEndpointCheckPort.class),
+        StudentKeySettingsFixtures.allOn()), mock(PlatformTransactionManager.class), 10, 5);
   }
 
   @Test
@@ -135,7 +137,8 @@ class ChatGptCodexCatalogTest {
       return new StudentAssistantKeyService(new StudentAssistantKeyService.Dependencies(
           catalog("openai,gemini,chatgpt-codex"), keys, credentials, mock(ProviderCredentialAdminPort.class),
           mock(ProviderCredentialAdminService.class), mock(ProviderSecretStorePort.class),
-          mock(ProviderCatalogPort.class), organizations, refresher, CLOCK, mock(StudentEndpointCheckPort.class)),
+          mock(ProviderCatalogPort.class), organizations, refresher, CLOCK, mock(StudentEndpointCheckPort.class),
+          StudentKeySettingsFixtures.allOn()),
           mock(PlatformTransactionManager.class), 10, 5);
     }
   }

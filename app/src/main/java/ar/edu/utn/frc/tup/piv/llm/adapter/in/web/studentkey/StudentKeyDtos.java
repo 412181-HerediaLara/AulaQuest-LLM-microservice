@@ -179,14 +179,17 @@ public final class StudentKeyDtos {
 
   /** @param admittedProviders proveedores admitidos
    * @param consentVersion consentimiento vigente
-   * @param keys keys del alumno */
+   * @param keys keys del alumno
+   * @param studentKeysEnabled si la organización dejó usar las keys de alumnos */
   public record KeyOverview(@JsonProperty("admitted_providers") List<AdmittedProvider> admittedProviders,
-      @JsonProperty(CONSENT_VERSION) String consentVersion, List<KeyItem> keys) {
+      @JsonProperty(CONSENT_VERSION) String consentVersion, List<KeyItem> keys,
+      @JsonProperty("student_keys_enabled") boolean studentKeysEnabled) {
     static KeyOverview from(Overview overview) {
       Map<String, String> offered = new java.util.HashMap<>();
       overview.admitted().forEach(provider -> offered.put(provider.id(), provider.label()));
       return new KeyOverview(overview.admitted().stream().map(AdmittedProvider::from).toList(),
-          overview.consentVersion(), overview.keys().stream().map(key -> KeyItem.from(key, offered)).toList());
+          overview.consentVersion(), overview.keys().stream().map(key -> KeyItem.from(key, offered)).toList(),
+          overview.studentKeysEnabled());
     }
   }
 
@@ -300,7 +303,7 @@ public final class StudentKeyDtos {
     static ByokModelItem from(ByokModel model) {
       var policy = model.policy();
       return new ByokModelItem(model.deploymentId(), model.provider(), model.modelId(), model.displayName(),
-          model.tutorEnabled(), model.codeAgentEnabled(), model.origin().providerLabel(), hostOf(model),
+          false, model.codeAgentEnabled(), model.origin().providerLabel(), hostOf(model),
           policy.retentionClass().name(), policy.acceptedForAssistedLevels(), policy.acceptedBy(),
           policy.acceptedAt(), policy.probeMode());
     }
@@ -336,14 +339,16 @@ public final class StudentKeyDtos {
       List<ModelItem> models, @JsonProperty("available_models") List<ModelItem> availableModels,
       @JsonProperty("admitted_providers") List<String> admittedProviders,
       @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("updated_by") UUID updatedBy,
-      List<EffectiveItem> effective) {
+      List<EffectiveItem> effective, @JsonProperty("organization_enabled") boolean organizationEnabled,
+      @JsonProperty("organization_locked_reason") String organizationLockedReason) {
     static PolicyResponse from(PolicyView view) {
       var policy = view.policy();
       return new PolicyResponse(view.courseId(), view.configured(), view.practiceMode(), "SYSTEM_ONLY",
           view.pinned().stream().map(ModelItem::from).toList(),
           view.enabled().stream().map(ModelItem::from).toList(), view.admittedProviders(),
           policy == null ? null : policy.updatedAt(), policy == null ? null : policy.updatedBy(),
-          view.effective().stream().map(EffectiveItem::from).toList());
+          view.effective().stream().map(EffectiveItem::from).toList(), view.organizationEnabled(),
+          view.organizationLockedReason());
     }
   }
 

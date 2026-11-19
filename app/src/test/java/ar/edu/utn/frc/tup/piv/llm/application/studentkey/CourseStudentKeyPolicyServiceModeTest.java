@@ -35,6 +35,7 @@ class CourseStudentKeyPolicyServiceModeTest {
   private final FunctionGate gate = mock(FunctionGate.class);
   private final Map<ModelFunction, Reason> studentReason = new EnumMap<>(ModelFunction.class);
   private final Map<ModelFunction, Reason> systemReason = new EnumMap<>(ModelFunction.class);
+  private final StudentKeySettingsService settings = StudentKeySettingsFixtures.allOn();
   private CourseStudentKeyPolicyService service;
 
   @BeforeEach
@@ -51,8 +52,8 @@ class CourseStudentKeyPolicyServiceModeTest {
       return new FunctionGate.Decision(reason);
     });
     service = new CourseStudentKeyPolicyService(policies, mock(StudentAssistantKeyPort.class),
-        new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(), false), organizations,
-        Clock.fixed(NOW, ZoneOffset.UTC), mock(CourseRosterPort.class), gate);
+        new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings), organizations,
+        Clock.fixed(NOW, ZoneOffset.UTC), mock(CourseRosterPort.class), gate, settings);
   }
 
   private void configured(String mode) {
@@ -65,7 +66,10 @@ class CourseStudentKeyPolicyServiceModeTest {
     configured("STUDENT_THEN_SYSTEM");
 
     assertThat(service.effectivePracticeMode(COURSE)).isEqualTo("STUDENT_THEN_SYSTEM");
-    assertThat(service.levels(COURSE)).allMatch(LevelState::byokApplicable);
+    assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", false),
+            org.assertj.core.groups.Tuple.tuple("ASSISTED", true),
+            org.assertj.core.groups.Tuple.tuple("AGENT", true));
   }
 
   @Test
@@ -84,12 +88,13 @@ class CourseStudentKeyPolicyServiceModeTest {
   @Test
   void ifOneFunctionStillAcceptsTheKeyTheModeIsKeptAndEachLevelSaysWhy() {
     configured("STUDENT_THEN_SYSTEM");
-    studentReason.put(ModelFunction.CODE_AGENT, Reason.FUNCTION_TEACHER_KEY_ONLY);
+    studentReason.put(ModelFunction.TUTOR, Reason.FUNCTION_DISABLED);
 
     assertThat(service.effectivePracticeMode(COURSE)).isEqualTo("STUDENT_THEN_SYSTEM");
-    assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true),
-            org.assertj.core.groups.Tuple.tuple("ASSISTED", false), org.assertj.core.groups.Tuple.tuple("AGENT", false));
+    assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable, LevelState::reason)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", false, "FUNCTION_DISABLED"),
+            org.assertj.core.groups.Tuple.tuple("ASSISTED", true, null),
+            org.assertj.core.groups.Tuple.tuple("AGENT", true, null));
   }
 
   @Test
@@ -98,7 +103,7 @@ class CourseStudentKeyPolicyServiceModeTest {
     systemReason.put(ModelFunction.CODE_AGENT, Reason.FUNCTION_TEACHER_KEY_ONLY);
 
     assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable)
-        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true),
+        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", false),
             org.assertj.core.groups.Tuple.tuple("ASSISTED", true), org.assertj.core.groups.Tuple.tuple("AGENT", true));
     assertThat(service.view(COURSE).effective()).extracting(LevelState::available, LevelState::reason)
         .containsOnly(org.assertj.core.groups.Tuple.tuple(true, null));
@@ -122,5 +127,26 @@ class CourseStudentKeyPolicyServiceModeTest {
     configured("SYSTEM_ONLY");
     assertThat(service.effectivePracticeMode(COURSE)).isEqualTo("SYSTEM_ONLY");
     assertThat(service.practiceMode(COURSE)).isEqualTo("SYSTEM_ONLY");
+  }
+
+  @Test
+  void organizationOffMakesEveryLevelNotByok() {
+    configured("STUDENT_THEN_SYSTEM");
+    when(settings.studentKeysOn(ORG)).thenReturn(false);
+    when(settings.current(ORG))
+        .thenReturn(new StudentKeySettingsService.State(false, false, null, null, null, null));
+
+    assertThat(service.levels(COURSE)).noneMatch(LevelState::byokApplicable);
+    assertThat(service.effectivePracticeMode(COURSE)).isEqualTo("SYSTEM_ONLY");
+    assertThat(service.view(COURSE).organizationEnabled()).isFalse();
+    assertThat(service.view(COURSE).admittedProviders()).isEmpty();
+  }
+
+  @Test
+  void tutorIsNeverByok() {
+    configured("STUDENT_THEN_SYSTEM");
+
+    assertThat(service.levels(COURSE)).filteredOn(level -> "SOCRATIC_TUTOR".equals(level.assistance()))
+        .noneMatch(LevelState::byokApplicable);
   }
 }

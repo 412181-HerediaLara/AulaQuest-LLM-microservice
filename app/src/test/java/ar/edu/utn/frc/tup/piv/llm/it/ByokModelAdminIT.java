@@ -99,12 +99,12 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
 
   @Test
   void theAdminReplacesTheMarksAndWhatDoesNotComeLosesItsMark() throws Exception {
-    JsonNode saved = call(admin(put(ROUTE).content(marks(mark(gemini, true, false), mark(openAi, true, true)))), 200);
+    JsonNode saved = call(admin(put(ROUTE).content(marks(mark(gemini, false, true), mark(openAi, false, true)))), 200);
 
-    assertThat(find(saved, gemini).get("tutor_enabled").asBoolean()).isTrue();
-    assertThat(find(saved, gemini).get("code_agent_enabled").asBoolean()).isFalse();
+    assertThat(find(saved, gemini).get("code_agent_enabled").asBoolean()).isTrue();
+    assertThat(find(saved, gemini).get("tutor_enabled").asBoolean()).isFalse();
     assertThat(find(saved, openAi).get("code_agent_enabled").asBoolean()).isTrue();
-    assertThat(find(call(admin(get(ROUTE)), 200), openAi).get("tutor_enabled").asBoolean()).isTrue();
+    assertThat(find(call(admin(get(ROUTE)), 200), openAi).get("tutor_enabled").asBoolean()).isFalse();
 
     JsonNode replaced = call(admin(put(ROUTE).content(marks(mark(gemini, false, true)))), 200);
 
@@ -113,6 +113,15 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
     assertThat(find(replaced, openAi).get("code_agent_enabled").asBoolean()).isFalse();
     assertThat(jdbc.queryForObject("select count(*) from llm.byok_enabled_model where organization_id = ?",
         Integer.class, TestOrganization.ID)).isEqualTo(1);
+  }
+
+  @Test
+  void theTutorMarkIsRejected() throws Exception {
+    JsonNode problem = call(admin(put(ROUTE).content(marks(mark(gemini, true, true)))), 422);
+
+    assertThat(problem.get("errors").get(0).get("code").asText()).isEqualTo("BYOK_TUTOR_NOT_ALLOWED");
+    assertThat(jdbc.queryForObject("select count(*) from llm.byok_enabled_model where organization_id = ?"
+        + " and deployment_id = ?", Integer.class, TestOrganization.ID, gemini)).isZero();
   }
 
   @Test
@@ -125,12 +134,12 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
 
   @Test
   void unknownForeignAndOutOfCatalogDeploymentsAreRejectedWithoutStoringAnything() throws Exception {
-    call(admin(put(ROUTE).content(marks(mark(gemini, true, true)))), 200);
+    call(admin(put(ROUTE).content(marks(mark(gemini, false, true)))), 200);
 
-    for (String attempt : new String[] {marks(mark(gemini, true, true), mark(UUID.randomUUID(), true, true)),
-        marks(mark(gemini, true, true), mark(foreign, true, true)),
-        marks(mark(gemini, true, true), mark(groq, true, true)),
-        marks(mark(gemini, true, true), mark(gemini, true, false)), "{}"}) {
+    for (String attempt : new String[] {marks(mark(gemini, false, true), mark(UUID.randomUUID(), false, true)),
+        marks(mark(gemini, false, true), mark(foreign, false, true)),
+        marks(mark(gemini, false, true), mark(groq, false, true)),
+        marks(mark(gemini, false, true), mark(gemini, false, true)), "{}"}) {
       JsonNode problem = call(admin(put(ROUTE).content(attempt)), 422);
       assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
     }

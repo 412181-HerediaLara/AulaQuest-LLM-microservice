@@ -42,7 +42,8 @@ class StudentKeyModelPickTest {
   private final StudentAssistantKeyPort keys = mock(StudentAssistantKeyPort.class);
   private final CourseStudentKeyPolicyPort policies = mock(CourseStudentKeyPolicyPort.class);
   private final AssistantTurnCredentialPort turns = mock(AssistantTurnCredentialPort.class);
-  private final StudentKeyCatalog catalog = new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(), false);
+  private final StudentKeyCatalog catalog = new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(),
+      false, ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsFixtures.allOn());
   private final UUID first = UUID.randomUUID();
   private final UUID second = UUID.randomUUID();
 
@@ -79,6 +80,7 @@ class StudentKeyModelPickTest {
     when(keys.retentionOf(ORGANIZATION, List.of(first, second))).thenReturn(Map.of(second,
         new ModelRetention(RetentionClass.FORCED_NO_STORE, false)));
     StudentKeyChain chain = new StudentKeyChain(keys, policies, turns, catalog,
+        ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsFixtures.allOn(),
         Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(30));
 
     var evaluation = chain.evaluate(request(), null).orElseThrow();

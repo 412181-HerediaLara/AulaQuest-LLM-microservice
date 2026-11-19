@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyFailure;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import java.time.Clock;
 import java.time.Duration;
@@ -59,6 +60,8 @@ class StudentKeyChain {
   private final AssistantTurnCredentialPort turns;
   /** Proveedores que la configuración admite hoy. */
   private final StudentKeyCatalog catalog;
+  /** Interruptor de las keys de alumnos de la organización. */
+  private final StudentKeySettingsService settings;
   /** Reloj. */
   private final Clock clock;
   /** Espera antes de reintentar una key que falló por cuota. */
@@ -68,11 +71,13 @@ class StudentKeyChain {
   // container and the tests of this package build it.
   StudentKeyChain(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
       AssistantTurnCredentialPort turnsParam, StudentKeyCatalog catalogParam,
-      Clock clockParam, @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
+      StudentKeySettingsService settingsParam, Clock clockParam,
+      @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
     this.keys = keysParam;
     this.policies = policiesParam;
     this.turns = turnsParam;
     this.catalog = catalogParam;
+    this.settings = settingsParam;
     this.clock = clockParam;
     this.quotaCooldown = cooldownParam == null ? DEFAULT_COOLDOWN : cooldownParam;
   }
@@ -143,6 +148,9 @@ class StudentKeyChain {
    * @param avoid key que el turno anterior dio por fallida, o {@code null}
    * @return la evaluación, o vacío si el curso no ofrece la key del alumno */
   Optional<Evaluation> evaluate(ChoiceRequest request, Avoid avoid) {
+    if (request.assistance() == Assistance.SOCRATIC_TUTOR || !settings.studentKeysOn(request.organizationId())) {
+      return Optional.empty();
+    }
     Optional<Policy> policy = policyOf(request);
     if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
       return Optional.empty();
@@ -183,16 +191,9 @@ class StudentKeyChain {
         : policies.find(request.organizationId(), request.courseCohortId());
   }
 
-  // La función cuyo modelo fija el docente: el tutor socrático usa tutor; Ask
-  // y Agent, code_agent.
-  private static String functionOf(ChoiceRequest request) {
-    return request.assistance() == Assistance.SOCRATIC_TUTOR
-        ? CourseStudentKeyPolicyPort.TUTOR : CourseStudentKeyPolicyPort.CODE_AGENT;
-  }
-
   private Evaluation walk(ChoiceRequest request, Policy policy, boolean fallback, Avoid avoid) {
     List<StoredKey> stored = keys.list(request.organizationId(), request.studentId());
-    String function = functionOf(request);
+    String function = CourseStudentKeyPolicyPort.CODE_AGENT;
     // Un proveedor quitado de la lista admitida deja sin uso las keys guardadas
     // aunque el curso lo tenga fijado.
     Set<String> operative = Set.copyOf(catalog.admittedIds(request.organizationId()));
