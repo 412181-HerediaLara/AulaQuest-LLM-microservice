@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,6 +21,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * en su primer intento calificado. */
 @Repository
 public class CalibratedRubricAdapter implements CalibratedRubricPort {
+  /** Logger de los perfiles que no se pudieron leer. */
+  private static final Logger LOG = LoggerFactory.getLogger(CalibratedRubricAdapter.class);
+  /** Lector del perfil guardado en la corrida. */
+  private static final ObjectMapper JSON = new ObjectMapper();
+  /** Forma del perfil guardado. */
+  private static final TypeReference<Map<String, Object>> PROFILE_TYPE = new TypeReference<>() { };
+
   /** Acceso al esquema propio del servicio. */
   private final JdbcTemplate jdbc;
   /** Asignaciones de desafíos, donde se congela. */
@@ -31,7 +45,24 @@ public class CalibratedRubricAdapter implements CalibratedRubricPort {
   @Override
   public Optional<GoverningCalibration> governingOf(UUID challengeId, UUID courseCohortId) {
     return GoverningCalibrationQuery.find(jdbc, challengeId, courseCohortId)
-        .map(run -> new GoverningCalibration(run.rubricVersionId(), run.runId(), run.teacherPrompt()));
+        .map(run -> new GoverningCalibration(run.rubricVersionId(), run.runId(), run.teacherPrompt(),
+            profileOf(run)));
+  }
+
+  // El perfil con el que se certificó la corrida. Una corrida anterior al perfil
+  // (o con uno ilegible) devuelve nulo y se evalúa con el perfil legacy: no se
+  // inventa uno.
+  private static EvaluationProfile profileOf(GoverningCalibrationQuery.Governing run) {
+    if (run.evaluationProfile() == null) {
+      return null;
+    }
+    try {
+      return EvaluationProfile.fromAuditMap(JSON.readValue(run.evaluationProfile(), PROFILE_TYPE));
+    } catch (JsonProcessingException | IllegalArgumentException unreadable) {
+      LOG.warn("El perfil de la corrida {} no se pudo leer; se evalúa con el perfil legacy [error={}]",
+          run.runId(), unreadable.getClass().getSimpleName());
+      return null;
+    }
   }
 
   /** {@inheritDoc} */

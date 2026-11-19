@@ -57,4 +57,44 @@ class EvaluationRubricChoiceTest {
     assertThat(choice.usesTeacherPrompt(chosen)).isFalse();
     assertThat(choice.teacherPrompt(chosen, mock(EvaluatorTeacherPrompt.class))).isEmpty();
   }
+
+  private static final java.time.Duration TIMEOUT = java.time.Duration.ofSeconds(90);
+  private static final ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile DEFAULT =
+      new ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile("none", 4096, TIMEOUT, true, 0L,
+          ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule.defaults());
+
+  @Test
+  void aCalibratedRunEvaluatesWithTheProfileItWasCertifiedWith() {
+    var certified = new ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile("low", 2048, TIMEOUT, false, 9L,
+        new ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule(3, 4, 5, 6, 7));
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(new GoverningCalibration(VERSION, RUN, true, certified)));
+
+    var chosen = choice.choose(attempt, calibrated, INSTITUTIONAL);
+
+    assertThat(choice.profileOf(chosen, DEFAULT, TIMEOUT)).isEqualTo(certified);
+  }
+
+  @Test
+  void aRunFromBeforeTheProfileEvaluatesWithTheLegacyProfile() {
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(new GoverningCalibration(VERSION, RUN, true)));
+
+    var profile = choice.profileOf(choice.choose(attempt, calibrated, INSTITUTIONAL), DEFAULT, TIMEOUT);
+
+    assertThat(profile.rule()).isEqualTo(
+        ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule.fixed(5, 15));
+    assertThat(profile.reasoningEffort()).isNull();
+    assertThat(profile.maxOutputTokens()).isEqualTo(4096);
+    assertThat(profile.callTimeout()).isEqualTo(TIMEOUT);
+  }
+
+  @Test
+  void withoutACalibrationTheProfileIsTheDefaultOfTheConfiguration() {
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.empty());
+
+    assertThat(choice.profileOf(choice.choose(attempt, calibrated, INSTITUTIONAL), DEFAULT, TIMEOUT))
+        .isSameAs(DEFAULT);
+  }
 }

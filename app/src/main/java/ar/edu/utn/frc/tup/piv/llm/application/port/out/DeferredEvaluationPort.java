@@ -8,6 +8,13 @@ import java.util.UUID;
 
 /** Persistence of the deferred evaluation queue. */
 public interface DeferredEvaluationPort {
+  /** @param attemptId intento a buscar
+   * @return cuándo se difirió por primera vez, que es poco después de que el
+   *     intento cerró; vacío si nunca se difirió o el puerto no lo sabe */
+  default Optional<Instant> deferredSince(UUID attemptId) {
+    return Optional.empty();
+  }
+
   /** Enqueues an attempt that could not be evaluated.
    * @param attempt deferred attempt data
    * @param reason deferred reason code

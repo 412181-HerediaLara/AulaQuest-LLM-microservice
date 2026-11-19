@@ -160,7 +160,7 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
-    ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
+    ClosedAttempt attempt = closedAttempt(envelope);
     UUID organizationId = null;
     String invalid = attempt == null
         ? "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos"
@@ -244,9 +244,11 @@ public class PracticeAttemptClosedListener {
     return header == null ? null : header.toString();
   }
 
-  /** @param payload nodo {@code payload} del evento {@code ATTEMPT_CLOSED}
+  /** @param envelope sobre del evento {@code ATTEMPT_CLOSED}; su timestamp es
+   *     el momento del cierre
    * @return el intento cerrado, o null */
-  private static ClosedAttempt closedAttempt(JsonNode payload) {
+  private static ClosedAttempt closedAttempt(JsonNode envelope) {
+    JsonNode payload = envelope.path("payload");
     try {
       JsonNode transcript = payload.path("transcript");
       if (!transcript.isArray()) {
@@ -257,8 +259,20 @@ public class PracticeAttemptClosedListener {
           uuid(payload, "course_cohort_id"),
           uuid(payload, "learner_id"),
           uuidOrNull(payload, "challenge_id"),
-          transcript);
+          transcript,
+          closedAt(envelope));
     } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
+  }
+
+  /** @param envelope sobre del evento
+   * @return el momento del cierre (timestamp del sobre, ya validado como
+   *     ISO-8601 UTC), o null si no se puede leer */
+  private static java.time.Instant closedAt(JsonNode envelope) {
+    try {
+      return java.time.Instant.parse(envelope.path("timestamp").asText(""));
+    } catch (java.time.format.DateTimeParseException unreadable) {
       return null;
     }
   }

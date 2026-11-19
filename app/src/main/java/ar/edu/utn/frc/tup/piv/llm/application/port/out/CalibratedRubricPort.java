@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,11 +27,20 @@ public interface CalibratedRubricPort {
     return false;
   }
 
-  /** La calibración que rige una evaluación.
-   * @param rubricVersionId versión de rúbrica de la corrida
-   * @param calibrationRunId corrida de la que salen rúbrica, instrucciones y skills
-   * @param teacherPrompt si la corrida se calibró con las instrucciones
-   *     docentes; las anteriores a ese cambio no las vieron y se corrigen sin
-   *     ellas */
-  record GoverningCalibration(UUID rubricVersionId, UUID calibrationRunId, boolean teacherPrompt) { }
+  // La calibración que rige una evaluación. Componentes: versión de rúbrica de
+  // la corrida; corrida de la que salen rúbrica, instrucciones y skills; si se
+  // calibró con las instrucciones docentes (las corridas anteriores no las
+  // vieron y se corrigen sin ellas); y el perfil de evaluación con el que se
+  // certificó (nulo si es anterior al perfil: se aplica el legacy).
+  record GoverningCalibration(UUID rubricVersionId, UUID calibrationRunId, boolean teacherPrompt,
+      EvaluationProfile profile) {
+    /** Calibración sin perfil guardado (anterior al perfil de evaluación).
+     * @param rubricVersionIdParam rúbrica de la corrida
+     * @param calibrationRunIdParam corrida
+     * @param teacherPromptParam si se calibró con las instrucciones docentes */
+    public GoverningCalibration(UUID rubricVersionIdParam, UUID calibrationRunIdParam,
+        boolean teacherPromptParam) {
+      this(rubricVersionIdParam, calibrationRunIdParam, teacherPromptParam, null);
+    }
+  }
 }

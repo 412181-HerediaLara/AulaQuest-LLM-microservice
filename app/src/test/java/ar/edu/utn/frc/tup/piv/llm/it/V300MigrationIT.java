@@ -84,7 +84,7 @@ class V300MigrationIT {
       assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='llm'"
           + " and indexname='challenge_subcalibration_one_active_uq'", Integer.class))
           .as("la unicidad de una corrida activa por desafío se conserva").isEqualTo(1);
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("302");
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("304");
     }
   }
 

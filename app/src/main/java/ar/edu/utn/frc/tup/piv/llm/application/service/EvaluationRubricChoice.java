@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,14 +28,14 @@ final class EvaluationRubricChoice {
     if (found.isEmpty()) {
       log.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
           attempt.attemptId(), institutional, attempt.courseCohortId());
-      return new Choice(institutional, null, false);
+      return new Choice(institutional, null, false, null);
     }
     var governing = found.get();
     log.info("Intento {} con la rúbrica calibrada {} de la corrida {} [curso={}]",
         attempt.attemptId(), governing.rubricVersionId(), governing.calibrationRunId(),
         attempt.courseCohortId());
     return new Choice(governing.rubricVersionId(), governing.calibrationRunId(),
-        governing.teacherPrompt());
+        governing.teacherPrompt(), governing.profile());
   }
 
   /** Las instrucciones docentes solo entran si la rúbrica es la calibrada y
@@ -54,16 +55,36 @@ final class EvaluationRubricChoice {
     return usesTeacherPrompt(choice) ? prompts.of(choice.version()) : "";
   }
 
-  /** @param version versión de rúbrica con la que evaluar
-   * @param runId corrida de calibración de la que sale; null si es la
-   *     institucional
-   * @param teacherPrompt si esa corrida se calibró con las instrucciones
-   *     docentes */
-  record Choice(UUID version, UUID runId, boolean teacherPrompt) {
+  // Versión de rúbrica con la que evaluar; corrida de la que sale (null si es
+  // la institucional); si esa corrida se calibró con las instrucciones
+  // docentes; y su perfil de evaluación (nulo si es anterior al perfil o si no
+  // hay calibración). `//` y no Javadoc: PMD CommentSize.
+  record Choice(UUID version, UUID runId, boolean teacherPrompt, EvaluationProfile profile) {
+    /** Elección sin perfil guardado.
+     * @param versionParam versión de rúbrica
+     * @param runIdParam corrida, o nulo si es la institucional
+     * @param teacherPromptParam si la corrida usó las instrucciones docentes */
+    Choice(UUID versionParam, UUID runIdParam, boolean teacherPromptParam) {
+      this(versionParam, runIdParam, teacherPromptParam, null);
+    }
+
     /** @return si sale de la calibración vigente (no es la institucional) */
     boolean calibrated() {
       return runId != null;
     }
+  }
+
+  /** El perfil con el que se evalúa: el de la corrida que rige, el legacy si
+   * es anterior al perfil, o el de la configuración sin calibración.
+   * @param choice rúbrica elegida para el intento
+   * @param institutionalDefault perfil por defecto de la configuración
+   * @param legacyTimeout timeout de cada llamada del perfil legacy
+   * @return el perfil a aplicar */
+  EvaluationProfile profileOf(Choice choice, EvaluationProfile institutionalDefault, java.time.Duration legacyTimeout) {
+    if (!choice.calibrated()) {
+      return institutionalDefault;
+    }
+    return choice.profile() != null ? choice.profile() : EvaluationProfile.legacy(legacyTimeout);
   }
 
   /** @param values explicaciones por clave

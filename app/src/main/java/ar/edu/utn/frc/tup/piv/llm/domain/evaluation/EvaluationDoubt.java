@@ -104,6 +104,11 @@ public record EvaluationDoubt(
     return evidence.disagreeingDimensions();
   }
 
+  /** @return lo que dijo cada miembro del equipo, o nulo si no corrió */
+  public DoubtTeamEvidence team() {
+    return evidence.team();
+  }
+
   /** @return momento en que vence la retención */
   public Instant releaseDueAt() {
     return timing.releaseDueAt();
@@ -138,8 +143,18 @@ public record EvaluationDoubt(
   }
 
   /** @param repetitions notas de cada repetición, al menos dos
-   * @param disagreeingDimensions dimensiones en desacuerdo */
-  public record Evidence(List<Repetition> repetitions, List<String> disagreeingDimensions) {
+   * @param disagreeingDimensions dimensiones en desacuerdo
+   * @param team lo que dijo cada miembro del equipo por dimensión, o nulo si
+   *     la duda no sale del equipo */
+  public record Evidence(List<Repetition> repetitions, List<String> disagreeingDimensions,
+      DoubtTeamEvidence team) {
+    /** Evidencia sin el detalle del equipo.
+     * @param repetitionsParam notas de cada repetición
+     * @param disagreeingParam dimensiones en desacuerdo */
+    public Evidence(List<Repetition> repetitionsParam, List<String> disagreeingParam) {
+      this(repetitionsParam, disagreeingParam, null);
+    }
+
     /** Copia las listas y exige las repeticiones mínimas. */
     public Evidence {
       repetitions = repetitions == null ? List.of() : List.copyOf(repetitions);

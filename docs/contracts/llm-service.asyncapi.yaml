@@ -77,6 +77,7 @@ channels:
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
       scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
+      scoreUnderReview: { $ref: '#/components/messages/ScoreUnderReview' }
       attemptClosedRejected: { $ref: '#/components/messages/AttemptClosedRejected' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
@@ -301,6 +302,15 @@ operations:
       Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
       (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
       (US #4463). Una sola vez por intento. Key `attempt_id`.
+  publishScoreUnderReview:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite AttemptEvaluationService cuando el equipo de evaluadores deja la nota en duda y la retiene
+      (evaluador sostenible, R2): se publica en lugar de SCORE_CALCULATED, que sale después con la nota final
+      cuando el docente resuelve o vence el plazo (`llm.evaluation.review.hold`, PT20H). Si ya no queda margen
+      se publica SCORE_CALCULATED directamente. Key `attempt_id`. Consume Tema 05 (practice-service).
   publishAttemptClosedRejected:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -468,6 +478,9 @@ components:
     ScoreNotEvaluated:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
+    ScoreUnderReview:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ScoreUnderReviewEvent' }
     AttemptClosedRejected:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AttemptClosedRejectedEvent' }
@@ -951,6 +964,27 @@ components:
                 reason:
                   type: string
                   enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
+    ScoreUnderReviewEvent:
+      description: >
+        La nota del intento queda retenida en revisión (evaluador sostenible, R2): el equipo de evaluadores no se
+        puso de acuerdo y un docente la revisa. No lleva nota ni dimensiones; el alumno ve "En revisión" sin número.
+        `review_due_at` es el momento (UTC) en que la IA libera su nota si nadie la revisó. Después sale
+        SCORE_CALCULATED con la nota final, una sola vez por intento. Key `attempt_id`; el envelope trae
+        `organization_id`.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: SCORE_UNDER_REVIEW }
+            payload:
+              type: object
+              required: [attempt_id, course_cohort_id, learner_id, challenge_id, review_due_at]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                learner_id: { type: string, format: uuid }
+                challenge_id: { type: [string, 'null'], format: uuid }
+                review_due_at: { type: string, format: date-time, description: "UTC, con Z." }
     AttemptClosedRejectedEvent:
       description: >
         PROPUESTO a Tema 05 (sin conformidad todavía). llm-service rechazó un ATTEMPT_CLOSED y no lo va a

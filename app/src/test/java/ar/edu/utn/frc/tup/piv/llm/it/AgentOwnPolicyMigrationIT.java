@@ -345,7 +345,7 @@ class AgentOwnPolicyMigrationIT {
   private static void migrate() {
     Flyway head = flyway(null);
     head.migrate();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("302");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("304");
     head.validate();
   }
 

@@ -625,6 +625,10 @@ llm:
     # diez llamadas. Se dimensiona junto con max-output-tokens: tokens de salida / 80 por segundo.
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:90000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    review:
+      # Cuánto se retiene una nota dudosa, contado desde el cierre del intento. Motor cierra el intento
+      # a las 24 h: con 20 h queda margen para que el docente resuelva antes. Sin margen no se retiene.
+      hold: ${LLM_EVALUATION_REVIEW_HOLD:PT20H}
     # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
     # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
     # generador siguen con 512. Medido en producción con deepseek-v4.1-flash: p50 1081 tokens, p99 4030 y

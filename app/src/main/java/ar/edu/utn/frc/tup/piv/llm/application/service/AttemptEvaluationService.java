@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamEvaluationException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeamResult;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAttemptData;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationDimensionData;
@@ -30,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -48,6 +51,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 public class AttemptEvaluationService {
   /** Tipo de evento publicado cuando el intento se evaluó con éxito. */
   public static final String SCORE_CALCULATED = "SCORE_CALCULATED";
+  /** Tipo de evento publicado cuando la nota queda retenida en revisión. */
+  public static final String SCORE_UNDER_REVIEW = "SCORE_UNDER_REVIEW";
   /** Tipo de evento publicado cuando la evaluación se difiere para reintentar
    * más tarde. */
   public static final String SCORE_DEFERRED = "SCORE_DEFERRED";
@@ -57,7 +62,7 @@ public class AttemptEvaluationService {
   /** Versión de las reglas del evaluador de producción: formato con
    * justificación por dimensión y confianza (US #4423). Subirla cuando
    * cambien esas reglas. */
-  public static final String POLICY_VERSION = "evaluator-v2";
+  public static final String POLICY_VERSION = "evaluator-v3";
   /** Motivo de diferimiento: la rúbrica configurada no es válida. */
   static final String RUBRIC_UNAVAILABLE = "RUBRIC_UNAVAILABLE";
   /** Motivo de diferimiento: la respuesta del modelo no se pudo interpretar
@@ -70,7 +75,7 @@ public class AttemptEvaluationService {
 
   /** Repositorio de rúbricas, de donde se toman pesos y prompts de la versión
    * configurada. */
-  private final EffectiveRubricConfigurationPort rubrics;
+  private final EffectiveRubricLoader rubricLoader;
   /** Invocación al modelo evaluador, vía AI Gateway. */
   private final ModelInvocationService models;
   /** Mapper Jackson usado para leer la respuesta del evaluador y armar el
@@ -102,6 +107,11 @@ public class AttemptEvaluationService {
   private final EvaluatorTeacherPrompt teacherPrompts;
   /** Claims durables; null solo en fixtures históricos. */
   private final EvaluationExecution execution;
+  /** Equipo de evaluadores y retención de la nota dudosa; null solo en
+   * fixtures históricos, que evalúan con una sola llamada como antes. */
+  private EvaluationTeamFlow team;
+  /** Evaluación con el equipo; null cuando no hay equipo. */
+  private TeamScoring teamScoring;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -126,15 +136,25 @@ public class AttemptEvaluationService {
     SKIPPED_NO_AI
   }
 
-  /** Lo que necesitamos de `ATTEMPT_CLOSED`, con la transcripción íntegra.
-   * @param attemptId id del intento cerrado a evaluar
-   * @param courseCohortId curso/cohorte al que pertenece el intento
-   * @param learnerId id del alumno que hizo el intento
-   * @param challengeId id del desafío del intento
-   * @param transcript transcripción completa del intento, tal cual llegó */
+  // Lo que necesitamos de `ATTEMPT_CLOSED`: intento, curso/cohorte, alumno,
+  // desafío, transcripción íntegra tal cual llegó y el momento del cierre
+  // (timestamp del evento; nulo si no se conoce, por ejemplo en un reintento).
+  // `//` y no Javadoc: PMD CommentSize.
   public record ClosedAttempt(
       UUID attemptId, UUID courseCohortId, UUID learnerId, UUID challengeId,
-      JsonNode transcript) { }
+      JsonNode transcript, Instant closedAt) {
+
+    /** Intento sin momento de cierre conocido.
+     * @param attemptIdParam id del intento cerrado a evaluar
+     * @param courseCohortIdParam curso/cohorte al que pertenece el intento
+     * @param learnerIdParam id del alumno que hizo el intento
+     * @param challengeIdParam id del desafío del intento
+     * @param transcriptParam transcripción completa del intento */
+    public ClosedAttempt(UUID attemptIdParam, UUID courseCohortIdParam, UUID learnerIdParam,
+        UUID challengeIdParam, JsonNode transcriptParam) {
+      this(attemptIdParam, courseCohortIdParam, learnerIdParam, challengeIdParam, transcriptParam, null);
+    }
+  }
 
   /** @param provider proveedor que evaluó el intento
    * @param model modelo concreto usado para evaluar */
@@ -214,6 +234,17 @@ public class AttemptEvaluationService {
       return details.evaluator();
     }
   }
+
+  /** Evento con el aviso de que la nota del intento queda retenida en revisión.
+   * @param attemptId intento retenido, también la clave del mensaje
+   * @param courseCohortId curso/cohorte del intento
+   * @param learnerId alumno que hizo el intento
+   * @param challengeId desafío del intento, o nulo si el evento no lo traía
+   * @param reviewDueAt hasta cuándo se retiene, ISO-8601 en UTC con Z */
+  public record ScoreUnderReview(
+      UUID attemptId, UUID courseCohortId, UUID learnerId,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+      UUID challengeId, String reviewDueAt) { }
 
   /** @param attemptId intento cuya evaluación se difiere
    * @param courseCohortId curso/cohorte del intento
@@ -302,7 +333,7 @@ public class AttemptEvaluationService {
   AttemptEvaluationService(PromptSources sources, ModelInvocationService modelsParam,
       AttemptEvaluationPublicationPort publishedParam, ObjectMapper mapperParam, EvaluationConfig config,
       EvaluationOutcomeRecorder outcomesParam, EvaluationExecution executionParam) {
-    this.rubrics = sources.rubrics();
+    this.rubricLoader = new EffectiveRubricLoader(sources.rubrics());
     this.skillDirectives = sources.skills();
     this.calibratedRubrics = sources.calibrated();
     this.rubricChoice = new EvaluationRubricChoice();
@@ -318,6 +349,14 @@ public class AttemptEvaluationService {
     this.outcomes = outcomesParam;
     this.outputGuard = new EvaluatorOutputGuard(config.minLeakChars(), outcomesParam);
     this.evidence = new AttemptEvidenceGate(publishedParam, outcomesParam);
+  }
+
+  /** @param teamParam equipo de evaluadores (A escalonado, B y árbitro) y
+   *     retención de la nota dudosa */
+  @Autowired(required = false)
+  void setTeam(EvaluationTeamFlow teamParam) {
+    this.team = teamParam;
+    this.teamScoring = new TeamScoring(teamParam, rubricChoice, outputGuard, timeout, transcriptMaxChars);
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED`, `SCORE_DEFERRED`
@@ -389,7 +428,7 @@ public class AttemptEvaluationService {
       EffectiveRubric effectiveRubric;
       String teacherPrompt;
       try {
-        effectiveRubric = resolveEffectiveRubric(versionId);
+        effectiveRubric = rubricLoader.load(versionId);
         teacherPrompt = rubricChoice.teacherPrompt(choice, teacherPrompts);
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
@@ -397,21 +436,15 @@ public class AttemptEvaluationService {
       // Las instrucciones docentes van como en calibración, antes de las skills,
       // solo si esa calibración las usó; si no, el prompt queda igual.
       var directives = skillDirectives.resolve(attempt.courseCohortId(), attempt.challengeId());
-      var rubric =
-          ExplainedEvaluatorPrompt.render(
-              effectiveRubric.dimensions(),
-              ExplainedEvaluatorPrompt.teacherSection(teacherPrompt) + directives.section());
-      var result = invokeModel(attempt, rubric, usable);
-      var evaluation =
-          evaluationFrom(
-              result,
-              rubric,
-              effectiveRubric,
-              EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions()));
+      var sensitive = EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions());
+      var evaluation = team == null
+          ? singleCall(attempt, usable, effectiveRubric, teacherPrompt, directives, sensitive)
+          : withTeam(attempt, usable,
+              new TeamScoring.Inputs(choice, effectiveRubric, teacherPrompt, directives, sensitive));
       // El congelado va en la misma escritura que la nota: el primer intento
       // calificado es el que llegó a publicarla.
       write(() -> {
-        if (publishScore(attempt, evaluation, effectiveRubric, start)) {
+        if (publishScore(attempt, evaluation, effectiveRubric, start, choice.runId())) {
           CalibrationFreeze.of(calibratedRubrics).onFirstGradedAttempt(attempt, choice);
         }
       });
@@ -437,40 +470,28 @@ public class AttemptEvaluationService {
     });
   }
 
-  private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
-    String kindStr = rubrics.rubricKindOf(versionId);
-    RubricKind kind = RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(kindStr)
-        ? RubricKind.MODULAR_CUSTOM
-        : RubricKind.DEFAULT_INSTITUTIONAL;
-    var rawDimensions = rubrics.effectiveDimensions(versionId);
-    if (rawDimensions == null || rawDimensions.isEmpty()) {
-      var institutional = rubrics.weightsAndPrompts(versionId);
-      if (institutional != null && !institutional.isEmpty()) {
-        rawDimensions = institutional.stream()
-            .map(d -> new RubricDraftService.DimensionCustomInput(
-                d.key().name().toLowerCase(Locale.ROOT),
-                d.label(),
-                d.criterion(),
-                d.anchors(),
-                d.weight()))
-            .toList();
-      }
+  // El evaluador de siempre: una sola llamada, sin equipo ni retención.
+  private ModelEvaluation singleCall(ClosedAttempt attempt, JsonNode usable, EffectiveRubric effectiveRubric,
+      String teacherPrompt, EvaluatorSkillDirectives.Resolved directives, List<String> sensitive) {
+    var rubric =
+        ExplainedEvaluatorPrompt.render(
+            effectiveRubric.dimensions(),
+            ExplainedEvaluatorPrompt.teacherSection(teacherPrompt) + directives.section());
+    var result = invokeModel(attempt, rubric, usable);
+    return evaluationFrom(result, rubric, effectiveRubric, sensitive);
+  }
+
+  // A (escalonado, con el perfil de la calibración), B en paralelo y el árbitro
+  // donde difieren: todos con el mismo prompt y las mismas skills.
+  private ModelEvaluation withTeam(ClosedAttempt attempt, JsonNode usable, TeamScoring.Inputs inputs) {
+    try {
+      var scored = teamScoring.run(attempt, usable, inputs);
+      return new ModelEvaluation(scored.result().model(), scored.explained(), scored.score(),
+          scored.systemPrompt(), scored.result().doubt());
+    } catch (TeamEvaluationException failed) {
+      throw new Deferral(failed.kind() == TeamEvaluationException.Kind.INVALID_RESPONSE
+          ? INVALID_MODEL_RESPONSE : MODEL_UNAVAILABLE, failed.getMessage(), failed);
     }
-    if (rawDimensions == null || rawDimensions.isEmpty()) {
-      throw new IllegalArgumentException("La rúbrica no define dimensiones");
-    }
-    var dimensions = rawDimensions.stream()
-        .map(d -> new EffectiveRubricResolver.EffectiveDimension(
-            d.key(),
-            d.label(),
-            d.criterion(),
-            d.anchors(),
-            d.weight(),
-            kind == RubricKind.MODULAR_CUSTOM
-                ? EffectiveRubricResolver.EffectiveDimension.Origin.OVERLAY
-                : EffectiveRubricResolver.EffectiveDimension.Origin.INSTITUTIONAL))
-        .toList();
-    return new EffectiveRubric(versionId, kind, dimensions);
   }
 
   private ModelInvocationResult invokeModel(
@@ -532,20 +553,23 @@ public class AttemptEvaluationService {
     }
   }
 
-  /** Publica la nota y la encola.
-   * @param attempt intento evaluado
+  // Publica la nota y la encola; con duda la retiene (`SCORE_UNDER_REVIEW`).
+  /** @param attempt intento evaluado
    * @param evaluation respuesta validada
    * @param rubric rúbrica usada
    * @param start inicio de la evaluación
+   * @param calibrationRunId calibración que rigió, o nulo
    * @return {@code false} si otro consumidor ya la había publicado */
   private boolean publishScore(
-      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, Instant start) {
+      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, Instant start,
+      UUID calibrationRunId) {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
     // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la
     // vez.
-    if (!persistPublishedEvaluation(attempt, evaluation, rubric)) {
+    Optional<UUID> evaluationId = persistPublishedEvaluation(attempt, evaluation, rubric, calibrationRunId);
+    if (evaluationId.isEmpty()) {
       // Otro consumidor guardó la evaluación entre el chequeo inicial y el
       // insert.
       LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
@@ -555,6 +579,18 @@ public class AttemptEvaluationService {
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
       dimensions.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
+    }
+    Optional<Instant> reviewDueAt = evaluation.doubt() == null ? Optional.empty()
+        : team.hold(attempt, new EvaluationTeamFlow.Held(evaluation.doubt(), evaluationId.get(), calibrationRunId),
+            outcomes.deferredSince(attempt.attemptId()).orElse(null), start);
+    if (reviewDueAt.isPresent()) {
+      outcomes.recordUnderReview(
+          new ScoreUnderReview(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(),
+              attempt.challengeId(), reviewDueAt.get().toString()),
+          start);
+      LOG.info("Intento {} con la nota retenida en revisión [vence={}, proveedor={}, rubricKind={}]",
+          attempt.attemptId(), reviewDueAt.get(), result.provider(), rubric.rubricKind());
+      return true;
     }
     outcomes.recordScored(
         new ScoreCalculated(
@@ -576,8 +612,8 @@ public class AttemptEvaluationService {
     return true;
   }
 
-  private boolean persistPublishedEvaluation(
-      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric) {
+  private Optional<UUID> persistPublishedEvaluation(
+      ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, UUID calibrationRunId) {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
     Map<String, Integer> scoresByKey = new LinkedHashMap<>();
@@ -608,7 +644,8 @@ public class AttemptEvaluationService {
             result.provider(),
             result.model(),
             EvaluatorTranscriptScreen.sha256(evaluation.systemPrompt()),
-            POLICY_VERSION),
+            POLICY_VERSION,
+            calibrationRunId),
         score.overall(),
         Instant.now(),
         dimRows);
@@ -621,18 +658,30 @@ public class AttemptEvaluationService {
             new EvaluationTrace(
                 MDC.get(TraceContext.REQUEST_ID_MDC_KEY), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)));
 
-    return published.publish(row, explanation).isPresent();
+    return published.publish(row, explanation);
   }
 
   /** @param result respuesta del modelo
    * @param explained puntajes, justificaciones y confianza leídos
    * @param score puntaje agregado con los pesos de la rúbrica
-   * @param systemPrompt prompt de sistema efectivo enviado al modelo */
+   * @param systemPrompt prompt de sistema efectivo enviado al modelo
+   * @param doubt la duda del equipo sobre la nota, o nulo si es firme */
   private record ModelEvaluation(
       ModelInvocationResult result,
       ExplainedEvaluatorPrompt.ExplainedScores explained,
       AttemptScore score,
-      String systemPrompt) { }
+      String systemPrompt,
+      TeamResult.Doubt doubt) {
+    /** Evaluación firme de una sola llamada.
+     * @param resultParam respuesta del modelo
+     * @param explainedParam puntajes, justificaciones y confianza leídos
+     * @param scoreParam puntaje agregado
+     * @param systemPromptParam prompt de sistema efectivo */
+    ModelEvaluation(ModelInvocationResult resultParam, ExplainedEvaluatorPrompt.ExplainedScores explainedParam,
+        AttemptScore scoreParam, String systemPromptParam) {
+      this(resultParam, explainedParam, scoreParam, systemPromptParam, null);
+    }
+  }
 
   /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en
    * `SCORE_DEFERRED`. */

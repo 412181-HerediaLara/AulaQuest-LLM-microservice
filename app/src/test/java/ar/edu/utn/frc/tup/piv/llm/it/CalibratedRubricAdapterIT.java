@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibratedRubricAdapter;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +50,44 @@ class CalibratedRubricAdapterIT extends AbstractIntegrationIT {
     UUID otherCourse = UUID.randomUUID();
     activate(otherCourse, calibrationRun(otherCourse, "RUNNING").id());
     assertThat(rubricOf(null, otherCourse)).isEmpty();
+  }
+
+  @Test
+  void theGoverningRunCarriesTheEvaluationProfileItWasCertifiedWith() throws Exception {
+    UUID course = UUID.randomUUID();
+    Run run = calibrationRun(course, "PASSED");
+    activate(course, run.id());
+    var profile = new EvaluationProfile("none", 4096, java.time.Duration.ofSeconds(90), true, 7L,
+        new StagedScoringRule(2, 5, 10, 20, 15));
+    setInferencePolicy(run, Map.of("profile", profile.toAuditMap(), "seed", 7));
+
+    assertThat(adapter.governingOf(null, course).orElseThrow().profile()).isEqualTo(profile);
+  }
+
+  @Test
+  void aRunFromBeforeTheProfileHasNoProfileSoTheEvaluatorAppliesTheLegacyOne() throws Exception {
+    UUID course = UUID.randomUUID();
+    Run run = calibrationRun(course, "PASSED");
+    activate(course, run.id());
+    setInferencePolicy(run, Map.of("temperature", 0, "seed", 7));
+
+    assertThat(adapter.governingOf(null, course).orElseThrow().profile()).isNull();
+    assertThat(adapter.governingOf(null, course).orElseThrow().calibrationRunId()).isEqualTo(run.id());
+  }
+
+  @Test
+  void aProfileThatCannotBeReadIsTreatedAsMissingInsteadOfBlockingTheEvaluation() throws Exception {
+    UUID course = UUID.randomUUID();
+    Run run = calibrationRun(course, "PASSED");
+    activate(course, run.id());
+    setInferencePolicy(run, Map.of("profile", Map.of("version", "v99")));
+
+    assertThat(adapter.governingOf(null, course).orElseThrow().profile()).isNull();
+  }
+
+  private void setInferencePolicy(Run run, Map<String, Object> policy) throws Exception {
+    jdbc.update("update llm.calibration_runs set inference_policy = cast(? as jsonb) where id = ?",
+        json.writeValueAsString(policy), run.id());
   }
 
   private java.util.Optional<UUID> rubricOf(UUID challenge, UUID course) {

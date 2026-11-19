@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.DoubtTeamEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -56,6 +57,32 @@ class EvaluationDoubtRepositoryIT extends AbstractIntegrationIT {
     assertThat(read.repetitions()).hasSize(2);
     assertThat(read.repetitions().get(1).dimensions()).containsEntry("clarity", 85);
     assertThat(read.disagreeingDimensions()).containsExactly("clarity");
+  }
+
+  @Test
+  void theTeamEvidenceRoundTripsPerDimensionAndADoubtWithoutItReadsNull() {
+    var a = new DoubtTeamEvidence.Side("medium", 60, "dijo algo");
+    var b = new DoubtTeamEvidence.Side("high", 85, "dijo todo");
+    var team = new DoubtTeamEvidence(Map.of(
+        "clarity", new DoubtTeamEvidence.Dimension(a, b,
+            new DoubtTeamEvidence.Arbiter("CHOSEN", "rubric:clarity", "Eligió el lado B")),
+        "autonomy", new DoubtTeamEvidence.Dimension(a, null, null)));
+    EvaluationDoubt base = open(NOW.plusSeconds(72_000), null, null);
+    EvaluationDoubt withTeam = new EvaluationDoubt(base.identity(), base.scope(),
+        new EvaluationDoubt.Evidence(base.repetitions(), base.disagreeingDimensions(), team),
+        base.timing(), base.state(), base.resolution());
+
+    assertThat(doubts.insert(withTeam)).isTrue();
+
+    EvaluationDoubt read = doubts.findByAttempt(withTeam.attemptId()).orElseThrow();
+    assertThat(read.team()).isEqualTo(team);
+    assertThat(jdbc.queryForObject("select team::text from llm.evaluation_doubts where attempt_id = ?",
+        String.class, withTeam.attemptId())).contains("\"arbiter\"").contains("rubric:clarity");
+    EvaluationDoubt plain = open(NOW.plusSeconds(72_000), null, null);
+    doubts.insert(plain);
+    assertThat(doubts.findByAttempt(plain.attemptId()).orElseThrow().team()).isNull();
+    assertThat(jdbc.queryForObject("select team is null from llm.evaluation_doubts where attempt_id = ?",
+        Boolean.class, plain.attemptId())).isTrue();
   }
 
   @Test
