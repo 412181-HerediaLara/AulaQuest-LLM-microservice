@@ -63,7 +63,6 @@ class CalibrationPagesPermissionMatrixTest {
   private ProviderCredentialController providers;
   private RubricTemplateCatalogController templateCatalog;
   private RubricTemplateController adminTemplates;
-  private AdminCalibrationDraftController adminDrafts;
 
   @BeforeEach
   void setUp() {
@@ -96,7 +95,6 @@ class CalibrationPagesPermissionMatrixTest {
     var draftService = mock(CalibrationDraftService.class);
     when(draftService.listAdmin(anyInt(), anyInt(), anyString(), any()))
         .thenReturn(new CalibrationDraftService.AdminDraftPage(List.of(), 0, 20, 0));
-    adminDrafts = proxy(new AdminCalibrationDraftController(draftService), advisor);
 
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.calibrationTarget()).thenReturn(Optional.empty());
@@ -199,18 +197,6 @@ class CalibrationPagesPermissionMatrixTest {
     for (UUID caller : List.of(professor, manager, student)) {
       callAs(caller);
       assertThatThrownBy(() -> adminTemplates.list()).isInstanceOf(PermissionDeniedException.class);
-    }
-  }
-
-  @Test
-  void theCalibrationAdministratorListsTheDraftsAndTeachersCannot() {
-    callAs(calibrationAdmin);
-    assertThat(adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null).items()).isEmpty();
-
-    for (UUID caller : List.of(professor, manager, student)) {
-      callAs(caller);
-      assertThatThrownBy(() -> adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null))
-          .isInstanceOf(PermissionDeniedException.class);
     }
   }
 

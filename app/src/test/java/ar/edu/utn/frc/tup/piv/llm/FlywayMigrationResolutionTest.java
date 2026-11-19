@@ -43,15 +43,25 @@ class FlywayMigrationResolutionTest {
     assertThat(resources[0].exists()).isTrue();
   }
 
-  /** V303 nunca existió (la cabeza es V309): el plan la reservó y no hizo falta (la unificación de skills ya estaba desde V294).
+  /** V303 nunca existió (la cabeza es V310): el plan la reservó y no hizo falta (la unificación de skills ya estaba desde V294).
    * Flyway admite el hueco; lo que importa es que nadie la cree a posteriori con un número ya aplicado. */
   @Test
   void v303IsAnIntentionalGapAndTheEvaluatorMigrationsAreContiguousOtherwise() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V303__*.sql")).isEmpty();
-    for (String version : new String[] {"301", "302", "304", "305", "306", "307", "308", "309"}) {
+    for (String version : new String[] {"301", "302", "304", "305", "306", "307", "308", "309", "310"}) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
+    }
+  }
+
+  /** V309 es del camino 2 (ensayo con el equipo) y V310 la limpieza: desde V304 el único hueco es V303. */
+  @Test
+  void v310IsTheCleanupAndTheHeadIsContiguousWithV309() throws IOException {
+    var resolver = new PathMatchingResourcePatternResolver();
+    assertThat(resolver.getResources("classpath:db/migration/V310__retire_dead_tables_and_columns.sql")).hasSize(1);
+    for (String version : new String[] {"311", "312"}) {
+      assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql")).as("V" + version).isEmpty();
     }
   }
 }

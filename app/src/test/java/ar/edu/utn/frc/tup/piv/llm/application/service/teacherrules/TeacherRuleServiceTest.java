@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleProposalPort.P
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.SourceCase;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
@@ -32,9 +31,8 @@ import org.junit.jupiter.api.Test;
 class TeacherRuleServiceTest {
   private final TeacherRuleStore store = mock(TeacherRuleStore.class);
   private final TeacherRuleProposalPort copilot = mock(TeacherRuleProposalPort.class);
-  private final VerificationCandidatesPort candidates = mock(VerificationCandidatesPort.class);
   private final CourseAiGuard aiGuard = mock(CourseAiGuard.class);
-  private final TeacherRuleService service = new TeacherRuleService(store, copilot, candidates, aiGuard, 1, 60000);
+  private final TeacherRuleService service = new TeacherRuleService(store, copilot, aiGuard, 1, 60000);
   private final Scope scope = new Scope(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
   private final UUID attempt = UUID.randomUUID();
   private final UUID id = UUID.randomUUID();

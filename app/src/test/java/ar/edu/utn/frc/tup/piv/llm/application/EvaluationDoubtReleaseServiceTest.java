@@ -83,36 +83,6 @@ class EvaluationDoubtReleaseServiceTest {
   }
 
   @Test
-  void whatTheTeacherResolvedBecomesACandidateForTheNextCalibrationInTheSameTransaction() {
-    var candidates = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort.class);
-    service.setCandidates(candidates);
-    stored();
-
-    service.resolveAndPublish(doubt, EvaluationDoubtState.CONFIRMED,
-        new EvaluationDoubt.Resolution(NOW, UUID.randomUUID(), null), null);
-    service.resolveAndPublish(doubt, EvaluationDoubtState.CORRECTED,
-        new EvaluationDoubt.Resolution(NOW, UUID.randomUUID(), UUID.randomUUID()),
-        new ScoreSnapshot(82, Map.of("clarity", 90, "efficiency", 70)));
-
-    verify(candidates, org.mockito.Mockito.times(2)).recordResolved(organization, course, doubt.attemptId());
-  }
-
-  @Test
-  void anAutoReleasedNoteOrALostRaceIsNeverACandidate() {
-    var candidates = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort.class);
-    service.setCandidates(candidates);
-    stored();
-    when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));
-
-    service.releaseDue(doubt.attemptId());
-    when(doubts.resolve(eq(doubt), any(), any())).thenReturn(Optional.empty());
-    service.resolveAndPublish(doubt, EvaluationDoubtState.CONFIRMED,
-        new EvaluationDoubt.Resolution(NOW, UUID.randomUUID(), null), null);
-
-    verify(candidates, never()).recordResolved(any(), any(), any());
-  }
-
-  @Test
   void aDoubtResolvedByAnotherTransactionBeforeTheLockIsNotReleasedNorPublishedAgain() {
     stored();
     when(doubts.lockDueByAttempt(doubt.attemptId(), NOW)).thenReturn(Optional.of(doubt));

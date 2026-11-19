@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Command;
@@ -32,16 +31,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Course-scoped teacher rules and resolved verification cases. */
+/** Course-scoped teacher rules. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class TeacherRuleController {
-  /** Maximum number of cases in a calibration. */
-  private static final int MAX_CASES = 12;
   /** Rule workflow. */
   private final TeacherRuleService service;
-  /** Case references. */
-  private final VerificationCandidatesPort candidateStore;
   /** Human identity. */
   private final GoldenSetAuthorization identity;
   /** Course permission and ownership gate. */
@@ -52,16 +47,14 @@ public class TeacherRuleController {
   private final OrganizationScopeContext organizations;
 
   /** @param serviceParam rule workflow
-   * @param candidatesParam case references
    * @param identityParam human identity
    * @param coursesParam course gate
    * @param organizationsParam organization scope
    * @param statusParam governing calibration status */
-  public TeacherRuleController(TeacherRuleService serviceParam, VerificationCandidatesPort candidatesParam,
+  public TeacherRuleController(TeacherRuleService serviceParam,
       GoldenSetAuthorization identityParam, CourseAuthorization coursesParam,
       OrganizationScopeContext organizationsParam, CourseEvaluationStatusService statusParam) {
     service = serviceParam;
-    candidateStore = candidatesParam;
     identity = identityParam;
     courses = coursesParam;
     organizations = organizationsParam;
@@ -107,20 +100,6 @@ public class TeacherRuleController {
     return new DecisionView(view(decision.rule()), decision.version(), outdated);
   }
 
-  /** @param courseId owning course
-   * @return resolved candidates and missing-source count */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.read",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
-  @GetMapping("/verification-candidates")
-  public CandidateList candidates(@PathVariable UUID courseId) {
-    Scope scope = scope(courseId, false);
-    var all = candidateStore.forCourse(scope.organization(), scope.course());
-    long available = all.stream().filter(VerificationCandidatesPort.Candidate::transcriptAvailable).count();
-    return new CandidateList(all.stream().map(candidate -> new CandidateView(candidate.attemptId(),
-        candidate.transcriptAvailable() ? "CANDIDATE" : "INVALID", candidate.resolvedAt().toString())).toList(),
-        all.size() - available, Math.max(0, available - MAX_CASES));
-  }
-
   private Scope scope(UUID course, boolean write) {
     var actor = write
         ? courses.requireCourseEditor(course, identity::requirePermittedUser)
@@ -152,8 +131,4 @@ public class TeacherRuleController {
       @JsonProperty("active_limit") int activeLimit, long version) { }
   public record DecisionView(RuleView rule, long version,
       @JsonProperty("recalibration_required") boolean recalibrationRequired) { }
-  public record CandidateView(@JsonProperty("attempt_id") UUID attemptId, String state,
-      @JsonProperty("resolved_at") String resolvedAt) { }
-  public record CandidateList(List<CandidateView> items, @JsonProperty("missing_transcripts") long missingTranscripts,
-      long overflow) { }
 }

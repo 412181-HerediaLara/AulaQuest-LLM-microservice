@@ -25,7 +25,8 @@ import org.springframework.stereotype.Repository;
 /** Durable PAR-14 executions; provider traffic intentionally stays outside this
  * adapter. */
 @Repository
-public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort,
+public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationOrphanRunPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
@@ -413,6 +414,15 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   @Override
   public Optional<UUID> claimNextQueuedRunId() {
     return claimNextQueued().map(Run::id);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Orphan> findRunningStartedBefore(java.time.Instant startedBefore, int limit) {
+    return jdbc.query("select id, course_id from llm.calibration_runs where state='RUNNING' and started_at < ?"
+        + " order by started_at limit ?",
+        (rs, row) -> new Orphan(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class)),
+        java.sql.Timestamp.from(startedBefore), limit);
   }
 
   /** {@inheritDoc} */

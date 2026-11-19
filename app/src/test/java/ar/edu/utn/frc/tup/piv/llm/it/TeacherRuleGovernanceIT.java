@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleProposalPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleProposalPort.Proposal;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Command;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Scope;
@@ -27,13 +26,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 class TeacherRuleGovernanceIT extends AbstractIntegrationIT {
   private static final String RUBRIC = "10000000-0000-0000-0000-000000000002";
   @Autowired private TeacherRuleService service;
-  @Autowired private VerificationCandidatesPort candidates;
   @Autowired private CourseEvaluatorRulesPort rules;
   @Autowired private PlatformTransactionManager transactions;
   @MockitoBean private TeacherRuleProposalPort copilot;
 
   @Test
-  void teacherApprovalCreatesAVersionAndCandidateStaysWithinItsOrganization() {
+  void teacherApprovalCreatesAVersionAndTheRunFreezesIt() {
     UUID course = UUID.randomUUID();
     UUID attempt = UUID.randomUUID();
     UUID evaluation = UUID.randomUUID();
@@ -46,26 +44,12 @@ class TeacherRuleGovernanceIT extends AbstractIntegrationIT {
     var decided = service.decide(scope, new Command(proposed.id(), "APPROVE", null, List.of()));
     assertThat(decided.version()).isEqualTo(1);
     assertThat(decided.rule().state()).isEqualTo("APPROVED");
-    assertThat(candidates.forCourse(TestOrganization.ID, course)).singleElement()
-        .satisfies(candidate -> assertThat(candidate.scores()).containsEntry("clarity", 80));
-    assertThat(candidates.forCourse(UUID.randomUUID(), course)).isEmpty();
-    assertThat(candidates.sanitizedTranscript(TestOrganization.ID, course, attempt))
-        .hasValueSatisfying(transcript -> assertThat(transcript.toString()).doesNotContain("alumno@example.com"));
     UUID run = seedRun(course);
     new TransactionTemplate(transactions).executeWithoutResult(
         status -> rules.snapshotForRun(TestOrganization.ID, course, run));
-    // La regla entró con la versión que congeló esta corrida; su caso de origen está en el golden set de la corrida.
-    UUID golden = jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?",
-        UUID.class, run);
-    UUID originCase = UUID.randomUUID();
-    jdbc.update("insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript,"
-        + " challenge_context, safe_metadata, author, reference_scores) values (?, ?, 0, '[{}]'::jsonb, '{}'::jsonb,"
-        + " jsonb_build_object('verification_attempt_id', ?::text), 'verificacion-docente', '{\"clarity\":80}'::jsonb)",
-        originCase, golden, attempt);
+    // La regla entró con la versión que congeló esta corrida.
     assertThat(rules.newRuleIds(run, course)).containsExactly(proposed.id());
-    assertThat(rules.newRuleOriginCases(run, course)).containsExactly(originCase);
     assertThat(rules.newRuleIds(run, UUID.randomUUID())).isEmpty();
-    assertThat(rules.newRuleOriginCases(run, UUID.randomUUID())).isEmpty();
     service.decide(scope, new Command(proposed.id(), "RETIRE", null, List.of()));
     assertThat(service.version(scope)).isEqualTo(2);
     assertThat(rules.frozenRulesFor(run, course)).singleElement()
@@ -140,17 +124,6 @@ class TeacherRuleGovernanceIT extends AbstractIntegrationIT {
         status -> rules.snapshotForRun(TestOrganization.ID, course, run));
     assertThat(rules.frozenRulesFor(run, course)).isEmpty();
     assertThat(service.version(scope)).isEqualTo(1);
-  }
-
-  @Test
-  void missingTranscriptMakesCandidateUnavailable() {
-    UUID course = UUID.randomUUID();
-    UUID attempt = UUID.randomUUID();
-    seedCase(course, attempt, UUID.randomUUID(), TEACHER, false);
-    assertThat(candidates.recordResolved(TestOrganization.ID, course, attempt)).isTrue();
-    assertThat(candidates.forCourse(TestOrganization.ID, course)).singleElement()
-        .satisfies(candidate -> assertThat(candidate.transcriptAvailable()).isFalse());
-    assertThat(candidates.sanitizedTranscript(TestOrganization.ID, course, attempt)).isEmpty();
   }
 
   private UUID seedRun(UUID course) {

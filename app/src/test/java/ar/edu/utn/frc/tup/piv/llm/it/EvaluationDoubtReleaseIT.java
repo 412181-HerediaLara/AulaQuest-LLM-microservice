@@ -86,9 +86,6 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
     assertThat(published.get(0).get("dimensions").get("clarity").asInt()).isEqualTo(80);
     assertThat(published.get(0).get("justifications").get("clarity").asText()).isEqualTo("Se entiende");
     assertThat(outbox("SCORE_CORRECTED", attempt)).isEmpty();
-    // R3 deja el caso como candidato de la próxima calibración, en la misma transacción.
-    assertThat(jdbc.queryForObject("select count(*) from llm.resolved_verification_candidates"
-        + " where attempt_id = ?", Integer.class, attempt)).isEqualTo(1);
   }
 
   @Test
@@ -355,22 +352,6 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
   // ---------------------------------------------------------------- R5
 
   @Test
-  void aHeldGradeCannotBeAppealedAndAReleasedOnesWindowCountsFromItsRelease() throws Exception {
-    UUID held = held(Instant.now().plus(10, ChronoUnit.HOURS));
-    mvc.perform(learner(learner, appealOf(held))).andExpect(status().isConflict());
-    assertThat(count("evaluation_appeals")).isZero();
-
-    // Publicada hace 30 días y retenida hasta hace 2: la ventana de 14 días corre desde la liberación.
-    UUID recentlyReleased = released(Instant.now().minus(30, ChronoUnit.DAYS), Instant.now().minus(2, ChronoUnit.DAYS));
-    // Liberada hace 20 días: ya venció.
-    UUID longReleased = released(Instant.now().minus(40, ChronoUnit.DAYS), Instant.now().minus(20, ChronoUnit.DAYS));
-
-    mvc.perform(learner(learner, appealOf(recentlyReleased))).andExpect(status().isCreated());
-    mvc.perform(learner(learner, appealOf(longReleased))).andExpect(status().isUnprocessableEntity());
-    assertThat(count("evaluation_appeals")).isEqualTo(1);
-  }
-
-  @Test
   void aHeldGradeIsPendingForTheCourseClosureUntilItIsReleased() throws Exception {
     UUID attempt = held(Instant.now().plus(10, ChronoUnit.HOURS));
     released(Instant.now().minus(3, ChronoUnit.DAYS), Instant.now().minus(1, ChronoUnit.DAYS));
@@ -487,12 +468,6 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
   private MockHttpServletRequestBuilder correct(UUID attempt, Map<String, Object> request) throws Exception {
     return post("/api/llm/courses/{c}/attempts/{a}/evaluation/corrections", course, attempt)
         .content(json.writeValueAsString(request));
-  }
-
-  private MockHttpServletRequestBuilder appealOf(UUID attempt) throws Exception {
-    return post("/api/llm/attempts/{a}/appeal", attempt)
-        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-        .content(json.writeValueAsString(Map.of("reason", "No coincide")));
   }
 
   private MockHttpServletRequestBuilder pendingCount() {

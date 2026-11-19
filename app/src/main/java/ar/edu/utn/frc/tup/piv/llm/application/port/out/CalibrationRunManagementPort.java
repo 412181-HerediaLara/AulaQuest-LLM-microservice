@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,10 +20,6 @@ public interface CalibrationRunManagementPort {
    * @param runId run to load
    * @return run when it belongs to the course */
   Optional<CalibrationRunView> find(UUID courseId, UUID runId);
-
-  /** @param courseId owning course
-   * @return runs of the course */
-  List<CalibrationRunView> list(UUID courseId);
 
   /** @param runId run to bind
    * @param snapshotId effective profile snapshot */

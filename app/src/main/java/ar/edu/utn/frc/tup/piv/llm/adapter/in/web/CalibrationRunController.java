@@ -156,19 +156,6 @@ public class CalibrationRunController {
     this.courseAiGuard = courseAiGuardParam;
   }
 
-  /** Lista las corridas de calibración del curso.
-   * @param courseId curso a consultar.
-   * @return página con las corridas del curso. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
-  @GetMapping
-  public CalibrationPage list(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return new CalibrationPage(toRunResponses(service.list(courseId)));
-  }
-
   /** @param courseId curso propietario de la corrida.
    * @param request rúbrica y golden set a calibrar.
    * @param idempotencyKey clave de idempotencia para evitar corridas
@@ -303,10 +290,6 @@ public class CalibrationRunController {
         run.skillsOutdated());
   }
 
-  private static List<CalibrationRunResponse> toRunResponses(List<CalibrationRunView> runs) {
-    return runs.stream().map(CalibrationRunController::toRunResponse).toList();
-  }
-
   /** @param rubricVersionId versión de rúbrica a calibrar.
    * @param goldenSetVersionId versión del golden set a calibrar.
    * @param deploymentId candidato elegido; null usa el que rige por defecto.
@@ -334,9 +317,4 @@ public class CalibrationRunController {
       this(rubricParam, goldenSetParam, deploymentParam, null, null, null);
     }
   }
-
-  /**
-   * @param items corridas del curso.
-   */
-  public record CalibrationPage(List<CalibrationRunResponse> items) { }
 }

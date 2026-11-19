@@ -290,31 +290,19 @@ class RealCalibrationExecutorEffectTest {
   }
 
   @Test
-  void theEffectIsAlsoMeasuredWithoutTheCasesTheNewRulesWereBornFrom() {
-    // Con el paquete acierta el caso de origen de la regla y falla el otro; sin él, al revés.
-    var origin = caseOf("case-1", 60);
-    var other = caseOf("case-2", 90);
-    when(rules.newRuleOriginCases(runId, courseId)).thenReturn(java.util.Set.of(origin.id()));
+  void theNewRulesAreMeasuredWithTheTeachersGoldenSet() {
+    when(rules.newRuleIds(runId, courseId)).thenReturn(java.util.Set.of(UUID.randomUUID()));
 
-    run(List.of(origin, other));
+    run(List.of(caseOf("case-1", 60), caseOf("case-2", 90)));
 
-    assertThat(port.effects.get(0).verdict()).isEqualTo(CalibrationEffect.Verdict.SIN_EFECTO);
     assertThat(port.newCasesEffects).hasSize(1);
-    var newCases = port.newCasesEffects.get(0);
-    assertThat(newCases.verdict()).isEqualTo(CalibrationEffect.Verdict.ALEJA);
-    assertThat(newCases.withPackage().distance()).isEqualByComparingTo("30");
-    assertThat(newCases.withoutPackage().distance()).isEqualByComparingTo("0");
+    assertThat(port.newCasesEffects.get(0)).isEqualTo(port.effects.get(0));
   }
 
   @Test
-  void withoutNewRulesOrWhenEveryCaseIsTheOriginOfOneThereIsNoSeparateEffect() {
+  void withoutNewRulesThereIsNoSeparateEffect() {
     run(List.of(caseOf("case-1", 60)));
-    assertThat(port.newCasesEffects).isEmpty();
 
-    port.effects.clear();
-    var only = caseOf("case-1", 60);
-    when(rules.newRuleOriginCases(runId, courseId)).thenReturn(java.util.Set.of(only.id()));
-    run(List.of(only));
     assertThat(port.effects).isNotEmpty();
     assertThat(port.newCasesEffects).isEmpty();
   }

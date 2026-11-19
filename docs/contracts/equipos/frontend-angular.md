@@ -290,4 +290,3 @@ venía. La pantalla decide por `code`, nunca por el texto.
 | 409 | `CALIBRATION_RUN_NOT_PASSED` | Se intenta activar una corrida que no aprobó (o su grupo no es estable) | No ofrecer activar; esperar o calibrar de nuevo |
 | 409 | `CALIBRATION_RECALIBRATION_REQUIRED` | Cambiaron las skills del curso desde la corrida | Iniciar una calibración nueva |
 | 409 | `CALIBRATION_ACTIVATION_CONFLICT` | Otra activación llegó primero | Recargar el estado |
-| 409 | `CALIBRATION_CANCELLATION_UNSUPPORTED` | Cancelar una corrida | No hay botón de cancelar |

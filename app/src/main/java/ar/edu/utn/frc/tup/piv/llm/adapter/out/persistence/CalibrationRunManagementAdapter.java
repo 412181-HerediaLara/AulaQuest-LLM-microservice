@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -30,11 +29,6 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
   @Override
   public Optional<CalibrationRunView> find(UUID courseId, UUID runId) {
     return runs.find(courseId, runId).map(this::toView);
-  }
-
-  @Override
-  public List<CalibrationRunView> list(UUID courseId) {
-    return runs.list(courseId).stream().map(this::toView).toList();
   }
 
   @Override

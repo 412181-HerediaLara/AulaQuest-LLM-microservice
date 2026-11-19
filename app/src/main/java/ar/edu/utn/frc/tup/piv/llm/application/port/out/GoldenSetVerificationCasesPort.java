@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,13 +23,6 @@ public interface GoldenSetVerificationCasesPort {
   /** @param rubricVersionId versión de rúbrica de la calibración
    * @return las dimensiones de la rúbrica con sus puntajes de ancla */
   List<RubricDimension> dimensions(UUID rubricVersionId);
-
-  /** Agrega un caso de verificación al final del golden set en borrador.
-   * @param goldenSetVersionId versión en borrador
-   * @param transcript conversación saneada y acotada que vio el evaluador
-   * @param scores nota aprobada por el docente, por clave de dimensión de la rúbrica
-   * @param attemptId intento resuelto de origen */
-  void append(UUID goldenSetVersionId, JsonNode transcript, Map<String, Integer> scores, UUID attemptId);
 
   /** @param scores nota de referencia del caso
    * @param attemptId intento de origen, o nulo si lo escribió el docente */

@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +20,7 @@ import org.springframework.jdbc.core.RowMapper;
 /** Las reglas vigentes salen de la última versión del curso, no de una foto de corrida. */
 class TeacherMemoryCurrentRulesTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-  private final TeacherMemoryReadAdapter adapter = new TeacherMemoryReadAdapter(jdbc, new ObjectMapper(), 1000);
+  private final TeacherMemoryReadAdapter adapter = new TeacherMemoryReadAdapter(jdbc);
 
   @Test
   @SuppressWarnings("unchecked")

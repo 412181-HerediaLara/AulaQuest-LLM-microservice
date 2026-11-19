@@ -98,22 +98,4 @@ public final class RequiredResourceDtos {
           ? "AVAILABLE" : "UNAVAILABLE";
     }
   }
-
-  /** Course-scoped grouped resources exposed by the HTTP boundary.
-   * @param courseCohortId course cohort identity
-   * @param courses registered course resources
-   * @param challenges registered challenge resources
-   */
-  public record CourseResourcesResponse(
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      List<ResourceResponse> courses,
-      List<ResourceResponse> challenges) { }
-
-  /** Public resource row; application read models remain behind the adapter.
-   * @param resourceId resource identity
-   * @param calibrationState effective calibration state
-   */
-  public record ResourceResponse(
-      @JsonProperty("resource_id") UUID resourceId,
-      @JsonProperty("calibration_state") String calibrationState) { }
 }

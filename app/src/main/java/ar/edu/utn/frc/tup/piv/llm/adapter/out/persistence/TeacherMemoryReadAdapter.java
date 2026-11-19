@@ -1,44 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationCandidatesPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorTranscriptScreen;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Course-scoped read adapter for immutable rules and resolved case references. */
+/** Course-scoped read adapter for immutable teacher rules. */
 @Repository
-public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort, VerificationCandidatesPort {
+public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort {
   /** SQL executor. */
   private final JdbcTemplate jdbc;
-  /** Decoder for per-dimension reference scores. */
-  private final ObjectMapper mapper;
 
-  /** Maximum transcript size sent to the evaluator. */
-  private final int transcriptLimit;
-
-  /**
-   * @param jdbcParam SQL executor
-   * @param mapperParam JSON decoder
-   * @param transcriptLimitParam evaluator transcript budget
-   */
-  public TeacherMemoryReadAdapter(JdbcTemplate jdbcParam, ObjectMapper mapperParam,
-      @Value("${llm.evaluation.transcript.max-chars:60000}") int transcriptLimitParam) {
+  /** @param jdbcParam SQL executor */
+  public TeacherMemoryReadAdapter(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
-    this.mapper = mapperParam;
-    this.transcriptLimit = transcriptLimitParam;
   }
 
   /** {@inheritDoc} */
@@ -70,22 +47,6 @@ public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort, Verif
         ORDER BY m.rule_id
         """, (rs, row) -> new FrozenRule(rs.getObject("rule_id", UUID.class),
             rs.getString("dimension"), rs.getString("criterion")), courseId);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Set<UUID> newRuleOriginCases(UUID calibrationRunId, UUID courseId) {
-    return new java.util.HashSet<>(jdbc.queryForList("""
-        SELECT DISTINCT c.id
-        FROM llm.calibration_teacher_rule_sets s
-        JOIN llm.calibration_runs r ON r.id = s.calibration_run_id AND r.course_id = s.course_cohort_id
-        JOIN llm.teacher_evaluator_rules t ON t.organization_id = s.organization_id
-          AND t.course_cohort_id = s.course_cohort_id AND t.entered_version = s.version
-          AND t.state = 'APPROVED'
-        JOIN llm.golden_set_cases c ON c.golden_set_version_id = r.golden_set_version_id
-          AND c.safe_metadata ->> 'verification_attempt_id' = t.origin_attempt_id::text
-        WHERE s.calibration_run_id = ? AND s.course_cohort_id = ?
-        """, UUID.class, calibrationRunId, courseId));
   }
 
   /** {@inheritDoc} */
@@ -138,78 +99,5 @@ public class TeacherMemoryReadAdapter implements CourseEvaluatorRulesPort, Verif
                       WHERE calibration_run_id = ? AND course_cohort_id = ?), 0)
         """, Boolean.class, courseId, calibrationRunId, calibrationRunId, courseId);
     return Boolean.TRUE.equals(outdated);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public boolean recordResolved(UUID organizationId, UUID courseId, UUID attemptId) {
-    return jdbc.update("""
-        INSERT INTO llm.resolved_verification_candidates
-          (attempt_id, organization_id, course_cohort_id, evaluation_id, reference_scores,
-           state, resolved_at, resolved_by)
-        SELECT d.attempt_id, d.organization_id, d.course_cohort_id, d.evaluation_id,
-          COALESCE((SELECT jsonb_object_agg(x->>'key', (x->>'score')::integer)
-                    FROM jsonb_array_elements(c.new_dimensions) x),
-                   (SELECT jsonb_object_agg(p.dimension_key, p.score)
-                    FROM llm.published_evaluation_dimensions p WHERE p.evaluation_id = d.evaluation_id)),
-          CASE WHEN t.evaluation_id IS NULL THEN 'INVALID' ELSE 'CANDIDATE' END,
-          d.resolved_at, d.resolved_by
-        FROM llm.evaluation_doubts d
-        LEFT JOIN llm.evaluation_corrections c ON c.id = d.correction_id
-        LEFT JOIN llm.published_evaluation_transcripts t ON t.evaluation_id = d.evaluation_id
-        WHERE d.organization_id = ? AND d.course_cohort_id = ? AND d.attempt_id = ?
-          AND d.state IN ('CONFIRMED', 'CORRECTED')
-        ON CONFLICT (attempt_id) DO NOTHING
-        """, organizationId, courseId, attemptId) == 1;
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<JsonNode> sanitizedTranscript(UUID organizationId, UUID courseId, UUID attemptId) {
-    return jdbc.query("""
-        SELECT t.transcript::text FROM llm.resolved_verification_candidates c
-        JOIN llm.published_evaluation_transcripts t ON t.evaluation_id = c.evaluation_id
-        WHERE c.organization_id = ? AND c.course_cohort_id = ? AND c.attempt_id = ? AND c.state = 'CANDIDATE'
-        """, (rs, row) -> sanitize(rs.getString("transcript")), organizationId, courseId, attemptId)
-        .stream().findFirst();
-  }
-
-  private JsonNode sanitize(String source) {
-    try {
-      var sanitized = EvaluatorTranscriptScreen.screen(mapper.readTree(source), transcriptLimit).sanitized();
-      return EvaluatorTranscriptBudget.apply(sanitized, transcriptLimit).transcript();
-    } catch (JsonProcessingException exception) {
-      throw invalidTranscript(exception);
-    }
-  }
-
-  private IllegalStateException invalidTranscript(Exception exception) {
-    var safe = new IllegalStateException("Invalid source transcript");
-    safe.setStackTrace(exception.getStackTrace());
-    return safe;
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public List<Candidate> forCourse(UUID organizationId, UUID courseId) {
-    return jdbc.query("""
-        SELECT c.attempt_id, c.evaluation_id, c.reference_scores::text, c.resolved_at,
-          (c.state = 'CANDIDATE' AND t.evaluation_id IS NOT NULL) AS transcript_available
-        FROM llm.resolved_verification_candidates c
-        LEFT JOIN llm.published_evaluation_transcripts t ON t.evaluation_id = c.evaluation_id
-        WHERE c.organization_id = ? AND c.course_cohort_id = ?
-        ORDER BY c.resolved_at DESC, c.attempt_id
-        """, (rs, row) -> new Candidate(rs.getObject("attempt_id", UUID.class),
-            rs.getObject("evaluation_id", UUID.class), scores(rs.getString("reference_scores")),
-            rs.getObject("resolved_at", OffsetDateTime.class).toInstant(),
-            rs.getBoolean("transcript_available")), organizationId, courseId);
-  }
-
-  private Map<String, Integer> scores(String json) {
-    try {
-      return mapper.readValue(json, new TypeReference<>() { });
-    } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("Invalid verification scores", exception);
-    }
   }
 }

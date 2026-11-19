@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.PendingEvaluationWorker;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +45,6 @@ class CalibrationFlowE2EIT {
 
   @MockitoBean private PendingEvaluationWorker pendingEvaluationWorker;
 
-  @MockitoBean private RecalibrationScheduler recalibrationScheduler;
 
   /** Courses is outside this end-to-end slice: every course is owned by the caller. */
   @BeforeEach

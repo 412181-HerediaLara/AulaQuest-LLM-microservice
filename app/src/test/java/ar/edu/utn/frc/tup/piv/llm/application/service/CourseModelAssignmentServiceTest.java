@@ -87,25 +87,6 @@ class CourseModelAssignmentServiceTest {
   }
 
   @Test
-  void goingBackToTheGlobalEvaluatorAsksToRecalibrateTheCourse() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
-    UUID globalEvaluator = UUID.randomUUID();
-    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
-        ModelFunction.EVALUATOR, true, List.of(new ModelCandidateChainPort.ModelCandidate(0,
-            new ModelDeploymentSummary(globalEvaluator, "fake", "fake-evaluator", "1", "ENABLED"), UUID.randomUUID()))));
-    when(courses.delete(COURSE, "evaluator")).thenReturn(true);
-    when(courses.delete(COURSE, "moderator")).thenReturn(true);
-
-    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
-    withTrigger.reset(COURSE, ModelFunction.MODERATOR);
-
-    verify(recalibration).enqueueForCourseModelChange(COURSE, globalEvaluator);
-    org.mockito.Mockito.verifyNoMoreInteractions(recalibration);
-  }
-
-  @Test
   void aGlobalFunctionWithoutAssignmentIsReportedAsUnassignedNotAsAnOutage() {
     UUID tutor = UUID.randomUUID();
     when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
@@ -120,19 +101,6 @@ class CourseModelAssignmentServiceTest {
     assertThat(view.source()).isEqualTo("GLOBAL");
     assertThat(view.principal()).isNull();
     assertThat(view.backups()).isEmpty();
-  }
-
-  @Test
-  void aCourseThatHadNoEvaluatorOfItsOwnHasNothingToRecalibrate() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
-    when(global.loadRuntime(any())).thenThrow(new IllegalStateException("La función no tiene modelo asignado"));
-    when(courses.delete(COURSE, "evaluator")).thenReturn(false);
-
-    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
-
-    verifyNoInteractions(recalibration);
   }
 
   @Test
@@ -211,46 +179,34 @@ class CourseModelAssignmentServiceTest {
   }
 
   @Test
-  void goingBackToTheGlobalAuthoringDoesNotRecalibrate() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+  void goingBackToTheGlobalAuthoringResetsTheAssignment() {
     when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
         ModelFunction.AUTHORING, true, List.of(candidate(0, UUID.randomUUID()))));
     when(courses.delete(COURSE, "authoring")).thenReturn(true);
 
-    assertThat(withTrigger.reset(COURSE, ModelFunction.AUTHORING).source()).isEqualTo("GLOBAL");
+    assertThat(service.reset(COURSE, ModelFunction.AUTHORING).source()).isEqualTo("GLOBAL");
 
-    verifyNoInteractions(recalibration);
   }
 
   @Test
-  void goingBackToTheGlobalPracticalGraderDoesNotRecalibrate() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+  void goingBackToTheGlobalPracticalGraderResetsTheAssignment() {
     when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
         ModelFunction.PRACTICAL_GRADER, true, List.of(candidate(0, UUID.randomUUID()))));
     when(courses.delete(COURSE, "practical_grader")).thenReturn(true);
 
-    assertThat(withTrigger.reset(COURSE, ModelFunction.PRACTICAL_GRADER).source()).isEqualTo("GLOBAL");
+    assertThat(service.reset(COURSE, ModelFunction.PRACTICAL_GRADER).source()).isEqualTo("GLOBAL");
 
-    verifyNoInteractions(recalibration);
   }
 
   // Cambiar o sacar el modelo del corrector no toca la calibración del evaluador del tutor.
   @Test
-  void goingBackToTheGlobalOpenAnswerGraderDoesNotRecalibrate() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+  void goingBackToTheGlobalOpenAnswerGraderResetsTheAssignment() {
     when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
         ModelFunction.OPEN_ANSWER_GRADER, true, List.of(candidate(0, UUID.randomUUID()))));
     when(courses.delete(COURSE, "open_answer_grader")).thenReturn(true);
 
-    assertThat(withTrigger.reset(COURSE, ModelFunction.OPEN_ANSWER_GRADER).source()).isEqualTo("GLOBAL");
+    assertThat(service.reset(COURSE, ModelFunction.OPEN_ANSWER_GRADER).source()).isEqualTo("GLOBAL");
 
-    verifyNoInteractions(recalibration);
   }
 
   @Test
@@ -356,16 +312,12 @@ class CourseModelAssignmentServiceTest {
 
   @Test
   void aGlobalModelThatCannotAnswerIsTreatedAsUnassignedWhenResetting() {
-    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
-        .RecalibrationTrigger.class);
-    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
     when(global.loadRuntime(any()))
         .thenThrow(new ModelUnavailableException("El deployment resuelto no está disponible"));
     when(courses.delete(COURSE, "evaluator")).thenReturn(false);
 
-    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+    service.reset(COURSE, ModelFunction.EVALUATOR);
 
-    verifyNoInteractions(recalibration);
   }
 
   @Test

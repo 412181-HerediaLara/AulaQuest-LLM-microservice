@@ -33,32 +33,6 @@ import org.springframework.http.HttpHeaders;
 
 class CalibrationRunControllerTest {
   @Test
-  void authorizesTeacherAndListsCalibrationRuns() {
-    var service = mock(CalibrationRunService.class);
-    var auth = mock(GoldenSetAuthorization.class);
-    var courses = mock(CourseAuthorization.class);
-    var controller =
-        new CalibrationRunController(
-            service, auth, courses, mock(ProviderCredentialRepository.class));
-
-    UUID courseId = UUID.randomUUID();
-    HttpHeaders headers = new HttpHeaders();
-    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requirePermittedUserOrService()).thenReturn(actor);
-
-    UUID runId = UUID.randomUUID();
-    when(service.list(courseId))
-        .thenReturn(List.of(new CalibrationRunView(runId, "PASSED", 100)));
-
-    var result = controller.list(courseId);
-
-    assertThat(result.items()).hasSize(1);
-    assertThat(result.items().get(0).id()).isEqualTo(runId);
-    assertThat(result.items().get(0).state()).isEqualTo("PASSED");
-    verify(courses).requireCourseTeacher(courseId, actor);
-  }
-
-  @Test
   void authorizesTeacherAndCreatesCalibrationRun() {
     var service = mock(CalibrationRunService.class);
     var auth = mock(GoldenSetAuthorization.class);

@@ -2,8 +2,6 @@
 # Source: 2026-P4-BE/tpi-llm origin/develop 5ddead32e23377693bb5f9932147afbbabedb38e.
 # Columns: controller.method<TAB>permission-code<TAB>develop-roles (comma separated).
 # Regenerate only after contrasting the route against the develop guards.
-AdminCalibrationDraftController.getDraft	llm.calibration-admin.read	ADMIN
-AdminCalibrationDraftController.listDrafts	llm.calibration-admin.read	ADMIN
 AdminCreditController.calls	llm.consumption.read	ADMIN
 AdminCreditController.history	llm.consumption.read	ADMIN
 AdminCreditController.platform	llm.consumption.read	ADMIN
@@ -69,14 +67,12 @@ CalibrationDraftController.startRun	llm.calibration.write	ADMIN,DOCENTE,GESTOR,P
 CalibrationDraftController.update	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.updateResources	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.uploadSkill	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CalibrationHistoryController.courseAudit	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationHistoryController.limits	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationHistoryController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationPackageController.courseCalibrationPackage	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationPackageController.platformCalibrationPackage	llm.calibration-admin.read	ADMIN
 CalibrationRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CalibrationRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationScoreCorrectionController.acceptAllModelScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationScoreCorrectionController.acceptCaseModelScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationScoreCorrectionController.correctReferenceScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -169,15 +165,8 @@ CourseRubricAuthoringController.confirm	llm.calibration.write	ADMIN,DOCENTE,GEST
 CourseRubricAuthoringController.externalTemplate	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAuthoringController.externalValidation	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAuthoringController.promptPreview	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-DeferredEvaluationSummaryController.summarize	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.preview	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPresetController.cloneToCourse	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPresetController.get	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPresetController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPresetController.publish	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPromptDraftController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationPromptDraftController.request	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.addFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.cloneSkill	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.getSkillContent	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -218,7 +207,6 @@ GoldenSetImportController.commit	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFE
 GoldenSetImportController.create	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 GoldenSetImportController.replace	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 GoldenSetImportController.validate	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-GoldenSetUpdateProposalController.pending	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunMetricsController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseChallengeCalibrationController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.balance	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -363,8 +351,6 @@ RagMaterialVersionController.listVersions	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROF
 RagSupportPolicyController.get	llm.rag-admin.read	ADMIN
 RagSupportPolicyController.put	llm.rag-admin.write	ADMIN
 RequiredResourceController.challengeStatus	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-RequiredResourceController.courseStatus	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-RequiredResourceController.resources	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RequiredResourceController.sync	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RubricController.autosave	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RubricController.create	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -396,8 +382,6 @@ StudentAssistantKeyController.remove	llm.assistant-key.manage	STUDENT
 StudentAssistantKeyController.save	llm.assistant-key.manage	STUDENT
 StudentAssistantKeyController.test	llm.assistant-key.manage	STUDENT
 StudentKeyModeController.mode	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
-SyntheticGoldenSetController.get	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-SyntheticGoldenSetController.propose	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
