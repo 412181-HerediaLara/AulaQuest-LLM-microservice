@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetCoverageException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
@@ -621,6 +622,16 @@ public final class ApiExceptionHandler {
         exception.getMessage(),
         LlmErrorCode.LLM_GOLDEN_SET_SIZE_INVALID,
         request);
+  }
+
+  /** Cobertura de niveles incompleta con seis o más casos (decisión 13): 422.
+   * @param exception cobertura incompleta, con un error por criterio
+   * @param request petición que la originó
+   * @return el ProblemDetail 422 con el código y los errores por criterio */
+  @ExceptionHandler(GoldenSetCoverageException.class)
+  ProblemDetail goldenSetCoverage(GoldenSetCoverageException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
+    return ProblemDetailsFactory.decorate(p, GoldenSetCoverageException.CODE, Map.of(), exception.errors());
   }
 
   @ExceptionHandler(InvalidReferenceScoresException.class)

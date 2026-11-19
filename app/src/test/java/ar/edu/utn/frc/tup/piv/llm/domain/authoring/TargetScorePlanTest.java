@@ -127,6 +127,17 @@ class TargetScorePlanTest {
   }
 
   @Test
+  void sixCasesHaveTwoOfEachLevelForEveryCriterion() {
+    var plan = TargetScorePlan.planLevels(KEYS, 6, 99L);
+    for (String key : KEYS) {
+      for (int anchor : List.of(25, 60, 90)) {
+        assertThat(plan.stream().filter(caseScores -> caseScores.get(key) == anchor)).hasSize(2);
+      }
+    }
+    assertThat(plan).isEqualTo(TargetScorePlan.planLevels(KEYS, 6, 99L));
+  }
+
+  @Test
   void levelsPlanIsDeterministicForTheSameSeed() {
     assertThat(TargetScorePlan.planLevels(KEYS, 5, 99L)).isEqualTo(TargetScorePlan.planLevels(KEYS, 5, 99L));
     assertThat(TargetScorePlan.planLevels(KEYS, 5, 1L)).isNotEqualTo(TargetScorePlan.planLevels(KEYS, 5, 2L));

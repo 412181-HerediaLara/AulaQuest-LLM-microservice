@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalBun
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,20 +14,23 @@ import java.util.UUID;
 public interface CalibrationBundleDtos {
 
   /**
-   * Error o aviso con la ruta JSON pointer que lo causa; pensado para
-   * pegárselo al agente del docente.
+   * Error o aviso con la ruta JSON pointer que lo causa.
    *
    * @param path ruta del campo, por ejemplo {@code /dimensions/0/weight}
    * @param message texto del problema
+   * @param code código estable del problema
+   * @param params parámetros estructurados, o nulo
    */
-  public record Issue(String path, String message) {
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Issue(String path, String message, String code, Map<String, Object> params) {
 
     /**
      * @param violation error o aviso del bundle
      * @return el mismo problema para el cable
      */
     public static Issue from(BundleViolation violation) {
-      return new Issue(violation.path(), violation.message());
+      return new Issue(violation.path(), violation.message(), violation.code(),
+          violation.params());
     }
   }
 
@@ -81,8 +86,7 @@ public interface CalibrationBundleDtos {
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty("skill_version_ids") List<UUID> skillVersionIds,
       List<Issue> warnings,
-      @JsonProperty("challenge_id") @com.fasterxml.jackson.annotation.JsonInclude(
-          com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID challengeId) {
+      @JsonProperty("challenge_id") @JsonInclude(JsonInclude.Include.NON_NULL) UUID challengeId) {
 
     /**
      * @param created resultado del servicio

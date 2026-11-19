@@ -66,7 +66,8 @@ public class VerificationCaseMaterializer {
     }
     var chosen = VerificationCaseSelector.select(
         existing.get().stream().map(Existing::scores).toList(), usable,
-        dimensions.stream().map(RubricDimension::anchors).toList());
+        dimensions.stream().collect(Collectors.toMap(RubricDimension::key, RubricDimension::anchors,
+            (first, second) -> first, LinkedHashMap::new)));
     chosen.forEach(candidate -> goldenSets.append(
         goldenSetVersionId, transcripts.get(candidate.attemptId()), candidate.scores(), candidate.attemptId()));
     if (!chosen.isEmpty()) {

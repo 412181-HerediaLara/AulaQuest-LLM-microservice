@@ -15,6 +15,12 @@ public interface GoldenSetVerificationCasesPort {
    *     (una versión publicada no se toca) */
   Optional<List<Existing>> existingIfDraft(UUID goldenSetVersionId);
 
+  /** Casos de la versión en cualquier estado: la calibración los mide antes
+   * de publicarlos.
+   * @param goldenSetVersionId versión de golden set
+   * @return nota de referencia de cada caso, en orden */
+  List<Existing> cases(UUID goldenSetVersionId);
+
   /** @param rubricVersionId versión de rúbrica de la calibración
    * @return las dimensiones de la rúbrica con sus puntajes de ancla */
   List<RubricDimension> dimensions(UUID rubricVersionId);

@@ -412,7 +412,7 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                     caseDetails(rs.getObject("id", UUID.class)),
                     rs.getObject(COL_PREPARED_FOR, UUID.class),
-                    preparedDimensionKeys(rs)),
+                    preparedDimensionKeys(rs), null),
             versionId,
             courseId)
         .stream()
@@ -463,7 +463,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                 List.of(),
                 rs.getObject(COL_PREPARED_FOR, UUID.class),
-                preparedDimensionKeys(rs));
+                preparedDimensionKeys(rs), null);
         builder = new BatchDetailBuilder(header);
         details.put(id, builder);
       }
@@ -500,7 +500,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
       return new GoldenSetDetail(
           header.id(), header.familyId(), header.name(), header.version(), header.state(),
           header.basedOnVersionId(), List.copyOf(caseItems), header.preparedForRubricVersionId(),
-          header.preparedDimensionKeys());
+          header.preparedDimensionKeys(), null);
     }
   }
 

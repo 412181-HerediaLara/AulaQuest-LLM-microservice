@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotBundleCheck
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.SessionSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.TurnSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotCasesPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
@@ -83,8 +84,10 @@ public final class CopilotViews {
    * @param code código cerrado del requisito
    * @param done si se cumple
    * @param detail datos del requisito, o nulo
+   * @param details detalle por criterio del requisito (decisión 13), o nulo
    */
-  public record ItemView(String code, boolean done, Map<String, Object> detail) {
+  public record ItemView(String code, boolean done, Map<String, Object> detail,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Object details) {
   }
 
   // Estado de un caso. Componentes: index, status, rehearsal,
@@ -193,9 +196,11 @@ public final class CopilotViews {
   // Checklist de cada etapa de trabajo, calculado por el servidor.
   private static List<StageChecklistView> checklist(CopilotSession session, CopilotDraftMeta meta,
       boolean bundleValid) {
-    return CopilotStageRules.evaluate(session.bundleDraft(), meta, bundleValid).stream()
+    return CopilotStageRules.evaluate(session.bundleDraft(), meta, bundleValid,
+        CopilotCasesPolicy.newCasesPolicy(session.draftMeta())).stream()
         .map(stage -> new StageChecklistView(stage.stage().name(), stage.items().stream()
-            .map(item -> new ItemView(item.code().name(), item.done(), detailOf(item)))
+            .map(item -> new ItemView(item.code().name(), item.done(), detailOf(item),
+                item.detail().get("details")))
             .toList(), stage.complete()))
         .toList();
   }

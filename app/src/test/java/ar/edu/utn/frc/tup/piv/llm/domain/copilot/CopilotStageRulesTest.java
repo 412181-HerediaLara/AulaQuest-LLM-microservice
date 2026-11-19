@@ -182,6 +182,34 @@ class CopilotStageRulesTest {
   }
 
   @Test
+  void casePolicyRequiresCoverageAndKeepsLegacyWarning() {
+    ObjectNode old = draft(KEYS, WEIGHTS, 3);
+    var legacy = CopilotStageRules.evaluate(old, completeMeta(3), true, false);
+    assertThat(done(legacy, CopilotStage.CASES, Code.LEVELS_INCOMPLETE)).isTrue();
+    assertThat(done(legacy, CopilotStage.CASES, Code.CASES_COUNT)).isTrue();
+    assertThat(done(CopilotStageRules.evaluate(old, completeMeta(3), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isFalse();
+    ObjectNode six = draft(KEYS, WEIGHTS, 6);
+    for (JsonNode dimension : six.path("dimensions")) {
+      ObjectNode levels = (ObjectNode) dimension.path("levels");
+      ((ObjectNode) levels.path("low")).put("reference_score", 25);
+      ((ObjectNode) levels.path("medium")).put("reference_score", 60);
+      ((ObjectNode) levels.path("high")).put("reference_score", 90);
+    }
+    for (int i = 0; i < 6; i++) {
+      ObjectNode scores = (ObjectNode) six.path("golden_cases").get(i).path("reference_scores");
+      int score = new int[] {25, 25, 60, 60, 90, 90}[i];
+      KEYS.forEach(key -> scores.put(key, score));
+    }
+    assertThat(done(CopilotStageRules.evaluate(six, completeMeta(6), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isTrue();
+    ((ObjectNode) six.path("golden_cases").get(0).path("reference_scores"))
+        .put(KEYS.getFirst(), 60);
+    assertThat(done(CopilotStageRules.evaluate(six, completeMeta(6), true, true),
+        CopilotStage.CASES, Code.CASES_COUNT)).isFalse();
+  }
+
+  @Test
   void caseNotesMustBeConfirmedForEveryCase() {
     CopilotDraftMeta oneToReview = new CopilotDraftMeta(
         List.of(confirmed(0), new CaseStatus(1, ReviewStatus.TO_REVIEW, RehearsalState.NONE, null), confirmed(2)),

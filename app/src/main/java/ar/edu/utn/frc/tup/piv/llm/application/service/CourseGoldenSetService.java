@@ -60,28 +60,44 @@ public class CourseGoldenSetService {
   private final CourseGoldenSetMaintenancePort maintenance;
   /** Auditoría por el puerto de aplicación; puede ser {@code null} en tests. */
   private final AuditRecordPort auditRecords;
+  /** Cobertura de niveles de las altas y publicaciones; nula en tests. */
+  private final GoldenSetCoverageGate coverage;
 
   /** @param goldenSetsParam repositorio del golden set por curso
    * @param auditParam registro de auditoría
-   * @param expirationsParam servicio de expiración de calibraciones */
+   * @param expirationsParam servicio de expiración de calibraciones
+   * @param coverageParam cobertura de niveles por criterio */
   @Autowired
   public CourseGoldenSetService(
       CourseGoldenSetRepository goldenSetsParam,
       AuditRepository auditParam,
-      CalibrationExpirationService expirationsParam) {
+      CalibrationExpirationService expirationsParam,
+      GoldenSetCoverageGate coverageParam) {
     this.goldenSets = goldenSetsParam;
     this.details = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
     this.maintenance = goldenSetsParam;
     this.auditRecords = auditParam;
+    this.coverage = coverageParam;
+  }
+
+  /** Sin cobertura de niveles, para tests que no la ejercen.
+   * @param goldenSetsParam repositorio del golden set por curso
+   * @param auditParam registro de auditoría
+   * @param expirationsParam servicio de expiración de calibraciones */
+  public CourseGoldenSetService(
+      CourseGoldenSetRepository goldenSetsParam,
+      AuditRepository auditParam,
+      CalibrationExpirationService expirationsParam) {
+    this(goldenSetsParam, auditParam, expirationsParam, null);
   }
 
   /** Constructor de conveniencia sin auditoría ni expiración de calibraciones
    * (para tests).
    * @param goldenSetsParam repositorio del golden set por curso */
   public CourseGoldenSetService(CourseGoldenSetRepository goldenSetsParam) {
-    this(goldenSetsParam, null, null);
+    this(goldenSetsParam, null, null, null);
   }
 
   /** @param courseId id del curso/cohorte
@@ -189,6 +205,10 @@ public class CourseGoldenSetService {
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
+    if (coverage != null) {
+      coverage.require(versionId, rubricOf(courseId, versionId),
+          GoldenSetCoverageGate.scoresOf(input.referenceScores()));
+    }
     GoldenSetCaseInput sanitized =
         new GoldenSetCaseInput(
             RealCaseAnonymizer.anonymize(input.transcript()),
@@ -246,6 +266,9 @@ public class CourseGoldenSetService {
         goldenSets
             .findDetail(courseId, versionId)
             .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe"));
+    if (coverage != null) {
+      coverage.require(versionId, version.preparedForRubricVersionId(), null);
+    }
     if (!goldenSets.publishDraft(courseId, versionId)) {
       throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
     }
@@ -283,9 +306,10 @@ public class CourseGoldenSetService {
    * @throws ResourceNotFoundException si no existe en el curso */
   @Transactional(readOnly = true)
   public GoldenSetDetail get(UUID courseId, UUID versionId) {
-    return goldenSets
+    GoldenSetDetail detail = goldenSets
         .findDetail(courseId, versionId)
         .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe en el curso"));
+    return coverage == null ? detail : detail.withLevelCoverage(coverage.report(detail));
   }
 
   /** @param courseId id del curso/cohorte
@@ -447,6 +471,15 @@ public class CourseGoldenSetService {
   private static CodedException notDraft(String detail) {
     return CatalogCodes.resourceConflict(
         CatalogCodes.LLM_RESOURCE_NOT_DRAFT, detail, RESOURCE_TYPE);
+  }
+
+  /** @param courseId curso propietario
+   * @param versionId versión de golden set
+   * @return la rúbrica a la que está preparada la versión, o nulo si no lo está */
+  private UUID rubricOf(UUID courseId, UUID versionId) {
+    return details.findVersion(courseId, versionId)
+        .map(CourseGoldenSetVersion::preparedForRubricVersionId)
+        .orElse(null);
   }
 
   /** @param courseId curso propietario

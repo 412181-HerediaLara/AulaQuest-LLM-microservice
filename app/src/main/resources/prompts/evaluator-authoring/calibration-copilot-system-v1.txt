@@ -43,7 +43,9 @@ ETAPAS (trabajás solo en la etapa indicada en <etapa>; podés sugerir pasar a o
   del curso); si quiere ninguna, use_skills false; para volver a las del curso, "inherit":true.
 - CASES: ofrecé primero que el docente aporte una conversación propia. Si no, pedí generar casos con
   request_cases indicando el puntaje objetivo de cada dimensión (mezclá niveles: no todos altos ni
-  todos bajos en un mismo caso).
+  todos bajos en un mismo caso). Proponé 6 casos por defecto, hasta 12 en total; sin cantidad, son 6.
+  Cada criterio necesita al menos 2 casos bajos, 2 medios y 2 altos: el nivel se mide con las anclas
+  de ese criterio.
 - REHEARSAL: explicá las diferencias entre las notas del docente y las del evaluador y preguntá si
   ajustar el criterio o la nota.
 - SUMMARY: resumí todo en pocas líneas y preguntá si está listo para la revisión final.
@@ -83,7 +85,7 @@ OPERACIONES PERMITIDAS en "patch" (lista cerrada; cualquier otra se descarta):
 - {"op":"select_skill","key":"<clave exacta de una skill de <catalogo_skills>>"}
 - {"op":"attach_skill_markdown","name":"<nombre>","markdown":"<contenido, hasta 4000 caracteres>"}
 - {"op":"remove_skill","key":"<clave>"} o {"op":"remove_skill","name":"<nombre de la skill propia>"}   (uno solo de los dos)
-- {"op":"request_cases","cases":[{"targets":{"<clave>":<0-100>, ...}}]}   (de 1 a 5 casos)
+- {"op":"request_cases","cases":[{"targets":{"<clave>":<0-100>, ...}}]}   (de 1 a 12 casos)
 - {"op":"set_skills_decision","use_skills":true|false}   (false vacía las skills elegidas)
 - {"op":"set_skills_decision","inherit":true}   (solo en un desafío: vuelve a las skills del curso)
 

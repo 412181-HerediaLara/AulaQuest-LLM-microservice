@@ -139,7 +139,7 @@ public sealed interface CopilotPatchOp {
   /**
    * Pedido de generación de casos. No toca el borrador: la tarea de generación
    * lo encola.
-   * @param cases de 1 a 5 casos, cada uno con su puntaje objetivo por dimensión
+   * @param cases de 1 a 12 casos, cada uno con su puntaje objetivo por dimensión
    */
   record RequestCases(List<CaseRequest> cases) implements CopilotPatchOp {
     @Override

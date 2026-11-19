@@ -90,6 +90,18 @@ class CopilotPatchParserTest {
   }
 
   @Test
+  void requestCasesWithoutCasesPlansSixBalancedTargets() {
+    var parsed = parse("[{\"op\":\"request_cases\"}]");
+    assertThat(parsed.valid()).isTrue();
+    var request = (CopilotPatchOp.RequestCases) parsed.ops().getFirst();
+    assertThat(request.cases()).hasSize(6);
+    for (String key : KEYS) {
+      assertThat(request.cases().stream().map(item -> item.targets().get(key)))
+          .containsExactlyInAnyOrder(25, 25, 60, 60, 90, 90);
+    }
+  }
+
+  @Test
   void requestCasesAcceptsAKeyCreatedInTheSamePatch() {
     var parsed = parse("""
         [{"op":"upsert_dimension","key":"nueva","name":"Nueva","weight":10,"description":"d"},

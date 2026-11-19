@@ -15,7 +15,7 @@ public enum CopilotStage {
   CRITERIA,
   /** Decisión sobre skills. */
   SKILLS,
-  /** De tres a cinco casos con notas confirmadas por el docente. */
+  /** Seis a doce casos con cobertura por nivel y notas confirmadas por el docente. */
   CASES,
   /** Ensayo de cada caso o salteo explícito. */
   REHEARSAL,

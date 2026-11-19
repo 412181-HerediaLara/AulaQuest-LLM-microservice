@@ -32,11 +32,12 @@ class CopilotCaseRequestValidatorTest {
     assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0), null));
     assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0),
         List.of()));
+    assertThatCode(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0),
+        java.util.Collections.nCopies(12, Map.of("a", 1, "b", 1)))).doesNotThrowAnyException();
     assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0),
-        List.of(Map.of("a", 1, "b", 1), Map.of("a", 1, "b", 1), Map.of("a", 1, "b", 1), Map.of("a", 1, "b", 1),
-            Map.of("a", 1, "b", 1), Map.of("a", 1, "b", 1))));
-    assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 4), bundle(4),
-        List.of(Map.of("a", 1, "b", 1), Map.of("a", 1, "b", 1))));
+        java.util.Collections.nCopies(13, Map.of("a", 1, "b", 1))));
+    assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 11), bundle(11),
+        java.util.Collections.nCopies(2, Map.of("a", 1, "b", 1))));
     assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0),
         List.of(Map.of("a", 1))));
     assertRejected(() -> CopilotCaseRequestValidator.validateCases(session(CopilotStage.CASES, 0), bundle(0),

@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.T
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Validation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Violation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotCasesPolicy;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -175,9 +176,11 @@ public Resumed createOrResume(UUID courseId, UUID challengeId, CallerIdentity ac
     guard.requireAi(courseId, AiCallDomain.CALIBRATION_COPILOT);
     Instant now = clock.instant();
     CopilotInheritedRubric inherited = challengeId == null ? null : courseRubric.inheritable(courseId);
+    ObjectNode freshMeta = CopilotDraftJson.toJson(initialMeta(challengeId, inherited), null, List.of());
+    freshMeta.put(CopilotCasesPolicy.CASES_POLICY, CopilotCasesPolicy.CASES_POLICY_V2);
     CopilotSession fresh = new CopilotSession(UUID.randomUUID(), organization, courseId, challengeId, owner,
-        CopilotStage.SCOPE, bundleDraft(challengeId, inherited), CopilotDraftJson.toJson(initialMeta(challengeId,
-        inherited), null, List.of()), 0, 0, now, now, CopilotPolicy.expiresAfter(now));
+        CopilotStage.SCOPE, bundleDraft(challengeId, inherited), freshMeta, 0, 0, now, now,
+        CopilotPolicy.expiresAfter(now));
     var creation = store.createOrGetActive(fresh);
     if (creation.session().isExpired(now)) {
       throw new Expired("La sesión activa venció");
@@ -323,7 +326,7 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     CopilotStage target = stageOf(stageName);
     boolean bundleValid = CopilotBundleCheck.check(session.bundleDraft()).valid();
     var checklist = CopilotStageRules.evaluate(session.bundleDraft(), CopilotDraftJson.metaOf(session.draftMeta()),
-        bundleValid);
+        bundleValid, CopilotCasesPolicy.newCasesPolicy(session.draftMeta()));
     var move = CopilotStageRules.checkMove(session.stage(), target, checklist);
     if (!move.allowed()) {
       if (CopilotStageRules.STAGE_INCOMPLETE.equals(move.code())) {

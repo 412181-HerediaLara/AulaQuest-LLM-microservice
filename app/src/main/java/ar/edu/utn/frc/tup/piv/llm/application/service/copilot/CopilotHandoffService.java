@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.N
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Validation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Violation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotCasesPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
@@ -178,7 +179,8 @@ public class CopilotHandoffService {
   private static void requireComplete(CopilotSession session) {
     boolean bundleValid = CopilotBundleCheck.check(session.bundleDraft()).valid();
     List<StageChecklist> checklist = CopilotStageRules.evaluate(session.bundleDraft(),
-        CopilotDraftJson.metaOf(session.draftMeta()), bundleValid);
+        CopilotDraftJson.metaOf(session.draftMeta()), bundleValid,
+        CopilotCasesPolicy.newCasesPolicy(session.draftMeta()));
     List<Violation> missing = new ArrayList<>();
     for (StageChecklist stage : checklist) {
       stage.items().stream().filter(item -> !item.done())

@@ -57,22 +57,36 @@ public class PlatformGoldenSetService {
   private final AuditRecordPort audit;
   /** Vence las corridas institucionales al publicar otra versión; nulo en tests. */
   private final CalibrationExpirationService expirations;
+  /** Cobertura de niveles por criterio de las altas y publicaciones; nula en tests. */
+  private final GoldenSetCoverageGate coverage;
 
   /** @param goldenSetsParam golden sets de alcance plataforma
    * @param auditParam auditoría
-   * @param expirationsParam expiración de calibraciones */
+   * @param expirationsParam expiración de calibraciones
+   * @param coverageParam cobertura de niveles por criterio */
   @Autowired
   public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam,
-      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam) {
+      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam,
+      GoldenSetCoverageGate coverageParam) {
     this.goldenSets = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
+    this.coverage = coverageParam;
+  }
+
+  /** Sin cobertura de niveles, para tests que no la ejercen.
+   * @param goldenSetsParam golden sets de alcance plataforma
+   * @param auditParam auditoría
+   * @param expirationsParam expiración de calibraciones */
+  public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam,
+      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam) {
+    this(goldenSetsParam, auditParam, expirationsParam, null);
   }
 
   /** Sin auditoría ni expiración, para tests.
    * @param goldenSetsParam golden sets de alcance plataforma */
   public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam) {
-    this(goldenSetsParam, null, null);
+    this(goldenSetsParam, null, null, null);
   }
 
   /** @return las versiones institucionales con sus casos */
@@ -132,6 +146,7 @@ public class PlatformGoldenSetService {
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
+    requireCoverage(versionId, GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
     record("golden_set.case_added", AUDIT_ENTITY_CASE, created.id(), actor, versionId);
@@ -143,8 +158,9 @@ public class PlatformGoldenSetService {
    * @throws ResourceNotFoundException si no existe */
   @Transactional(readOnly = true)
   public GoldenSetDetail get(UUID versionId) {
-    return goldenSets.findDetail(versionId)
+    GoldenSetDetail detail = goldenSets.findDetail(versionId)
         .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
+    return coverage == null ? detail : detail.withLevelCoverage(coverage.report(detail));
   }
 
   /** @param versionId borrador institucional
@@ -160,6 +176,7 @@ public class PlatformGoldenSetService {
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
+    requireCoverage(versionId, GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
     record("golden_set.case_added", AUDIT_ENTITY_CASE, created.id(), actor, versionId);
@@ -208,6 +225,7 @@ public class PlatformGoldenSetService {
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
       throw new GoldenSetSizeException("Para publicar el Golden Set necesitás entre tres y doce casos");
     }
+    requireCoverage(versionId, null);
     if (!goldenSets.publishDraft(versionId)) {
       throw notDraft("El Golden Set institucional ya no es un borrador");
     }
@@ -274,6 +292,19 @@ public class PlatformGoldenSetService {
     if (goldenSets.findVersion(versionId).isEmpty()) {
       throw new ResourceNotFoundException(NOT_FOUND);
     }
+  }
+
+  /** Exige la cobertura de niveles si la versión está preparada para una rúbrica.
+   * @param versionId versión institucional en borrador
+   * @param added nota del caso que se agrega, o nulo si se publica
+   * @throws GoldenSetCoverageException si falta cobertura con seis o más casos */
+  private void requireCoverage(UUID versionId, Map<String, Integer> added) {
+    if (coverage == null) {
+      return;
+    }
+    UUID rubricVersionId = goldenSets.findVersion(versionId)
+        .map(CourseGoldenSetVersion::preparedForRubricVersionId).orElse(null);
+    coverage.require(versionId, rubricVersionId, added);
   }
 
   private static CodedException notDraft(String detail) {
