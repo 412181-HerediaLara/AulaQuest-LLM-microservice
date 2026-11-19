@@ -42,4 +42,16 @@ class FlywayMigrationResolutionTest {
     assertThat(resources).hasSize(1);
     assertThat(resources[0].exists()).isTrue();
   }
+
+  /** V303 nunca existió: el plan la reservó y no hizo falta (la unificación de skills ya estaba desde V294).
+   * Flyway admite el hueco; lo que importa es que nadie la cree a posteriori con un número ya aplicado. */
+  @Test
+  void v303IsAnIntentionalGapAndTheEvaluatorMigrationsAreContiguousOtherwise() throws IOException {
+    var resolver = new PathMatchingResourcePatternResolver();
+    assertThat(resolver.getResources("classpath:db/migration/V303__*.sql")).isEmpty();
+    for (String version : new String[] {"301", "302", "304", "305", "306", "307"}) {
+      assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
+          .as("V" + version).hasSize(1);
+    }
+  }
 }

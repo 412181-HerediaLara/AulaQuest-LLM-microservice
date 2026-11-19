@@ -52,7 +52,7 @@ class CalibrationMetricsServiceTest {
     when(port.belongsToCourse(course, run)).thenReturn(true);
     when(port.findDimensionsByRun(run)).thenReturn(List.of(new DimensionError(run, UUID.randomUUID(), "AUTONOMY",
         BigDecimal.valueOf(70), BigDecimal.valueOf(69), BigDecimal.valueOf(1),
-        List.of(Map.of("AUTONOMY", 60), Map.of("AUTONOMY", 78)))));
+        List.of(Map.of("AUTONOMY", 60), Map.of("AUTONOMY", 78)), null)));
     var staged = new ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties(2, 5, 10, 20);
 
     assertThat(new CalibrationMetricsService(port, configuredThresholds(10),

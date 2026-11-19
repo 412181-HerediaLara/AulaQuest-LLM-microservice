@@ -71,11 +71,9 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
           + " WHERE state = 'UNDER_REVIEW' AND release_due_at <= ?"
           + " ORDER BY release_due_at, attempt_id LIMIT ? FOR UPDATE SKIP LOCKED";
 
-  /** Dudas de varios intentos. El equipo se lee con to_jsonb(d)->'team'
-   * porque esa columna nullable llega con otra migración (V304): sin ella
-   * responde nulo en vez de fallar. */
+  /** Dudas de varios intentos, con la evidencia del equipo (V304) en COLUMNS. */
   private static final String SELECT_VIEWS =
-      "SELECT " + COLUMNS + ", (to_jsonb(d) -> 'team')::text AS team FROM llm.evaluation_doubts d"
+      "SELECT " + COLUMNS + " FROM llm.evaluation_doubts"
           + " WHERE attempt_id = ANY(?) AND organization_id = ?";
 
   /** Resuelve solo si la duda sigue abierta: un único ganador. */
@@ -165,7 +163,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
         SELECT_VIEWS,
         rs -> {
           EvaluationDoubt doubt = map(rs);
-          views.put(doubt.attemptId(), AiDoubtView.of(doubt, parseTeam(rs.getString("team"))));
+          views.put(doubt.attemptId(), AiDoubtView.of(doubt, teamNode(doubt)));
         },
         (Object) attemptIds.toArray(UUID[]::new),
         organizationScope.organizationFilter());
@@ -207,16 +205,9 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
     return updated > 0 ? Optional.of(resolved) : Optional.empty();
   }
 
-  private JsonNode parseTeam(String text) {
-    if (text == null) {
-      return null;
-    }
-    try {
-      JsonNode team = json.readTree(text);
-      return team.isObject() && !team.isEmpty() ? team : null;
-    } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("Stored team of a doubt is not valid JSON", exception);
-    }
+  /** La evidencia del equipo como la lee el contrato (a, b y arbiter por dimensión), o nulo. */
+  private JsonNode teamNode(EvaluationDoubt doubt) {
+    return doubt.team() == null ? null : json.valueToTree(TeamJson.write(doubt.team()));
   }
 
   private String repetitionsJson(EvaluationDoubt doubt) {
