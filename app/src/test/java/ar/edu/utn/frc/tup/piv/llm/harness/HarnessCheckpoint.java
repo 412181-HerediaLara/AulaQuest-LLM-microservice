@@ -37,6 +37,8 @@ final class HarnessCheckpoint {
    * @param at instante de cierre en ISO-8601
    * @param setName set de golden de la corrida
    * @param promptCheck verificación del prompt (solo con proveedor falso), por ejemplo {@code skills 9/9}
+   * @param team cifras del equipo (acuerdo, árbitro, duda, llamadas por miembro, efecto); nulo si la tanda
+   *     no mide al equipo o si la corrida es anterior a esta versión del checkpoint
    */
   record RunRecord(
       String key,
@@ -51,7 +53,16 @@ final class HarnessCheckpoint {
       boolean noise,
       String at,
       String setName,
-      String promptCheck) {
+      String promptCheck,
+      HarnessTeamStats team) {
+
+    /** Corrida sin cifras del equipo: tanda de A solo y checkpoints de antes del equipo. */
+    RunRecord(String key, int index, String category, String failureCode, long durationMs, long calls,
+        long tokens, String finishReason, String extract, boolean noise, String at, String setName,
+        String promptCheck) {
+      this(key, index, category, failureCode, durationMs, calls, tokens, finishReason, extract, noise, at,
+          setName, promptCheck, null);
+    }
 
     /** @return true si la corrida es un falso negativo por ruido */
     boolean falseNegative() {

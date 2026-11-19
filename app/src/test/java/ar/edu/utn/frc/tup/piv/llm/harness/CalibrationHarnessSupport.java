@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
@@ -22,14 +23,17 @@ import ar.edu.utn.frc.tup.piv.llm.harness.HarnessGenerated.SetOutcome;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.GoldenKind;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Provider;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Variant;
+import ar.edu.utn.frc.tup.piv.llm.harness.HarnessTeamEvidence.CaseDecision;
 import ar.edu.utn.frc.tup.piv.llm.it.AbstractIntegrationIT;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,9 +45,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,22 +53,21 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * Arnés de medición de la meta de calibración (WS-J): corre tandas de calibraciones de punta a
+ * Lógica del arnés de medición de la meta de calibración (WS-J): corre tandas de calibraciones de punta a
  * punta por el camino real (API, cola, {@code CalibrationRunWorker}, {@code RealCalibrationExecutor})
  * y registra el resultado de cada corrida en un checkpoint reanudable.
  *
- * <p>Nombre a propósito fuera de los patrones {@code *IT} y {@code *Test}: Failsafe y Surefire no lo
- * levantan en {@code mvn verify}. Además está condicionado a {@code -Dharness=true}. Ver
- * {@code docs/06-operacion-calidad-y-pruebas/08-arnes-medicion-calibracion.md}.
+ * <p>La usan {@link CalibrationHarnessRunner}, el IT gateado de las tandas reales y fakes, y
+ * {@code HarnessTeamFakeIT}, la prueba con el proveedor falso del equipo completo (A, B y árbitro).
+ * Con {@code harness.team=si} da de alta B y el árbitro como los asigna un admin y reporta por corrida los
+ * casos con acuerdo, los que resolvió el árbitro y los que quedaron en duda.
  *
  * <p>Con {@code harness.provider=real} usa la variable de entorno {@code OPENCODE_API_KEY} y gasta
  * cuota real: no correrlo sin una tanda aprobada.
  */
-@EnabledIfSystemProperty(named = "harness", matches = "true")
-@Tag("harness")
-class CalibrationHarnessRunner extends AbstractIntegrationIT {
+abstract class CalibrationHarnessSupport extends AbstractIntegrationIT {
 
-  private static final Logger LOG = LoggerFactory.getLogger(CalibrationHarnessRunner.class);
+  private static final Logger LOG = LoggerFactory.getLogger(CalibrationHarnessSupport.class);
 
   /** Base OpenAI-compatible de OpenCode Go (ver docs/contracts/equipos/frontend-angular.md). */
   static final String OPENCODE_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -90,6 +90,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   @Autowired AuthoringJobRunner authoringRunner;
   @Autowired GoldenSetProposalProperties proposalProperties;
   @Autowired CalibrationRepetitionProperties calibrationProperties;
+  @Autowired EvaluationTeamSettings evaluationTeamSettings;
 
   /** Permiso de calibración de Cursos: no está levantado en tests, así que se resuelve como ALLOWED. */
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
@@ -125,9 +126,13 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
   }
 
-  @Test
-  void correrTanda() throws Exception {
-    HarnessSettings settings = HarnessSettings.fromSystemProperties();
+  /**
+   * Corre la tanda completa: arma el proveedor, mide cada variante hasta completar o cortar, y escribe el reporte.
+   *
+   * @param settings parámetros de la tanda
+   * @throws Exception si el arnés falla; un corte ordenado (tope, 429) no es una falla: queda en el reporte
+   */
+  void runTanda(HarnessSettings settings) throws Exception {
     if (settings.golden() == GoldenKind.GENERATED) {
       requireEffectiveGeneratorOptions(settings);
     }
@@ -146,7 +151,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       secrets = json.writeValueAsString(Map.of("apiKey", key));
       baseUrl = OPENCODE_BASE_URL;
     } else {
-      fake = new HarnessFakeProvider(settings.seed(), settings.fake());
+      fake = new HarnessFakeProvider(settings.seed(), settings.fake(), settings.team());
       for (String name : settings.sets()) {
         ObjectNode set = HarnessGoldenSets.load(name);
         List<String> snippets = HarnessGoldenSets.snippets(set);
@@ -198,6 +203,9 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       LOG.warn(stop);
     } else if (settings.golden() == GoldenKind.GENERATED && settings.provider() == Provider.FAKE) {
       verifyFakeGenerated(settings, checkpoint);
+    }
+    if (stop == null && settings.provider() == Provider.FAKE && settings.team().enabled()) {
+      verifyFakeTeam(settings, checkpoint);
     }
   }
 
@@ -295,7 +303,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     } catch (Exception failure) {
       LOG.error("Corrida de referencia {} falló por excepción", refKey, failure);
     }
-    CallStats stats = callsSince(ctx.settings().model(), start);
+    CallStats stats = callsSince(ctx.settings().models(), start);
     return new ReferenceRecord(refKey, index, stats.calls(), stats.tokens(), cases, Instant.now().toString());
   }
 
@@ -334,6 +342,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     String failureCode = null;
     String extract;
     String promptCheck = "";
+    String runId = null;
     try {
       ObjectNode base = HarnessGoldenSets.load(setName);
       List<List<Map<String, Integer>>> references = noise
@@ -341,6 +350,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
               base.get("golden_cases").size())
           : null;
       Launched launched = launch(ctx, HarnessGoldenSets.bundle(base, variant.skills(), references));
+      runId = launched.runId();
       JsonNode run = awaitTerminal(launched);
       if (fake != null) {
         promptCheck = verifySkillsInPrompt(fake, mark, variant);
@@ -357,10 +367,11 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       LOG.error("Corrida del arnés {} falló por excepción", key, failure);
     }
     long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
-    CallStats stats = callsSince(settings.model(), start);
+    CallStats stats = callsSince(settings.models(), start);
     String finishReason = fake != null ? fake.finishReasonsSince(mark) : stats.outcomes();
+    HarnessTeamStats team = recordTeamCases(settings, key, index, setName, runId, start);
     return new RunRecord(key, index, category, failureCode, durationMs, stats.calls(), stats.tokens(),
-        finishReason, extract, noise, Instant.now().toString(), setName, promptCheck);
+        finishReason, extract, noise, Instant.now().toString(), setName, promptCheck, team);
   }
 
   /** Categoría de una corrida terminada, con su código de falla técnica y un extracto. */
@@ -485,7 +496,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     releaseEvaluatorLeftovers();
     seedEvaluatorBudgetPolicy();
     drainCalibrationQueue();
-    UUID deployment = activateEvaluator(ctx.settings().model(), ctx.baseUrl(), ctx.secrets(), ctx.fake() != null);
+    UUID deployment = activateEvaluator(ctx, false);
     jdbc.update("update llm.model_deployments set state = 'ENABLED' where id = ?", deployment);
     jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
             + " updated_at) values (?, 'generator', ?, true, now()) on conflict (organization_id, function)"
@@ -544,8 +555,10 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     String extract;
     String promptCheck = "";
     List<Map<String, Integer>> medians = List.of();
+    String runId = null;
     try {
       Launched launched = launch(ctx, HarnessGenerated.bundle(set, generated, variant.skills()));
+      runId = launched.runId();
       JsonNode run = awaitTerminal(launched);
       if (fake != null) {
         promptCheck = verifySkillsInPrompt(fake, mark, variant);
@@ -563,10 +576,12 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       LOG.error("Calibración del set generado {} falló por excepción", generated.index(), failure);
     }
     long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
-    CallStats stats = callsSince(settings.model(), start);
+    CallStats stats = callsSince(settings.models(), start);
     String finishReason = fake != null ? fake.finishReasonsSince(mark) : stats.outcomes();
+    HarnessTeamStats team = recordTeamCases(settings, key, generated.index(), generated.setName(), runId, start);
     RunRecord record = new RunRecord(key, generated.index(), category, failureCode, durationMs, stats.calls(),
-        stats.tokens(), finishReason, extract, false, Instant.now().toString(), generated.setName(), promptCheck);
+        stats.tokens(), finishReason, extract, false, Instant.now().toString(), generated.setName(), promptCheck,
+        team);
     checkpoint.add(record);
     checkpoint.addMeasured(new Measured(key, generated.index(), generated.setName(), category, extract, medians,
         Instant.now().toString()));
@@ -594,7 +609,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     releaseEvaluatorLeftovers();
     seedEvaluatorBudgetPolicy();
     drainCalibrationQueue();
-    activateEvaluator(ctx.settings().model(), ctx.baseUrl(), ctx.secrets(), ctx.fake() != null);
+    activateEvaluator(ctx, true);
     UUID course = UUID.randomUUID();
     ownCourse(course);
     String base = "/api/llm/courses/" + course;
@@ -615,12 +630,20 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   /** Llamadas de calibración del modelo desde {@code start}. Están en {@code llm.ai_call_log}, no en el
    * usage log en memoria del gateway, que no ve el camino de calibración. */
   private CallStats callsSince(String modelId, Instant start) {
+    return callsSince(List.of(modelId), start);
+  }
+
+  /** Llamadas de calibración de todos los modelos dados (A y, con equipo, B y el árbitro) desde {@code start}. */
+  private CallStats callsSince(List<String> models, Instant start) {
+    String placeholders = models.stream().map(model -> "?").collect(Collectors.joining(", "));
+    List<Object> args = new ArrayList<>(models);
+    args.add(Timestamp.from(start));
     return jdbc.queryForObject(
         "select count(*), coalesce(sum(input_tokens + output_tokens), 0),"
             + " coalesce(string_agg(distinct outcome, ','), '') from llm.ai_call_log"
-            + " where model = ? and occurred_at >= ?",
+            + " where model in (" + placeholders + ") and occurred_at >= ?",
         (rs, rowNum) -> new CallStats(rs.getLong(1), rs.getLong(2), rs.getString(3)),
-        modelId, Timestamp.from(start));
+        args.toArray());
   }
 
   /** Llamadas de la función GENERATOR del modelo desde {@code start}: las del generador de casos; el resto
@@ -694,38 +717,189 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         + " where evaluator_state='ACTIVE' or calibration_target");
   }
 
+  /** Slot de candidato de A: el que siempre usó el arnés. */
+  private static final int SLOT_A = 3;
+  /** Slot de candidato de B: distinto del de A y del árbitro, para que ninguno archive a otro. */
+  private static final int SLOT_B = 1;
+  /** Slot de candidato del árbitro. */
+  private static final int SLOT_ARBITER = 2;
+
   /**
-   * Registra y activa el despliegue del evaluador. Con el proveedor real la credencial lleva la key
-   * cifrada y el header de sesión de OpenCode Go; el valor de la key nunca se imprime.
+   * Registra y activa el despliegue del evaluador A y, con equipo y {@code withTeam}, da de alta B y el árbitro
+   * con la misma credencial y la misma base URL, y los asigna a sus funciones. Sin equipo (o sin {@code withTeam})
+   * quita cualquier asignación de B y del árbitro que haya dejado una tanda anterior, para que la calibración
+   * corra con A solo. Con el proveedor real la credencial lleva la key cifrada y el header de sesión de OpenCode
+   * Go; el valor de la key nunca se imprime.
    */
-  private UUID activateEvaluator(String modelId, String baseUrl, String secrets, boolean fake) {
+  private UUID activateEvaluator(Context ctx, boolean withTeam) {
+    HarnessSettings settings = ctx.settings();
+    boolean fake = ctx.fake() != null;
     Map<String, String> configuration = new LinkedHashMap<>();
-    configuration.put("baseUrl", baseUrl);
+    configuration.put("baseUrl", ctx.baseUrl());
     if (!fake) {
       configuration.put("sessionHeader", OPENCODE_SESSION_HEADER);
     }
     var credential = credentials.create(
         new ProviderCredentialRepository.NewCredential(
             "openai-compatible",
-            "harness-" + modelId + "-" + UUID.randomUUID(),
+            "harness-" + settings.modelLabel() + "-" + UUID.randomUUID(),
             configuration,
-            crypto.encrypt(secrets),
+            crypto.encrypt(ctx.secrets()),
             fake ? "sk-harness-fake" : "opencode-go"),
         TEACHER);
     // Sin provider_fingerprint: el ejecutor de calibración no puede verificarlo contra el proveedor.
-    var model = new ModelDescriptor(modelId, modelId, "test", CALIBRATION_CAPABILITIES,
-        Map.of("runtime", "local-openai-compatible"));
-    var deployment = credentials.createCandidate(credential.id(), model, 3);
+    var deployment = credentials.createCandidate(credential.id(), descriptorOf(settings.model()), SLOT_A);
     credentials.markChatVerified(deployment.id());
     credentials.activate(deployment.id());
     // Lanzar desde el borrador exige un objetivo de calibración con límites certificados.
     jdbc.update("update llm.model_deployments set calibration_target = true,"
             + " capabilities = capabilities || cast(? as jsonb) where id = ?",
-        "{\"kind\":\"chat\",\"context_window_tokens\":131072,\"tokenizer_id\":\"utf8-codepoint/4\","
-            + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:" + "0".repeat(64)
-            + "\",\"observed_at\":\"2026-10-22T05:30:00Z\"}",
-        deployment.id());
+        CERTIFIED_LIMITS, deployment.id());
+    clearTeam();
+    if (withTeam && settings.team().enabled()) {
+      assignMember(credential.id(), "evaluator_b", settings.team().modelB(), SLOT_B);
+      assignMember(credential.id(), "evaluator_arbiter", settings.team().modelArbiter(), SLOT_ARBITER);
+    }
     return deployment.id();
+  }
+
+  /** Límites de contexto certificados con el snapshot, igual que para A. */
+  private static final String CERTIFIED_LIMITS =
+      "{\"kind\":\"chat\",\"context_window_tokens\":131072,\"tokenizer_id\":\"utf8-codepoint/4\","
+          + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:" + "0".repeat(64)
+          + "\",\"observed_at\":\"2026-10-22T05:30:00Z\"}";
+
+  private static ModelDescriptor descriptorOf(String modelId) {
+    return new ModelDescriptor(modelId, modelId, "test", CALIBRATION_CAPABILITIES,
+        Map.of("runtime", "local-openai-compatible"));
+  }
+
+  /**
+   * Da de alta el despliegue de un miembro del equipo y lo asigna a su función como lo hace un admin: una fila de
+   * {@code function_model_config} habilitada que apunta al despliegue. No se activa como evaluador: el evaluador
+   * activo y el objetivo de calibración son únicos y son los de A.
+   */
+  private void assignMember(UUID credentialId, String function, String modelId, int slot) {
+    var member = credentials.createCandidate(credentialId, descriptorOf(modelId), slot);
+    credentials.markChatVerified(member.id());
+    jdbc.update("update llm.model_deployments set state = 'ENABLED',"
+            + " capabilities = capabilities || cast(? as jsonb) where id = ?", CERTIFIED_LIMITS, member.id());
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+            + " updated_at) values (?, ?, ?, true, now()) on conflict (organization_id, function)"
+            + " do update set model_deployment_id = excluded.model_deployment_id, enabled = true, updated_at = now()",
+        TestOrganization.ID, function, member.id());
+  }
+
+  /** Quita las asignaciones de B y del árbitro: sin ellas la calibración corre con A solo. */
+  private void clearTeam() {
+    jdbc.update("delete from llm.function_model_config where function in ('evaluator_b', 'evaluator_arbiter')");
+  }
+
+  // ---------- Equipo: evidencia por caso, cifras y cases-*.json ----------
+
+  /**
+   * Lee lo que el equipo decidió en cada caso de la corrida, guarda el {@code cases-*.json} y arma las cifras de la
+   * corrida. Sin equipo guarda solo las notas por caso y devuelve nulo.
+   */
+  private HarnessTeamStats recordTeamCases(HarnessSettings settings, String key, int index, String setName,
+      String runId, Instant start) {
+    if (runId == null) {
+      return null;
+    }
+    try {
+      List<CaseRow> rows = caseRows(runId);
+      List<CaseDecision> decisions = new ArrayList<>();
+      for (int i = 0; i < rows.size(); i++) {
+        decisions.add(HarnessTeamEvidence.parse(i + 1, rows.get(i).team()));
+      }
+      writeCases(settings, key, index, setName, rows, decisions);
+      if (!settings.team().enabled()) {
+        return null;
+      }
+      return HarnessTeamStats.of(decisions, callsOf(settings.model(), start), callsOf(settings.team().modelB(), start),
+          callsOf(settings.team().modelArbiter(), start), effectOf(runId));
+    } catch (IOException | RuntimeException failure) {
+      // Un fallo al leer la evidencia no invalida la corrida: queda dicho y la corrida sigue sin cifras de equipo.
+      LOG.error("No se pudo leer la evidencia del equipo de la corrida {} ({})", runId, key, failure);
+      return null;
+    }
+  }
+
+  /** Notas del modelo y evidencia del equipo de un caso, en el orden del set. */
+  private record CaseRow(Map<String, Integer> scores, String team) { }
+
+  private List<CaseRow> caseRows(String runId) {
+    return jdbc.query(
+        "select r.model_scores::text, (r.output_artifact -> 'team')::text from llm.calibration_case_results r"
+            + " join llm.golden_set_cases c on c.id = r.golden_set_case_id"
+            + " where r.calibration_run_id = ?::uuid order by c.case_order",
+        (rs, rowNum) -> {
+          try {
+            return new CaseRow(rs.getString(1) == null ? Map.of()
+                : json.readValue(rs.getString(1), new com.fasterxml.jackson.core.type.TypeReference<
+                    Map<String, Integer>>() { }), rs.getString(2));
+          } catch (IOException unreadable) {
+            throw new IllegalStateException("Notas del caso ilegibles", unreadable);
+          }
+        }, runId);
+  }
+
+  private long callsOf(String modelId, Instant start) {
+    return callsSince(modelId, start).calls();
+  }
+
+  /** Efecto del paquete docente (ACERCA, SIN_EFECTO o ALEJA) si el servicio lo midió en la corrida; nulo si no. */
+  private String effectOf(String runId) {
+    List<String> verdicts = jdbc.query(
+        "select inference_policy #>> '{effect,verdict}' from llm.calibration_runs where id = ?::uuid",
+        (rs, rowNum) -> rs.getString(1), runId);
+    return verdicts.isEmpty() ? null : verdicts.get(0);
+  }
+
+  /** Guarda en {@code cases-*.json} la decisión del equipo (y las notas del modelo) de cada caso de la corrida. */
+  private void writeCases(HarnessSettings settings, String key, int index, String setName, List<CaseRow> rows,
+      List<CaseDecision> decisions) throws IOException {
+    List<Map<String, Object>> cases = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("case", i + 1);
+      entry.put("modelScores", rows.get(i).scores());
+      if (settings.team().enabled()) {
+        entry.put("status", decisions.get(i).status());
+        entry.put("dimensions", decisions.get(i).dimensions());
+      }
+      cases.add(entry);
+    }
+    Map<String, Object> file = new LinkedHashMap<>();
+    file.put("key", key);
+    file.put("run", index);
+    file.put("set", setName);
+    file.put("team", settings.team().enabled());
+    file.put("cases", cases);
+    Files.createDirectories(settings.reportDir());
+    Path target = settings.reportDir().resolve(
+        "cases-" + LocalDate.now() + "-" + key.replaceAll("[^A-Za-z0-9._=+-]", "_") + "-" + index + ".json");
+    new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(target.toFile(), file);
+  }
+
+  /**
+   * Con el proveedor falso el equipo tiene que haber trabajado entero: A, B y el árbitro respondieron llamadas,
+   * y cada corrida con equipo trae sus cifras. Si faltara uno, la tanda mediría otra cosa que lo que dice.
+   */
+  private static void verifyFakeTeam(HarnessSettings settings, HarnessCheckpoint checkpoint) {
+    String prefix = prefixOf(settings);
+    List<HarnessTeamStats> teams = checkpoint.runs().stream()
+        .filter(record -> record.key().startsWith(prefix) && record.countable()).map(RunRecord::team).toList();
+    if (teams.isEmpty() || teams.stream().anyMatch(java.util.Objects::isNull)) {
+      throw new AssertionError("Con harness.team=si toda corrida debía traer las cifras del equipo");
+    }
+    long a = teams.stream().mapToLong(HarnessTeamStats::callsA).sum();
+    long b = teams.stream().mapToLong(HarnessTeamStats::callsB).sum();
+    long arbiter = teams.stream().mapToLong(HarnessTeamStats::callsArbiter).sum();
+    if (a == 0 || b == 0 || arbiter == 0) {
+      throw new AssertionError("El equipo debía usar las tres funciones: llamadas de A " + a + ", de B " + b
+          + " y del árbitro " + arbiter);
+    }
   }
 
   // ---------- Tanda, checkpoint y reporte ----------
@@ -741,11 +915,11 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   }
 
   private static String referenceKey(HarnessSettings settings, Variant variant, String setName) {
-    return settings.provider() + "#" + settings.model() + "#" + variant.label() + "#" + setName;
+    return settings.provider() + "#" + settings.modelLabel() + "#" + variant.label() + "#" + setName;
   }
 
   private static String prefixOf(HarnessSettings settings) {
-    return settings.provider() + "#" + settings.model() + "#" + settings.golden() + "#";
+    return settings.provider() + "#" + settings.modelLabel() + "#" + settings.golden() + "#";
   }
 
   private void writeReport(HarnessSettings settings, HarnessCheckpoint checkpoint, String stop)
@@ -764,13 +938,13 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       header.append("> PRUEBA CON PROVEEDOR FALSO: valida el cableado, el conteo y el checkpoint. "
           + "No es una medición de la meta.\n\n");
     }
-    header.append("Modelo: ").append(settings.model()).append(" · proveedor: ")
+    header.append("Modelo: ").append(settings.modelLabel()).append(" · proveedor: ")
         .append(settings.provider()).append(" · golden: ").append(settings.golden())
         .append(" · sets: ").append(String.join(", ", settings.sets())).append("\n\n");
     long referenceRuns = checkpoint.references().stream()
-        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.model() + "#")).count();
+        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.modelLabel() + "#")).count();
     long referenceCalls = checkpoint.references().stream()
-        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.model() + "#"))
+        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.modelLabel() + "#"))
         .mapToLong(ReferenceRecord::calls).sum();
     header.append("Corridas de referencia (no medidas): ").append(referenceRuns).append(" con ")
         .append(referenceCalls).append(" llamadas. Llamadas totales del checkpoint (con referencias): ")
@@ -783,10 +957,32 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       header.append("Tanda interrumpida. ").append(stop).append("\n\n");
     }
     String markdown = header + HarnessReportWriter.render(title, variants);
+    if (settings.team().enabled()) {
+      markdown += "\n" + teamSection(settings, checkpoint, prefix);
+    }
     if (settings.golden() == GoldenKind.GENERATED) {
       markdown += "\n" + generatedSection(settings, checkpoint, prefix);
     }
     Files.writeString(settings.reportDir().resolve("harness-medicion-" + today + ".md"), markdown);
+  }
+
+  /** Sección del equipo: por corrida, acuerdo A–B, árbitro, duda, llamadas por caso, efecto y duración. */
+  private String teamSection(HarnessSettings settings, HarnessCheckpoint checkpoint, String prefix) {
+    List<HarnessTeamReport.Row> rows = checkpoint.runs().stream()
+        .filter(record -> record.key().startsWith(prefix) && record.countable() && record.team() != null)
+        .map(record -> new HarnessTeamReport.Row(record.key().substring(prefix.length()), record.index(),
+            record.setName(), record.durationMs(), record.team()))
+        .toList();
+    String models = "A = " + settings.model() + " · B = " + settings.team().modelB() + " (razonamiento "
+        + effortLabel(evaluationTeamSettings.evaluatorBReasoningEffort()) + ") · árbitro = "
+        + settings.team().modelArbiter() + " (razonamiento "
+        + effortLabel(evaluationTeamSettings.arbiterReasoningEffort()) + "). Las llamadas se cuentan por modelo.";
+    String section = HarnessTeamReport.render(models, rows);
+    return section.isEmpty() ? "## Equipo de evaluación\n\n" + models + "\n\nSin corridas con equipo.\n" : section;
+  }
+
+  private static String effortLabel(String effort) {
+    return effort == null ? "sin indicar" : effort;
   }
 
   /** Llamadas reales usadas, llamadas reservadas por set y sets medidos, para el reporte. */
