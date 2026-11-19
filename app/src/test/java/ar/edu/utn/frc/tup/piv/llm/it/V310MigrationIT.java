@@ -18,7 +18,7 @@ import org.testcontainers.utility.DockerImageName;
 class V310MigrationIT {
   private static final String ORGANIZATION = "a0000000-0000-4000-8000-000000000001";
   private static final String RETIRED_TABLES = "('verification_policies', 'rubric_subcriteria',"
-      + " 'golden_set_case_subcriterion_references', 'resolved_verification_candidates')";
+      + " 'golden_set_case_subcriterion_references', 'resolved_verification_candidates', 'pending_evaluations')";
 
   @Test
   void abortsWhileAnyRetiredTableOrColumnHoldsDataAndThenRetiresThemKeepingTheTablesThatAreStillRead() {
@@ -46,6 +46,14 @@ class V310MigrationIT {
       assertAborts(postgres, "llm.rubric_subcriteria tiene 1 fila");
       jdbc.update("delete from llm.rubric_subcriteria");
 
+      // 2b. Una fila de la cola vieja de evaluaciones pendientes (sin FK, como quedó en una base real).
+      jdbc.execute("set session_replication_role = replica;"
+          + " insert into llm.pending_evaluations(attempt_id, assignment_challenge_id, calibration_run_id,"
+          + " idempotency_key) values ('" + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', '"
+          + UUID.randomUUID() + "', '" + UUID.randomUUID() + "')");
+      assertAborts(postgres, "llm.pending_evaluations tiene 1 fila");
+      jdbc.execute("delete from llm.pending_evaluations");
+
       // 3. Un valor en expiration_days de cada tabla de perfiles.
       jdbc.update("insert into llm.course_calibration_profiles(course_id,expiration_days,configured_by_user_id)"
           + " values(?,30,?)", course, actor);
@@ -67,6 +75,8 @@ class V310MigrationIT {
       assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='llm'"
           + " and table_name in ('calibration_policies','calibration_subcriterion_metrics',"
           + "'institutional_calibration_profiles','course_calibration_profiles')", Integer.class)).isEqualTo(4);
+      assertThat(jdbc.queryForList("select typname from pg_type t join pg_namespace n on n.oid = t.typnamespace"
+          + " where n.nspname = 'llm' and typname = 'evaluation_state'", String.class)).isEmpty();
       assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='llm'"
           + " and indexname='evaluation_doubts_evaluation_scope_uq'", Integer.class)).isZero();
       assertThat(jdbc.queryForObject("select count(*) from pg_constraint where conrelid ="

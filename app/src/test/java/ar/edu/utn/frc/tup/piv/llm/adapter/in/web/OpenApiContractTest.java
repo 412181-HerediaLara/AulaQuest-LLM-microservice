@@ -280,7 +280,6 @@ class OpenApiContractTest {
     // 4.104.0 (calibración de desafíos) siguen en el historial.
     assertThat(info.get("version")).isEqualTo("4.112.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.112.0")
-        .contains("## Cambios de la 4.111.0")
         .contains("## Cambios de la 4.110.0")
         .contains("## Cambios de la 4.109.0")
         .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")

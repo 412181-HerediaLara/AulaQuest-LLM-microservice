@@ -16,7 +16,7 @@ info:
 
     **Alineación de contratos.** (1) `ai_doubt.team.<dimensión>.arbiter.decision` vale `A`, `B` o `DOUBT` (ahora con `enum`): el servicio emitía `CHOSEN` y el lado quedaba solo en `reason`; las notas dudosas ya guardadas con `CHOSEN` se leen con el lado traducido. (2) `POST /admin/golden-sets/{versionId}/publish` responde 200 con `GoldenSetPublication` (`recalibration_required`, `message`) y deja de expirar en silencio las corridas institucionales vigentes, igual que el golden set de un curso. (3) Cambiar las skills del evaluador sigue sin expirar la calibración: solo marca `skills_outdated` y avisa que hay que recalibrar.
 
-    **Poda de endpoints (no aditivo).** Se retiran los endpoints que ningún front ni servicio llama (verificado en todos los repos): `GET /courses/{courseId}/verification-candidates` (se saca el mecanismo de casos de verificación), `GET /courses/{courseId}/calibrations` (la lista), `GET /courses/{courseId}/audit-events`, `GET /courses/{courseId}/required-resources`, `GET /courses/{courseId}/calibration-status`, `GET /courses/{courseId}/deferred-evaluation-summary`, `GET /courses/{courseId}/golden-set-update-proposals`, `POST`/`GET /courses/{courseId}/synthetic-golden-set-cases[/{proposalId}]`, `POST`/`GET /courses/{courseId}/evaluation-prompt-drafts[/{draftId}]`, `GET /admin/calibration-drafts[/{draftId}]`, `POST /attempts/{attemptId}/appeal` y las cuatro rutas de `/evaluation-presets`. Se retiran sus esquemas. Sin recalibración automática: volver al evaluador global ya no encola una recalibración.
+    **Poda de endpoints (no aditivo).** También se retira `GET /courses/{courseId}/pending-evaluations` (la lista de la cola vieja de evaluaciones pendientes por desafío, con sus esquemas `PendingEvaluation` y `PendingEvaluationPage`): esa cola se retiró junto con su tabla (V310) y nada la llenaba; el conteo `GET /courses/{courseId}/pending-evaluations/count` se conserva. Se retiran los endpoints que ningún front ni servicio llama (verificado en todos los repos): `GET /courses/{courseId}/verification-candidates` (se saca el mecanismo de casos de verificación), `GET /courses/{courseId}/calibrations` (la lista), `GET /courses/{courseId}/audit-events`, `GET /courses/{courseId}/required-resources`, `GET /courses/{courseId}/calibration-status`, `GET /courses/{courseId}/deferred-evaluation-summary`, `GET /courses/{courseId}/golden-set-update-proposals`, `POST`/`GET /courses/{courseId}/synthetic-golden-set-cases[/{proposalId}]`, `POST`/`GET /courses/{courseId}/evaluation-prompt-drafts[/{draftId}]`, `GET /admin/calibration-drafts[/{draftId}]`, `POST /attempts/{attemptId}/appeal` y las cuatro rutas de `/evaluation-presets`. Se retiran sus esquemas. Sin recalibración automática: volver al evaluador global ya no encola una recalibración.
 
     ## Cambios de la 4.110.0 (alta manual de límites de un modelo)
 
@@ -1855,13 +1855,6 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {$ref: '#/components/responses/AssignmentPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/pending-evaluations:
-    get:
-      summary: List pending evaluations
-      operationId: listPendingEvaluations
-      security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/PendingEvaluationPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/pending-evaluations/count:
     get:
       summary: Cantidad de evaluaciones pendientes de un curso, para el bloqueo de cierre (US #4996)
@@ -7781,7 +7774,6 @@ components:
     EligibleInteractionPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/EligibleInteractionPage'}}}}
     AssignmentPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/AssignmentPage'}}}}
     ModelAdapter: {description: Adapter, content: {application/json: {schema: {$ref: '#/components/schemas/ModelAdapter'}}}}
-    PendingEvaluationPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/PendingEvaluationPage'}}}}
     ModelAdapterPage: {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/ModelAdapterPage'}}}}
     ApiPage: {description: Página de recursos cuyo detalle se mantiene en el controller, content: {application/json: {schema: {$ref: '#/components/schemas/ApiPage'}}}}
     ApiObject: {description: Recurso administrativo; sus campos concretos se describen en la operación y en el consumidor de referencia, content: {application/json: {schema: {$ref: '#/components/schemas/ApiObject'}}}}
@@ -9681,6 +9673,9 @@ components:
         - LLM_FUNCTION_REQUIRES_TEACHER_KEY
         - LLM_TEACHER_KEY_UNAVAILABLE
         - LLM_TEACHER_KEY_STUDENT_CAP_REACHED
+        - LLM_TEACHER_RULE_CONFLICT
+        - LLM_TEACHER_RULE_COPILOT_UNAVAILABLE
+        - LLM_TEACHER_RULE_LIMIT
         - LLM_FALLBACK_CAP_REACHED
         - LLM_FUNCTION_DEPENDENCY_UNAVAILABLE
         - LLM_PERSONAL_KEY_TERMS_REQUIRED
@@ -10162,10 +10157,6 @@ components:
     InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
     EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
     ModelAdapter: {type: object, required: [provider_key, display_name, adapter_version, capabilities, deployments], properties: {id: {type: string, format: uuid}, provider: {type: string}, provider_key: {type: string}, display_name: {type: string}, adapter_version: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, deployments: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
-    PendingEvaluation:
-      type: object
-      required: [id, attempt_id, assignment_id, calibration_run_id, state, reason, queued_at]
-      properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
     CalibrationBundleInput: {type: object, description: 'Bundle v1 o v2 del docente; el esquema 2 está en app/src/main/resources/bundle/rubric-bundle-v2.schema.json. Se valida con schema_version.', required: [schema_version], properties: {schema_version: {type: integer, enum: [1, 2]}}, additionalProperties: true}
@@ -10210,7 +10201,6 @@ components:
         offset: {type: [integer, 'null'], description: Desplazamiento pedido; null si no se pidió}
     AssignmentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeCalibrationAssignment'}}}}
     ModelAdapterPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelAdapter'}}}}
-    PendingEvaluationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PendingEvaluation'}}}}
     PendingEvaluationCount:
       type: object
       required: [course_cohort_id, pending_count]

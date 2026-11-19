@@ -76,7 +76,6 @@ class WorkerOrganizationBindingCoverageTest {
       entry("OpenAnswerMaterialCheck", "avisa al arrancar: " + NO_MODEL),
       entry("ParameterCatalogPublisher", "declara parámetros a Backoffice: " + NO_MODEL),
       entry("ParameterEventListener", "reconstruye la caché de parámetros: " + NO_MODEL),
-      entry("PendingEvaluationWorker", "solo pasa a RUNNING la evaluación pendiente: " + NO_MODEL),
       entry("RagDeferredIngestionResumeWorker", "reencola ingestas diferidas: " + NO_MODEL),
       entry("RagHeartbeatScheduler", "renueva leases: " + NO_MODEL),
       entry("RagIngestionObservationWorker", "observa cierres de ingesta: " + NO_MODEL),

@@ -25,7 +25,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService.CalibrationWorkflowStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.DeferredEvaluationScopeNotifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
@@ -89,8 +88,6 @@ class AttemptEvaluationCourseEngineTest {
   private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
   private final EvaluationAvailabilityService availability =
       new EvaluationAvailabilityService(
-          mock(CalibrationWorkflowStore.class),
-          false,
           CourseBudgetGate.disabled(),
           new EvaluationEngineSelector(modes),
           // Sin tiempo mínimo: alcanza con dos lecturas sin IA seguidas para cerrar.

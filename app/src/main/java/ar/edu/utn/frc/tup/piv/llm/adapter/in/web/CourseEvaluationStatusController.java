@@ -8,7 +8,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.PendingEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -101,23 +100,6 @@ public class CourseEvaluationStatusController {
         status.assignments(courseId).stream().map(ChallengeAssignmentResponse::from).toList());
   }
 
-  /** Lista las evaluaciones pendientes del curso.
-   * @param courseId curso a consultar.
-   * @return página con las evaluaciones pendientes. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.evaluation.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
-  @GetMapping("/pending-evaluations")
-  public PendingEvaluationPage pendingEvaluations(
-      @PathVariable UUID courseId) {
-    authorize(courseId);
-    return new PendingEvaluationPage(
-        status.pendingEvaluations(courseId).stream()
-            .map(PendingEvaluationResponse::from)
-            .toList());
-  }
-
   // Cursos lee como servicio, sin docente ni membresía (#158).
   private void authorizeStatus(UUID courseId) {
     if (statusReaders != null && statusReaders.isCaller()) {
@@ -133,6 +115,4 @@ public class CourseEvaluationStatusController {
   }
 
   public record AssignmentPage(List<ChallengeAssignmentResponse> items) { }
-
-  public record PendingEvaluationPage(List<PendingEvaluationResponse> items) { }
 }

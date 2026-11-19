@@ -840,8 +840,6 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
     on run.id = active.calibration_run_id where run.golden_set_version_id = version.id)
   and not exists (select 1 from llm.challenge_calibration_assignments assignment join llm.calibration_runs run
     on run.id = assignment.calibration_run_id where run.golden_set_version_id = version.id)
-  and not exists (select 1 from llm.pending_evaluations pending join llm.calibration_runs run
-    on run.id = pending.calibration_run_id where run.golden_set_version_id = version.id)
 """,
             actorId,
             versionId,

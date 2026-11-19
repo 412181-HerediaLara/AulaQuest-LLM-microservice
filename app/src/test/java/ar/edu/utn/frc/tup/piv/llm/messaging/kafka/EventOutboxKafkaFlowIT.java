@@ -61,7 +61,7 @@ import org.springframework.scheduling.TaskScheduler;
       "llm.shadow.enabled=false",
       "llm.shadow.dispatch-delay-ms=3600000",
       "llm.calibrations.dispatch-delay-ms=3600000",
-      "llm.evaluations.resume-delay-ms=3600000",
+     
       "llm.evaluation.deferred-retry.delay-ms=3600000",
       "llm.evaluation.deferred-retry.initial-delay-ms=3600000"
     })

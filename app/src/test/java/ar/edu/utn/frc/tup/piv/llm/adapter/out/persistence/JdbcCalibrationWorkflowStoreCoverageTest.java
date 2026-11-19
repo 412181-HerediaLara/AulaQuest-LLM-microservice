@@ -12,16 +12,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService.QueuedEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationStateMachine.CalibrationState;
-import java.sql.ResultSet;
-import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 class JdbcCalibrationWorkflowStoreCoverageTest {
 
@@ -136,69 +131,5 @@ class JdbcCalibrationWorkflowStoreCoverageTest {
     verify(audit, org.mockito.Mockito.never())
         .record(anyString(), anyString(), any(), any(), anyString());
     verify(events, org.mockito.Mockito.never()).activated(any(), any());
-  }
-
-  @Test
-  void answersWhetherAChallengeHasAValidCalibration() {
-    var jdbc = mock(JdbcTemplate.class);
-    var store = new JdbcCalibrationWorkflowStore(jdbc, mock(AuditRepository.class));
-    UUID challenge = UUID.randomUUID();
-    when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(challenge))).thenReturn(true);
-    assertThat(store.hasValidCalibration(challenge)).isTrue();
-    when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(challenge))).thenReturn(false);
-    assertThat(store.hasValidCalibration(challenge)).isFalse();
-  }
-
-  @Test
-  void enqueuesTheSnapshottedAssignedCalibration() {
-    var jdbc = mock(JdbcTemplate.class);
-    var store = new JdbcCalibrationWorkflowStore(jdbc, mock(AuditRepository.class));
-    UUID attempt = UUID.randomUUID(), challenge = UUID.randomUUID(), key = UUID.randomUUID();
-    when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
-    store.enqueue(attempt, challenge, key);
-    verify(jdbc).update(contains("pending_evaluations"), eq(attempt), eq(key), eq(challenge));
-  }
-
-  @Test
-  void claimsTheNextQueuedEvaluation() throws Exception {
-    var jdbc = mock(JdbcTemplate.class);
-    var store = new JdbcCalibrationWorkflowStore(jdbc, mock(AuditRepository.class));
-    UUID id = UUID.randomUUID(), challenge = UUID.randomUUID(), run = UUID.randomUUID();
-    when(jdbc.query(anyString(), any(RowMapper.class)))
-        .thenAnswer(
-            invocation -> {
-              RowMapper<?> mapper = invocation.getArgument(1);
-              ResultSet rs = mock(ResultSet.class);
-              when(rs.getString("id")).thenReturn(id.toString());
-              when(rs.getString("assignment_challenge_id")).thenReturn(challenge.toString());
-              when(rs.getString("calibration_run_id")).thenReturn(run.toString());
-              return List.of(mapper.mapRow(rs, 0));
-            });
-
-    Optional<QueuedEvaluation> claimed = store.claimNextQueued();
-
-    assertThat(claimed).isPresent();
-    assertThat(claimed.get().id()).isEqualTo(id);
-    assertThat(claimed.get().challengeId()).isEqualTo(challenge);
-    assertThat(claimed.get().calibrationRunId()).isEqualTo(run);
-  }
-
-  @Test
-  void returnsEmptyWhenNothingIsQueued() {
-    var jdbc = mock(JdbcTemplate.class);
-    var store = new JdbcCalibrationWorkflowStore(jdbc, mock(AuditRepository.class));
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
-    assertThat(store.claimNextQueued()).isEmpty();
-  }
-
-  @Test
-  void marksARunningEvaluationOnlyWhenQueued() {
-    var jdbc = mock(JdbcTemplate.class);
-    var store = new JdbcCalibrationWorkflowStore(jdbc, mock(AuditRepository.class));
-    UUID id = UUID.randomUUID();
-    when(jdbc.update(anyString(), eq(id))).thenReturn(1);
-    assertThat(store.markRunning(id)).isTrue();
-    when(jdbc.update(anyString(), eq(id))).thenReturn(0);
-    assertThat(store.markRunning(id)).isFalse();
   }
 }

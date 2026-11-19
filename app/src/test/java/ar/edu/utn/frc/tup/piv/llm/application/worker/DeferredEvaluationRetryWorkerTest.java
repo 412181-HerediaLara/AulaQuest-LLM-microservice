@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationRetryPo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -197,19 +196,6 @@ class DeferredEvaluationRetryWorkerTest {
     var order = org.mockito.Mockito.inOrder(recorder, deferred);
     order.verify(recorder).resumeRulesParked(policy.batchSize());
     order.verify(deferred).claimDueRetries(policy.batchSize(), policy.lease());
-  }
-
-  @Test
-  void aRetryWhoseChallengeHasNoCalibrationCountsAsAFailedRetryAndKeepsTheRow() {
-    when(evaluation.retry(any())).thenThrow(new CalibrationNotAssignedException(challengeId));
-
-    worker.retryDue();
-
-    verify(deferred)
-        .recordRetryFailure(
-            eq(entry.attempt().attemptId()),
-            eq(DeferredEvaluationRetryWorker.CALIBRATION_NOT_ASSIGNED),
-            any());
   }
 
   @Test

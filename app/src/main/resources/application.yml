@@ -1443,8 +1443,6 @@ llm:
     # para esas organizaciones.
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
     calibration-gate-organizations: ${LLM_EVALUATIONS_CALIBRATION_GATE_ORGANIZATIONS:}
-    # Cola vieja por desafío (pending_evaluations), retirada: la compuerta ya no la llena. No encender.
-    pending-queue-enabled: ${LLM_EVALUATIONS_PENDING_QUEUE_ENABLED:false}
   demo:
     # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
     # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo

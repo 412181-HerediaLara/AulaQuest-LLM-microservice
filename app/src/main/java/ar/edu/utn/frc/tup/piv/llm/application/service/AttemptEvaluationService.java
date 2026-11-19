@@ -398,11 +398,10 @@ public class AttemptEvaluationService {
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
-   * del saneado, y con la calibración del desafío revalidada una vez resuelto
-   * el intento, ya con su candado tomado.
+   * del saneado.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED}, {@code
-   *     CALIBRATION_PENDING} o {@code SKIPPED_NO_AI} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED},
+   *     {@code CALIBRATION_PENDING} (compuerta de calibración) o {@code SKIPPED_NO_AI} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
     // Un curso que pasó a sin IA mientras el intento esperaba ya no responde.
@@ -410,13 +409,6 @@ public class AttemptEvaluationService {
     var admission = atomic(() -> evidence.resolve(attempt, engine));
     if (admission.closed()) {
       return admission.closedAs();
-    }
-    // Sin la calibración vigente no se invoca al modelo. Va después del candado
-    // y
-    // de la comprobación de "ya resuelto": no se encola lo que otro ya
-    // resolvió.
-    if (atomic(() -> outcomes.deferToCalibration(attempt))) {
-      return EvaluationOutcome.CALIBRATION_PENDING;
     }
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeSubcalibrationRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService.CalibrationWorkflowStore;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -19,7 +18,6 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
   @Autowired private ChallengeSubcalibrationRepository subcalibrations;
   @Autowired private CalibrationRunRepository calibrationRuns;
   @Autowired private ChallengeCalibrationAssignmentRepository assignments;
-  @Autowired private CalibrationWorkflowStore gate;
 
   private final UUID course = UUID.randomUUID();
   private final UUID own = UUID.randomUUID();
@@ -89,14 +87,12 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void anOwnCalibrationGovernsOnlyItsChallengeAndTheGateAcceptsIt() {
+  void anOwnCalibrationGovernsOnlyItsChallenge() {
     UUID run = ownRunActivated();
 
     assertThat(assignedRun(own)).contains(run);
     assertThat(activeRun(own)).contains(run);
     assertThat(assignedRun(other)).contains(courseRun);
-    assertThat(gate.hasValidCalibration(own)).isTrue();
-    assertThat(gate.hasValidCalibration(other)).isTrue();
     assertThat(jdbc.queryForObject("select effective_scope from llm.calibration_runs where id = ?",
         String.class, run)).isEqualTo("CHALLENGE");
     assertThat(jdbc.queryForObject("select draft_id from llm.challenge_subcalibration_runs"
@@ -124,7 +120,6 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
 
     assertThat(assignedRun(own)).contains(courseRun);
     assertThat(activeRun(own)).isEmpty();
-    assertThat(gate.hasValidCalibration(own)).isTrue();
   }
 
   @Test

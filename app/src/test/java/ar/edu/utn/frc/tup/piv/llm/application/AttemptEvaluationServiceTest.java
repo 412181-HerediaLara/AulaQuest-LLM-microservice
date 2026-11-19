@@ -102,62 +102,6 @@ class AttemptEvaluationServiceTest {
           outcomes);
 
   @Test
-  void aRetryWhoseCalibrationIsNoLongerValidWaitsForItAndNeverInvokesTheModel() {
-    when(availability.queueWhenUnavailable(
-            attempt.attemptId(), attempt.challengeId(), attempt.attemptId()))
-        .thenReturn(true);
-
-    var outcome = service.retry(attempt);
-
-    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.CALIBRATION_PENDING);
-    verify(models, never()).invoke(any(), any(), any(), any(), any());
-    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
-    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
-    verify(deferredQueue).markCompleted(attempt.attemptId());
-  }
-
-  @Test
-  void aRetryOfAnAttemptResolvedMeanwhileIsNotQueuedForCalibration() {
-    when(published.alreadyEvaluated(attempt.attemptId())).thenReturn(true);
-    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
-
-    var outcome = service.retry(attempt);
-
-    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.COMPLETED);
-    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
-    verify(models, never()).invoke(any(), any(), any(), any(), any());
-  }
-
-  @Test
-  void theRetryTakesTheAttemptLockBeforeLookingAtTheCalibration() {
-    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
-
-    service.retry(attempt);
-
-    var order = org.mockito.Mockito.inOrder(published, availability);
-    order.verify(published).lockAttempt(attempt.attemptId());
-    order.verify(availability).queueWhenUnavailable(any(), any(), any());
-  }
-
-  @Test
-  void aRetryWithoutEvidenceClosesWithoutConsultingTheCalibration() {
-    var withoutEvidence =
-        new ClosedAttempt(
-            attempt.attemptId(),
-            attempt.courseCohortId(),
-            attempt.learnerId(),
-            attempt.challengeId(),
-            mapper.createArrayNode());
-    when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
-
-    var outcome = service.retry(withoutEvidence);
-
-    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.NOT_EVALUATED);
-    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
-    verify(models, never()).invoke(any(), any(), any(), any(), any());
-  }
-
-  @Test
   void theModelCallIsAttributedToTheEvaluatorDomainTheCourseAndTheLearner() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     var seen = new java.util.ArrayList<AiCallAttribution>();

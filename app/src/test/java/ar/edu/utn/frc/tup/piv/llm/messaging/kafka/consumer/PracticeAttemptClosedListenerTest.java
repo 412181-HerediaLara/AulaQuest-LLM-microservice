@@ -18,8 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegi
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
@@ -40,7 +38,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -61,8 +58,6 @@ class PracticeAttemptClosedListenerTest {
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
-  private final EvaluationAvailabilityService availability =
-      mock(EvaluationAvailabilityService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final CourseOrganizationRegistry courseOrganizations =
@@ -83,7 +78,6 @@ class PracticeAttemptClosedListenerTest {
             new InboundEventGate(consumed, ownership, scope),
             new AttemptClosedRejectionNotifier(deadLetter, events, courseOrganizations),
             evaluation,
-            availability,
             new ObjectMapper(),
             new AttemptEvaluationGuard(), manager);
     when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
@@ -249,30 +243,11 @@ class PracticeAttemptClosedListenerTest {
         .thenThrow(new EventCourseOwnership.MissingOrganizationException("course has no owner"));
     when(courseOrganizations.find(cohortId)).thenReturn(Optional.empty());
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenThrow(new CalibrationNotAssignedException(challengeId));
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
-  }
-
-  @Test
-  void aChallengeWithoutCalibrationIsAnnouncedWithoutTheChallengeOrTheTranscript() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenThrow(new CalibrationNotAssignedException(challengeId));
-
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
-
-    AttemptClosedRejected rejected =
-        announced(AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED, attemptId.toString());
-    assertThat(rejected.attemptId()).isEqualTo(attemptId);
-    assertThat(rejected.reason())
-        .doesNotContain(challengeId.toString())
-        .doesNotContain("student");
   }
 
   /** Verifica que se encoló un único rechazo con ese motivo y esa key. */
@@ -391,7 +366,6 @@ class PracticeAttemptClosedListenerTest {
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
     assertThat(reason.getValue()).doesNotContain("texto-secreto-del-alumno");
     verify(evaluation, never()).evaluate(any());
-    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
   }
 
   @Test
@@ -604,9 +578,8 @@ class PracticeAttemptClosedListenerTest {
         + "\",\"transcript\":[{\"role\":\"student\"}]}";
   }
   @Test
-  void whenChallengeIdIsAbsentFromPayloadGateIsCalledWithNullAndAttemptIsEvaluatedDirectly() {
+  void whenChallengeIdIsAbsentFromPayloadTheAttemptIsEvaluatedDirectly() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    // availability returns false by default (Mockito) → evaluate directly
     String payloadWithoutChallengeId =
         "{\"attempt_id\":\""
             + attemptId
@@ -618,7 +591,6 @@ class PracticeAttemptClosedListenerTest {
 
     receive(attemptClosed("ATTEMPT_CLOSED", payloadWithoutChallengeId));
 
-    verify(availability).queueWhenUnavailable(eq(attemptId), isNull(), eq(eventId));
     verify(evaluation).evaluate(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
@@ -648,68 +620,12 @@ class PracticeAttemptClosedListenerTest {
 
     receive(attemptClosed("ATTEMPT_CLOSED", extended));
 
-    verify(availability).queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId));
     var evaluated = org.mockito.ArgumentCaptor.forClass(ClosedAttempt.class);
     verify(evaluation).evaluate(evaluated.capture());
     assertThat(evaluated.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(evaluated.getValue().transcript()).hasSize(3);
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
     verify(deadLetter, never()).send(anyString(), any(), anyString(), anyString());
-  }
-
-  @Test
-  void whenTheChallengeHasNoCalibrationTheAttemptIsQueuedAndNotEvaluated() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenReturn(true);
-
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
-
-    verify(evaluation, never()).evaluate(any());
-    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-  }
-
-  @Test
-  void aChallengeWithoutAssignedCalibrationGoesToDeadLetterAndIsNeverEvaluated() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenThrow(new CalibrationNotAssignedException(challengeId));
-
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
-
-    verify(evaluation, never()).evaluate(any());
-    var reason = ArgumentCaptor.forClass(String.class);
-    verify(deadLetter)
-        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
-    assertThat(reason.getValue())
-        .contains("sin calibración asignada")
-        .contains(challengeId.toString());
-  }
-
-  @Test
-  void ifTheGateFailsTheErrorPropagatesAndTheAttemptIsNeverEvaluatedWithoutIt() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenThrow(new IllegalStateException("DB error"));
-
-    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("DB error");
-
-    verify(evaluation, never()).evaluate(any());
-    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-  }
-
-  @Test
-  void whenTheChallengeHasACalibrationTheAttemptIsEvaluatedDirectly() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenReturn(false);
-
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
-
-    verify(evaluation).evaluate(any());
-    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test

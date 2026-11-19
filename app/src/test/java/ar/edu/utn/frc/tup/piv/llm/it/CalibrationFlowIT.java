@@ -265,11 +265,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("PASSED");
     String base = "/api/llm/courses/" + s.course();
-    assertThat(
-            body(mvc.perform(asHumanTeacher(get(base + "/calibrations"), s.course()))
-                    .andExpect(status().isOk()))
-                .path("items"))
-        .hasSize(1);
 
     var preview =
         body(
@@ -285,13 +280,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
     // Back Office lee las corridas como servicio con el alumno delegado, igual que el estado.
-    mvc.perform(asTeacher(get(base + "/calibrations"), s.course()))
-        .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
-        .andExpect(status().isOk());
-    mvc.perform(asTeacher(get(base + "/pending-evaluations"), s.course()))
         .andExpect(status().isOk());
   }
 
@@ -639,7 +630,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isNotFound());
   }
 
-  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService workflow;
 
   @Test
   void incompleteGoldenSetIsRejected() throws Exception {
@@ -698,22 +688,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
 
-    UUID challenge = UUID.randomUUID();
-    jdbc.update(
-        "insert into llm.challenge_calibration_assignments(challenge_id, course_id,"
-            + " calibration_run_id) values (?, ?, ?)",
-        challenge,
-        s.course(),
-        UUID.fromString(runId));
-
-    workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
-    int pending1 =
-        jdbc.queryForObject(
-            "select count(*) from llm.pending_evaluations where assignment_challenge_id=?",
-            Integer.class,
-            challenge);
-    assertThat(pending1).isZero();
-
     String newRid =
         body(mvc.perform(
                     asHumanTeacher(
@@ -732,15 +706,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     assertThat(run.path("state").asText()).isEqualTo("PASSED");
     assertThat(run.path("expiration_reason").isNull() || run.path("expiration_reason").isMissingNode()).isTrue();
     assertThat(run.path("mae_final").isNull()).isFalse();
-
-    workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
-    int pending2 =
-        jdbc.queryForObject(
-            "select count(*) from llm.pending_evaluations where assignment_challenge_id=?",
-            Integer.class,
-            challenge);
-    // Sigue vigente y sin pendientes: la evaluación no se encola para recalibrar.
-    assertThat(pending2).isZero();
   }
 
   /**

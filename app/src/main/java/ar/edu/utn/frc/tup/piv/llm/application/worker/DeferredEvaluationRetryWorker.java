@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationRetryPo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationExecution;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -33,8 +32,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DeferredEvaluationRetryWorker {
   /** Motivo ciego de un reintento que falló por un error inesperado. */
   static final String RETRY_FAILED = "RETRY_FAILED";
-  /** Motivo ciego de un reintento cuyo desafío ya no tiene calibración. */
-  static final String CALIBRATION_NOT_ASSIGNED = "CALIBRATION_NOT_ASSIGNED";
   /** Estado de una fila diferida que agotó todos sus reintentos. */
   private static final String RETRY_EXHAUSTED_STATE = "RETRY_EXHAUSTED";
   /** Registrador de alertas operativas del worker. */
@@ -168,16 +165,6 @@ public class DeferredEvaluationRetryWorker {
       var persistedPolicy = deferred.currentPolicy();
       try {
         retryClaimed(entry);
-      } catch (CalibrationNotAssignedException unassigned) {
-        // No va a dead-letter: se perdería la transcripción guardada. Cuenta como
-        // reintento fallido y, al agotarse, sale SCORE_DEFERRED_RETRY_EXHAUSTED.
-        LOG.error(
-            "El desafío del intento {} no tiene calibración asignada, no se reintenta"
-                + " [cohorte={}]",
-            entry.attempt().attemptId(),
-            entry.attempt().courseCohortId());
-        transactions.executeWithoutResult(
-            status -> afterFailure(entry, CALIBRATION_NOT_ASSIGNED, persistedPolicy));
       } catch (RuntimeException unexpected) {
         LOG.error(
             "Falla inesperada al reintentar {} [cohorte={}, tipo={}]",

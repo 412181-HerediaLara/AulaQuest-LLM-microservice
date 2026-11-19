@@ -92,28 +92,11 @@ validar "calibrada" antes de habilitar IA (§4.1).
 intentos calificados) y no se recalcula hasta la próxima activación; sin `locked_at`, todavía se puede
 migrar. No hay campo `locked`: los nulos no se envían.
 
-### 2.5 `GET /courses/{courseId}/pending-evaluations` — Evaluaciones diferidas pendientes
+### 2.5 `GET /courses/{courseId}/pending-evaluations` — retirado
 
-**200** — `PendingEvaluationPage`:
-
-```json
-{
-  "items": [
-    {
-      "id": "9b1e2c3a-0000-4000-8000-000000000200",
-      "attempt_id": "9b1e2c3a-0000-4000-8000-000000000201",
-      "assignmentId": "9b1e2c3a-0000-4000-8000-000000000100",
-      "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
-      "state": "QUEUED",
-      "reason": "CALIBRATION_UNAVAILABLE",
-      "queuedAt": "2026-09-20T18:00:00Z"
-    }
-  ]
-}
-```
-
-`state`: `QUEUED | RUNNING | COMPLETED | FAILED`. Modelo histórico actual — insuficiente para
-decisiones D-162 (evolución pendiente, no bloquea esta lectura).
+La lista de evaluaciones pendientes por desafío se retiró en la 4.112.0 junto con la cola vieja que leía (tabla
+`pending_evaluations`, V310). Para saber cuántos intentos siguen sin nota se usa
+`GET /courses/{courseId}/pending-evaluations/count`.
 
 > La creación, el preview (`activate-preview`) y la activación (`activate`) de una corrida **no**
 > son parte de esta integración: las invoca Backoffice/Admin (Tema 12), no Tema 02.

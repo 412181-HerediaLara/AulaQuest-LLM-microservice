@@ -382,18 +382,10 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     UUID challenge2 = UUID.randomUUID();
     UUID attempt = UUID.randomUUID();
 
-    // sin calibración activa nada se asigna ni se encola
+    // sin calibración activa nada se asigna
     assertThat(status.activeCalibration(course)).isEmpty();
     assertThat(status.assignments(course)).isEmpty();
     assertThat(assignments.assignActive(challenge, course)).isFalse();
-    assertThat(store.hasValidCalibration(challenge)).isFalse();
-    store.enqueue(attempt, challenge, UUID.randomUUID());
-    assertThat(
-            jdbc.queryForObject(
-                "select count(*) from llm.pending_evaluations where attempt_id=?",
-                Integer.class,
-                attempt))
-        .isZero();
 
     assertThat(store.isPassed(run.id())).isFalse();
     passRun(run.id());
@@ -418,7 +410,6 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(assignments.assignActive(challenge2, course)).isTrue();
     assertThatThrownBy(() -> assignments.assignActive(challenge, course))
         .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-    assertThat(store.hasValidCalibration(challenge)).isTrue();
     assertThat(assignments.assignActive(UUID.randomUUID(), UUID.randomUUID()))
         .as("otro curso sin activa")
         .isFalse();
@@ -461,27 +452,6 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(status.activeCalibration(course).orElseThrow().calibrationRunId())
         .isEqualTo(next.id());
 
-    // cola de evaluaciones con snapshot de la calibración asignada
-    UUID key = UUID.randomUUID();
-    store.enqueue(attempt, challenge2, key);
-    store.enqueue(attempt, challenge2, UUID.randomUUID()); // mismo attempt: no duplica
-    var pendings = status.pendingEvaluations(course);
-    assertThat(pendings).hasSize(1);
-    assertThat(pendings.get(0).state()).isEqualTo("QUEUED");
-    assertThat(pendings.get(0).reason()).isEqualTo("CALIBRATION_UNAVAILABLE");
-    assertThat(pendings.get(0).attemptId()).isEqualTo(attempt);
-    assertThat(pendings.get(0).assignmentId()).isEqualTo(challenge2);
-    assertThat(pendings.get(0).calibrationRunId()).isEqualTo(next.id());
-    assertThat(status.pendingEvaluations(UUID.randomUUID())).isEmpty();
-
-    java.util.Optional<CalibrationWorkflowService.QueuedEvaluation> claimed =
-        store.claimNextQueued();
-    assertThat(claimed).isPresent();
-    UUID pendingId = pendings.get(0).id();
-    assertThat(store.markRunning(pendingId)).isTrue();
-    assertThat(store.markRunning(pendingId)).as("ya RUNNING").isFalse();
-    assertThat(store.markRunning(UUID.randomUUID())).isFalse();
-    assertThat(status.pendingEvaluations(course).get(0).state()).isEqualTo("RUNNING");
   }
 
   @Test

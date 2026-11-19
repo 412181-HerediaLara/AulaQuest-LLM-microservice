@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.PendingEvaluationWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -77,8 +76,6 @@ class GatewayIdentityRealHttpIT {
   @MockitoBean private CourseMembershipPort courseMembershipPort;
 
   @MockitoBean private CalibrationRunWorker calibrationRunWorker;
-
-  @MockitoBean private PendingEvaluationWorker pendingEvaluationWorker;
 
 
   @Test

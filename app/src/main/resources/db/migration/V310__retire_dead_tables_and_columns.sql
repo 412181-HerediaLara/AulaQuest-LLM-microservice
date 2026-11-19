@@ -7,11 +7,15 @@
 --     llm.calibration_subcriterion_metrics.subcriterion_id; esa tabla se conserva porque
 --     CalibrationMetricsRepository.findByRun la lee, así que se le quita la FK y nada más.
 --   * llm.resolved_verification_candidates (V306): el mecanismo de casos de verificación se sacó (decisión 12).
+--   * llm.pending_evaluations (V2 y V6) y su tipo llm.evaluation_state: la cola vieja de evaluaciones pendientes
+--     por desafío. La retiró la compuerta de calibración (decisión 8, A5), que estaciona el intento en la cola
+--     diferida; nada la llena ni la lee (PendingEvaluationWorker, queue/resumeNext y queueWhenUnavailable se
+--     sacaron, y los lectores de conteo y listado dejaron de consultarla). Verificado también en ~/repos.
 --   * expiration_days de llm.institutional_calibration_profiles y llm.course_calibration_profiles (V27):
 --     la expiración por tiempo se retiró en 476da817b y nada las usa.
 --
 -- Se conservan llm.calibration_policies y llm.calibration_subcriterion_metrics, que siguen teniendo lectores
--- vivos (límites de calibración y métricas de una corrida), y la cola de evaluaciones pendientes (decisión 8).
+-- vivos (límites de calibración y métricas de una corrida).
 --
 -- Nada se borra a ciegas, como en V300: si alguna tabla tiene filas, o alguna columna tiene un valor,
 -- la migración aborta para no perder datos de un entorno que sí los tenga.
@@ -25,7 +29,8 @@ BEGIN
     'verification_policies',
     'golden_set_case_subcriterion_references',
     'rubric_subcriteria',
-    'resolved_verification_candidates'] LOOP
+    'resolved_verification_candidates',
+    'pending_evaluations'] LOOP
     EXECUTE format('SELECT count(*) FROM llm.%I', retired) INTO total;
     IF total > 0 THEN
       RAISE EXCEPTION 'V310 abortada: llm.% tiene % fila(s); revisalas antes de retirar la tabla', retired, total;
@@ -53,6 +58,10 @@ ALTER TABLE llm.calibration_subcriterion_metrics
 
 DROP TABLE llm.rubric_subcriteria;
 DROP TABLE llm.verification_policies;
+
+-- Sus índices, la FK a la corrida y el CHECK de estados caen con la tabla; el tipo de estado era solo suyo.
+DROP TABLE llm.pending_evaluations;
+DROP TYPE llm.evaluation_state;
 
 ALTER TABLE llm.institutional_calibration_profiles DROP COLUMN expiration_days;
 ALTER TABLE llm.course_calibration_profiles DROP COLUMN expiration_days;

@@ -220,22 +220,6 @@ public class EvaluationOutcomeRecorder {
         AttemptEvaluationService.SCORE_NOT_EVALUATED, attemptId.toString());
   }
 
-  /** Revalida la calibración de un intento diferido antes de reintentarlo.
-   * Si dejó de ser válida, lo encola en calibración pendiente y cierra su
-   * fila diferida sin publicar otro `SCORE_DEFERRED`.
-   * @param attempt intento diferido a reintentar
-   * @return {@code true} si quedó esperando calibración
-   * @throws CalibrationNotAssignedException si no tiene calibración asignada */
-  public boolean deferToCalibration(ClosedAttempt attempt) {
-    // Un reintento no trae eventId: la clave de idempotencia es el intento.
-    UUID key = attempt.attemptId();
-    if (!availability.queueWhenUnavailable(key, attempt.challengeId(), key)) {
-      return false;
-    }
-    deferred.markCompleted(key).ifPresent(id -> closeIncidentIfDrained(id, false));
-    return true;
-  }
-
   /** Estaciona el intento si la bolsa de su curso se gastó. No publica
    * `SCORE_DEFERRED` (el evaluador no está caído), no abre incidente ni consume
    * reintentos: la fila queda sin próxima fecha hasta que se reponga.

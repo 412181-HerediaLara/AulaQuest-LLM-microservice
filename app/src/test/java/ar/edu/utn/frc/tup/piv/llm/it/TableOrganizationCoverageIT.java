@@ -45,7 +45,6 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("help_manual_images", "Hereda de help_manuals"),
       entry("help_manual_step_details", "Hereda de help_manuals"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
-      entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       entry("credential_economic_availability", VIA_CREDENTIAL),
       entry("model_deployment_fingerprint_observations", VIA_DEPLOYMENT),
       entry("calibration_case_results", VIA_CALIBRATION_RUN),

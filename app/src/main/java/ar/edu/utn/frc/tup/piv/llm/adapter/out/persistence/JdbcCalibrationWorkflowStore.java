@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEven
 import java.time.OffsetDateTime;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationStateMachine.CalibrationState;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -143,84 +142,5 @@ public class JdbcCalibrationWorkflowStore
         run,
         actor,
         "{\"courseId\":\"" + course + "\"}");
-  }
-
-  /** Verifica si un desafío tiene una calibración vigente y aprobada asignada.
-   * @param challenge desafío a verificar.
-   * @return {@code true} si el desafío tiene calibración vigente y aprobada. */
-  @Override
-  public boolean hasValidCalibration(UUID challenge) {
-    return Boolean.TRUE.equals(
-        jdbc.queryForObject(
-            // Congelada (D-11): rige aunque su corrida haya vencido, como en
-            // la evaluación. Si no, la del curso activa o, si el desafío tiene
-            // una propia activa, esa (D-09).
-            "select exists(select 1 from llm.challenge_calibration_assignments a join"
-                + " llm.calibration_runs r on r.id=a.calibration_run_id where a.challenge_id=?"
-                + " and (a.locked_at is not null or r.state='PASSED' and"
-                + " (exists(select 1 from llm.active_calibrations c"
-                + " where c.course_id=a.course_id and c.calibration_run_id=a.calibration_run_id)"
-                + " or exists(select 1 from llm.challenge_subcalibration_runs s where"
-                + " s.challenge_id=a.challenge_id and s.calibration_run_id=a.calibration_run_id"
-                + " and s.active_slot))))",
-            Boolean.class,
-            challenge));
-  }
-
-  /** Encola el intento contra la calibración asignada a su desafío.
-   * @param attempt intento a evaluar.
-   * @param challenge desafío del intento.
-   * @param key clave de idempotencia para evitar encolados duplicados.
-   * @return true si quedó en cola (nuevo o ya encolado); false si el desafío
-   *     no tiene calibración asignada. */
-  @Override
-  public boolean enqueue(UUID attempt, UUID challenge, UUID key) {
-    int inserted =
-        jdbc.update(
-            "insert into"
-                + " llm.pending_evaluations(attempt_id,assignment_challenge_id,calibration_run_id,idempotency_key)"
-                + " select ?,a.challenge_id,a.calibration_run_id,? from"
-                + " llm.challenge_calibration_assignments a where a.challenge_id=? on"
-                + " conflict(attempt_id) do nothing",
-            attempt,
-            key,
-            challenge);
-    return inserted > 0
-        || Boolean.TRUE.equals(
-            jdbc.queryForObject(
-                "select exists(select 1 from llm.pending_evaluations where attempt_id=?)",
-                Boolean.class,
-                attempt));
-  }
-
-  /** Reclama la próxima evaluación en cola, con {@code SELECT ... FOR UPDATE
-   * SKIP LOCKED} para repartir el trabajo entre workers concurrentes sin
-   * bloquearse entre ellos.
-   * @return la evaluación reclamada, si había alguna en cola. */
-  @Override
-  public Optional<CalibrationWorkflowService.QueuedEvaluation> claimNextQueued() {
-    var rows =
-        jdbc.query(
-            "select p.id,p.assignment_challenge_id,p.calibration_run_id from"
-                + " llm.pending_evaluations p where p.state='QUEUED' order by p.queued_at for"
-                + " update skip locked limit 1",
-            (rs, n) ->
-                new CalibrationWorkflowService.QueuedEvaluation(
-                    UUID.fromString(rs.getString("id")),
-                    UUID.fromString(rs.getString("assignment_challenge_id")),
-                    UUID.fromString(rs.getString("calibration_run_id"))));
-    return rows.stream().findFirst();
-  }
-
-  /** Marca una evaluación en cola como en ejecución.
-   * @param id evaluación a marcar.
-   * @return {@code true} si se marcó (estaba en cola). */
-  @Override
-  public boolean markRunning(UUID id) {
-    return jdbc.update(
-            "update llm.pending_evaluations set state='RUNNING',started_at=now() where id=? and"
-                + " state='QUEUED'",
-            id)
-        == 1;
   }
 }

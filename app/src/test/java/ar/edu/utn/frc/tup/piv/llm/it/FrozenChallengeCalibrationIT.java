@@ -43,7 +43,6 @@ class FrozenChallengeCalibrationIT extends AbstractIntegrationIT {
   @Autowired private SkillManagementUseCase management;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private CalibrationSkillProfileSnapshotService snapshots;
-  @Autowired private ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCalibrationWorkflowStore store;
 
   @Test
   void aChallengeWithoutARowInheritsTheCourseActiveRun() {
@@ -290,22 +289,6 @@ class FrozenChallengeCalibrationIT extends AbstractIntegrationIT {
         .isEqualTo(new GoverningCalibration(own.rubric(), own.id(), true));
     assertThat(directives.resolve(course, challenge).section())
         .contains("Instrucción del desafío").doesNotContain("Instrucción del curso");
-  }
-
-  @Test
-  void theCalibrationGateAcceptsAFrozenRunThatExpiredAndRejectsAnUnfrozenOne() {
-    UUID course = UUID.randomUUID();
-    Run courseRun = passedRun(course);
-    Run old = passedRun(course);
-    activate(course, courseRun);
-    UUID frozen = UUID.randomUUID();
-    UUID unfrozen = UUID.randomUUID();
-    assign(frozen, course, old.id(), true);
-    assign(unfrozen, course, old.id(), false);
-    runs.expire(old.id(), "NEW_RUBRIC_VERSION");
-
-    assertThat(store.hasValidCalibration(frozen)).isTrue();
-    assertThat(store.hasValidCalibration(unfrozen)).isFalse();
   }
 
   private UUID rowRun(UUID challenge) {
