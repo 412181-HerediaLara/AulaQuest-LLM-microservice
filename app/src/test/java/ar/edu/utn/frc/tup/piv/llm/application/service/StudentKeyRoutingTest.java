@@ -273,6 +273,21 @@ class StudentKeyRoutingTest {
   // Tests: the chain of the turn (AC-69, AC-70)
 
   @Test
+  void offeringTheStudentKeyFollowsTheTurnAlreadyFixedAndFailsInStudentOnlyWithTheKeyReason() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    // Without a key a new turn fails with the reason of the key, as the invocation would.
+    assertThatThrownBy(() -> routing.offersStudentKey(practice(ONLY, "turn-1")))
+        .isInstanceOf(StudentKeyException.class);
+    key("openai", 1);
+    assertThat(routing.offersStudentKey(practice(ONLY, "turn-1"))).isTrue();
+    routing.choose(practice(ONLY, "turn-1"));
+    // A key that went away later does not cut the following step of the same fixed turn.
+    store.clear();
+    assertThat(routing.offersStudentKey(practice(ONLY, "turn-1"))).isTrue();
+    assertThat(routing.offersStudentKey(practice("SYSTEM_ONLY", "turn-1"))).isFalse();
+  }
+
+  @Test
   void aUsablePrimaryKeyIsUsedWithTheModelThePolicyPinnedForTheFunction() {
     policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR), pin("gemini", CODE_AGENT));
     Key primary = key("openai", 1);

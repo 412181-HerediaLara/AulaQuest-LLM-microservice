@@ -342,10 +342,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     mode("code_agent", "TEACHER_KEY_ONLY");
     JsonNode off = asProfessor(get(policyUri()), 200).get("effective");
     assertThat(off.get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
-    assertThat(off.get(1).get("available").asBoolean()).isTrue();
-    assertThat(off.get(1).get("reason").isNull()).isTrue();
-    assertThat(off.get(2).get("available").asBoolean()).isTrue();
-    assertThat(off.get(2).get("reason").isNull()).isTrue();
+    // Sin key del docente ni respaldo, el agente de código no figura disponible.
+    assertThat(off.get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+    assertThat(off.get(2).get("available").asBoolean()).isFalse();
 
     jdbc.update("delete from llm.function_availability_policy");
     mode("moderator", "OFF");
