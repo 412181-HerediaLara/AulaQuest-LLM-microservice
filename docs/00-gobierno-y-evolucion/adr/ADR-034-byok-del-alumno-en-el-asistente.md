@@ -151,3 +151,39 @@ Checklist manual para habilitar proveedores y modelos (Gemini, AC-59, AC-L5): [b
 
 Consecuencia de contrato: OpenAPI 4.82.0 (aditivo; `provider` pasa de enum a patrón y `practice_mode` de las vistas pasa
 a ser el modo que rige) y migración V270.
+
+## Actualización 2026-11-19: interruptores y tutor fuera
+
+21. **Interruptor de la organización.** El ADMIN prende o apaga las keys de alumnos de su organización
+    (`GET`/`PUT /admin/student-keys/settings`). Sin fila está apagado y, apagado, ningún alumno usa su key: todo curso
+    rige como `SYSTEM_ONLY` y nunca se corta con 424 por este motivo. Las keys ya guardadas no se borran; apagar es
+    reversible sin perder nada.
+22. **Se prende con el Agente de código en cualquier modo menos `OFF`.** Con el Agente de código apagado, la primera
+    lectura del interruptor que ve ese `OFF` vigente lo apaga de verdad (`disabled_reason = CODE_AGENT_OFF`) y lo deja
+    bloqueado (`locked`) mientras el agente siga apagado. Un `OFF` programado y todavía no vencido no bloquea. Cuando el
+    agente vuelve, el interruptor sigue apagado hasta que un ADMIN lo prenda: volver el agente no lo prende solo. Un
+    `GET` no crea fila cuando la organización nunca lo configuró.
+23. **Bloqueado no se toca.** Mientras está bloqueado, prender el interruptor, cambiar el interruptor de un proveedor,
+    reemplazar las marcas de modelos y dar de alta o de baja un modelo del catálogo responden 409
+    `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código. Apagar el interruptor
+    responde 200 sin cambios.
+24. **Interruptor por proveedor.** Cada organización decide qué proveedores ofrece a sus alumnos
+    (`GET /admin/student-keys/providers` y `PUT /admin/student-keys/providers/{provider}`); sin fila, habilitado. Un
+    proveedor deshabilitado no se ofrece aunque tenga modelos marcados; las marcas no se tocan. El ADMIN ve todos los
+    proveedores que admite la regla del servidor, incluido `chatgpt-codex` aunque no tenga modelos. La regla de servidor
+    (`llm.student-keys.admitted-providers`) sigue siendo el límite duro.
+25. **El tutor socrático no usa keys de alumnos.** La migración V293 borra sus marcas y sus modelos de curso; el ADMIN
+    ya no puede marcarlos (`tutor_enabled: true` responde 422) ni el docente fijarlos (`function: tutor` responde 422),
+    ambos con `errors[].code = BYOK_TUTOR_NOT_ALLOWED`. El turno `SOCRATIC_TUTOR` sale siempre por la cadena del
+    sistema (docente u organización), aunque el curso esté en `STUDENT_ONLY`, y su `byok_applicable` es siempre falso.
+    `tutor_enabled` queda en la respuesta, siempre en `false`, por compatibilidad.
+26. **El curso ve el estado de la organización.** La política del curso suma `organization_enabled` y
+    `organization_locked_reason` para que el docente vea por qué no se ofrece la key del alumno. Con la organización
+    apagada, `admitted_providers` y `available_models` vienen vacíos, `effective[].byok_applicable` es falso en los tres
+    niveles y el modo que rige es `SYSTEM_ONLY` aunque lo guardado siga siendo `STUDENT_THEN_SYSTEM` o `STUDENT_ONLY`.
+27. **El alumno ve el aviso.** `GET /me/assistant-key` suma `student_keys_enabled`. Con la organización apagada,
+    `GET /me/assistant-key/courses` devuelve `practice_mode: SYSTEM_ONLY`, `byok_available: false` y
+    `admitted_providers: []`, y `configured_practice_mode` sigue mostrando lo que guardó el docente.
+
+Consecuencia de contrato: OpenAPI 4.106.0 (CAMBIA) y migración V293. Los textos nuevos que llegan a una persona no
+mencionan la sigla BYOK.
