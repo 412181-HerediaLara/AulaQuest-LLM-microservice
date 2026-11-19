@@ -7,6 +7,10 @@ y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 - `code`: el código corto del problema (lo de la tabla de abajo).
 - `message`: la explicación en español.
 
+> **Para la IA que acompaña al docente:** esta guía es para vos. Al docente no le muestres rutas, códigos ni nombres de
+> campos: traducilos con la tabla de equivalencias de la guía principal ("el peso del segundo criterio", "a un criterio le
+> faltan casos bajos") y decile qué corregir.
+
 ## Errores
 
 | Código | Qué significa | Cómo corregirlo |

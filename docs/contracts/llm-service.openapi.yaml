@@ -6778,7 +6778,7 @@ paths:
       summary: Download the teacher calibration package (ZIP)
       description: >-
         Returns a ZIP with the guide to build a calibration with the teacher's own AI agent (SKILL.md, a paste-ready
-        version, a prompt for golden cases, the bundle v2 JSON schema, two complete examples, a common-errors guide)
+        version, glosario.md with the teacher glossary, a prompt for golden cases, the bundle v2 JSON schema, two complete examples, a common-errors guide)
         and contexto.json with what llm-service already knows about the course or challenge. Missing data comes back
         as empty fields with a note. Same permission as reading the course calibration.
       operationId: getCourseCalibrationPackage
@@ -6816,6 +6816,26 @@ paths:
             Content-Disposition: {schema: {type: string}}
           content:
             application/zip: {schema: {type: string, format: binary}}
+        '403': {$ref: '#/components/responses/Problem'}
+  /calibration-glossary:
+    get:
+      tags: [Calibration]
+      summary: Teacher glossary of the calibration concepts (es, en or pt)
+      description: >-
+        Returns the single glossary the teacher sees in the calibration wizard and in the AI package: one entry per
+        concept with a localized `name`, a one-line `brief` (at most 110 characters) and an `extended` explanation
+        (what it is, why it matters, an example and what happens if the teacher does not decide). The terms come from
+        a versioned resource, so new ones appear without changing the contract. `lang` defaults to `es`; any other
+        value than `es`, `en` or `pt` answers 400. Same permission as reading the calibration.
+      operationId: getCalibrationGlossary
+      security: [{gatewayUser: []}]
+      parameters:
+        - {name: lang, in: query, required: false, description: "Language of the texts", schema: {type: string, enum: [es, en, pt], default: es}}
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
+        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      responses:
+        '200': {description: Glossary in the requested language, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationGlossary'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
   /evaluator-skills/import:
     post:
@@ -12659,6 +12679,23 @@ components:
         updated_at: {type: string, format: date-time}
     CalibrationDraftResources:
       $ref: '#/components/schemas/CalibrationDraftSelection'
+    CalibrationGlossary:
+      type: object
+      required: [lang, version, terms]
+      properties:
+        lang: {type: string, enum: [es, en, pt]}
+        version: {type: integer, minimum: 1, description: Version of the glossary resource}
+        terms:
+          type: array
+          items: {$ref: '#/components/schemas/CalibrationGlossaryTerm'}
+    CalibrationGlossaryTerm:
+      type: object
+      required: [id, name, brief, extended]
+      properties:
+        id: {type: string, description: Stable identifier of the term, the same in every language}
+        name: {type: string, description: Name in teacher language}
+        brief: {type: string, maxLength: 110, description: One-line explanation}
+        extended: {type: string, description: 'Longer explanation: what it is, why it matters, an example and what happens if the teacher does not decide; paragraphs are separated by a line break'}
     CalibrationLimits:
       type: object
       required: [policy_id, effective_from, limits]

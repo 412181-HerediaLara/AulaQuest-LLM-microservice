@@ -24,6 +24,7 @@ final class TeacherPackageResources {
 
       Pegá todo este texto en tu chat (ChatGPT, Claude u otra IA) y seguí los pasos.
       Si no tenés los archivos del paquete, seguí igual las mismas reglas: los archivos de referencia son opcionales.
+      El glosario está más abajo: donde la guía dice "glosario.md", es ese glosario.
 
       """;
 
@@ -66,9 +67,10 @@ final class TeacherPackageResources {
     return text.substring(end + "\n---\n".length());
   }
 
-  /** @return la versión para pegar en un chat, generada desde la misma guía */
-  static String pegable() {
-    return PEGABLE_INTRO + skillBody().stripLeading();
+  /** @param glossaryMarkdown glosario del docente, el de {@code glosario.md}
+   * @return la versión para pegar: introducción, glosario y la guía */
+  static String pegable(String glossaryMarkdown) {
+    return PEGABLE_INTRO + glossaryMarkdown.stripTrailing() + "\n\n" + skillBody().stripLeading();
   }
 
   private static String read(String path) {

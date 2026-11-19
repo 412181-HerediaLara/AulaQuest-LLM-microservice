@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationPackageService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.TeacherGlossary;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -35,7 +36,7 @@ class CalibrationPackageControllerTest {
   private final CalibrationResourceAuthorization authorization = mock(CalibrationResourceAuthorization.class);
   private final CourseRubricPackService packs = mock(CourseRubricPackService.class);
   private final CalibrationPackageController controller = new CalibrationPackageController(authorization,
-      new CalibrationPackageService(packs, new ObjectMapper()));
+      new CalibrationPackageService(packs, new ObjectMapper(), new TeacherGlossary(new ObjectMapper())));
 
   @BeforeEach
   void authenticate() {
