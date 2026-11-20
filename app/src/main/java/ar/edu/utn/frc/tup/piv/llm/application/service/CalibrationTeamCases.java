@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterBrief;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherGuidelines;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
@@ -115,8 +116,8 @@ final class CalibrationTeamCases implements AutoCloseable {
     CalibrationRunExecution execution = run.execution();
     TeamPrompt built = promptOf(execution, item, inputs, guideOf(execution, inputs), evaluationRules);
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        built.prompt(), built.arbiterRules(), built.guide(), built.bands(),
-        CitableRuleIds.of(List.of(), inputs.effective())));
+        built.prompt(), built.arbiterRules(), built.bands(),
+        CitableRuleIds.of(List.of(), inputs.effective()), built.brief()));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
         CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
         resolved.prompts());
@@ -125,10 +126,10 @@ final class CalibrationTeamCases implements AutoCloseable {
   /** El prompt team-1.0 de un caso y lo que lo acompaña, tal como lo reciben A y B.
    * @param prompt prompt de evaluación con rúbrica, rangos, guía, pautas y la conversación
    * @param arbiterRules reglas que el árbitro puede citar
-   * @param guide guía base con la que se evaluó
-   * @param bands rangos de puntaje por nivel de cada dimensión */
-  record TeamPrompt(String prompt, List<ArbiterRule> arbiterRules, BaseGuideContext guide,
-      Map<String, ScoreBands> bands) { }
+   * @param bands rangos de puntaje por nivel de cada dimensión
+   * @param brief el mismo contexto base y la misma conversación, tal como los lee el árbitro */
+  record TeamPrompt(String prompt, List<ArbiterRule> arbiterRules, Map<String, ScoreBands> bands,
+      ArbiterBrief brief) { }
 
   // Arma el prompt del caso y las reglas del árbitro: lo único que resolve()
   // hace antes de llamar a los modelos, aparte para poder verlo tal cual.
@@ -142,10 +143,11 @@ final class CalibrationTeamCases implements AutoCloseable {
     // Las pautas D1… del perfil van como sección legible (una por línea, con id), no como JSON escapado.
     var pautas = full ? TeacherGuidelines.from(inputs.effective())
         : new TeacherGuidelines.Extracted(List.of(), inputs.effective());
-    String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
+    var extras = new CalibrationEvaluationPrompts.TeamExtras(
         execution.content().userPrompt(), inputs.skills(), pautas.profile(),
-        TeacherGuidelines.section(pautas.guidelines(), frozen), guide),
-        inputs.keys(), promptPackage, bands);
+        TeacherGuidelines.section(pautas.guidelines(), frozen), guide);
+    String prompt = prompts.promptTeam(rubric, item, extras, inputs.keys(), promptPackage, bands);
+    ArbiterBrief brief = prompts.teamBrief(rubric, item, extras, promptPackage, bands);
     // La guía base es de la plataforma: sus reglas se pueden citar también en
     // el paquete BASE.
     List<ArbiterRule> arbiterRules = new ArrayList<>(
@@ -155,7 +157,7 @@ final class CalibrationTeamCases implements AutoCloseable {
       arbiterRules.addAll(TeacherGuidelines.arbiterRules(pautas.guidelines()));
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
-    return new TeamPrompt(prompt, List.copyOf(arbiterRules), guide, bands);
+    return new TeamPrompt(prompt, List.copyOf(arbiterRules), bands, brief);
   }
 
   // Las notas de referencia de las anclas (ascendentes) de cada dimensión con

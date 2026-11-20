@@ -228,6 +228,37 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theArbiterOfAnAttemptReadsTheSameContextAndConversationAsAAndBPlusTheirVerdicts() {
+    var scenario = calibratedCourse(VALID, PLAIN, "fake-evaluator-invalid");
+    // B discrepa de nivel con A en alguna dimensión, así que el árbitro tiene que decidir.
+    doAnswer(call -> new ModelInvocationResult("{\"schemaVersion\":\"team-1.0\",\"dimensions\":["
+        + "{\"unitId\":\"design\",\"level\":\"high\",\"score\":95,\"citation\":{\"turn\":0,\"text\":\"cita-de-B\"}},"
+        + "{\"unitId\":\"tests\",\"level\":\"low\",\"score\":20,\"citation\":{\"turn\":0,\"text\":\"cita-de-B\"}}]}",
+        "fake", PLAIN)).when(models).invokeWithSettings(eq(ModelFunction.EVALUATOR_B), any(Prompts.class),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+
+    evaluate(scenario);
+
+    var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    var promptsOfArbiter = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR_ARBITER), promptsOfArbiter.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    assertThat(promptsOfArbiter.getAllValues()).isNotEmpty().allSatisfy(prompts -> {
+      // Mismo contexto base que A y B: la rúbrica, las reglas congeladas, las pautas del docente.
+      assertThat(prompts.system()).contains("criterio de diseño", "criterio de testing", FROZEN_RULE, "D1.", "D2.",
+          "D3.").doesNotContain(LATER_RULE);
+      // La conversación completa del alumno y los veredictos de A y de B con sus citas.
+      assertThat(prompts.user()).contains("no entiendo mi recursión").contains("DIMENSIONES EN DESACUERDO")
+          .contains("Evaluador A: nivel").contains("Evaluador B: nivel").contains("cita-de-B");
+    });
+    String contextOfA = promptsOfA.getAllValues().get(0).system();
+    assertThat(promptsOfArbiter.getAllValues().get(0).system()).contains(
+        contextOfA.substring(contextOfA.indexOf("- design"), contextOfA.indexOf("Respondé únicamente")));
+  }
+
+  @Test
   void aDerivedRunInheritsTheSkillsTheRulesAndTheGuideOfItsOriginalSoTheAttemptSeesThem() {
     var original = calibratedCourse(VALID, PLAIN);
     freezeGuide(original.run(), FROZEN_GUIDE);

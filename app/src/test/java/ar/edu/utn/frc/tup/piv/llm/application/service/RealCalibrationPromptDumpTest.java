@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Cali
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationTeamCases.EvaluationRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationTeamCases.ProfileInputs;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationTeamCases.TeamPrompt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterBrief;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.DimensionVerdict;
@@ -76,8 +78,14 @@ class RealCalibrationPromptDumpTest {
         .contains("PERFIL EFECTIVO COMPILADO").contains("PAUTAS DEL DOCENTE (mandan sobre el criterio por defecto")
         .contains("- [D1] ").startsWith("Aplicá la guía base");
     assertThat(built.arbiterRules()).extracting("id").contains("D1", "D5");
-    String arbiter = ArbiterPrompt.systemPrompt(guide.section()) + "\n\n" + ArbiterPrompt.userPrompt(sample(built, keys));
-    Files.writeString(Path.of(System.getProperty("prompt.out")), document(fixture, built, arbiter));
+    // El árbitro lee el mismo contexto base y la misma conversación que A y B.
+    assertThat(built.prompt()).contains(built.brief().baseContext());
+    assertThat(built.brief().conversation()).contains("CONTEXTO DEL DESAFÍO");
+    List<Disagreement> sample = sample(built, keys);
+    String arbiter = ArbiterPrompt.systemPrompt(built.brief()) + "\n\n"
+        + ArbiterPrompt.userPrompt(built.brief(), sample);
+    assertThat(arbiter).contains(built.brief().baseContext()).contains(built.brief().conversation());
+    Files.writeString(Path.of(System.getProperty("prompt.out")), document(fixture, built, arbiter, sample));
   }
 
   // Un desacuerdo ilustrativo (los veredictos son inventados) para mostrar la forma del prompt de usuario del árbitro.
@@ -91,7 +99,7 @@ class RealCalibrationPromptDumpTest {
         built.arbiterRules());
   }
 
-  private static String document(JsonNode fixture, TeamPrompt built, String arbiter) {
+  private static String document(JsonNode fixture, TeamPrompt built, String arbiter, List<Disagreement> sample) {
     StringBuilder out = new StringBuilder("# Prompt real de la calibración ")
         .append(fixture.get("run").asText().substring(0, 8)).append("\n\n")
         .append("Armado por `CalibrationTeamCases.promptOf` (el mismo método que usa `resolve`) con los datos reales de la corrida,")
@@ -103,11 +111,13 @@ class RealCalibrationPromptDumpTest {
         .append(" recibe como reglas citables.\n\n")
         .append("## Evaluadores A y B (prompt de sistema + conversación)\n\n```text\n")
         .append(mark(built.prompt())).append("\n```\n\n")
-        .append("## Árbitro (prompt de sistema con la guía base + prompt de usuario de ejemplo)\n\n")
+        .append("## Árbitro (prompt de sistema con el mismo contexto base que A y B + prompt de usuario de ejemplo)\n\n")
         .append("Reglas que el árbitro puede citar en esta corrida: ")
         .append(built.arbiterRules().stream().map(rule -> rule.id()).toList())
-        .append(". Los veredictos del prompt de usuario son ilustrativos.\n\n```text\n")
-        .append(markGuideOnly(arbiter)).append("\n```\n");
+        .append(". Los veredictos del prompt de usuario son ilustrativos (uno solo, con citas inventadas). El tramo marcado")
+        .append(" `CONTEXTO COMPARTIDO` es el mismo texto que A y B leen entre la apertura y el formato de su respuesta.\n\n```text\n")
+        .append(markArbiter(arbiter, built.brief())).append("\n```\n\n")
+        .append(sizes(built, arbiter, sample));
     return out.toString();
   }
 
@@ -119,12 +129,38 @@ class RealCalibrationPromptDumpTest {
     return wrap(text, "\nPAUTAS DEL DOCENTE", "\n\nRespondé únicamente", "PAUTAS DEL DOCENTE");
   }
 
-  private static String markGuideOnly(String prompt) {
-    int start = prompt.indexOf("\nGUÍA BASE DEL EVALUADOR");
-    int end = prompt.indexOf("\n\nDIMENSIONES EN DESACUERDO");
-    return start < 0 || end < start ? prompt
-        : prompt.substring(0, start) + "\n⟦GUÍA BASE⟧" + prompt.substring(start, end) + "\n⟦/GUÍA BASE⟧"
-            + prompt.substring(end);
+  private static String markArbiter(String prompt, ArbiterBrief brief) {
+    String text = prompt;
+    int context = text.indexOf(brief.baseContext());
+    if (context >= 0) {
+      int end = context + brief.baseContext().length();
+      text = text.substring(0, context) + "⟦CONTEXTO COMPARTIDO CON A Y B⟧\n" + brief.baseContext()
+          + "\n⟦/CONTEXTO COMPARTIDO⟧" + text.substring(end);
+    }
+    int conversation = text.indexOf(brief.conversation());
+    if (conversation >= 0) {
+      int end = conversation + brief.conversation().length();
+      text = text.substring(0, conversation) + "⟦CONVERSACIÓN COMPLETA⟧\n" + brief.conversation()
+          + "\n⟦/CONVERSACIÓN COMPLETA⟧" + text.substring(end);
+    }
+    return text;
+  }
+
+  // Tamaño de lo que lee cada uno: caracteres y tokens estimados con el mismo estimador del gateway.
+  private static String sizes(TeamPrompt built, String arbiter, List<Disagreement> sample) {
+    String verdictsOnly = ArbiterPrompt.userPrompt(sample);
+    return new StringBuilder("## Tamaño (estimación del gateway: 1 token cada 4 caracteres)\n\n")
+        .append("| Prompt | Caracteres | Tokens estimados |\n|---|---:|---:|\n")
+        .append(row("A y B (sistema + conversación)", built.prompt()))
+        .append(row("Árbitro, una llamada con un desacuerdo", arbiter))
+        .append(row("  de ese total: veredictos y reglas de la dimensión", verdictsOnly))
+        .append(row("  de ese total: contexto base (compartido con A y B)", built.brief().baseContext()))
+        .append(row("  de ese total: conversación completa", built.brief().conversation()))
+        .toString();
+  }
+
+  private static String row(String label, String text) {
+    return "| " + label + " | " + text.length() + " | " + GatewayUsageLog.estimateTokens(text) + " |\n";
   }
 
   private static String wrap(String text, String from, String to, String label) {

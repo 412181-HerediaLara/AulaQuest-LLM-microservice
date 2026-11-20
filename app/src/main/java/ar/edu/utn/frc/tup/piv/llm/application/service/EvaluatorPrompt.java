@@ -47,13 +47,27 @@ public final class EvaluatorPrompt {
    * @param systemPrompt prompt de sistema
    * @param weights peso por dimensión
    * @param bands rangos de puntaje por nivel de las dimensiones con tres anclas
-   *     (clave en minúscula); vacío si no hay */
+   *     (clave en minúscula); vacío si no hay
+   * @param baseContext lo que en el prompt de sistema del equipo no es ni la
+   *     apertura de A y B ni el formato de su respuesta: rúbrica con anclas,
+   *     rangos, guía base, instrucciones, skills y pautas. Lo leen igual A, B y
+   *     el árbitro; vacío en los prompts que no son del equipo */
   public record Rendered(String systemPrompt, Map<String, BigDecimal> weights,
-      Map<String, ScoreBands> bands) {
+      Map<String, ScoreBands> bands, String baseContext) {
     /** Constructor de Rendered. */
     public Rendered {
       weights = Collections.unmodifiableMap(new LinkedHashMap<>(weights));
       bands = bands == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(bands));
+      baseContext = baseContext == null ? "" : baseContext;
+    }
+
+    /** Sin contexto base del equipo.
+     * @param systemPromptParam prompt de sistema
+     * @param weightsParam peso por dimensión
+     * @param bandsParam rangos de puntaje por nivel */
+    public Rendered(String systemPromptParam, Map<String, BigDecimal> weightsParam,
+        Map<String, ScoreBands> bandsParam) {
+      this(systemPromptParam, weightsParam, bandsParam, "");
     }
 
     /** Sin rangos de puntaje.

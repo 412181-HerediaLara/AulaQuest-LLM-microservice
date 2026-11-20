@@ -100,13 +100,36 @@ public final class EvaluationTeamPrompt {
     dimensions.forEach(dimension -> weights.put(dimension.key(), dimension.weight()));
     String keys = String.join(", ", dimensions.stream().map(d -> d.key().toLowerCase(Locale.ROOT)).toList());
     Map<String, ScoreBands> bands = bandsOf(dimensions);
-    String prompt = OPENING + EvaluatorPrompt.dimensionLines(dimensions) + ScoreBands.section(bands)
-        + (guideSection == null ? "" : guideSection)
-        + (teacherSection == null ? "" : teacherSection)
-        + (skillSection == null ? "" : skillSection)
-        + (rulesSection == null ? "" : rulesSection)
-        + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH);
-    return new EvaluatorPrompt.Rendered(prompt, weights, bands);
+    String context = baseContext(EvaluatorPrompt.dimensionLines(dimensions), bands,
+        (guideSection == null ? "" : guideSection)
+            + (teacherSection == null ? "" : teacherSection)
+            + (skillSection == null ? "" : skillSection)
+            + (rulesSection == null ? "" : rulesSection));
+    String prompt = OPENING + context + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH);
+    return new EvaluatorPrompt.Rendered(prompt, weights, bands, context);
+  }
+
+  /** El contexto que leen igual A, B y el árbitro: la rúbrica con sus anclas,
+   * los rangos de puntaje y las secciones de la guía base y del docente. Es la
+   * única pieza que lo arma; lo que cambia entre A/B y el árbitro es lo que lo
+   * rodea (la apertura y el formato de A y B, el rol y el formato del árbitro).
+   * @param rubricBlock rúbrica tal como la ve el evaluador, con las anclas
+   * @param bands rangos por clave en minúscula; vacío si no hay
+   * @param extraSections guía base, instrucciones del docente, skills y pautas;
+   *     vacío si no hay
+   * @return el contexto base */
+  public static String baseContext(String rubricBlock, Map<String, ScoreBands> bands, String extraSections) {
+    return rubricBlock + ScoreBands.section(bands) + (extraSections == null ? "" : extraSections);
+  }
+
+  /** El contexto base de la calibración, donde la rúbrica viene armada como texto.
+   * @param rubricText rúbrica tal como la ve el evaluador
+   * @param extraSections instrucciones del docente, skills y perfil; vacío si no hay
+   * @param bands rangos por clave en minúscula; vacío si no hay
+   * @return el contexto base, el mismo que {@link #instructions} le da a A y B */
+  public static String instructionsContext(String rubricText, String extraSections,
+      Map<String, ScoreBands> bands) {
+    return baseContext(rubricText + "\n", bands, extraSections);
   }
 
   /** @param dimensions dimensiones efectivas de la rúbrica
@@ -146,7 +169,7 @@ public final class EvaluationTeamPrompt {
   public static String instructions(String rubricText, List<String> keys, String extraSections,
       Map<String, ScoreBands> bands) {
     String lowered = String.join(", ", keys.stream().map(key -> key.toLowerCase(Locale.ROOT)).toList());
-    return OPENING + rubricText + "\n" + ScoreBands.section(bands) + (extraSections == null ? "" : extraSections)
+    return OPENING + instructionsContext(rubricText, extraSections, bands)
         + FORMAT.formatted(lowered, TurnCitation.MAX_TEXT_LENGTH);
   }
 

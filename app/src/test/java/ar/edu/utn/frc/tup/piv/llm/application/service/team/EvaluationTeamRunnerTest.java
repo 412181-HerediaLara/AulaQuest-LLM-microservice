@@ -221,6 +221,39 @@ class EvaluationTeamRunnerTest {
   }
 
   @Test
+  void theArbiterIsAskedWithTheSameContextAndConversationAsAAndBPlusBothVerdicts() {
+    var captured = new CopyOnWriteArrayList<Prompts>();
+    var seenByA = new CopyOnWriteArrayList<Prompts>();
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+        any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList())).thenAnswer(call -> {
+          seenByA.add(call.getArgument(1));
+          return result(reply(70, 90));
+        });
+    bAnswers(reply(85, 90));
+    when(models.invokeWithSettings(eq(ModelFunction.EVALUATOR_ARBITER), any(Prompts.class),
+        any(InferenceSettings.class), any(Duration.class), anyList())).thenAnswer(call -> {
+          captured.add(call.getArgument(1));
+          return result("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
+              + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\","
+              + "\"reason\":\"motivo de prueba\"}]}");
+        });
+    var request = request(staged(), RULES);
+
+    runner.evaluate(request);
+
+    assertThat(captured).hasSize(1);
+    Prompts arbiter = captured.get(0);
+    // El contexto base es el de A y B, pieza por pieza: la rúbrica con sus criterios y el formato propio del árbitro.
+    assertThat(seenByA).isNotEmpty().allSatisfy(prompts -> assertThat(prompts.system())
+        .contains(request.rubric().baseContext()));
+    assertThat(arbiter.system()).contains(request.rubric().baseContext())
+        .contains("- clarity (peso 60): Explica con claridad").contains("arbiter-1.0");
+    assertThat(arbiter.user()).startsWith(request.userPrompt()).contains("DIMENSIONES EN DESACUERDO")
+        .contains("el alumno dijo clarity70").contains("el alumno dijo clarity85")
+        .contains("[rubric:clarity] Gana quien cita lo que el alumno explicó");
+  }
+
+  @Test
   void aDisagreementOfLevelResolvedByTheArbiterPublishesTheChosenSide() {
     aAnswers(number -> reply(70, 90));
     bAnswers(reply(85, 90));
