@@ -8,7 +8,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
@@ -38,8 +38,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class TeacherRuleController {
   /** Rule workflow. */
   private final TeacherRuleService service;
-  /** Human identity. */
-  private final GoldenSetAuthorization identity;
   /** Course permission and ownership gate. */
   private final CourseAuthorization courses;
   /** Governing calibration status. */
@@ -48,15 +46,13 @@ public class TeacherRuleController {
   private final OrganizationScopeContext organizations;
 
   /** @param serviceParam rule workflow
-   * @param identityParam human identity
    * @param coursesParam course gate
    * @param organizationsParam organization scope
    * @param statusParam governing calibration status */
   public TeacherRuleController(TeacherRuleService serviceParam,
-      GoldenSetAuthorization identityParam, CourseAuthorization coursesParam,
+      CourseAuthorization coursesParam,
       OrganizationScopeContext organizationsParam, CourseEvaluationStatusService statusParam) {
     service = serviceParam;
-    identity = identityParam;
     courses = coursesParam;
     organizations = organizationsParam;
     status = statusParam;
@@ -102,10 +98,13 @@ public class TeacherRuleController {
   }
 
   private Scope scope(UUID course, boolean write) {
-    // Solo una persona con permiso gestiona las reglas.
+    // Solo una persona gestiona las reglas: primero la persona
+    // (guard humano) y después el permiso sobre el curso;
+    // requireCourseEditor exige además la escritura.
+    var human = HumanPrincipalSupport.requireUser();
     var actor = write
-        ? courses.requireCourseEditor(course, identity::requirePermittedUser)
-        : courses.requireCourseManager(course, identity::requirePermittedUser);
+        ? courses.requireCourseEditor(course, () -> human)
+        : courses.requireCourseManager(course, () -> human);
     UUID organization = organizations.organizationId().orElseThrow(OrganizationScopeUnavailableException::new);
     return new Scope(organization, course, actor.delegatedUserId());
   }
