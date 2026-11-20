@@ -70,14 +70,26 @@ public interface PhysicalAttemptPort {
    * @param operation correlación raíz
    * @param attempt candidato físico
    * @param deadline instante máximo esperado para recibir evidencia
-   * @param organizationId organización del contexto, o {@code null} */
-  record Request(Operation operation, EconomicLedgerPort.Attempt attempt, Instant deadline, UUID organizationId) {
-    /** Sin organización en el contexto.
+   * @param organizationId organización del contexto, o {@code null}
+   * @param routingReason por dónde salió la llamada, o {@code null} */
+  record Request(Operation operation, EconomicLedgerPort.Attempt attempt, Instant deadline, UUID organizationId,
+      String routingReason) {
+    /** Sin organización ni motivo de enrutamiento en el contexto.
      * @param operationParam correlación raíz
      * @param attemptParam candidato físico
      * @param deadlineParam instante máximo esperado para recibir evidencia */
     public Request(Operation operationParam, EconomicLedgerPort.Attempt attemptParam, Instant deadlineParam) {
-      this(operationParam, attemptParam, deadlineParam, null);
+      this(operationParam, attemptParam, deadlineParam, null, null);
+    }
+
+    /** Sin motivo de enrutamiento en el contexto.
+     * @param operationParam correlación raíz
+     * @param attemptParam candidato físico
+     * @param deadlineParam instante máximo esperado para recibir evidencia
+     * @param organizationParam organización del contexto, o {@code null} */
+    public Request(Operation operationParam, EconomicLedgerPort.Attempt attemptParam, Instant deadlineParam,
+        UUID organizationParam) {
+      this(operationParam, attemptParam, deadlineParam, organizationParam, null);
     }
 
     /** Valida la intención antes del adapter. */

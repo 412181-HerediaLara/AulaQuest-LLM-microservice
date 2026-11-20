@@ -139,20 +139,33 @@ public interface EconomicLedgerPort {
     }
   }
 
-  /** Identidad de intento, estable antes de ejecutar cualquier I/O del SDK.
-   * @param id identidad física
-   * @param ordinal secuencia única dentro de la operación
-   * @param target destino
-   * @param price precio aplicado, nulo si es desconocido
-   * @param courseAiEnabled snapshot conocido de la cohorte, null si falta */
-  record Attempt(UUID id, int ordinal, Target target, PriceSnapshot price, Boolean courseAiEnabled) {
+  // Identidad de intento, estable antes de ejecutar cualquier I/O del SDK. Usa
+  // `//` y no Javadoc: Checkstyle exige @param por componente y PMD CommentSize
+  // topa el Javadoc en 6 líneas. Componentes:
+  //  - id: identidad física; ordinal: secuencia única dentro de la operación.
+  //  - target: destino; price: precio aplicado, nulo si es desconocido.
+  //  - courseAiEnabled: snapshot conocido de la cohorte, null si falta.
+  //  - routingReason: por dónde salió la llamada, o null.
+  record Attempt(UUID id, int ordinal, Target target, PriceSnapshot price, Boolean courseAiEnabled,
+      String routingReason) {
     /** Compatibilidad de callers sin snapshot de modo.
      * @param idParam identidad
      * @param ordinalParam secuencia
      * @param targetParam destino
      * @param priceParam precio */
     public Attempt(UUID idParam, int ordinalParam, Target targetParam, PriceSnapshot priceParam) {
-      this(idParam, ordinalParam, targetParam, priceParam, null);
+      this(idParam, ordinalParam, targetParam, priceParam, null, null);
+    }
+
+    /** Sin motivo de enrutamiento en el contexto.
+     * @param idParam identidad
+     * @param ordinalParam secuencia
+     * @param targetParam destino
+     * @param priceParam precio
+     * @param courseAiParam snapshot de la cohorte, null si falta */
+    public Attempt(UUID idParam, int ordinalParam, Target targetParam, PriceSnapshot priceParam,
+        Boolean courseAiParam) {
+      this(idParam, ordinalParam, targetParam, priceParam, courseAiParam, null);
     }
 
     /** Valida el intento antes de escribir o llamar al SDK. */

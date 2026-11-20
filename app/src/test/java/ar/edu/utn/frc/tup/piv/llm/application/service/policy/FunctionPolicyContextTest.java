@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilit
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Status;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
@@ -110,8 +111,11 @@ class FunctionPolicyContextTest {
     assertThatThrownBy(() -> context.underOrganization(decision, null, () -> {
       throw new InferenceOutcomeUnknownException("incierto", null);
     }, answer -> BigDecimal.ZERO)).isInstanceOf(InferenceOutcomeUnknownException.class);
+    assertThatThrownBy(() -> context.underOrganization(decision, null, () -> {
+      throw new InvalidModelResponseException("respuesta inválida");
+    }, answer -> BigDecimal.ZERO)).isInstanceOf(InvalidModelResponseException.class);
 
-    verify(spend, org.mockito.Mockito.times(2)).settle(eq(KEY), eq(BigDecimal.ZERO), eq(BigDecimal.ZERO));
+    verify(spend, org.mockito.Mockito.times(3)).settle(eq(KEY), eq(BigDecimal.ZERO), eq(BigDecimal.ZERO));
     verify(spend, never()).release(any(), any());
   }
 
