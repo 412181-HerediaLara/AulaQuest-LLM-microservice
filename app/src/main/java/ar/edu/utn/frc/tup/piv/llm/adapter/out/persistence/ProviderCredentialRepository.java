@@ -603,8 +603,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .orElse(new Usage(0, 0, 0, 0));
   }
 
-  /** Cuenta los cursos cuya calibración activa corrió con este modelo (mismo proveedor y modelo),
-   * dentro de la organización dueña de la key del despliegue.
+  /** Cuenta los cursos cuya calibración activa corrió con este modelo
+   * (mismo proveedor y modelo), dentro de la organización dueña de la key
+   * del despliegue.
    * @param id modelo desplegado a consultar.
    * @return cantidad de cursos con calibración activa; 0 si ninguno. */
   public long calibratedCourses(UUID id) {
