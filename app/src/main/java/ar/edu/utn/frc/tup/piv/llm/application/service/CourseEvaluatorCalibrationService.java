@@ -94,11 +94,13 @@ public class CourseEvaluatorCalibrationService {
       return;
     }
     var current = assignments.find(courseId, function);
-    boolean pendingOther = current.filter(found -> PENDING.equals(found.activationState())
-        && !deployment.equals(found.principal())).isPresent();
+    // Una asignación que espera su calibración no se toca, sea del mismo
+    // modelo o de otro. Pasarla a activa es de activateCourseEvaluator, que
+    // exige la calibración base aprobada; fijarla acá se saltaría esa regla.
+    boolean pending = current.filter(found -> PENDING.equals(found.activationState())).isPresent();
     boolean alreadyPinned = current.filter(found -> ACTIVE.equals(found.activationState())
         && deployment.equals(found.principal())).isPresent();
-    if (!pendingOther && !alreadyPinned) {
+    if (!pending && !alreadyPinned) {
       assignments.replace(courseId, function, new CourseModelAssignmentPort.Assignment(deployment, List.of(), ACTIVE),
           actorId);
     }

@@ -119,6 +119,21 @@ class CourseEvaluatorCalibrationServiceTest {
   }
 
   @Test
+  void pinCertifiedTeam_keepsPendingTheAssignmentOfTheSameModelThatHasNotPassedTheBaseCalibration() {
+    certified(new CertifiedDeployments(MODEL, MODEL_B, ARBITER));
+    when(assignments.find(COURSE, "evaluator"))
+        .thenReturn(Optional.of(new Assignment(MODEL, List.of(), "PENDING_CALIBRATION")));
+    when(assignments.find(COURSE, "evaluator_b"))
+        .thenReturn(Optional.of(new Assignment(MODEL_B, List.of(), "PENDING_CALIBRATION")));
+
+    pinning.pinCertifiedTeam(COURSE, RUN, ACTOR);
+
+    verify(assignments, never()).replace(any(), org.mockito.ArgumentMatchers.eq("evaluator"), any(), any());
+    verify(assignments, never()).replace(any(), org.mockito.ArgumentMatchers.eq("evaluator_b"), any(), any());
+    verify(assignments).replace(COURSE, "evaluator_arbiter", new Assignment(ARBITER, List.of(), "ACTIVE"), ACTOR);
+  }
+
+  @Test
   void pinCertifiedTeam_doesNothingForARunThatIsNotOfTheCourseOrWithoutCertifiedModels() {
     when(runs.deployment(COURSE, RUN)).thenReturn(Optional.empty());
     pinning.pinCertifiedTeam(COURSE, RUN, ACTOR);
