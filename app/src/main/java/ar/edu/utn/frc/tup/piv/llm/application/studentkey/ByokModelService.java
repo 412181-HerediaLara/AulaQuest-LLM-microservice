@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 public class ByokModelService {
   /** Estado HTTP de un modelo duplicado en el catálogo. */
   private static final int HTTP_CONFLICT = 409;
+  /** Código del error de una marca del tutor socrático. */
+  public static final String TUTOR_NOT_ALLOWED = "BYOK_TUTOR_NOT_ALLOWED";
   /** Campo de las marcas en los errores de validación. */
   private static final String MODELS_FIELD = "models";
   /** Proveedor del catálogo de Codex. */
@@ -41,17 +43,22 @@ public class ByokModelService {
   private final OrganizationScopeContext organizations;
   /** Reloj del servicio. */
   private final Clock clock;
+  /** Interruptor de las keys de alumnos de la organización. */
+  private final StudentKeySettingsService settings;
 
   /** @param modelsParam marcas por organización
    * @param catalogParam proveedores admitidos
    * @param organizationsParam organización del pedido
-   * @param clockParam reloj */
+   * @param clockParam reloj
+   * @param settingsParam interruptor de las keys de alumnos */
   public ByokModelService(ByokModelPort modelsParam, StudentKeyCatalog catalogParam,
-      OrganizationScopeContext organizationsParam, Clock clockParam) {
+      OrganizationScopeContext organizationsParam, Clock clockParam,
+      StudentKeySettingsService settingsParam) {
     this.models = modelsParam;
     this.catalog = catalogParam;
     this.organizations = organizationsParam;
     this.clock = clockParam;
+    this.settings = settingsParam;
   }
 
   /** @return los modelos de chat del sistema que la configuración permite,
@@ -65,6 +72,7 @@ public class ByokModelService {
    * @param modelId identificador del modelo
    * @return el modelo creado */
   public ByokModel addCatalogModel(String provider, String modelId) {
+    settings.requireUnlocked(organizations.requireOrganizationId());
     String wanted = provider == null ? "" : provider.trim().toLowerCase(java.util.Locale.ROOT);
     if (!CODEX.equals(wanted)) {
       throw invalid("El catálogo solo da de alta modelos de Codex.", "provider");
@@ -93,6 +101,7 @@ public class ByokModelService {
    * @param deploymentId despliegue del catálogo */
   public void removeCatalogModel(UUID deploymentId) {
     UUID organization = organizations.requireOrganizationId();
+    settings.requireUnlocked(organization);
     if (models.catalogModel(organization, deploymentId).isEmpty()
         || !models.removeCatalogModel(organization, deploymentId)) {
       throw new ResourceNotFoundException("El modelo del catálogo no existe en la organización.");
@@ -105,6 +114,11 @@ public class ByokModelService {
    * @return la lista completa */
   public List<ByokModel> replace(List<Mark> marks, UUID actor) {
     UUID organization = organizations.requireOrganizationId();
+    settings.requireUnlocked(organization);
+    if (marks.stream().anyMatch(Mark::tutorEnabled)) {
+      throw CatalogCodes.unprocessable("El tutor socrático no usa keys de alumnos.", MODELS_FIELD, TUTOR_NOT_ALLOWED,
+          Map.of());
+    }
     Set<UUID> ids = new HashSet<>();
     for (Mark mark : marks) {
       if (mark.deploymentId() == null || !ids.add(mark.deploymentId())) {

@@ -67,17 +67,31 @@ public class AgentMentionServiceConfig {
     return new TrackingResources(auditRepository, metrics, mentionLog, finance);
   }
 
+  /** @param budget cobro de créditos del alumno
+   * @param policy política del chat
+   * @param allowance interacciones del cuaderno por curso, alumno y período
+   * @return lo que cobra y cuenta el chat 1 a 1 */
+  @Bean
+  public ChatEconomy agentChatEconomy(MultidomainBudgetGate budget, AgentChatPolicy policy,
+      AgentChatAllowance allowance) {
+    return new ChatEconomy(budget, policy, allowance);
+  }
+
+  /** @param budget cobro de créditos del alumno
+   * @param policy política del chat
+   * @param allowance interacciones por curso, alumno y período */
+  public record ChatEconomy(MultidomainBudgetGate budget, AgentChatPolicy policy, AgentChatAllowance allowance) { }
+
   /** @param tracking cuota diaria y métricas del agente
-   * @param budget cobro de créditos del alumno
+   * @param economy cobro, política e interacciones del chat
    * @param ragQueryGuardrail validación de la pregunta
    * @param clock reloj del servicio
-   * @param policy política del chat
    * @return límites del chat 1 a 1 del agente */
   @Bean
-  public AgentChatService.Limits agentChatLimits(AgentMentionService.UsageTracking tracking,
-      MultidomainBudgetGate budget, RagQueryGuardrail ragQueryGuardrail, Clock clock, AgentChatPolicy policy) {
-    return new AgentChatService.Limits(tracking.quotaRegistry(), budget, ragQueryGuardrail, tracking.metrics(),
-        clock, policy);
+  public AgentChatService.Limits agentChatLimits(AgentMentionService.UsageTracking tracking, ChatEconomy economy,
+      RagQueryGuardrail ragQueryGuardrail, Clock clock) {
+    return new AgentChatService.Limits(economy.allowance(), economy.budget(), ragQueryGuardrail, tracking.metrics(),
+        clock, economy.policy());
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función

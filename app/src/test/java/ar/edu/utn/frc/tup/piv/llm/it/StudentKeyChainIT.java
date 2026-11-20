@@ -107,10 +107,9 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     policy(THEN);
     pin("openai", "code_agent", openaiCode, "openai-model");
     pin(backupProvider(), "code_agent", geminiCode, "gemini-model");
-    pin("openai", "tutor", openaiTutor, "openai-tutor-model");
     enable(openaiCode, false, true);
     enable(geminiCode, false, true);
-    enable(openaiTutor, true, false);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     chat(SYSTEM_SECRET, 200, "Pensá en recorrer la lista.");
     chat(PRIMARY_SECRET, 200, "Probá con un acumulador.");
     chat(BACKUP_SECRET, 200, "Probá con un bucle.");
@@ -517,17 +516,14 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aProviderAdmittedForTheCodeAgentButNotForTheTutorIsSkippedOnlyForTheSocraticLevel() throws Exception {
-    unpin("openai", "tutor");
-    unpin(backupProvider(), "tutor");
+  void theSocraticLevelNeverUsesTheStudentKey() throws Exception {
     healthyClassifier();
 
     JsonNode socratic = step(body("SOCRATIC_TUTOR", "turn-1", THEN), 200);
     JsonNode agent = step(body("AGENT", "turn-2", THEN), 200);
 
     assertThat(socratic.get("credential_scope").asText()).isEqualTo("SYSTEM");
-    assertThat(socratic.get("skipped_keys")).hasSize(2);
-    assertThat(socratic.get("skipped_keys").get(0).get("reason").asText()).isEqualTo("no_model_for_function");
+    assertThat(socratic.path("skipped_keys").size()).isZero();
     assertThat(agent.get("credential_scope").asText()).isEqualTo("STUDENT");
     assertThat(agent.get("model").asText()).isEqualTo("openai-model");
   }

@@ -252,6 +252,10 @@ FunctionModeController.list	llm.catalog.read	ADMIN
 FunctionModeController.put	llm.catalog.write	ADMIN
 ByokModelAdminController.list	llm.catalog.read	ADMIN
 ByokModelAdminController.replace	llm.catalog.write	ADMIN
+StudentKeySettingsController.get	llm.catalog.read	ADMIN
+StudentKeySettingsController.providers	llm.catalog.read	ADMIN
+StudentKeySettingsController.put	llm.catalog.write	ADMIN
+StudentKeySettingsController.putProvider	llm.catalog.write	ADMIN
 ModelAssignmentController.candidates	llm.catalog.read	ADMIN
 ModelAssignmentController.deleteAgent	llm.catalog.write	ADMIN
 ModelAssignmentController.get	llm.catalog.read	ADMIN
@@ -293,6 +297,9 @@ MyProviderCredentialController.topUpFunds	llm.personal-key.write	DOCENTE,GESTOR,
 NotebookChatController.clear	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookChatController.cancel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 MyProviderCredentialController.update	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+NotebookCourseSettingsController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookCourseSettingsController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookCourseSettingsController.reset	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.createLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.deleteLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT

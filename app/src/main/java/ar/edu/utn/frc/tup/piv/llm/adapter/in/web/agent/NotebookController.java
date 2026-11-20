@@ -7,11 +7,11 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STU
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatConversationPort.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
@@ -53,8 +53,8 @@ public class NotebookController {
   private final AgentChatService chat;
   /** Quién puede abrir el cuaderno y dónde. */
   private final NotebookAccess access;
-  /** Límites del cuaderno. */
-  private final NotebookSettings settings;
+  /** Límites, interacciones, créditos y key con la que responde. */
+  private final NotebookStatusService status;
   /** Fuentes propias del alumno. */
   private final NotebookSourceService own;
   /** Gestión de etiquetas. */
@@ -64,32 +64,38 @@ public class NotebookController {
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
-   * @param settingsParam límites del cuaderno
+   * @param statusParam límites, interacciones, créditos y key
    * @param ownParam fuentes propias del alumno
    * @param labelsParam etiquetas del cuaderno
    * @param conversationsParam conversaciones del cuaderno */
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
-      NotebookSettings settingsParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
+      NotebookStatusService statusParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
       NotebookConversationService conversationsParam) {
     this.chat = chatParam;
     this.access = accessParam;
-    this.settings = settingsParam;
+    this.status = statusParam;
     this.own = ownParam;
     this.labels = labelsParam;
     this.conversations = conversationsParam;
   }
 
   /** @param courseId cohorte
-   * @return si el cuaderno responde, las preguntas que le quedan hoy y sus límites */
+   * @return si responde, sus límites, las interacciones, los créditos y la key */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping
   public InfoView info(@PathVariable UUID courseId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
-    UUID learner = student.delegatedUserId();
     var types = List.copyOf(NotebookUploads.acceptedTypes());
-    return new InfoView(access.available(courseId), chat.remainingQuestions(learner), chat.dailyQuota(learner),
-        new LimitsView(settings.maxOwnSources(), settings.maxFileBytes(), types, settings.maxNoteChars()));
+    var files = own.fileLimits(courseId);
+    var settings = status.settings();
+    // El total sigue siendo de todas las fuentes propias, como ya lo lee el front.
+    var limits = new LimitsView(files.maxFiles() + own.maxLinksAndNotes(), files.maxFileBytes(), types,
+        settings.maxNoteChars(), files.maxFiles(), own.maxLinksAndNotes());
+    var current = status.status(courseId, student);
+    return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
+        NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),
+        NotebookStatusView.Key.of(current.key()));
   }
 
   /** @param courseId cohorte
@@ -146,7 +152,7 @@ public class NotebookController {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     conversations.requireOwned(courseId, student, conversationId);
-    return new AgentChatController.ChatView(true, chat.remainingQuestions(student.delegatedUserId()),
+    return new AgentChatController.ChatView(true, status.remaining(courseId, student),
         chat.history(courseId, student, conversationId).stream().map(AgentChatController.MessageView::of).toList());
   }
 
@@ -291,24 +297,39 @@ public class NotebookController {
       @jakarta.validation.constraints.Size(max = MAX_LABEL_COLOR_CHARS) String color) { }
 
   /** @param available si el cuaderno responde en el curso
-   * @param remainingQuestions preguntas que le quedan hoy al alumno
-   * @param dailyQuota preguntas que puede hacer por día
-   * @param limits límites de las fuentes propias */
-  public record InfoView(
-      boolean available,
-      @JsonProperty("remaining_questions") int remainingQuestions,
-      @JsonProperty("daily_quota") int dailyQuota,
-      LimitsView limits) { }
+   * @param quota interacciones que le quedan y por período; null con su key
+   * @param limits límites de las fuentes propias
+   * @param usage interacciones del período y cuándo se restablecen
+   * @param credits créditos del alumno, o null con su key
+   * @param key con qué key responde */
+  public record InfoView(boolean available, @JsonUnwrapped NotebookStatusView.Quota quota, LimitsView limits,
+      NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key) {
+    /** @return interacciones que le quedan, o {@code null} con su key */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Integer remainingQuestions() {
+      return quota.remainingQuestions();
+    }
 
-  /** @param maxOwnSources fuentes propias por cuaderno
+    /** @return interacciones por período, o {@code null} con su key */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Integer dailyQuota() {
+      return quota.dailyQuota();
+    }
+  }
+
+  /** @param maxOwnSources total de fuentes propias: archivos más links y notas
    * @param maxFileBytes tamaño máximo de un archivo propio, en bytes
    * @param acceptedTypes tipos de archivo que se leen
-   * @param maxNoteChars largo máximo de una nota propia, en caracteres */
+   * @param maxNoteChars largo máximo de una nota propia, en caracteres
+   * @param maxFiles archivos propios que puede tener, de cualquier tipo
+   * @param maxLinksAndNotes links y notas propios que puede tener */
   public record LimitsView(
       @JsonProperty("max_own_sources") int maxOwnSources,
       @JsonProperty("max_file_bytes") long maxFileBytes,
       @JsonProperty("accepted_types") List<String> acceptedTypes,
-      @JsonProperty("max_note_chars") int maxNoteChars) { }
+      @JsonProperty("max_note_chars") int maxNoteChars,
+      @JsonProperty("max_files") int maxFiles,
+      @JsonProperty("max_links_and_notes") int maxLinksAndNotes) { }
 
   /** @param items fuentes del curso y propias
    * @param labels etiquetas del alumno */

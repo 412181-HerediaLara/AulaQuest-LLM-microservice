@@ -129,6 +129,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by)"
         + " values (?,1,10,?) on conflict (course_cohort_id,version) do nothing", course(), TEACHER);
     catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     studentKeyAndPolicy();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);

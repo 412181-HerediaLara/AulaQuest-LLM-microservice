@@ -1,14 +1,30 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.108.0
+  version: 4.109.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.108.0 (cuaderno del alumno: ver las fuentes propias)
+    ## Cambios de la 4.109.0 (cuaderno del alumno: ver las fuentes propias)
 
     Aditiva. El alumno puede abrir sus fuentes propias del cuaderno. `NotebookSource` suma `url` (nullable): la dirección de un link o un video propio, para abrirlo en una pestaña nueva; `null` en archivos, notas y fuentes del curso. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/text`: devuelve el texto leído de la fuente, página por página y sin repetir el solapamiento entre fragmentos, tal como lo usa el agente. No es el original: el archivo no se guarda después de leerlo, y los bloques de código y los fragmentos muy cortos que se descartan al leerlo no aparecen; se muestra como texto plano. Antes de que la fuente esté `ready` (o si falló) `pages` llega vacía. Solo el dueño: una fuente ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin códigos nuevos ni migración.
+
+    ## Cambios de la 4.108.0 (CAMBIA)
+
+    Interruptor de keys de alumnos de la organización: `GET`/`PUT /admin/student-keys/settings`. Sin configurar está apagado y, apagado, ningún alumno usa su key (todo curso rige como `SYSTEM_ONLY`). Se puede prender con el Agente de código en cualquier modo menos `OFF`; cuando su `OFF` entra en vigencia, la primera lectura lo apaga (`disabled_reason = CODE_AGENT_OFF`) y queda bloqueado (`locked`) hasta que el agente vuelva: mientras tanto `PUT settings` con `enabled=true`, `PUT /admin/student-keys/providers/{provider}`, `PUT /admin/byok-models` y el alta y baja del catálogo responden 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Interruptor por proveedor: `GET /admin/student-keys/providers` y `PUT /admin/student-keys/providers/{provider}` (sin configurar, habilitado); un proveedor deshabilitado no se ofrece aunque tenga modelos marcados. El tutor socrático deja de usar keys de alumnos: la migración V293 borra sus marcas y sus modelos de curso, `tutor_enabled: true` y `function: tutor` responden 422 `BYOK_TUTOR_NOT_ALLOWED`, y `byok_applicable` del tutor es siempre falso. `GET /courses/{courseId}/student-key-policy` suma `organization_enabled` y `organization_locked_reason`; `GET /me/assistant-key` suma `student_keys_enabled`. Migración V293.
+
+    ## Cambios de la 4.107.0 (cuaderno del alumno: topes por curso, límite de interacciones y key propia)
+
+    Aditiva, salvo lo marcado (CAMBIA). Topes de archivos: El docente fija por curso el tamaño máximo de cada archivo propio del alumno y la cantidad máxima de archivos (cuenta cualquier archivo, del tipo que sea; los links y las notas siguen bajo `limits.max_own_sources`). Nuevas rutas `GET`/`PUT`/`DELETE /courses/{courseId}/agent/notebook/settings`, con los permisos de la configuración del curso (`llm.course-agent.read` / `llm.course-agent.write`): `max_file_mb` y `max_files` son lo fijado (null = rige el default), y se devuelven también `effective`, `defaults` y `ceilings` (lo más alto que se puede fijar). Un valor fuera de rango responde 422 `VALIDATION_ERROR` con el campo; `DELETE` vuelve a los defaults (204). Bajar un tope no borra archivos ya cargados: solo bloquea los nuevos. `GET /courses/{courseId}/agent/notebook` devuelve en `limits.max_file_bytes` el tope del curso y suma `limits.max_files`. `POST /sources/files` responde el nuevo 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (con `maxFiles`) al pasar el tope de archivos, y 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` suma `maxFileMb`. Migración V293 (tabla nueva).
+
+    Límite de interacciones (CAMBIA): el docente fija en el mismo recurso `interaction_limit` e `interaction_period` (`DAILY`, `WEEKLY` o `MONTHLY`; default 40 por día, techo `ceilings.interaction_limit`). Se cuenta en la base por curso, alumno y período (V294) y se restablece a las 00:00 de `America/Argentina/Cordoba` (el lunes si es semanal, el día 1 si es mensual); reemplaza a la cuota diaria en memoria del cuaderno y del chat 1 a 1, que ahora es por curso y sobrevive reinicios. Al agotarse, `POST /agent/notebook/messages` y `POST /agent/chat/messages` responden 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED` (en lugar de `LLM_QUOTA_EXCEEDED`) con `Retry-After` y `params.limit`, `params.period` y `params.resets_at`. `GET /courses/{courseId}/agent/notebook` suma `usage` (`unlimited`, `limit`, `used`, `remaining`, `period`, `resets_at`) y `credits` (`enforcement`, `available_credits` como texto en créditos enteros, `resets_at` siempre null: los créditos los recarga el docente).
+
+    Key propia del alumno: si el curso lo permite (el interruptor del docente llega aparte; hasta entonces `llm.agent.notebook.student-key-default`, apagado), el alumno tiene una key activa y es del proveedor del modelo que el curso ya usa para el cuaderno, la respuesta sale por el AI Gateway con su key y ese modelo: no cuenta interacciones ni cobra créditos, y nunca usa la key del docente ni la del sistema para generar. Si su key falla responde 424 `LLM_STUDENT_KEY_FAILED` (`params.provider`, `params.reason`: `invalid_key`, `rate_limited` o `quota_exhausted`) sin caer a otra key. `GET /agent/notebook` suma `key` (`source`: `student` o `course`, `has_key`, `applicable`, `reason`: `SWITCH_OFF`, `NO_KEY`, `PROVIDER_MISMATCH` o `NO_COURSE_MODEL`, `course_providers`); con `source: student`, `usage.unlimited` es true, `credits` es null y `remaining_questions`/`daily_quota` van en null (CAMBIA: antes nunca eran null). El embedding de la pregunta, la moderación y la lectura de las fuentes propias siguen con la key del sistema y no se cobran al alumno. Migración V294 (tabla nueva).
+
+    Tercera revisión: solo lo que es de la credencial da 424 (`invalid_key`, `rate_limited`, `quota_exhausted`); un plazo vencido, una caída del proveedor o un modelo del curso retirado responden como cualquier falla del modelo. En un turno con la key propia el clasificador de intención sale con la key del sistema, nunca con la del docente. Los archivos cuentan contra `limits.max_files` y los links y notas contra el nuevo `limits.max_links_and_notes`, por separado; `limits.max_own_sources` sigue siendo el total de fuentes propias (la suma de los dos), así el significado no cambia para quien ya lo usa. El 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` trae `maxLinksAndNotes` y `maxOwnSources`. Cambiar solo `interaction_period` toma el límite por defecto de ese período (`defaults.interaction_limits`: 40 por día, 200 por semana, 800 por mes) y nunca da 422 sobre un campo no enviado. `usage` informa `lane` (`COURSE` o `STUDENT_KEY`) y, con la key propia, el techo antiabuso diario. Un reintegro devuelve la misma fila que se cobró aunque cambie el período.
+
+    Ajustes de revisión: con la key propia las preguntas se cuentan aparte contra un techo antiabuso diario (`llm.agent.notebook.student-key-daily-ceiling`, 300), porque el embedding y la moderación siguen siendo de la plataforma; al llegar responde el mismo 429 con `params.lane: STUDENT_KEY` (y `COURSE` para el límite del docente). `GET /agent/notebook/messages` devuelve `remaining_questions` en null con la key propia. Una fila de otra organización responde 404, nunca 429 ni 500. El 424 `LLM_STUDENT_KEY_FAILED` solo cubre fallos del proveedor; un error interno sigue como 500. `PUT /settings` conserva lo que no se manda, rechaza con 422 un campo desconocido o un `max_file_mb` que desborda, y combina bajo un lock del curso. Un segundo pedido con la misma `Idempotency-Key` mientras el primero responde con la key propia da 409 `LLM_NOTEBOOK_TURN_IN_PROGRESS` (nuevo) en lugar de responder dos veces. `LLM_STUDENT_KEY_FAILED` suma `reason` `invalid_key`, `rate_limited` y `quota_exhausted`. El contador de V294 incluye el tipo de período en la clave. Los techos de interacciones son por período (`ceilings.interaction_limits`: 200 por día, 1000 por semana, 3000 por mes; `ceilings.interaction_limit` es el del período que rige) y el techo por archivo baja a 24 MB, debajo del límite multipart.
 
     ## Cambios de la 4.106.0 (CAMBIA)
 
@@ -2039,6 +2055,29 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/settings:
+    get:
+      summary: 'File tops of the student notebook in the course'
+      description: 'Active human teacher of the course. max_file_mb and max_files are what the teacher set (null = the default rules); effective is what rules for the students, defaults what rules with nothing set and ceilings the most that can be set. Since 4.107.0'
+      operationId: getNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The file tops of the course, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Set the file tops of the student notebook in the course'
+      description: 'Human teacher with write permission in the course. A field that is not sent keeps what was set; a field sent as null goes back to the default; a field with a value replaces it; an unknown field is a 422. The change is read, merged and saved under a lock of the course, so two teachers at once do not overwrite each other. Lowering a top deletes nothing: it only blocks new files. 422 VALIDATION_ERROR when a value is not between 1 and its ceiling (the interaction ceiling depends on the period that will rule) or the period is not DAILY, WEEKLY or MONTHLY. 404 when the course belongs to another organization. Since 4.107.0'
+      operationId: setNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettingsInput'}}}}
+      responses: {'200': {description: The file tops as they stay, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCourseSettings'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Put the file tops of the student notebook back to the defaults'
+      description: 'Human teacher with write permission in the course. Since 4.107.0'
+      operationId: resetNotebookCourseSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'204': {description: Back to the defaults}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources:
     get:
       summary: 'Sources the student can pick in the notebook'
@@ -2073,16 +2112,16 @@ paths:
       responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     post:
       summary: 'Ask the course agent from the notebook'
-      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.107.0: Interactions are counted per course and period (429 LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED with Retry-After and resets_at); with the student key nothing is counted nor charged, and a failing key answers 424 LLM_STUDENT_KEY_FAILED.'
       operationId: askNotebook
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
-      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/files:
     post:
       summary: 'Add a file as an own source of the notebook'
-      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      description: 'Only the active student of the course, for themselves. Accepts the formats with text (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt, md, html) up to limits.max_file_bytes. Answers 202 with the source queued; it is read apart and free for the student. The same content twice returns the source already there. 409 LLM_NOTEBOOK_FILE_LIMIT_REACHED over limits.max_files (any type of file counts; since 4.107.0), 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED over limits.max_own_sources, 413 LLM_NOTEBOOK_FILE_TOO_LARGE, 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
       operationId: addNotebookFile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -2148,7 +2187,7 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/text:
     get:
       summary: 'Read the text extracted from an own source of the notebook'
-      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.108.0'
+      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
       operationId: getNotebookSourceText
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -3261,8 +3300,9 @@ paths:
         despliegue no está entre `available_models` (o no es del proveedor indicado), si el mismo despliegue se repite
         en la lista o si `assessment_mode` es otro que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa
         función responde 422 con campo `models` y `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva
-        `function` (`tutor` o `code_agent`; ausente equivale a `code_agent`). Un docente de solo lectura no puede
-        cambiarla.
+        `function` (`code_agent`; ausente equivale a `code_agent`) y `function: tutor` responde 422 con campo `models`
+        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Un docente de solo
+        lectura no puede cambiarla.
       operationId: putCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -3306,6 +3346,36 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionModeInput'}}}}
       responses: {'200': {description: The mode stored, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/settings:
+    get:
+      summary: Whether the students of the organization may use their own keys
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin fila está apagado. `locked` es `true` mientras el modo vigente del Agente de código de la organización sea `OFF`: la primera lectura en ese estado apaga el interruptor (`disabled_reason = CODE_AGENT_OFF`, con `updated_by` en null) y ningún alumno usa su key hasta que un ADMIN lo prenda de nuevo.'
+      operationId: getStudentKeySettings
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The switch and its lock, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Turn the student keys of the organization on or off
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). Con `locked` y `enabled=true` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código; con `enabled=false` responde 200 sin cambios. Guardar `true` deja `disabled_reason` en null; guardar `false` es un apagado manual.'
+      operationId: putStudentKeySettings
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettingsInput'}}}}
+      responses: {'200': {description: The stored switch, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettings'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/providers:
+    get:
+      summary: Providers the students of the organization may use, with their own switch
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los proveedores distintos de la lista admitida por la regla del servidor, aunque no tengan modelos marcados por el ADMIN, más `chatgpt-codex` si esa regla lo admite. `provider_label` es el nombre del primer modelo del proveedor. Orden: `openai`, `gemini`, `anthropic` primero y el resto por `provider` ascendente. Sin fila de interruptor, habilitado.'
+      operationId: listStudentKeyProviders
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The providers, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/providers/{provider}:
+    put:
+      summary: Turn one provider on or off for the student keys of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). Un proveedor que no está en la lista del `GET` responde 404 uniforme. Con `locked` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un proveedor deshabilitado no se ofrece a ningún alumno aunque tenga modelos marcados; las marcas no se tocan.'
+      operationId: putStudentKeyProvider
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderInput'}}}}
+      responses: {'200': {description: The provider with its switch, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProvider'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models:
     get:
       summary: System and Codex models of the BYOK catalog providers and their BYOK marks
@@ -3315,15 +3385,15 @@ paths:
       responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the BYOK marks of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
       operationId: putByokModels
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
-      responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models/catalog:
     post:
       summary: Add a Codex model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
@@ -3331,11 +3401,11 @@ paths:
   /admin/byok-models/catalog/{deploymentId}:
     delete:
       summary: Remove a Codex model from the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
       operationId: deleteByokCatalogModel
       security: [{gatewayUser: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/practical-grader-models:
     get:
       summary: Models the organization of the course admits for practical grading
@@ -8071,9 +8141,10 @@ components:
       type: object
       description: '`keys` viene ordenado por `priority`. `admitted_providers` es el catálogo admitido por el servidor; qué proveedores conviene ofrecer en cada curso sale de `GET /me/assistant-key/courses`.'
       properties:
-        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}}
+        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}, description: 'Vacío cuando la organización tiene las keys de alumnos apagadas.'}
         consent_version: {type: string}
         keys: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKey'}}
+        student_keys_enabled: {type: boolean, description: 'Si la organización dejó usar las keys de alumnos (4.106.0); es el aviso que ve el alumno.'}
     StudentAssistantKeyInput:
       type: object
       additionalProperties: false
@@ -8153,10 +8224,10 @@ components:
             required: [course_id, practice_mode, admitted_providers, levels]
             properties:
               course_id: {type: string, format: uuid}
-              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Modo que rige: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno.'}
-              configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
-              byok_available: {type: boolean, description: Si algún nivel admite la key del alumno.}
-              admitted_providers: {type: array, items: {type: string}}
+              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Modo que rige: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno o la organización tiene las keys de alumnos apagadas (4.106.0).'}
+              configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Lo guardado por el docente, aunque la organización lo apague.'}
+              byok_available: {type: boolean, description: Si algún nivel admite la key del alumno; false con la organización apagada.}
+              admitted_providers: {type: array, items: {type: string}, description: 'Vacío con la organización apagada.'}
               levels:
                 type: array
                 description: Una entrada por nivel, siempre las tres.
@@ -8201,6 +8272,44 @@ components:
       required: [functions]
       properties:
         functions: {type: array, items: {$ref: '#/components/schemas/FunctionMode'}}
+    StudentKeySettings:
+      type: object
+      required: [enabled, locked, locked_reason, disabled_reason, updated_at, updated_by]
+      properties:
+        enabled: {type: boolean, description: Estado guardado, después de aplicar el apagado por el Agente de código en `OFF`.}
+        locked: {type: boolean, description: '`true` mientras el modo vigente del Agente de código de la organización sea `OFF`: ningún cambio de interruptor se acepta.'}
+        locked_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si `locked`; si no, null.'}
+        disabled_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si se apagó porque el Agente de código pasó a `OFF` y nadie lo prendió después; si no, null.'}
+        updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
+        updated_by: {type: string, format: uuid, nullable: true, description: null sin fila y tras el apagado automático del Agente de código.}
+    StudentKeySettingsInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: Obligatorio; ausente responde 422, campo `enabled`.}
+    StudentKeyProvider:
+      type: object
+      required: [provider, provider_label, enabled, models_total, models_enabled]
+      properties:
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
+        provider_label: {type: string, description: 'Nombre para mostrar; en `chatgpt-codex` sin modelos, `ChatGPT (Codex)`.'}
+        enabled: {type: boolean, description: Si el proveedor se ofrece a los alumnos; sin fila, habilitado.}
+        models_total: {type: integer, minimum: 0, description: Total de modelos de ese proveedor, con marca o sin ella.}
+        models_enabled: {type: integer, minimum: 0, description: Los que tienen el Agente de código habilitado.}
+    StudentKeyProviderList:
+      type: object
+      required: [providers]
+      properties:
+        providers: {type: array, items: {$ref: '#/components/schemas/StudentKeyProvider'}}
+    StudentKeyProviderInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: Obligatorio; ausente responde 422, campo `enabled`.}
     ByokModel:
       type: object
       required: [deployment_id, provider, model_id, display_name, tutor_enabled, code_agent_enabled]
@@ -8209,7 +8318,7 @@ components:
         provider: {type: string, description: 'Identificador estable del proveedor (openai, gemini, anthropic o el host con los puntos pasados a guion).'}
         model_id: {type: string}
         display_name: {type: string}
-        tutor_enabled: {type: boolean}
+        tutor_enabled: {type: boolean, description: 'Siempre false desde 4.106.0: el tutor socrático no usa keys de alumnos.'}
         code_agent_enabled: {type: boolean}
         provider_label: {type: string}
         host: {type: string, nullable: true, description: Host al que sale la key del alumno; siempre el del despliegue del ADMIN.}
@@ -8256,7 +8365,7 @@ components:
             required: [deployment_id, tutor_enabled, code_agent_enabled]
             properties:
               deployment_id: {type: string, format: uuid}
-              tutor_enabled: {type: boolean}
+              tutor_enabled: {type: boolean, description: 'Sigue siendo obligatorio por compatibilidad, pero el tutor socrático no usa keys de alumnos: `true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`.'}
               code_agent_enabled: {type: boolean}
               retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Ausente conserva la actual (o la derivada del host).}
               accepted_for_assisted_levels: {type: boolean, description: Ausente conserva la actual. Al pasar a true se registran accepted_by y accepted_at.}
@@ -8277,7 +8386,7 @@ components:
       description: 'Una entrada por (modelo, función). En `available_models` trae `display_name` (uno por modelo y función que el ADMIN habilitó); en `models` trae `valid`.'
       properties:
         provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
-        function: {type: string, enum: [tutor, code_agent]}
+        function: {type: string, enum: [code_agent], description: 'Solo `code_agent` desde 4.106.0: el tutor socrático no usa keys de alumnos. `available_models` ya no trae entradas `tutor`.'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
         display_name: {type: string, description: Solo en available_models.}
@@ -8291,7 +8400,7 @@ components:
       required: [provider, deployment_id]
       properties:
         provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
-        function: {type: string, enum: [tutor, code_agent], default: code_agent, description: Ausente equivale a code_agent.}
+        function: {type: string, enum: [tutor, code_agent], default: code_agent, description: 'Ausente equivale a code_agent. `tutor` solo se admite para responder 422, campo `models`, con `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`: el tutor socrático no usa keys de alumnos.'}
         deployment_id: {type: string, format: uuid}
     StudentKeyPolicyInput:
       type: object
@@ -8309,9 +8418,11 @@ components:
         assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
         models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
         available_models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
-        admitted_providers: {type: array, items: {type: string}}
+        admitted_providers: {type: array, items: {type: string}, description: 'Vacío cuando la organización tiene las keys de alumnos apagadas.'}
         updated_at: {type: string, format: date-time, nullable: true}
         updated_by: {type: string, format: uuid, nullable: true}
+        organization_enabled: {type: boolean, description: 'Si la organización prendió las keys de alumnos (4.106.0). Con false, `admitted_providers` y `available_models` vienen vacíos y `effective[].byok_applicable` es false en los tres niveles.'}
+        organization_locked_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si el Agente de código de la organización tiene el interruptor bloqueado; si no, null.'}
         effective:
           type: array
           description: Estado efectivo por nivel, siempre los tres.
@@ -8323,7 +8434,7 @@ components:
               function: {type: string, enum: [tutor, code_agent]}
               available: {type: boolean}
               reason: {$ref: '#/components/schemas/EffectiveReason'}
-              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): aunque el curso fije modelos, la key del alumno no aplica.'}
+              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0), y siempre false en `SOCRATIC_TUTOR` y con la organización apagada (4.106.0): aunque el curso fije modelos, la key del alumno no aplica.'}
     StudentKeyStatusItem:
       type: object
       properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
@@ -9562,6 +9673,7 @@ components:
         - LLM_FUNCTION_TEACHER_KEY_ONLY
         - LLM_FUNCTION_MODERATOR_UNAVAILABLE
         - LLM_STUDENT_KEY_RATE_LIMITED
+        - STUDENT_KEYS_LOCKED_BY_CODE_AGENT
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - AI_DISABLED
@@ -9617,6 +9729,10 @@ components:
         - LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE
         - LLM_NOTEBOOK_UNSUPPORTED_SOURCE
         - LLM_NOTEBOOK_FILE_TOO_LARGE
+        - LLM_NOTEBOOK_FILE_LIMIT_REACHED
+        - LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED
+        - LLM_STUDENT_KEY_FAILED
+        - LLM_NOTEBOOK_TURN_IN_PROGRESS
         - LLM_NOTEBOOK_TURN_CANCELLED
         - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
         - UNKNOWN_SKILL_KEY
@@ -11773,7 +11889,7 @@ components:
       required: [available, remaining_questions, messages]
       properties:
         available: {type: boolean, description: 'Whether the agent answers in the course'}
-        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        remaining_questions: {type: integer, nullable: true, minimum: 0, description: 'Interactions the student has left in the period; null in GET /agent/notebook/messages when the notebook answers with the student key (since 4.107.0)'}
         messages: {type: array, description: 'Last messages, oldest first', items: {$ref: '#/components/schemas/AgentChatMessage'}}
     AgentChatQuestion:
       type: object
@@ -11788,17 +11904,53 @@ components:
       required: [available, remaining_questions, daily_quota, limits]
       properties:
         available: {type: boolean, description: 'Whether the notebook answers in the course'}
-        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
-        daily_quota: {type: integer, minimum: 0, description: 'Questions the student can ask per day (shared with the 1:1 chat)'}
+        remaining_questions: {type: integer, nullable: true, minimum: 0, description: 'Interactions the student has left in the period; null when the notebook answers with the student key (since 4.107.0)'}
+        daily_quota: {type: integer, nullable: true, minimum: 0, description: 'Interactions per period (shared with the 1:1 chat); null with the student key (since 4.107.0)'}
         limits: {$ref: '#/components/schemas/NotebookLimits'}
+        usage: {$ref: '#/components/schemas/NotebookUsage'}
+        credits: {$ref: '#/components/schemas/NotebookCredits'}
+        key: {$ref: '#/components/schemas/NotebookKey'}
+    NotebookUsage:
+      type: object
+      description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'
+      required: [unlimited, lane, limit, used, remaining, period, resets_at]
+      properties:
+        unlimited: {type: boolean, description: 'True when the notebook answers with the student key: no course limit and no credits, only the daily abuse ceiling reported below'}
+        lane: {type: string, enum: [COURSE, STUDENT_KEY], description: 'Which count rules: the course limit or the abuse ceiling of the student key'}
+        limit: {type: integer, nullable: true, description: 'Interactions per period of the lane'}
+        used: {type: integer, nullable: true, description: 'Interactions used in the period'}
+        remaining: {type: integer, nullable: true, description: 'Interactions left in the period'}
+        period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null]}
+        resets_at: {type: string, format: date-time, nullable: true, description: 'When the next period starts'}
+    NotebookCredits:
+      type: object
+      nullable: true
+      description: 'Credits of the student; null when the notebook answers with the student key. Since 4.107.0'
+      required: [enforcement, available_credits, resets_at]
+      properties:
+        enforcement: {type: string, enum: [ENFORCE, OBSERVE, OFF]}
+        available_credits: {type: string, nullable: true, description: 'Whole credits left, as text; null when OFF'}
+        resets_at: {type: string, format: date-time, nullable: true, description: 'Always null: credits are topped up by the teacher'}
+    NotebookKey:
+      type: object
+      description: 'Which key answers the notebook. Since 4.107.0'
+      required: [source, has_key, applicable, reason, course_providers]
+      properties:
+        source: {type: string, enum: [student, course]}
+        has_key: {type: boolean, description: 'Whether the student has an active key'}
+        applicable: {type: boolean, description: 'Whether the student key answers in this course'}
+        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, null]}
+        course_providers: {type: array, items: {type: string}, description: 'Providers of the model the course uses for the notebook'}
     NotebookLimits:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]
       properties:
-        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
-        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in total, of any kind: since 4.107.0 it is limits.max_files plus limits.max_links_and_notes, each enforced apart'}
+        max_links_and_notes: {type: integer, description: 'Own links and notes the student can keep; files count apart against limits.max_files. Since 4.107.0'}
+        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes; since 4.107.0 the top the teacher set for the course'}
         accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
         max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}
+        max_files: {type: integer, description: 'Own files the student can keep, of any type, as the teacher set for the course. Since 4.107.0'}
     NotebookSources:
       type: object
       required: [items, labels]
@@ -11819,7 +11971,7 @@ components:
         failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
-        url: {type: string, nullable: true, description: 'Since 4.108.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
+        url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -11965,6 +12117,51 @@ components:
       required: [available]
       properties:
         available: {type: boolean, description: 'Whether the agent answers the mentions of the course'}
+    NotebookFileTops:
+      type: object
+      required: [max_file_mb, max_files]
+      properties:
+        max_file_mb: {type: integer, description: 'Biggest own file, in whole megabytes'}
+        max_files: {type: integer, description: 'Own files a student can keep, of any type'}
+        interaction_limit: {type: integer, description: 'Interactions per period'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
+    NotebookDefaults:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
+      properties:
+        max_file_mb: {type: integer, description: 'Biggest own file with nothing set, in megabytes'}
+        max_files: {type: integer, description: 'Own files a student can keep with nothing set'}
+        interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
+        interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
+        interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
+    NotebookCeilings:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_limits]
+      properties:
+        max_file_mb: {type: integer, description: 'Most the teacher can set per file, in megabytes (below the multipart limit)'}
+        max_files: {type: integer, description: 'Most own files the teacher can allow'}
+        interaction_limit: {type: integer, description: 'Most interactions the teacher can set for the period that rules now'}
+        interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Most interactions per period: DAILY, WEEKLY and MONTHLY'}
+    NotebookCourseSettingsInput:
+      type: object
+      properties:
+        max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to ceilings.max_file_mb; null = the default'}
+        max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files, up to ceilings.max_files; null = the default'}
+        interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period, up to ceilings.interaction_limit; null = the default'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
+    NotebookCourseSettings:
+      type: object
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by]
+      properties:
+        max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
+        max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
+        interaction_limit: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
+        interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'What the teacher set; null when the default rules'}
+        effective: {$ref: '#/components/schemas/NotebookFileTops'}
+        defaults: {$ref: '#/components/schemas/NotebookDefaults'}
+        ceilings: {$ref: '#/components/schemas/NotebookCeilings'}
+        updated_at: {type: string, format: date-time, nullable: true, description: 'Last change; null when nothing was set'}
+        updated_by: {type: string, format: uuid, nullable: true, description: 'Teacher who set it; null when nothing was set'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]

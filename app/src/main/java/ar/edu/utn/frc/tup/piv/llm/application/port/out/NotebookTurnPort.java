@@ -45,4 +45,18 @@ public interface NotebookTurnPort {
    * @param key Idempotency-Key del turno
    * @return {@link Status#CANCELLED}, o {@link Status#DONE} si ya había terminado */
   Status cancel(UUID courseCohortId, UUID learnerId, UUID key);
+
+  /** Toma la pregunta para responderla una sola vez, hasta que venza el plazo.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno dueño
+   * @param key Idempotency-Key del turno
+   * @param lease cuánto dura la toma si el proceso muere sin soltarla
+   * @return si la tomó */
+  boolean claim(UUID courseCohortId, UUID learnerId, UUID key, java.time.Duration lease);
+
+  /** Suelta la toma de una pregunta que falló, para poder reintentarla.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno dueño
+   * @param key Idempotency-Key del turno */
+  void release(UUID courseCohortId, UUID learnerId, UUID key);
 }

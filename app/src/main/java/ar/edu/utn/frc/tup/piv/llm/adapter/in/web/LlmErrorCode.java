@@ -149,6 +149,8 @@ public enum LlmErrorCode {
   LLM_FUNCTION_MODERATOR_UNAVAILABLE(HttpStatus.CONFLICT),
   /** BYOK policy or limit. */
   LLM_STUDENT_KEY_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Las keys de alumnos están bloqueadas porque el Agente de código está en OFF. */
+  STUDENT_KEYS_LOCKED_BY_CODE_AGENT(HttpStatus.CONFLICT),
 
   /** Ese modelo ya existe. */
   LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
@@ -246,6 +248,14 @@ public enum LlmErrorCode {
   LLM_NOTEBOOK_UNSUPPORTED_SOURCE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El archivo pesa más que el máximo del cuaderno. */
   LLM_NOTEBOOK_FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** El alumno ya tiene el máximo de archivos propios que fijó el curso. */
+  LLM_NOTEBOOK_FILE_LIMIT_REACHED(HttpStatus.CONFLICT),
+  /** El alumno usó todas las interacciones del período: trae cuándo se restablecen. */
+  LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED(HttpStatus.TOO_MANY_REQUESTS),
+  /** La key del alumno falló al responder en el cuaderno: no cae a otra key. */
+  LLM_STUDENT_KEY_FAILED(HttpStatus.FAILED_DEPENDENCY),
+  /** La misma pregunta del cuaderno ya se está respondiendo: no se corre dos veces. */
+  LLM_NOTEBOOK_TURN_IN_PROGRESS(HttpStatus.CONFLICT),
   /** La pregunta se canceló: reintentar con la misma clave no la procesa. */
   LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
   /** La pregunta ya terminó, así que no se puede cancelar. */

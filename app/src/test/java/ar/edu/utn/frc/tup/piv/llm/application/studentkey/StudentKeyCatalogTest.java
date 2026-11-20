@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
@@ -13,7 +14,7 @@ class StudentKeyCatalogTest {
   private static final String GROQ = "https://api.groq.com/openai/v1";
 
   private static StudentKeyCatalog catalog(String admitted, FakeByokModels models) {
-    return new StudentKeyCatalog(admitted, "byok-v1", models, false);
+    return new StudentKeyCatalog(admitted, "byok-v1", models, false, StudentKeySettingsFixtures.allOn());
   }
 
   @Test
@@ -130,7 +131,8 @@ class StudentKeyCatalogTest {
         .with("w", "openai-compatible", "https://user:pass@api.example.com/v1", RetentionClass.UNKNOWN);
 
     assertThat(catalog("", models).admitted(ORG)).isEmpty();
-    assertThat(new StudentKeyCatalog("", "byok-v1", models, true).admitted(ORG)).hasSize(4);
+    assertThat(new StudentKeyCatalog("", "byok-v1", models, true, StudentKeySettingsFixtures.allOn()).admitted(ORG))
+        .hasSize(4);
   }
 
   @Test
@@ -138,5 +140,24 @@ class StudentKeyCatalogTest {
     var provider = catalog("gemini", FakeByokModels.openAiAndGemini()).require(ORG, "gemini");
 
     assertThat(provider.secrets("  abc  ")).containsEntry("apiKey", "abc");
+  }
+
+  @Test
+  void disabledProviderIsNotAdmitted() {
+    var settings = StudentKeySettingsFixtures.allOn();
+    when(settings.providerOn(ORG, "gemini")).thenReturn(false);
+
+    var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1", FakeByokModels.openAiAndGemini(), false,
+        settings);
+
+    assertThat(catalog.admittedIds(ORG)).containsExactly("openai");
+  }
+
+  @Test
+  void organizationOffAdmitsNothing() {
+    var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1", FakeByokModels.openAiAndGemini(), false,
+        StudentKeySettingsFixtures.allOff());
+
+    assertThat(catalog.admitted(ORG)).isEmpty();
   }
 }

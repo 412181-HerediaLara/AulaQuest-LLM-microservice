@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NoteFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookNote;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import java.util.Map;
 import java.util.UUID;
@@ -32,6 +33,8 @@ public class NotebookNoteService {
   private final NotebookSourcePort sources;
   /** Límites del cuaderno. */
   private final NotebookSettings settings;
+  /** Tope de links y notas propios. */
+  private final NotebookFileGate files;
 
   /** Resultado de editar una nota.
    * @param source la fuente, con su estado
@@ -40,12 +43,14 @@ public class NotebookNoteService {
 
   /** @param notesParam notas propias
    * @param sourcesParam fuentes propias
-   * @param settingsParam límites del cuaderno */
+   * @param settingsParam límites del cuaderno
+   * @param filesParam tope total de fuentes del curso */
   public NotebookNoteService(NotebookNotePort notesParam, NotebookSourcePort sourcesParam,
-      NotebookSettings settingsParam) {
+      NotebookSettings settingsParam, NotebookFileGate filesParam) {
     this.notes = notesParam;
     this.sources = sourcesParam;
     this.settings = settingsParam;
+    this.files = filesParam;
   }
 
   /** Título, texto y formato de una nota, tal como los escribe el alumno.
@@ -73,10 +78,7 @@ public class NotebookNoteService {
     if (existing.isPresent()) {
       return existing.get();
     }
-    if (sources.count(courseCohortId, learner) >= settings.maxOwnSources()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
-          "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));
-    }
+    files.requireRoom(courseCohortId, learner, NotebookSourceKind.NOTE);
     // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
     // error real y no se puede consultar nada más en la transacción abortada.
     return notes.insert(new NewNote(courseCohortId, learner, NotebookUploads.displayName(title), format,

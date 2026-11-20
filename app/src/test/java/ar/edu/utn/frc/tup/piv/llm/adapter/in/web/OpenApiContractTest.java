@@ -178,8 +178,9 @@ class OpenApiContractTest {
   // créditos, la 4.90.0 a la 4.94.0; la 4.95.0 separa al agente del tutor y la 4.96.0 suma la key del docente al agente de código; el corrector de prácticos publica la 4.103.0
   // y la 4.104.0 agrega el alta de la cuenta de ChatGPT del alumno y los modelos de Codex por curso;
   // la 4.105.0 deja responder al agente de código con la key del alumno o del docente en TEACHER_KEY_ONLY;
-  // la 4.106.0 exige que algo pueda atenderlo (key del alumno, del docente o respaldo) para admitirlo;
-  // la 4.108.0 deja ver las fuentes propias del cuaderno.
+  // la 4.106.0 exige que algo pueda atenderlo (key del alumno, del docente o respaldo) para admitirlo.
+  // la 4.107.0 suma el cuaderno del alumno; la 4.108.0 suma los interruptores de las keys de alumnos y saca al tutor socrático de esas keys;
+  // la 4.109.0 deja ver las fuentes propias del cuaderno.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -187,7 +188,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.108.0");
+    assertThat(info.get("version")).isEqualTo("4.109.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -269,7 +270,7 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.108.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.109.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -279,17 +280,17 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.108.0");
+    assertThat(info.get("version")).isEqualTo("4.109.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("content_id");
   }
 
-  // Ver las fuentes propias del cuaderno publica la 4.108.0: url de links y videos, y el texto leído.
+  // Ver las fuentes propias del cuaderno publica la 4.109.0: url de links y videos, y el texto leído.
   @Test
   @SuppressWarnings("unchecked")
-  void notebookOwnSourceViewContractPublished4108WithTheUrlAndTheTextRoute() throws IOException {
+  void notebookOwnSourceViewContractPublished4109WithTheUrlAndTheTextRoute() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
@@ -297,12 +298,39 @@ class OpenApiContractTest {
     Map<String, Object> url = (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("url");
     Map<String, Object> text = (Map<String, Object>) schemas().get("NotebookSourceText");
 
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.108.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.109.0");
     assertThat(url.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("url");
     assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/sources/{sourceId}/text"))
         .containsOnlyKeys("get");
     assertThat((List<String>) text.get("required")).containsExactly("id", "name", "kind", "state", "pages");
+  }
+
+  // Topes de archivos del cuaderno por curso (V293) publican la 4.107.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookFileTopsPublished4107WithTheTeacherRouteTheLimitAndTheNewCode() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> route = (Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/settings");
+    Map<String, Object> limits = (Map<String, Object>) schemas().get("NotebookLimits");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.107.0");
+    assertThat(route).containsKeys("get", "put", "delete");
+    assertThat((Map<String, Object>) limits.get("properties")).containsKeys("max_files", "max_links_and_notes");
+    assertThat((List<String>) settings.get("required"))
+        .contains("max_file_mb", "max_files", "effective", "defaults", "ceilings");
+    assertThat((List<String>) ((Map<String, Object>) schemas().get("LlmErrorCode")).get("enum"))
+        .contains("LLM_NOTEBOOK_FILE_LIMIT_REACHED", "LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED", "LLM_STUDENT_KEY_FAILED");
+    Map<String, Object> info = (Map<String, Object>) schemas().get("NotebookInfo");
+    assertThat((Map<String, Object>) info.get("properties")).containsKeys("usage", "credits", "key");
+    assertThat((List<String>) settings.get("required")).contains("interaction_limit", "interaction_period");
+    assertThat((Map<String, Object>) ((Map<String, Object>) schemas().get("NotebookKey")).get("properties"))
+        .containsKeys("source", "has_key", "applicable", "reason", "course_providers");
+    assertThat((Map<String, Object>) ((Map<String, Object>) schemas().get("NotebookCeilings")).get("properties"))
+        .containsKeys("interaction_limit", "interaction_limits");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).

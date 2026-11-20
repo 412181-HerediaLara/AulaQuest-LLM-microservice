@@ -632,6 +632,21 @@ llm:
       enabled: ${LLM_NOTEBOOK_ENABLED:false}
       max-own-sources: ${LLM_NOTEBOOK_MAX_OWN_SOURCES:10}
       max-file-bytes: ${LLM_NOTEBOOK_MAX_FILE_BYTES:20971520}
+      # Topes de archivos propios que el docente puede cambiar por curso (V293): el default
+      # de cantidad y los techos que no puede pasar. El techo queda por debajo del multipart
+      # (25MB) para que un archivo grande siempre llegue al 413 propio del cuaderno.
+      max-files: ${LLM_NOTEBOOK_MAX_FILES:10}
+      max-file-bytes-ceiling: ${LLM_NOTEBOOK_MAX_FILE_BYTES_CEILING:25165824}
+      max-files-ceiling: ${LLM_NOTEBOOK_MAX_FILES_CEILING:50}
+      # Límite de interacciones (V294): techo por período que el docente no puede pasar,
+      # zona en la que se restablece y techo antiabuso diario de quien usa su propia key.
+      # Límite por defecto de cada período, el que rige si el docente solo cambia el período.
+      interaction-limit-defaults: ${LLM_NOTEBOOK_INTERACTION_LIMIT_DEFAULTS:DAILY=${llm.agent.chat.daily-quota:40},WEEKLY=200,MONTHLY=800}
+      interaction-limit-ceilings: ${LLM_NOTEBOOK_INTERACTION_LIMIT_CEILINGS:DAILY=200,WEEKLY=1000,MONTHLY=3000}
+      reset-zone: ${LLM_NOTEBOOK_RESET_ZONE:America/Argentina/Cordoba}
+      student-key-daily-ceiling: ${LLM_NOTEBOOK_STUDENT_KEY_DAILY_CEILING:300}
+      # Interruptor provisorio de la key propia del alumno (el del docente por curso llega aparte).
+      student-key-default: ${LLM_NOTEBOOK_STUDENT_KEY_DEFAULT:false}
       # Largo máximo de un resumen del cuaderno (SDD 19, F10).
       summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).

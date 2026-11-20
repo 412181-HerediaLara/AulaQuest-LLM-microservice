@@ -143,7 +143,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 442: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
   // la 4.98.0 a la 4.102.0 todavía no estaban en su 427) y el corrector de prácticos suma 6 (las 5 de
   // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
-  private static final int INVENTARIO_ESPERADO = 442;
+  // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
+  // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
+  private static final int INVENTARIO_ESPERADO = 446;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

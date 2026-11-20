@@ -24,7 +24,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatConversationPort.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookLabel;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
@@ -57,6 +60,7 @@ class NotebookControllerTest {
   private final NotebookSourceService own = mock(NotebookSourceService.class);
   private final NotebookLabelService labels = mock(NotebookLabelService.class);
   private final NotebookConversationService conversations = mock(NotebookConversationService.class);
+  private final NotebookStatusService status = mock(NotebookStatusService.class);
   private NotebookController controller;
 
   @BeforeEach
@@ -65,12 +69,20 @@ class NotebookControllerTest {
     when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     when(guard.allows(COURSE)).thenReturn(true);
+    when(own.maxLinksAndNotes()).thenReturn(10);
+    when(own.fileLimits(COURSE)).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(20L * 1024 * 1024, 10));
+    when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
+        new NotebookKeyChoice(null, NotebookKeyChoice.SWITCH_OFF, List.of(), false),
+        new AgentChatAllowance.Usage(40, 7, "DAILY", AT.plusDays(1),
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.COURSE), new NotebookStatusService.Credits("OFF", null)));
   }
 
   private NotebookController controller(boolean notebook, boolean agentChat) {
     var settings = new NotebookSettings(notebook, agentChat, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard, settings);
-    return new NotebookController(chat, access, settings, own, labels, conversations);
+    when(status.settings()).thenReturn(settings);
+    return new NotebookController(chat, access, status, own, labels, conversations);
   }
 
   @AfterEach
@@ -92,31 +104,71 @@ class NotebookControllerTest {
   @Test
   void theInfoTellsTheAvailabilityTheQuestionsLeftAndTheLimits() {
     signIn();
-    when(chat.remainingQuestions(STUDENT)).thenReturn(33);
-    when(chat.dailyQuota(STUDENT)).thenReturn(40);
 
     var info = controller.info(COURSE);
 
     assertThat(info.available()).isTrue();
     assertThat(info.remainingQuestions()).isEqualTo(33);
     assertThat(info.dailyQuota()).isEqualTo(40);
-    assertThat(info.limits().maxOwnSources()).isEqualTo(10);
+    // Total: 10 archivos (del curso) más 10 links y notas.
+    assertThat(info.limits().maxOwnSources()).isEqualTo(20);
+    assertThat(info.limits().maxLinksAndNotes()).isEqualTo(10);
     assertThat(info.limits().maxFileBytes()).isEqualTo(20L * 1024 * 1024);
+    assertThat(info.limits().maxFiles()).isEqualTo(10);
     assertThat(info.limits().acceptedTypes()).contains("application/pdf", "text/markdown")
         .doesNotContain("image/png").isSorted();
     verify(courses).require(eq(COURSE), any(CallerIdentity.class));
   }
 
   @Test
+  void withTheStudentKeyTheInfoSaysUnlimitedAndHidesCountersAndCredits() throws Exception {
+    signIn();
+    var use = new ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse(
+        new ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.StudentCall(UUID.randomUUID(),
+            UUID.randomUUID()), "openai");
+    when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
+        new NotebookKeyChoice(use, null, List.of("openai"), true),
+        new AgentChatAllowance.Usage(300, 12, "DAILY", AT.plusDays(1),
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY), null));
+
+    String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
+
+    // Sin límite del curso ni créditos, pero con el techo antiabuso a la vista.
+    assertThat(json).contains("\"remaining_questions\":null", "\"daily_quota\":null", "\"unlimited\":true",
+        "\"lane\":\"STUDENT_KEY\"", "\"limit\":300", "\"remaining\":288",
+        "\"credits\":null", "\"source\":\"student\"", "\"applicable\":true", "\"course_providers\":[\"openai\"]");
+  }
+
+  @Test
+  void withTheCourseKeyTheInfoTellsInteractionsWhenTheyResetAndWhyNotTheStudentKey() throws Exception {
+    signIn();
+
+    String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
+
+    assertThat(json).contains("\"unlimited\":false", "\"limit\":40", "\"used\":7", "\"remaining\":33",
+        "\"period\":\"DAILY\"", "\"resets_at\"", "\"enforcement\":\"OFF\"", "\"source\":\"course\"",
+        "\"reason\":\"SWITCH_OFF\"");
+  }
+
+  @Test
+  void theMessagesWithTheStudentKeySayNullRemaining() throws Exception {
+    signIn();
+    when(status.remaining(eq(COURSE), any())).thenReturn(null);
+    when(chat.history(eq(COURSE), any(), isNull())).thenReturn(List.of());
+
+    String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.messages(COURSE, null));
+
+    assertThat(json).contains("\"remaining_questions\":null");
+  }
+
+  @Test
   void theWireNamesAreSnakeCase() throws Exception {
     signIn();
-    when(chat.remainingQuestions(STUDENT)).thenReturn(1);
-    when(chat.dailyQuota(STUDENT)).thenReturn(40);
 
-    String json = new ObjectMapper().writeValueAsString(controller.info(COURSE));
+    String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
 
-    assertThat(json).contains("\"remaining_questions\":1", "\"daily_quota\":40", "\"max_own_sources\":10",
-        "\"max_file_bytes\":20971520", "\"accepted_types\"")
+    assertThat(json).contains("\"remaining_questions\":33", "\"daily_quota\":40", "\"max_own_sources\":20", "\"max_links_and_notes\":10",
+        "\"max_file_bytes\":20971520", "\"accepted_types\"", "\"max_files\":10")
         .doesNotContain("remainingQuestions", "dailyQuota", "maxOwnSources");
   }
 
@@ -332,7 +384,7 @@ class NotebookControllerTest {
         .thenThrow(LlmErrorCode.LLM_STUDENT_NOT_ACTIVE.exception("no es alumno"));
     assertThatThrownBy(() -> controller.info(COURSE)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.sources(COURSE)).isInstanceOf(CodedException.class);
-    verify(chat, never()).remainingQuestions(any());
+    verify(status, never()).status(any(), any());
     verify(chat, never()).sources(any(), any());
   }
 
@@ -372,7 +424,7 @@ class NotebookControllerTest {
   void theMessagesOfAConversationAreItsOwnHistory() {
     signIn();
     UUID conversation = UUID.randomUUID();
-    when(chat.remainingQuestions(STUDENT)).thenReturn(7);
+    when(status.remaining(eq(COURSE), any())).thenReturn(7);
     when(chat.history(eq(COURSE), any(), eq(conversation)))
         .thenReturn(List.of(message("student", "hola", null), message("agent", "¡Hola!", "small_talk")));
 

@@ -57,6 +57,9 @@ class NotebookNotesIT extends AbstractIntegrationIT {
       .repeat(5);
 
   @Autowired AgentChatService chat;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance allowance;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyResolver keyResolver;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService budgetService;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
@@ -84,7 +87,9 @@ class NotebookNotesIT extends AbstractIntegrationIT {
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     var notebook = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
-    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources, labels, conversations),
+    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
+                keyResolver, budgetService), sources, labels, conversations),
             new NotebookSourceController(access, sources, labels), new NotebookNoteController(access, notes, labels))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")

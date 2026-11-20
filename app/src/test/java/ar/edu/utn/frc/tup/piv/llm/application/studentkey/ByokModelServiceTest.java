@@ -33,6 +33,7 @@ class ByokModelServiceTest {
   private static final UUID GEMINI = UUID.randomUUID();
 
   private final ByokModelPort port = mock(ByokModelPort.class);
+  private final StudentKeySettingsService settings = StudentKeySettingsFixtures.allOn();
   private ByokModelService service;
 
   @BeforeEach
@@ -42,12 +43,12 @@ class ByokModelServiceTest {
     var accepted = new Policy(RetentionClass.OWNER_VISIBLE_POSSIBLE, true, UUID.randomUUID(), NOW.minusSeconds(60),
         ByokModelPort.PROBE_CHAT_1_TOKEN);
     when(port.list(ORG)).thenReturn(List.of(
-        new ByokModel(GROQ, "api-groq-com", "llama", "llama", true, false,
+        new ByokModel(GROQ, "api-groq-com", "llama", "llama", false, true,
             new Origin("openai-compatible", "https://api.groq.com/openai/v1", "Groq"), accepted),
         new ByokModel(GEMINI, "gemini", "flash", "flash", false, false,
             new Origin("gemini", null, "Google Gemini"), Policy.defaults(RetentionClass.UNKNOWN))));
-    service = new ByokModelService(port, new StudentKeyCatalog("", "byok-v1", port, false), organizations,
-        Clock.fixed(NOW, ZoneOffset.UTC));
+    service = new ByokModelService(port, new StudentKeyCatalog("", "byok-v1", port, false,
+        StudentKeySettingsFixtures.allOn()), organizations, Clock.fixed(NOW, ZoneOffset.UTC), settings);
   }
 
   @Test
@@ -57,37 +58,37 @@ class ByokModelServiceTest {
 
   @Test
   void aMarkThatOmitsRetentionAcceptanceAndProbeKeepsTheCurrentOnes() {
-    service.replace(List.of(new Mark(GROQ, true, true, null, null, null)), ADMIN);
+    service.replace(List.of(new Mark(GROQ, false, true, null, null, null)), ADMIN);
 
     ArgumentCaptor<List<Mark>> marks = ArgumentCaptor.forClass(List.class);
     verify(port).replace(eq(ORG), marks.capture(), eq(ADMIN), eq(NOW));
-    assertThat(marks.getValue()).containsExactly(new Mark(GROQ, true, true, RetentionClass.OWNER_VISIBLE_POSSIBLE,
+    assertThat(marks.getValue()).containsExactly(new Mark(GROQ, false, true, RetentionClass.OWNER_VISIBLE_POSSIBLE,
         true, ByokModelPort.PROBE_CHAT_1_TOKEN));
   }
 
   @Test
   void anExplicitMarkOverridesRetentionAcceptanceAndProbe() {
-    service.replace(List.of(new Mark(GROQ, true, false, RetentionClass.NOT_VISIBLE_TO_OWNER, false,
+    service.replace(List.of(new Mark(GROQ, false, false, RetentionClass.NOT_VISIBLE_TO_OWNER, false,
         ByokModelPort.PROBE_MODELS)), ADMIN);
 
     ArgumentCaptor<List<Mark>> marks = ArgumentCaptor.forClass(List.class);
     verify(port).replace(eq(ORG), marks.capture(), eq(ADMIN), eq(NOW));
-    assertThat(marks.getValue()).containsExactly(new Mark(GROQ, true, false, RetentionClass.NOT_VISIBLE_TO_OWNER,
+    assertThat(marks.getValue()).containsExactly(new Mark(GROQ, false, false, RetentionClass.NOT_VISIBLE_TO_OWNER,
         false, ByokModelPort.PROBE_MODELS));
   }
 
   @Test
   void aModelOfAProviderTheConfigurationDoesNotAdmitIsRejected() {
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(GEMINI, true, true, null, null, null)), ADMIN))
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GEMINI, false, true, null, null, null)), ADMIN))
         .isInstanceOf(CodedException.class);
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(UUID.randomUUID(), true, true, null, null, null)), ADMIN))
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(UUID.randomUUID(), false, true, null, null, null)), ADMIN))
         .isInstanceOf(CodedException.class);
     verify(port, never()).replace(any(), any(), any(), any());
   }
 
   @Test
   void forcedNoStoreIsRejectedForOtherHosts() {
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, false,
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, false, false,
         RetentionClass.FORCED_NO_STORE, false, null)), ADMIN))
         .isInstanceOfSatisfying(CodedException.class, failure -> assertThat(failure.errors())
             .extracting(error -> error.get("field")).contains("retention_class"));
@@ -100,25 +101,53 @@ class ByokModelServiceTest {
     when(port.list(ORG)).thenReturn(List.of(
         model(GROQ, "api-foo-bar-com", "https://api.foo-bar.com/v1"),
         model(other, "api-foo-bar-com", "https://api.foo.bar.com/v1")));
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, false, null, null, null),
-        new Mark(other, true, false, null, null, null)), ADMIN)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, false, true, null, null, null),
+        new Mark(other, false, true, null, null, null)), ADMIN)).isInstanceOf(CodedException.class);
     when(port.list(ORG)).thenReturn(List.of(model(other, "openai", "https://openai/v1")));
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(other, true, false, null, null, null)), ADMIN))
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(other, false, true, null, null, null)), ADMIN))
         .isInstanceOf(CodedException.class);
     verify(port, never()).replace(any(), any(), any(), any());
   }
 
   private static ByokModel model(UUID id, String provider, String url) {
-    return new ByokModel(id, provider, "model", "model", true, false,
+    return new ByokModel(id, provider, "model", "model", false, true,
         new Origin("openai-compatible", url, provider), Policy.defaults(RetentionClass.UNKNOWN));
   }
 
   @Test
   void aRepeatedModelOrAnUnknownProbeModeIsRejected() {
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, true, null, null, null), new Mark(GROQ, true, false, null, null, null)), ADMIN))
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, false, true, null, null, null), new Mark(GROQ, false, false, null, null, null)), ADMIN))
         .isInstanceOf(CodedException.class);
-    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, true, null, null, "PING")), ADMIN))
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, false, true, null, null, "PING")), ADMIN))
         .isInstanceOf(CodedException.class).hasMessageContaining("probe_mode");
+    verify(port, never()).replace(any(), any(), any(), any());
+  }
+
+  @Test
+  void lockedRejectsMarksAndCatalogChanges() {
+    org.mockito.Mockito.doThrow(CodedException.withStatus(409, StudentKeySettingsService.LOCKED_CODE, "locked"))
+        .when(settings).requireUnlocked(ORG);
+
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, false, true, null, null, null)), ADMIN))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo(StudentKeySettingsService.LOCKED_CODE));
+    assertThatThrownBy(() -> service.addCatalogModel("chatgpt-codex", "gpt-codex"))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo(StudentKeySettingsService.LOCKED_CODE));
+    assertThatThrownBy(() -> service.removeCatalogModel(UUID.randomUUID()))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo(StudentKeySettingsService.LOCKED_CODE));
+    verify(port, never()).replace(any(), any(), any(), any());
+  }
+
+  @Test
+  void tutorMarkIsRejected() {
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, true, null, null, null)), ADMIN))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(failure.errors()).extracting(error -> error.get("code"))
+              .contains(ByokModelService.TUTOR_NOT_ALLOWED);
+          assertThat(failure.errors()).extracting(error -> error.get("field")).contains("models");
+        });
     verify(port, never()).replace(any(), any(), any(), any());
   }
 }
