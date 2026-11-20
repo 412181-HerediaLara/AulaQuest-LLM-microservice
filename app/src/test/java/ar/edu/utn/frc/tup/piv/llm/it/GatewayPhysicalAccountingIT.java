@@ -424,6 +424,36 @@ class GatewayPhysicalAccountingIT {
   }
 
   @Test
+  void theRoutingReasonOfThePolicyReachesTheRowOnTheEconomicPath() {
+    // Auditoría 2026-11-19 (H01): con la observación económica el escritor legado
+    // no escribe, y la fila quedaba sin motivo; fallback-usage contaba 0 respaldos.
+    RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG_FALLBACK, () -> {
+      run(Duration.ofSeconds(5), result -> { });
+      return null;
+    });
+
+    assertEquals("ORG_FALLBACK", row().get("routing_reason"));
+  }
+
+  @Test
+  void anExplicitAttributionReasonWinsOverTheScopeLikeTheLegacyWriter() {
+    var attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, null, "STUDENT_FALLBACK");
+    RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG, () -> {
+      AiCallScope.with(attribution, () -> run(Duration.ofSeconds(5), result -> { }));
+      return null;
+    });
+
+    assertEquals("STUDENT_FALLBACK", row().get("routing_reason"));
+  }
+
+  @Test
+  void withoutAPolicyScopeTheRowKeepsNoReason() {
+    run(Duration.ofSeconds(5), result -> { });
+
+    assertNull(row().get("routing_reason"));
+  }
+
+  @Test
   void tutorTimedWorkerRetainsCourseAttributionAndStreamingIdentity() {
     credential = credential(course);
     when(provider.stream(any(), any(), any())).thenAnswer(invocation -> {
@@ -628,6 +658,22 @@ class GatewayPhysicalAccountingIT {
     assertEquals(3, count());
     verifyNoInteractions(legacy);
     assertNull(GatewayPhysicalScope.currentOperation());
+  }
+
+  @Test
+  void theRoutingReasonOfThePolicyReachesEveryRowOnTheLogicalPath() {
+    // La operación lógica autoriza por el ledger y no por el Request: el motivo
+    // viaja en el intento para que fallback-usage cuente también estos respaldos.
+    var command = logicalCommand();
+    var service = tutorChain();
+    logicalCore(ledger).executeOperation(command, Duration.ofSeconds(5), () ->
+        AiCallScope.with(command.attribution(), () ->
+            RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG_FALLBACK, () ->
+                service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(5)))));
+
+    assertEquals(List.of("ORG_FALLBACK"), jdbc.queryForList(
+        "select distinct coalesce(routing_reason, 'NULL') from llm.ai_call_log where request_id = ?",
+        String.class, request.toString()));
   }
 
   @Test

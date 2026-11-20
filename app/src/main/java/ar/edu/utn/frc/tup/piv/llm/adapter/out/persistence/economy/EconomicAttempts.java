@@ -28,11 +28,11 @@ final class EconomicAttempts {
          economic_operation_id, gateway_operation_id, dispatch_deadline, attempt_sequence, deployment_id,
          attempt_state, usage_quality, cost_quality, credential_id, credential_scope,
          price_input_per_1k, price_output_per_1k, price_source, price_effective_from, course_ai_enabled,
-         organization_id)
+         organization_id, routing_reason)
       values (:id, clock_timestamp(), :function, :provider, :model, :domain, :course, :user,
          null, null, null, 0, 'UNKNOWN', 1, :request, :trace, :logical, :operation, :deadline, :sequence, :deployment,
          'AUTHORIZED', 'UNKNOWN', 'UNKNOWN', :credential, cast(:scope as llm.provider_credential_scope),
-         :priceIn, :priceOut, :priceSource, :priceFrom, :courseAi, %s)
+         :priceIn, :priceOut, :priceSource, :priceFrom, :courseAi, %s, :routing)
       """.formatted(AiCallLogRepository.ORGANIZATION_OF_CALL.formatted(":course", ":credential", ":organization"));
   /** Acceso JDBC transaccional. */
   private final JdbcTemplate jdbc;
@@ -98,8 +98,22 @@ final class EconomicAttempts {
         .addValue("priceSource", price == null ? null : price.source())
         .addValue("priceFrom", price == null ? null : Timestamp.from(price.effectiveFrom()))
         .addValue("courseAi", attempt.courseAiEnabled())
-        .addValue("organization", request.organizationId());
+        .addValue("organization", request.organizationId())
+        // Igual que el escritor legado: manda la atribución explícita del llamador
+        // (asistente) y, si no trae, el motivo del alcance que abrió la política.
+        // La operación lógica no arma el Request con el motivo: viaja en el intento.
+        .addValue("routing", routingReason(command.attribution().routingReason(), request.routingReason(),
+            attempt.routingReason()));
     new NamedParameterJdbcTemplate(jdbc).update(INSERT_SQL, params);
+  }
+
+  private static String routingReason(String... candidates) {
+    for (String candidate : candidates) {
+      if (candidate != null) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   Optional<StoredPhysicalAttempt> find(UUID id) {
