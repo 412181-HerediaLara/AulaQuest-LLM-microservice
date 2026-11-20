@@ -101,7 +101,8 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    * @param runId corrida
    * @param caseId caso del Golden Set
    * @param prompts hash de cada prompt y texto del de A/B
-   * @param firstCase si es el primer caso: su prompt queda como prompt efectivo de la corrida */
+   * @param firstCase si es el primer caso: su prompt queda como prompt efectivo
+   *     de la corrida */
   default void saveTeamPrompts(UUID runId, UUID caseId, TeamPrompts prompts, boolean firstCase) {
     // Los puertos sin artefactos de reproducibilidad lo ignoran.
   }

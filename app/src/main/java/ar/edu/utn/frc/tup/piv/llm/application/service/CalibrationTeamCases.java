@@ -178,11 +178,11 @@ final class CalibrationTeamCases implements AutoCloseable {
   // por eso solo deja hash. El prompt del primer caso queda además como prompt
   // efectivo de la corrida.
   void savePrompts(UUID runId, CalibrationCase item, boolean firstCase,
-      CalibrationRunExecutionPort.TeamPrompts prompts) {
-    if (prompts == null) {
+      CalibrationRunExecutionPort.TeamPrompts teamPrompts) {
+    if (teamPrompts == null) {
       return;
     }
-    runs.saveTeamPrompts(runId, item.id(), prompts, firstCase);
+    runs.saveTeamPrompts(runId, item.id(), teamPrompts, firstCase);
   }
 
   // Política de inferencia de la corrida y, si certifica un equipo, qué miembros
