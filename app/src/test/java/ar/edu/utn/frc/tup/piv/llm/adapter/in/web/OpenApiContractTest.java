@@ -181,7 +181,7 @@ class OpenApiContractTest {
   // la 4.106.0 exige que algo pueda atenderlo (key del alumno, del docente o respaldo) para admitirlo.
   // la 4.107.0 suma el cuaderno del alumno; la 4.108.0 suma los interruptores de las keys de alumnos y saca al tutor socrático de esas keys;
   // la 4.109.0 deja ver las fuentes propias del cuaderno.
-  // la 4.110.0 guarda la aceptación con la habilitación del modelo, conserva los fijados deshabilitados y afloja el modo en vivo.
+  // la 4.111.0 guarda la aceptación con la habilitación del modelo, conserva los fijados deshabilitados y afloja el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -189,7 +189,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.110.0");
+    assertThat(info.get("version")).isEqualTo("4.111.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -271,23 +271,23 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // La 4.110.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
+  // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")
-  void liveModeAcceptanceAndKeptPinsPublished4110() throws IOException {
+  void liveModeAcceptanceAndKeptPinsPublished4111() throws IOException {
     Map<String, Object> info = (Map<String, Object>) loadContract().get("info");
     String description = info.get("description").toString();
-    String entry = description.substring(description.indexOf("## Cambios de la 4.110.0 (CAMBIA)"),
-        description.indexOf("## Cambios de la 4.109.0"));
+    String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
+        description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.110.0");
+    assertThat(info.get("version")).isEqualTo("4.111.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
         .contains("STUDENT_ONLY", "STUDENT_THEN_SYSTEM", "assistant-steps.md");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.110.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.111.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -297,7 +297,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.110.0");
+    assertThat(info.get("version")).isEqualTo("4.111.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);

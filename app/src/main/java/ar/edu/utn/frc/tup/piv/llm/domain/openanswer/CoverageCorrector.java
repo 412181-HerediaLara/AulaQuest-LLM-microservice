@@ -98,10 +98,35 @@ public final class CoverageCorrector {
         reason == ReviewReason.FULL_COVERAGE, true, reason, coverage, matched, missing);
   }
 
+  // Registro 2026-11-19: un término del docente puede tener varias palabras
+  // ("alto nivel": todas tienen que estar) y sinónimos (cualquiera alcanza).
+  private static boolean isCovered(String term, Negation.Polarity answer, CoverageRules rules,
+      int maxEditDistance) {
+    if (allWordsCovered(term, answer, rules, maxEditDistance)) {
+      return true;
+    }
+    for (String alternative : rules.alternativesOf(term)) {
+      if (allWordsCovered(alternative, answer, rules, maxEditDistance)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean allWordsCovered(String term, Negation.Polarity answer, CoverageRules rules,
+      int maxEditDistance) {
+    for (String word : term.split(KeyTerms.WORD_SEPARATOR)) {
+      if (!isWordCovered(word, answer, rules, maxEditDistance)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // Sin negación, basta con que aparezca. Con ella, tiene que aparecer como
   // en la referencia: afirmado si ella lo afirma, negado si ella lo niega
   // ("el servidor no guarda el estado"). Uno que la referencia no usa, afirmado.
-  private static boolean isCovered(String term, Negation.Polarity answer, CoverageRules rules,
+  private static boolean isWordCovered(String term, Negation.Polarity answer, CoverageRules rules,
       int maxEditDistance) {
     Negation.Polarity reference = rules.referencePolarity();
     boolean referenceNegates = reference.negated().contains(term);

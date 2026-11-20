@@ -32,7 +32,7 @@ Cabeceras: `Idempotency-Key` (UUID del paso, obligatoria), `Accept-Language` (es
 - `attempt_context.turn_id` (opcional, hasta 128 caracteres; más es 422) y `attempt_context.student_key_mode`
   (opcional: `SYSTEM_ONLY` | `STUDENT_THEN_SYSTEM` | `STUDENT_ONLY`; ausente o desconocido equivale a `SYSTEM_ONLY`).
   Ver «Key propia del alumno». Es el modo que Prácticos congeló al abrir el intento, pero el servicio puede aflojarlo
-  en vivo (desde el turno siguiente; OpenAPI 4.110.0, ADR-034 decisión 28), según el modo de práctica que el curso
+  en vivo (desde el turno siguiente; OpenAPI 4.111.0, ADR-034 decisión 28), según el modo de práctica que el curso
   tiene hoy:
   - 1.1 congelado `STUDENT_ONLY` y curso hoy en `STUDENT_THEN_SYSTEM`: el turno se trata como `STUDENT_THEN_SYSTEM`
     (cae a la key del docente u organización si la del alumno no sirve);

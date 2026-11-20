@@ -99,4 +99,20 @@ class KeyTermsRulesTest {
     assertThatIllegalArgumentException().isThrownBy(() -> new KeyTermsRules(10, -1, true, true));
     assertThatIllegalArgumentException().isThrownBy(() -> new KeyTermsRules(10, 11, true, true));
   }
+
+  // Registro 2026-11-19: sin tope, la respuesta modelo aporta todos sus términos y el final no queda afuera.
+  @Test
+  void withoutTheCapALongModelAnswerKeepsTheTermsOfItsEnd() {
+    String model = "Exponen una operación asincrónica como un objeto con estado que se lee con signals (value, "
+        + "hasValue, isLoading, error, status). httpResource es para consultas HTTP y no sirve para mutaciones "
+        + "(POST, PUT, DELETE), que siguen con HttpClient.";
+    String statement = "¿Qué son resource() y httpResource()?";
+
+    var capped = KeyTerms.of(List.of(), model, statement, new KeyTermsRules(10, 0, true, true, false, false));
+    var unlimited = KeyTerms.of(List.of(), model, statement, new KeyTermsRules(10, 0, true, true, false, true));
+
+    assertThat(capped).hasSize(KeyTerms.MAX_REFERENCE_TERMS).doesNotContain("httpclient", "delete");
+    assertThat(unlimited).hasSizeGreaterThan(KeyTerms.MAX_REFERENCE_TERMS).contains("httpclient", "delete");
+    assertThat(new KeyTermsRules(10, 0, true, true, true).unlimitedReferenceTerms()).isFalse();
+  }
 }

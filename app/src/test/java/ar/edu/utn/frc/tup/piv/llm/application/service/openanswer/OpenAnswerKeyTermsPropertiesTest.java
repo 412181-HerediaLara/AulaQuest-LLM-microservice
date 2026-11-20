@@ -37,4 +37,14 @@ class OpenAnswerKeyTermsPropertiesTest {
   void aNegativeLimitStopsTheService() {
     assertThatIllegalArgumentException().isThrownBy(() -> new OpenAnswerKeyTermsProperties(-1, true));
   }
+
+  // Registro 2026-11-19: sin valor, la respuesta modelo aporta todos sus términos; los constructores de antes
+  // conservan el tope.
+  @Test
+  void withoutValueTheReferenceTermsHaveNoCapButTheOldConstructorsKeepIt() {
+    assertThat(new OpenAnswerKeyTermsProperties(null, null, null, null).unlimitsReferenceTerms()).isTrue();
+    assertThat(new OpenAnswerKeyTermsProperties(null, null, null, false).unlimitsReferenceTerms()).isFalse();
+    assertThat(new OpenAnswerKeyTermsProperties(null, null, null).unlimitsReferenceTerms()).isFalse();
+    assertThat(new OpenAnswerKeyTermsProperties(null, null).unlimitsReferenceTerms()).isFalse();
+  }
 }

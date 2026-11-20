@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.110.0
+  version: 4.111.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.110.0 (CAMBIA)
+    ## Cambios de la 4.111.0 (CAMBIA)
 
     Sin rutas ni campos nuevos. (1) `PUT /admin/byok-models` responde 422 `VALIDATION_ERROR` (`errors[0].field` `models`, `errors[0].code` `VALIDATION_INVALID_VALUE`, `errors[0].params.deployment_id`) cuando una marca trae `accepted_for_assisted_levels: true` sin ninguna función encendida y ese modelo no estaba aceptado: la aceptación de la retención se guarda junto con la habilitación y una aceptación sola se perdería; no se escribe nada. Apagar un modelo ya aceptado sigue respondiendo 200 y pierde su aceptación; una marca apagada sin aceptación se descarta como antes. (2) `PUT /courses/{courseId}/student-key-policy` conserva, en su posición, los modelos que el curso ya tenía fijados (mismo proveedor, función y despliegue) aunque la organización haya dejado de habilitarlos o ya no estén disponibles; vuelven con `valid: false` y la key de ese proveedor se saltea en ejecución. Un modelo nuevo no habilitado sigue respondiendo 422, y el que el docente no manda se borra. (3) El modo de práctica del curso puede aflojar en vivo un intento congelado en `STUDENT_ONLY`: si hoy es `STUDENT_THEN_SYSTEM`, el turno siguiente se trata como `STUDENT_THEN_SYSTEM`; nunca se endurece ni se cobra a la key de un alumno congelado en `SYSTEM_ONLY` (detalle en `assistant-steps.md`). Sin migración.
+
+    ## Cambios de la 4.110.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta un campo opcional (registro 2026-11-19). `key_terms`: hasta 50 términos que dejó el docente al corregir, cada uno con hasta 10 sinónimos; reemplazan a los términos automáticos del camino sin IA, un término de varias palabras cuenta cuando están todas y un sinónimo cuenta como el término. `matched_terms` y `missing_terms` los devuelven como los escribió el docente y `corrector_version` suma `-teacher`. Ausente o vacío, el pedido se corrige como antes y la huella de idempotencia no cambia. Además, el camino sin IA ya no topa en 15 los términos de la respuesta modelo y, con más de 15, baja la aceptación en proporción (hasta 0,6 de ella); el rechazo no cambia. `corrector_version` pasa de `open-answer-no-ai-v6` a `open-answer-no-ai-v7`. Sin cambios de esquema de respuesta ni migración.
 
     ## Cambios de la 4.109.0 (CAMBIA: cuaderno del alumno, fuentes propias y conversaciones)
 
@@ -11217,6 +11221,22 @@ components:
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
+        key_terms:
+          type: [array, 'null']
+          maxItems: 50
+          items: { $ref: '#/components/schemas/OpenAnswerKeyTerm' }
+          description: "4.110.0. Términos clave que dejó el docente al corregir la pregunta, con sus sinónimos. Reemplazan a los términos automáticos del camino sin IA (los de la respuesta modelo o del material) y corrigen aunque no haya material; los umbrales de la pregunta se aplican tal cual. Un término que solo tiene palabras vacías no cuenta; si ninguno cuenta, vuelven los automáticos. Ausente, null o vacío equivale a no mandarlos y la huella de idempotencia no cambia. Uno inválido es 400 con su ruta."
+    OpenAnswerKeyTerm:
+      type: object
+      description: "4.110.0. Término clave del docente. Se compara por raíz, como las respuestas, tolerando typos; uno de varias palabras ('alto nivel') cuenta cuando están todas. Es criterio del docente, nunca llega al alumno."
+      required: [term]
+      properties:
+        term: { type: string, minLength: 1, maxLength: 100, description: Término como lo escribió el docente; necesita una palabra de al menos 3 letras. Vuelve así en matched_terms y missing_terms. }
+        synonyms:
+          type: [array, 'null']
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 100 }
+          description: Otras formas que cuentan como el término; cada una necesita una palabra de al menos 3 letras.
     OpenAnswerGradingCriterion:
       type: object
       description: Criterio de la rúbrica del docente, como una dimensión de prácticos. Es criterio del docente, nunca llega al alumno.
