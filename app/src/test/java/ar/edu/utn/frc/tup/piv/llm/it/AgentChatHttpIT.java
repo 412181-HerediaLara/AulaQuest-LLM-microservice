@@ -55,6 +55,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired InteractionUsagePort usage;
   @Autowired NotebookCourseSettingsService courseSettings;
   @Autowired GatewayBudget budget;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -71,7 +72,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
     ownCourse(course);
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     mvc = MockMvcBuilders.standaloneSetup(new AgentChatController(
-            chat, courses, new AgentEnablementService(settings, "all"), guard, true))
+            chat, courses, new AgentEnablementService(settings, "all"), guard, true, conversations))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();

@@ -140,7 +140,7 @@ V295 borra las marcas de tutor y los modelos de curso de tutor. `PUT /admin/byok
 `STUDENT_ONLY`, y `byok_applicable` del tutor es siempre falso. La columna `tutor_enabled` sigue en las respuestas,
 siempre en `false`.
 
-### Aceptación de la retención y modelos deshabilitados (4.109.0)
+### Aceptación de la retención y modelos deshabilitados (4.110.0)
 
 - Aceptar la retención de un modelo lo habilita; desaceptarlo o apagarlo lo deshabilita y **pierde la aceptación** (la
   fila se borra). Al volver a encenderlo hay que aceptar de nuevo.

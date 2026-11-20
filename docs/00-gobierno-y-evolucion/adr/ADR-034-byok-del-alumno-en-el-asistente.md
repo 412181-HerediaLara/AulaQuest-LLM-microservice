@@ -200,7 +200,7 @@ a ser el modo que rige) y migración V270.
     trae la aceptación de la retención sin función habilitada y el modelo no estaba aceptado: la aceptación se guarda
     junto con la habilitación; apagar un modelo pierde su aceptación.
 
-Consecuencia de contrato de las decisiones 28 y 29 (2026-11-20): OpenAPI 4.109.0 (CAMBIA), sin migración.
+Consecuencia de contrato de las decisiones 28 y 29 (2026-11-20): OpenAPI 4.110.0 (CAMBIA), sin migración.
 
 Consecuencia de contrato: OpenAPI 4.108.0 (CAMBIA) y migración V295. Los textos nuevos que llegan a una persona no
 mencionan la sigla BYOK.
