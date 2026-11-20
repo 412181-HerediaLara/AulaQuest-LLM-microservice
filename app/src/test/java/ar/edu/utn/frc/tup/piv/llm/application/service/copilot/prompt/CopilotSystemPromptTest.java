@@ -92,4 +92,25 @@ class CopilotSystemPromptTest {
     assertThat(prompt).contains("las skills del curso se heredan").contains("REEMPLAZA");
     assertThat(prompt).contains("{\"op\":\"set_skills_decision\",\"inherit\":true}");
   }
+
+  @Test
+  void completeStageSuggestsTheNextOneInsteadOfAskingAgain() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("AVANCE DE ETAPA").contains("Checklist de");
+    assertThat(prompt).contains("NO preguntes \"¿seguimos?\"").contains("Cuando quieras, tocá «Pasar a");
+    assertThat(prompt).contains("Nunca vuelvas a pedir una confirmación que el docente ya dio");
+    assertThat(prompt).contains("<historial>").contains("\"sí\", \"dale\", \"ok\" o \"sigamos\"");
+    assertThat(prompt).contains("\"stage_suggestion\" con la etapa siguiente");
+  }
+
+  @Test
+  void theOneQuestionRuleDoesNotForceAConfirmationOnACompleteStage() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).doesNotContain("una sola pregunta por mensaje");
+    assertThat(prompt).contains("como máximo una pregunta por mensaje")
+        .contains("ninguna de\nconfirmación cuando la etapa ya está completa");
+    assertThat(prompt).contains("no sean \"sí\"");
+  }
 }

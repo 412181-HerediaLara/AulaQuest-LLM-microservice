@@ -74,10 +74,12 @@ public final class CopilotPromptBuilder {
   // previos, del más viejo al más nuevo); context (contexto del curso ya
   // filtrado); teacherMessage (mensaje del docente); previousErrors (errores
   // del intento anterior; vacío si es el primero); challengeFrozen (el desafío
-  // ya tiene su calibración congelada).
+  // ya tiene su calibración congelada); stageComplete (el checklist que calcula
+  // el código da por completa la etapa: es la misma regla que habilita pasar
+  // de etapa).
   public record Input(CopilotStage stage, String focus, JsonNode bundleDraft, CopilotDraftMeta draftMeta,
       List<HistoryTurn> history, CopilotContext context, String teacherMessage,
-      List<CopilotPatchViolation> previousErrors, boolean challengeFrozen) {
+      List<CopilotPatchViolation> previousErrors, boolean challengeFrozen, boolean stageComplete) {
 
     /** Valida los campos obligatorios. */
     public Input {
@@ -114,6 +116,7 @@ public final class CopilotPromptBuilder {
     // Guía de estilo: texto de la plataforma, no un dato del docente.
     line(prompt, CopilotStyleGuide.block(in.stage(), in.draftMeta().guide()));
     block(prompt, "etapa", in.stage().name());
+    line(prompt, checklistLine(in));
     if (in.focus() != null && !in.focus().isBlank()) {
       CopilotFocus.parse(in.focus());
       block(prompt, "foco", in.focus());
@@ -143,6 +146,22 @@ public final class CopilotPromptBuilder {
       json = json.substring(0, limits.maxDraftChars()) + "\n" + DRAFT_CUT_MARK;
     }
     return "Bundle parcial (JSON):\n" + json + "\n\n" + stateBody(in.bundleDraft(), in.draftMeta(), in.challengeFrozen());
+  }
+
+  /**
+   * Lo que dice el checklist sobre la etapa. Completa: el modelo sugiere
+   * la siguiente y no vuelve a preguntar.
+   * @param in datos del turno
+   * @return la línea del checklist
+   */
+  private static String checklistLine(Input in) {
+    CopilotStage[] stages = CopilotStage.values();
+    int next = in.stage().ordinal() + 1;
+    if (!in.stageComplete() || next > CopilotStage.SUMMARY.ordinal()) {
+      return "Checklist de la etapa: " + (in.stageComplete() ? "completo." : "incompleto.");
+    }
+    return "Checklist de la etapa: completo. Etapa siguiente: " + stages[next].name()
+        + ". Sugerila con stage_suggestion y no pidas otra confirmación: el docente la toca con un botón.";
   }
 
   /**
