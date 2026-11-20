@@ -4,7 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Arma el texto de cada página con sus fragmentos, sin repetir el tramo que
- * dos fragmentos seguidos comparten por el solapamiento con que se partió. */
+ * dos fragmentos seguidos comparten por el solapamiento con que se partió.
+ * Límite: si ese tramo mide menos de {@link #MIN_OVERLAP} o más que el
+ * solapamiento configurado hoy (la fuente se leyó con otro), se deja repetido
+ * y los fragmentos se unen con un salto de línea: el texto sigue legible. */
 public final class NotebookTextJoiner {
   /** Coincidencia mínima para tomarla como solapamiento, no casualidad. */
   static final int MIN_OVERLAP = 20;

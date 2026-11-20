@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Conversaciones del cuaderno del alumno, por curso (V272, V297). Todas son
+/** Conversaciones del cuaderno del alumno, por curso (V272, V300). Todas son
  * filas: no hay una conversación implícita por defecto. */
 public interface AgentChatConversationPort {
 
@@ -69,6 +69,14 @@ public interface AgentChatConversationPort {
    * @param learnerId alumno
    * @return si la conversación existe y es del alumno en ese curso */
   boolean exists(UUID id, UUID courseCohortId, UUID learnerId);
+
+  /** Pasa a la conversación lo que quedó sin conversación del alumno en el
+   * curso: mensajes y la selección de fuentes (si la conversación no tiene una).
+   * Cubre lo que escriba una versión anterior durante un deploy escalonado.
+   * @param conversationId conversación que lo recibe
+   * @param owner cohorte y alumno dueño
+   * @return cuántos mensajes pasaron */
+  int adoptLoose(UUID conversationId, Owner owner);
 
   /** Serializa los cambios de conversaciones del alumno en el curso hasta el
    * fin de la transacción; sin transacción el lock se suelta al instante.

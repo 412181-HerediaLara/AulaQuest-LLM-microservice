@@ -317,7 +317,7 @@ class OpenApiContractTest {
         (Map<String, Object>) ((Map<String, Object>) conversation.get("properties")).get("pinned_at");
 
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
-        .contains("## Cambios de la 4.109.0 (CAMBIA").contains("V297").contains("Conversación general");
+        .contains("## Cambios de la 4.109.0 (CAMBIA").contains("V300").contains("Conversación general");
     assertThat(pinnedAt.get("nullable")).isEqualTo(true);
     assertThat((List<String>) conversation.get("required")).doesNotContain("pinned_at");
     assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/conversations/{conversationId}/pin"))

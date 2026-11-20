@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -101,7 +103,8 @@ class ProviderCredentialControllerCoverageTest {
                       repository,
                       admin,
                       new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore(crypto, json),
-                      registry),
+                      registry,
+                      ar.edu.utn.frc.tup.piv.llm.application.service.ProviderAdminAuditTrails.silent()),
                   registry,
                   gateway,
                   adminService),
@@ -277,7 +280,7 @@ class ProviderCredentialControllerCoverageTest {
     h.controller().disable(id);
 
     // ADR-027: quitar pasa por la regla de uso y borra la key del Vault.
-    verify(h.adminService()).remove(null, id);
+    verify(h.adminService()).remove(isNull(), eq(id), argThat(actor -> "admin-service".equals(actor.serviceId())));
   }
 
   @Test

@@ -29,10 +29,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/student-keys")
 public class StudentKeySettingsController {
+  /** Campo del interruptor en los cuerpos de entrada. */
+  private static final String ENABLED = "enabled";
   /** Interruptor de la organización. */
   private final StudentKeySettingsService settings;
   /** Interruptor de cada proveedor. */
-  private final StudentKeyProvidersService providers;
+  private final StudentKeyProvidersService providerSwitches;
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
 
@@ -42,7 +44,7 @@ public class StudentKeySettingsController {
   public StudentKeySettingsController(StudentKeySettingsService settingsParam,
       StudentKeyProvidersService providersParam, OrganizationScopeContext organizationsParam) {
     this.settings = settingsParam;
-    this.providers = providersParam;
+    this.providerSwitches = providersParam;
     this.organizations = organizationsParam;
   }
 
@@ -62,10 +64,10 @@ public class StudentKeySettingsController {
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     request.rejectUnknownFields();
     if (request.enabled() == null) {
-      throw CatalogCodes.unprocessable("Falta enabled", "enabled", CatalogCodes.VALIDATION_INVALID_VALUE,
+      throw CatalogCodes.unprocessable("Falta " + ENABLED, ENABLED, CatalogCodes.VALIDATION_INVALID_VALUE,
           Map.of());
     }
-    return SettingsView.from(settings.setEnabled(organizations.requireOrganizationId(), request.enabled(), actor));
+    return SettingsView.from(settings.switchTo(organizations.requireOrganizationId(), request.enabled(), actor));
   }
 
   /** @return los proveedores con su estado y su interruptor */
@@ -73,7 +75,7 @@ public class StudentKeySettingsController {
   @GetMapping("/providers")
   public ProviderList providers() {
     HumanPrincipalSupport.requireUser();
-    return new ProviderList(providers.list().stream().map(ProviderView::from).toList());
+    return new ProviderList(providerSwitches.list().stream().map(ProviderView::from).toList());
   }
 
   /** @param provider identificador público del proveedor
@@ -85,10 +87,10 @@ public class StudentKeySettingsController {
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     request.rejectUnknownFields();
     if (request.enabled() == null) {
-      throw CatalogCodes.unprocessable("Falta enabled", "enabled", CatalogCodes.VALIDATION_INVALID_VALUE,
+      throw CatalogCodes.unprocessable("Falta " + ENABLED, ENABLED, CatalogCodes.VALIDATION_INVALID_VALUE,
           Map.of());
     }
-    return ProviderView.from(providers.set(provider, request.enabled(), actor));
+    return ProviderView.from(providerSwitches.set(provider, request.enabled(), actor));
   }
 
   // - enabled: si los alumnos usan sus keys
@@ -109,24 +111,24 @@ public class StudentKeySettingsController {
   /** Cuerpo con solo el interruptor; un campo desconocido responde 400. */
   public static final class SettingsInput extends StrictBody {
     /** Estado pedido; obligatorio. */
-    @JsonProperty("enabled")
-    private Boolean enabled;
+    @JsonProperty(ENABLED)
+    private Boolean requested;
 
     /** @return el estado pedido, o {@code null} si no vino */
     Boolean enabled() {
-      return enabled;
+      return requested;
     }
   }
 
   /** Cuerpo con solo el interruptor del proveedor; un campo desconocido responde 400. */
   public static final class ProviderInput extends StrictBody {
     /** Estado pedido; obligatorio. */
-    @JsonProperty("enabled")
-    private Boolean enabled;
+    @JsonProperty(ENABLED)
+    private Boolean requested;
 
     /** @return el estado pedido, o {@code null} si no vino */
     Boolean enabled() {
-      return enabled;
+      return requested;
     }
   }
 

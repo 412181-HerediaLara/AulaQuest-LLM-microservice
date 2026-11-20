@@ -54,11 +54,12 @@ public class NotebookConversationService {
   public List<Conversation> list(UUID courseCohortId, CallerIdentity student) {
     UUID learner = student.delegatedUserId();
     List<Conversation> all = conversations.list(courseCohortId, learner);
-    if (!all.isEmpty()) {
-      return all;
+    if (all.isEmpty()) {
+      ensureOne(courseCohortId, learner);
+      return conversations.list(courseCohortId, learner);
     }
-    ensureOne(courseCohortId, learner);
-    return conversations.list(courseCohortId, learner);
+    adoptLoose(all.get(0).id(), courseCohortId, learner);
+    return all;
   }
 
   /** @param courseCohortId curso
@@ -70,7 +71,10 @@ public class NotebookConversationService {
       requireOwned(courseCohortId, student, conversationId);
       return conversationId;
     }
-    return ensureOne(courseCohortId, student.delegatedUserId()).id();
+    UUID learner = student.delegatedUserId();
+    UUID recent = ensureOne(courseCohortId, learner).id();
+    adoptLoose(recent, courseCohortId, learner);
+    return recent;
   }
 
   /** @param courseCohortId curso
@@ -129,12 +133,20 @@ public class NotebookConversationService {
     }
   }
 
+  // Sin lock ni transacción cuando ya tiene una (lo de siempre); solo si no
+  // tiene ninguna toma el lock del dueño y vuelve a mirar antes de crearla.
   private Conversation ensureOne(UUID courseCohortId, UUID learner) {
-    return transactions.execute(status -> {
+    return conversations.mostRecent(courseCohortId, learner).orElseGet(() -> transactions.execute(status -> {
       conversations.lockOwner(courseCohortId, learner);
       return conversations.mostRecent(courseCohortId, learner)
           .orElseGet(() -> conversations.create(courseCohortId, learner, NEW_TITLE));
-    });
+    }));
+  }
+
+  // Lo que una versión anterior dejó sin conversación durante un deploy
+  // escalonado pasa a la más reciente, para que no quede invisible.
+  private void adoptLoose(UUID conversationId, UUID courseCohortId, UUID learner) {
+    conversations.adoptLoose(conversationId, new Owner(courseCohortId, learner));
   }
 
   private static CodedException notFound() {

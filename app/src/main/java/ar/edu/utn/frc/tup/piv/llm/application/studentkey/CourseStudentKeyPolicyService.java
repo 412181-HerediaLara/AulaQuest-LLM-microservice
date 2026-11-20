@@ -74,16 +74,16 @@ public class CourseStudentKeyPolicyService {
   // container builds it.
   CourseStudentKeyPolicyService(CourseStudentKeyPolicyPort policiesParam, StudentAssistantKeyPort keysParam,
       StudentKeyCatalog catalogParam, OrganizationScopeContext organizationsParam, Clock clockParam,
-      CourseRosterPort rosterParam, FunctionGate gateParam, StudentKeySettingsService settingsParam) {
+      CourseRosterPort rosterParam, StudentKeyAvailability availabilityParam) {
     this.roster = rosterParam;
-    this.gate = gateParam;
+    this.gate = availabilityParam.gate();
     this.policies = policiesParam;
     this.keys = keysParam;
     this.catalog = catalogParam;
     this.choices = new PolicyChoiceValidator(catalogParam);
     this.organizations = organizationsParam;
     this.clock = clockParam;
-    this.settings = settingsParam;
+    this.settings = availabilityParam.settings();
   }
 
   /** @param course curso (cohorte)

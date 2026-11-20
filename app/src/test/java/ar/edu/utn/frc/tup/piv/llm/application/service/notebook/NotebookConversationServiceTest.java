@@ -39,6 +39,8 @@ class NotebookConversationServiceTest {
     when(port.create(COURSE, STUDENT, "Parcial")).thenReturn(conversation);
 
     assertThat(service.list(COURSE, ACTOR)).containsExactly(conversation);
+    verify(port).adoptLoose(ID, new AgentChatConversationPort.Owner(COURSE, STUDENT));
+    verify(port, never()).lockOwner(any(), any());
     assertThat(service.create(COURSE, ACTOR, "  Parcial ")).isEqualTo(conversation);
   }
 
@@ -95,6 +97,8 @@ class NotebookConversationServiceTest {
 
     assertThat(service.resolve(COURSE, ACTOR, null)).isEqualTo(ID);
     verify(port, never()).create(any(), any(), any());
+    verify(port, never()).lockOwner(any(), any());
+    verify(port).adoptLoose(ID, new AgentChatConversationPort.Owner(COURSE, STUDENT));
 
     UUID fresh = UUID.randomUUID();
     when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.empty());

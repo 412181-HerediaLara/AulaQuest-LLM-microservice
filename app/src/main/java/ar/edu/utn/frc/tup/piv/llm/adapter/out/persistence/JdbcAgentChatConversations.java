@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** {@link AgentChatConversationPort} sobre las conversaciones (V272, V297). */
+/** {@link AgentChatConversationPort} sobre las conversaciones (V272, V300). */
 @Repository
 public class JdbcAgentChatConversations implements AgentChatConversationPort {
   /** Columnas que se leen de una conversación. */
@@ -87,6 +87,21 @@ public class JdbcAgentChatConversations implements AgentChatConversationPort {
   public boolean exists(UUID id, UUID courseCohortId, UUID learnerId) {
     return !jdbc.queryForList("select id from llm.agent_chat_conversations" + OWNED_ID, UUID.class,
         organizations.organizationFilter(), courseCohortId, learnerId, id).isEmpty();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int adoptLoose(UUID conversationId, Owner owner) {
+    int messages = jdbc.update("update llm.agent_chat_messages set conversation_id = ?"
+        + " where course_cohort_id = ? and learner_id = ? and conversation_id is null"
+        + " and (organization_id = ? or organization_id is null)", conversationId, owner.courseCohortId(),
+        owner.learnerId(), organizations.organizationFilter());
+    jdbc.update("update llm.notebook_conversation_sources set conversation_id = ?"
+        + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and conversation_id is null"
+        + " and not exists (select 1 from llm.notebook_conversation_sources taken where taken.conversation_id = ?)",
+        conversationId, organizations.organizationFilter(), owner.courseCohortId(), owner.learnerId(),
+        conversationId);
+    return messages;
   }
 
   /** {@inheritDoc} */

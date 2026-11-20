@@ -13,11 +13,11 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V297 sobre datos de antes: los mensajes y la selección sin conversación
+/** V300 sobre datos de antes: los mensajes y la selección sin conversación
  * pasan a una «Conversación general» por alumno y curso, sin perder nada, y el
  * perfil predeterminado del alumno no se toca. */
-@DisplayName("V297: la conversación por defecto pasa a ser una conversación más")
-class V297MigrationIT {
+@DisplayName("V300: la conversación por defecto pasa a ser una conversación más")
+class V300MigrationIT {
   private static final String ORGANIZATION = "a0000000-0000-4000-8000-000000000001";
 
   private static Flyway flyway(PostgreSQLContainer<?> database, String target) {

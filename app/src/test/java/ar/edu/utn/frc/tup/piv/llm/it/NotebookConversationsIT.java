@@ -17,11 +17,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Conversaciones del cuaderno con Postgres real (V297): todas son iguales,
+/** Conversaciones del cuaderno con Postgres real (V300): todas son iguales,
  * el alumno siempre tiene al menos una y puede fijarlas. */
 @DisplayName("Conversaciones del cuaderno: mínimo una y fijadas")
 class NotebookConversationsIT extends AbstractIntegrationIT {
   @Autowired NotebookConversationService conversations;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcAgentChat chats;
 
   private final UUID course = UUID.randomUUID();
   private final CallerIdentity student = CallerIdentity.ofUser(UUID.randomUUID(), "req-it", null);
@@ -66,6 +67,23 @@ class NotebookConversationsIT extends AbstractIntegrationIT {
 
     assertThatThrownBy(() -> conversations.pin(course, other, mine.id(), true)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> conversations.resolve(course, other, mine.id())).isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void whatAnOlderVersionLeavesWithoutConversationMovesToTheMostRecentOne() {
+    UUID recent = conversations.resolve(course, student, null);
+    var at = java.time.OffsetDateTime.now();
+    // Así escribe una versión anterior durante un deploy escalonado: sin conversación.
+    chats.save(course, student.delegatedUserId(), new ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort.NewTurn(
+        UUID.randomUUID(), "suelta", at,
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort.Answer("re: suelta", "material", List.of(), at),
+        "req-it", null));
+
+    assertThat(conversations.resolve(course, student, null)).isEqualTo(recent);
+    assertThat(chats.recent(course, student.delegatedUserId(), recent, 10))
+        .extracting(ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort.Message::content)
+        .containsExactly("suelta", "re: suelta");
+    assertThat(chats.recent(course, student.delegatedUserId(), 10)).isEmpty();
   }
 
   @Test

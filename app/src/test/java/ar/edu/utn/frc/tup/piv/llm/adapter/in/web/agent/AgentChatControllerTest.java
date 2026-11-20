@@ -166,6 +166,9 @@ class AgentChatControllerTest {
 
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     assertThat(controller(false).get(COURSE).available()).isFalse();
+    assertThat(controller(false).get(COURSE).messages()).isEmpty();
+    // Abrir la burbuja donde el agente no responde no crea una conversación.
+    verify(conversations, never()).resolve(any(), any(), any());
     verify(chat, never()).ask(any(), any(), any(AgentChatService.Ask.class), any());
   }
 

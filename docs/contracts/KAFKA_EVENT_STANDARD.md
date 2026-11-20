@@ -85,6 +85,7 @@ Tópicos que usa `llm-service`:
 | `llm.events` | `VERIFICATION_RESULT` | `llm-service` | sin consumidor en este repositorio | ✅ existe |
 | `llm.events` | `MATERIAL_INDEXED`, `MATERIAL_INDEXING_FAILED` | `llm-service` | courses-service (Tema 02) | ✅ existe |
 | `llm.events` | `EVALUATOR_UNAVAILABLE`, `EVALUATOR_RECOVERED`, `SCORE_DEFERRED_RETRY_EXHAUSTED`, `SCORE_CALCULATED`, `SCORE_MODIFIER_APPLIED`, `SKILL_INCIDENT_OPENED` | `llm-service` (los dos últimos sin productor todavía) | `llm-service` (avisos, un grupo por consumidor, `auto.offset.reset=latest`) | ✅ existe |
+| `llm.events` | `PROVIDER_CREDENTIAL_CREATED`, `_UPDATED`, `_SECRET_ROTATED`, `_DISABLED`, `_FUNDS_TOPPED_UP`, `_FUNDS_SET` (propuestos, issue 511; apagados por `llm.credentials.audit-events.enabled`) | `llm-service` | backoffice (Tema 12) | ✅ existe |
 | `courses.events` | `COURSE_COHORT_AI_TOGGLED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
 | `administration.events` | `MODEL_CHANGED` (propuesto) | backoffice (Tema 12) | `llm-service` | ✅ existe |
 
@@ -133,6 +134,7 @@ partición y se procesen en orden:
 | `ATTEMPT_CLOSED`, `SCORE_CALCULATED`, `SCORE_DEFERRED` | `attempt_id` |
 | `MESSAGE_UNBLOCKED` | `message_id` |
 | `CALIBRATION_*` (propuestos) | `rubric_version_id` |
+| `PROVIDER_CREDENTIAL_*` (propuestos, issue 511) | `credential_id` |
 
 El orden solo está garantizado dentro de una misma key.
 

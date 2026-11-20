@@ -15,6 +15,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
+import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,8 +42,9 @@ class FundsBookkeepingTest {
   private final ProviderFundsAuditPort audit = mock(ProviderFundsAuditPort.class);
   private final TransactionOperations transactions = mock(TransactionOperations.class);
   private final ObjectMapper mapper = new ObjectMapper();
+  private final ProviderAdminAuditTrail trail = mock(ProviderAdminAuditTrail.class);
   private final FundsBookkeeping bookkeeping =
-      new FundsBookkeeping(idempotency, audit, mapper, transactions);
+      new FundsBookkeeping(idempotency, audit, mapper, transactions, trail);
 
   @Test
   void aFirstTimeKeyReplaysNothing() {
@@ -141,5 +144,85 @@ class FundsBookkeepingTest {
         .contains("\"provider_key\":\"groq\"")
         .contains("\"amount_usd\":\"40.0000\"")
         .contains("\"reason\":\"recarga\"");
+    // El camino legado por proveedor no tiene key: no publica nada a Backoffice.
+    org.mockito.Mockito.verifyNoInteractions(trail);
+  }
+
+  @Test
+  void aKeyMovementIsAuditedAndAnnouncedInsideTheSameTransaction() {
+    var inside = runningTransaction();
+    UUID credential = UUID.randomUUID();
+    var movement = movement(FundsMovement.TOP_UP);
+    var response = bookkeeping.newNode().put("funded_usd", "55.0000");
+    var announcedInside = new AtomicBoolean();
+    org.mockito.Mockito.doAnswer(call -> {
+      announcedInside.set(inside.get());
+      return null;
+    }).when(trail).fundsMoved(any(), any(), any(), any());
+
+    var stored = bookkeeping.commitKeyMovement(() -> { }, ACTOR, KEY, movement, credential, () -> response);
+
+    assertThat(stored).isSameAs(response);
+    assertThat(announcedInside).isTrue();
+    var details = ArgumentCaptor.forClass(String.class);
+    var order = inOrder(trail, audit, idempotency);
+    order.verify(trail).fundsMoved(movement, credential, ACTOR, new BigDecimal("55.0000"));
+    order.verify(audit).record(eq("consumption.credential-funds.top_up"), eq("ai-provider-funds"),
+        eq(movement.entry().id()), eq(ACTOR), details.capture());
+    order.verify(idempotency).complete(OPERATION, ACTOR, KEY, movement.entry().id(), response);
+    assertThat(details.getValue())
+        .contains("\"credential_id\":\"" + credential + "\"")
+        .contains("\"movement\":\"TOP_UP\"");
+  }
+
+  @Test
+  void aKeyMovementWithoutAStoredBalanceIsAnnouncedWithoutIt() {
+    runningTransaction();
+    UUID credential = UUID.randomUUID();
+    var movement = movement(FundsMovement.SET);
+
+    bookkeeping.commitKeyMovement(() -> { }, ACTOR, KEY, movement, credential, () -> bookkeeping.newNode());
+    bookkeeping.commitKeyMovement(() -> { }, ACTOR, KEY, movement, credential, () -> null);
+
+    verify(trail, org.mockito.Mockito.times(2)).fundsMoved(movement, credential, ACTOR, null);
+    verify(audit, org.mockito.Mockito.times(2)).record(
+        eq("consumption.credential-funds.set"), anyString(), any(), any(), anyString());
+  }
+
+  @Test
+  void ifTheAnnouncementFailsNothingIsAuditedNorClosed() {
+    runningTransaction();
+    var movement = movement(FundsMovement.SET);
+    org.mockito.Mockito.doThrow(new IllegalStateException("outbox caído"))
+        .when(trail).fundsMoved(any(), any(), any(), any());
+
+    assertThatThrownBy(() -> bookkeeping.commitKeyMovement(
+        () -> { }, ACTOR, KEY, movement, UUID.randomUUID(), () -> bookkeeping.newNode()))
+        .hasMessage("outbox caído");
+
+    verify(audit, org.mockito.Mockito.never()).record(anyString(), anyString(), any(), any(), anyString());
+    verify(idempotency, org.mockito.Mockito.never()).complete(anyString(), any(), any(), any(), any());
+  }
+
+  private AtomicBoolean runningTransaction() {
+    var inside = new AtomicBoolean();
+    org.mockito.Mockito.doAnswer(
+            call -> {
+              inside.set(true);
+              try {
+                call.<java.util.function.Consumer<Object>>getArgument(0).accept(null);
+              } finally {
+                inside.set(false);
+              }
+              return null;
+            })
+        .when(transactions)
+        .executeWithoutResult(any());
+    return inside;
+  }
+
+  private static KeyFundsMovement movement(FundsMovement kind) {
+    return new KeyFundsMovement(kind, new ProviderFundsEntry(
+        UUID.randomUUID(), "groq", new BigDecimal("15.0000"), "ajuste", ADMIN, Instant.parse("2026-11-20T14:00:00Z")));
   }
 }

@@ -56,6 +56,22 @@ class NotebookTextJoinerTest {
   }
 
   @Test
+  void anOverlapShorterThanTheMinimumOrLongerThanTheConfiguredOneIsKeptRepeated() {
+    String tail = "fin de la idea.";
+    var shortOverlap = NotebookTextJoiner.join(List.of(
+        new NotebookPageText(1, "Primera parte y " + tail), new NotebookPageText(1, tail + " Sigue.")), OVERLAP);
+    assertThat(shortOverlap).containsExactly(
+        new NotebookPageText(1, "Primera parte y " + tail + "\n" + tail + " Sigue."));
+
+    String shared = "x".repeat(30) + " compartido";
+    var readWithMore = NotebookTextJoiner.join(List.of(
+        new NotebookPageText(1, "Antes " + shared), new NotebookPageText(1, shared + " después")), 20);
+    assertThat(readWithMore.get(0).text()).startsWith("Antes " + shared).endsWith(" después");
+    assertThat(readWithMore.get(0).text().length())
+        .isGreaterThan(("Antes " + shared + " después").length());
+  }
+
+  @Test
   void aShortCoincidenceIsNotTakenAsOverlapAndNothingGivesNoPages() {
     assertThat(NotebookTextJoiner.overlap("termina en pila.", "pila. Empieza otra idea", OVERLAP)).isZero();
     assertThat(NotebookTextJoiner.join(List.of(), OVERLAP)).isEmpty();

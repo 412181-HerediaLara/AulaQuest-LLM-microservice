@@ -71,7 +71,7 @@ public class StudentKeySettingsService {
    * @param actor ADMIN que lo cambia
    * @return el estado guardado
    * @throws CodedException 409 si está bloqueado y se intenta prender */
-  public State setEnabled(UUID organization, boolean enabled, UUID actor) {
+  public State switchTo(UUID organization, boolean enabled, UUID actor) {
     State current = current(organization);
     if (enabled && current.locked()) {
       throw CodedException.withStatus(HTTP_CONFLICT, LOCKED_CODE, LOCKED_DETAIL);

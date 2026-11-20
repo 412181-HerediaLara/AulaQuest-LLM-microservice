@@ -19,7 +19,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderAdminFact;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAdminAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAdminEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
@@ -30,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
@@ -55,6 +60,7 @@ class ProviderCredentialAdminServiceTest {
       new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
+  private static final CallerIdentity WHO = ProviderAdminAuditTrails.admin(ACTOR);
   private static final VaultSecret CURRENT = new VaultSecret("tpi/g03/llm-providers/global/" + ID, 3);
 
   private final ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
@@ -62,6 +68,9 @@ class ProviderCredentialAdminServiceTest {
   private final RoutingSecretStore secrets = mock(RoutingSecretStore.class);
   private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final AiProviderAdapter adapter = mock(AiProviderAdapter.class);
+  private final ProviderAdminAuditPort audit = mock(ProviderAdminAuditPort.class);
+  private final ProviderAdminEventPort events = mock(ProviderAdminEventPort.class);
+  private final ProviderAdminAuditTrail trail = ProviderAdminAuditTrails.recording(audit, events, repository);
   private ProviderCredentialAdminService service;
 
   @BeforeEach
@@ -76,7 +85,7 @@ class ProviderCredentialAdminServiceTest {
 
   private ProviderCredentialAdminService service(List<String> allowedModels) {
     return new ProviderCredentialAdminService(
-        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry,
+        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry, trail), secrets, registry,
         new ProviderDiscovery(
             new ConnectionTestResults(Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC)),
             new DiscoveryAllowlist(allowedModels)));
@@ -106,12 +115,12 @@ class ProviderCredentialAdminServiceTest {
           new CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, null, ACTOR))));
       when(repository.inRequestOrganization(ID)).thenReturn("STUDENT".equals(credentialScope));
 
-      assertThatThrownBy(() -> service.updateMine(ACTOR, ID,
+      assertThatThrownBy(() -> service.updateMine(WHO, ID,
           new ProviderCredentialAdminService.CredentialEdit("new", null)))
           .isInstanceOf(ResourceNotFoundException.class);
-      assertThatThrownBy(() -> service.rotateMine(ACTOR, ID, Map.of("apiKey", "new")))
+      assertThatThrownBy(() -> service.rotateMine(WHO, ID, Map.of("apiKey", "new")))
           .isInstanceOf(ResourceNotFoundException.class);
-      assertThatThrownBy(() -> service.removeMine(ACTOR, ID)).isInstanceOf(ResourceNotFoundException.class);
+      assertThatThrownBy(() -> service.removeMine(WHO, ID)).isInstanceOf(ResourceNotFoundException.class);
     }
     verify(admin, never()).updateDetails(any(), any(), any(), any());
     verify(admin, never()).rotate(any(), any(), any(), any());
@@ -125,21 +134,203 @@ class ProviderCredentialAdminServiceTest {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
 
-    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("  Groq tutor  ", null), ACTOR);
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("  Groq tutor  ", null), WHO);
 
     verify(admin).updateDetails(ID, "Groq tutor", Map.of("baseUrl", "https://api.groq.com/openai/v1"), ACTOR);
     verify(secrets, never()).store(any(), any());
 
     when(admin.nameTaken(null, "OpenAI", ID)).thenReturn(true);
-    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), ACTOR))
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), WHO))
         .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("display_name"));
 
     // HU 10111: otra cuenta del mismo proveedor puede tener la misma URL; solo el nombre es único.
-    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), ACTOR);
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), WHO);
     verify(admin).updateDetails(
         eq(ID), any(),
         eq(Map.of("baseUrl", "https://api.openai.com/v1")),
         eq(ACTOR));
+  }
+
+  // Issue 511: una credencial de la organización, que es la que se audita y además se publica.
+  private UUID storedInAnOrganization(Map<String, String> config) {
+    UUID organization = UUID.randomUUID();
+    when(repository.get(ID)).thenReturn(Optional.of(new Credential(
+        new CredentialIdentity(ID, "openai-compatible", "Proveedor", organization),
+        new CredentialSecrets(null, null, "sk-a••••7Qx2", CURRENT.path(), CURRENT.version()),
+        new CredentialStatus(config, "ACTIVE", Instant.parse("2026-09-03T10:00:00Z"), null, null))));
+    when(secrets.resolve(CURRENT)).thenReturn(Map.of("apiKey", "sk-ant-actual"));
+    return organization;
+  }
+
+  private ProviderAdminFact onlyFact() {
+    var fact = org.mockito.ArgumentCaptor.forClass(ProviderAdminFact.class);
+    verify(audit).append(fact.capture());
+    verify(events).publish(fact.getValue());
+    return fact.getValue();
+  }
+
+  @Test
+  void anEditIsAuditedWithTheOldAndNewNameAndOnlyTheNamesOfTheChangedKeys() {
+    UUID organization = storedInAnOrganization(
+        Map.of("baseUrl", "https://user:secreto@api.groq.com/openai/v1", "region", "us"));
+
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(
+        "Groq tutor", Map.of("baseUrl", "https://api.groq.com/openai/v1?key=tok-123", "region", "us")), WHO);
+
+    ProviderAdminFact fact = onlyFact();
+    assertThat(fact.action()).isEqualTo(ProviderAdminFact.Action.UPDATED);
+    assertThat(fact.actor()).isEqualTo(WHO);
+    assertThat(fact.credential()).isEqualTo(new ProviderAdminFact.Subject(
+        ID, "Groq tutor", "openai-compatible", "GLOBAL", null, organization));
+    assertThat(fact.changes())
+        .isEqualTo(new ProviderAdminFact.Changes("Proveedor", "Groq tutor", List.of("baseUrl")));
+    assertThat(fact.toString() + fact.auditDetails())
+        .doesNotContain("secreto").doesNotContain("tok-123").doesNotContain("groq.com").doesNotContain("7Qx2");
+  }
+
+  @Test
+  void anEditThatChangesNothingWritesNothingAndLeavesNoAuditRow() {
+    storedInAnOrganization(Map.of("baseUrl", "https://api.groq.com/openai/v1"));
+
+    var same = service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(
+        "  Proveedor ", Map.of("baseUrl", "https://api.groq.com/openai/v1")), WHO);
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, null), WHO);
+
+    assertThat(same.displayName()).isEqualTo("Proveedor");
+    assertThat(same.configuration()).containsEntry("baseUrl", "https://api.groq.com/openai/v1");
+    verify(admin, never()).updateDetails(any(), any(), any(), any());
+    verify(audit, never()).append(any());
+    verify(events, never()).publish(any());
+  }
+
+  @Test
+  void aRotationIsAuditedAfterTheRowIsRotatedAndSaysNothingAboutTheKey() {
+    anthropic();
+    UUID organization = storedInAnOrganization(Map.of());
+    var next = new VaultSecret(CURRENT.path(), 4);
+    when(secrets.store(any(), any())).thenReturn(next);
+
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO);
+
+    var order = inOrder(secrets, admin, audit);
+    order.verify(secrets).store(any(), any());
+    order.verify(admin).rotate(ID, next, "sk-a••••9Zz1", ACTOR);
+    order.verify(audit).append(any());
+    ProviderAdminFact fact = onlyFact();
+    assertThat(fact.action()).isEqualTo(ProviderAdminFact.Action.SECRET_ROTATED);
+    assertThat(fact.credential().organizationId()).isEqualTo(organization);
+    assertThat(fact.changes()).isNull();
+    assertThat(fact.toString() + fact.auditDetails())
+        .doesNotContain("nueva9Zz1").doesNotContain("9Zz1").doesNotContain("7Qx2").doesNotContain(CURRENT.path());
+  }
+
+  @Test
+  void aRemovalIsAuditedWithWhoRemovedItAfterTheRowIsDisabled() {
+    storedInAnOrganization(Map.of());
+
+    service.remove(null, ID, WHO);
+
+    var order = inOrder(secrets, admin, repository, audit);
+    order.verify(admin).archiveModelsOf(ID);
+    order.verify(repository).disable(ID);
+    order.verify(audit).append(any());
+    order.verify(secrets).destroy(CURRENT);
+    ProviderAdminFact fact = onlyFact();
+    assertThat(fact.action()).isEqualTo(ProviderAdminFact.Action.DISABLED);
+    assertThat(fact.actor().delegatedUserId()).isEqualTo(ACTOR);
+    assertThat(fact.credential().displayName()).isEqualTo("Proveedor");
+  }
+
+  // PR 536: si la baja no se puede registrar, la transacción se revierte y la credencial sigue activa.
+  @Test
+  void aRemovalThatCannotBeAuditedKeepsTheKeyInTheVault() {
+    storedInAnOrganization(Map.of());
+    doThrow(new IllegalStateException("audit_events no responde")).when(audit).append(any());
+
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(IllegalStateException.class);
+
+    verify(secrets, never()).destroy(any());
+  }
+
+  @Test
+  void aRemovalThatCannotBePublishedKeepsTheKeyInTheVault() {
+    storedInAnOrganization(Map.of());
+    when(events.publish(any())).thenThrow(new IllegalStateException("event_outbox no responde"));
+
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(IllegalStateException.class);
+
+    verify(secrets, never()).destroy(any());
+  }
+
+  @Test
+  void aConfirmedRemovalStandsEvenIfTheVaultCannotDeleteTheKey() {
+    storedInAnOrganization(Map.of());
+    doThrow(new SecretStoreUnavailableException(new IllegalStateException("vault caído")))
+        .when(secrets).destroy(CURRENT);
+
+    service.remove(null, ID, WHO);
+
+    verify(repository).disable(ID);
+    assertThat(onlyFact().action()).isEqualTo(ProviderAdminFact.Action.DISABLED);
+  }
+
+  // La base sigue apuntando a la versión anterior de la key: no se borra ni se despierta nada.
+  @Test
+  void aRotationThatCannotBeAuditedFailsAndLeavesTheCurrentKeyInPlace() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    anthropic();
+    storedInAnOrganization(Map.of());
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret(CURRENT.path(), 4));
+    var failure = new IllegalStateException("audit_events no responde");
+    doThrow(failure).when(audit).append(any());
+
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO))
+        .isSameAs(failure);
+
+    verify(secrets, never()).destroy(any());
+    verify(events, never()).publish(any());
+    verify(wakeup, never()).review();
+  }
+
+  @Test
+  void aRejectedOperationLeavesNoAuditRow() {
+    storedInAnOrganization(Map.of());
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", null)));
+    when(admin.nameTaken(null, "OpenAI", ID)).thenReturn(true);
+    when(adapter.discoverModels(any()))
+        .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "401", null));
+
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(CredentialInUseException.class);
+    assertThatThrownBy(() -> service.update(null, ID,
+        new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), WHO))
+        .isInstanceOf(CredentialConflictException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-mala"), WHO))
+        .isInstanceOf(ProviderException.class);
+    when(repository.get(ID)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(ResourceNotFoundException.class);
+
+    verify(audit, never()).append(any());
+    verify(events, never()).publish(any());
+  }
+
+  @Test
+  void aPersonalKeyIsAuditedWithItsOwnerAsTheActorAndIsNotPublished() {
+    when(repository.get(ID)).thenReturn(Optional.of(new Credential(
+        new CredentialIdentity(ID, "anthropic", "Mi key", UUID.randomUUID(), "USER"),
+        new CredentialSecrets(null, null, "mask", CURRENT.path(), CURRENT.version()),
+        new CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, null, ACTOR))));
+    when(repository.inRequestOrganization(ID)).thenReturn(true);
+
+    service.removeMine(WHO, ID);
+
+    var fact = org.mockito.ArgumentCaptor.forClass(ProviderAdminFact.class);
+    verify(audit).append(fact.capture());
+    assertThat(fact.getValue().action()).isEqualTo(ProviderAdminFact.Action.DISABLED);
+    assertThat(fact.getValue().credential().scope()).isEqualTo("USER");
+    assertThat(fact.getValue().actor()).isEqualTo(WHO);
+    verify(events, never()).publish(any());
   }
 
   @Test
@@ -151,7 +342,7 @@ class ProviderCredentialAdminServiceTest {
     when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1")))
         .thenReturn(new VaultSecret(CURRENT.path(), 4));
 
-    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO);
 
     verify(wakeup).review();
   }
@@ -163,7 +354,7 @@ class ProviderCredentialAdminServiceTest {
     var next = new VaultSecret(CURRENT.path(), 4);
     when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
 
-    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO);
 
     var order = inOrder(adapter, secrets, admin);
     order.verify(adapter).discoverModels(any());
@@ -178,7 +369,7 @@ class ProviderCredentialAdminServiceTest {
     when(adapter.discoverModels(any()))
         .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "401", null));
 
-    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-mala"), ACTOR))
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-mala"), WHO))
         .isInstanceOf(ProviderException.class);
     verify(secrets, never()).store(any(), any());
     verify(admin, never()).rotate(any(), any(), anyString(), any());
@@ -190,7 +381,7 @@ class ProviderCredentialAdminServiceTest {
     when(admin.usages(ID)).thenReturn(List.of(
         new ProviderCredentialAdminPort.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5", null)));
 
-    assertThatThrownBy(() -> service.remove(null, ID))
+    assertThatThrownBy(() -> service.remove(null, ID, WHO))
         .isInstanceOfSatisfying(CredentialInUseException.class,
             e -> assertThat(e.usages()).containsExactly("TUTOR · respaldo 1 · claude-haiku-5-5"));
     verify(secrets, never()).destroy(any());
@@ -198,28 +389,28 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void removingAFreeProviderDeletesItsKeyFromTheVaultArchivesItsModelsAndDisablesIt() {
+  void removingAFreeProviderArchivesItsModelsDisablesItAndThenDeletesItsKeyFromTheVault() {
     stored("anthropic", Map.of(), "ACTIVE", null);
 
-    service.remove(null, ID);
+    service.remove(null, ID, WHO);
 
     var order = inOrder(secrets, admin, repository);
-    order.verify(secrets).destroy(CURRENT);
     order.verify(admin).archiveModelsOf(ID);
     order.verify(repository).disable(ID);
+    order.verify(secrets).destroy(CURRENT);
   }
 
   @Test
   void onlyActiveGlobalProvidersCanBeManagedHere() {
     stored("anthropic", Map.of(), "DISABLED", null);
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"));
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"));
     assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     stored("anthropic", Map.of(), "ACTIVE", UUID.randomUUID());
     assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     when(repository.get(ID)).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), WHO)).isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test
@@ -228,9 +419,9 @@ class ProviderCredentialAdminServiceTest {
     when(repository.inRequestOrganization(ID)).thenReturn(false);
     var edit = new ProviderCredentialAdminService.CredentialEdit("Otro", null);
 
-    assertThatThrownBy(() -> service.update(null, ID, edit, ACTOR)).isInstanceOf(ResourceNotFoundException.class);
-    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk"), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.update(null, ID, edit, WHO)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk"), WHO)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(ResourceNotFoundException.class);
     assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
     assertThatThrownBy(() -> service.registerModel(null, ID, "claude", null)).isInstanceOf(ResourceNotFoundException.class);
 
@@ -371,11 +562,11 @@ class ProviderCredentialAdminServiceTest {
     }
     verify(adapter, times(1)).discoverModels(any());
 
-    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO);
     service.testConnection(null, ID);
     verify(adapter, times(3)).discoverModels(any());
 
-    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Otro nombre", null), ACTOR);
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Otro nombre", null), WHO);
     service.testConnection(null, ID);
     verify(adapter, times(4)).discoverModels(any());
   }
@@ -387,7 +578,7 @@ class ProviderCredentialAdminServiceTest {
     when(adapter.discoverModels(any())).thenReturn(List.of());
     service.testConnection(null, ID);
 
-    service.remove(null, ID);
+    service.remove(null, ID, WHO);
     service.testConnection(null, ID);
 
     verify(adapter, times(2)).discoverModels(any());
@@ -626,9 +817,9 @@ class ProviderCredentialAdminServiceTest {
     stored("anthropic", Map.of(), "ACTIVE", course);
 
     assertThatThrownBy(() -> service.testConnection(UUID.randomUUID(), ID)).isInstanceOf(ResourceNotFoundException.class);
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(ResourceNotFoundException.class);
 
-    service.remove(course, ID);
+    service.remove(course, ID, WHO);
     verify(secrets).destroy(CURRENT);
     verify(repository).disable(ID);
   }
@@ -656,7 +847,7 @@ class ProviderCredentialAdminServiceTest {
     when(admin.usages(ID)).thenReturn(List.of(
         new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
 
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CredentialInUseException.class,
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOfSatisfying(CredentialInUseException.class,
         e -> assertThat(e.usages()).containsExactly("TUTOR · principal · claude · curso " + course));
   }
 
@@ -827,7 +1018,7 @@ class ProviderCredentialAdminServiceTest {
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
     doThrow(new ProviderException("INVALID_CONFIGURATION", "baseUrl", null)).when(adapter).validate(any());
 
-    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "http://inseguro")), ACTOR))
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "http://inseguro")), WHO))
         .isInstanceOf(ProviderException.class);
     verify(admin, never()).updateDetails(eq(ID), anyString(), any(), any());
   }

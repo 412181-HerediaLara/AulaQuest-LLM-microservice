@@ -86,9 +86,12 @@ public class AgentChatController {
   public ChatView get(@PathVariable UUID courseId) {
     CallerIdentity student = student(courseId);
     boolean available = available(courseId);
-    return new ChatView(available, chat.remainingQuestions(courseId, student.delegatedUserId()),
-        chat.history(courseId, student, conversations.resolve(courseId, student, null)).stream()
-            .map(MessageView::of).toList());
+    // Si el agente no responde, abrir la burbuja no crea una conversación.
+    List<MessageView> messages = available
+        ? chat.history(courseId, student, conversations.resolve(courseId, student, null)).stream()
+            .map(MessageView::of).toList()
+        : List.of();
+    return new ChatView(available, chat.remainingQuestions(courseId, student.delegatedUserId()), messages);
   }
 
   /** @param courseId curso

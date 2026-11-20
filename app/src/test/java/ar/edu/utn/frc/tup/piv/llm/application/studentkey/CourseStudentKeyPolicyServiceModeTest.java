@@ -53,7 +53,7 @@ class CourseStudentKeyPolicyServiceModeTest {
     });
     service = new CourseStudentKeyPolicyService(policies, mock(StudentAssistantKeyPort.class),
         new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings), organizations,
-        Clock.fixed(NOW, ZoneOffset.UTC), mock(CourseRosterPort.class), gate, settings);
+        Clock.fixed(NOW, ZoneOffset.UTC), mock(CourseRosterPort.class), new StudentKeyAvailability(gate, settings));
   }
 
   private void configured(String mode) {

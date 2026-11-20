@@ -188,6 +188,13 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
     mvc.perform(admin(delete(BASE + "/provider-credentials/" + fake))).andExpect(status().isOk());
     body(admin(post(BASE + "/provider-credentials/" + fake + "/connection-test")), 404);
 
+    // Issue 511: la auditoría se escribe siempre; el evento a Backoffice sale solo con su flag, apagado acá.
+    assertThat(jdbc.queryForList("select action from llm.audit_events where resource_type = 'provider-credential'"
+        + " and resource_id = ? and actor_user_id = ?", String.class, UUID.fromString(fake), ADMIN))
+        .containsExactlyInAnyOrder("provider-credential.created", "provider-credential.disabled");
+    assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where event_type like"
+        + " 'PROVIDER_CREDENTIAL_%' and message_key = ?", Integer.class, fake)).isZero();
+
     mvc.perform(as("PROFESSOR", patch(BASE + "/provider-credentials/" + fake).content("{}")))
         .andExpect(status().isForbidden());
     mvc.perform(admin(get(BASE + "/secret-store/status")))
