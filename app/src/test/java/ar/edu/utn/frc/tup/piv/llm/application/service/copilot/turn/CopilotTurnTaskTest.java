@@ -163,6 +163,32 @@ class CopilotTurnTaskTest {
   }
 
   @Test
+  void theModelIsToldWhenTheChecklistOfTheStageIsCompleteSoItSuggestsInsteadOfAsking() {
+    bundle.put("kind", "COURSE");
+    session = session(bundle, CopilotDraftMeta.empty(), 3, CopilotStage.SCOPE);
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(anyString(), prompt.capture(), anyInt());
+    assertThat(prompt.getValue()).contains("Checklist de la etapa: completo. Etapa siguiente: FOCUS");
+  }
+
+  @Test
+  void aPendingProposalKeepsTheStageIncompleteInThePrompt() {
+    ObjectNode metadata = (ObjectNode) session.draftMeta();
+    metadata.withArray("pending_proposals").addObject().put("id", UUID.randomUUID().toString())
+        .put("stage", "FOCUS").put("status", "PENDING").putArray("ops");
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(anyString(), prompt.capture(), anyInt());
+    assertThat(prompt.getValue()).contains("Checklist de la etapa: incompleto.");
+  }
+
+  @Test
   void pedirCambioIncluyeLaPropuestaEnElPrompt() {
     String id = UUID.randomUUID().toString();
     ObjectNode metadata = (ObjectNode) session.draftMeta();
