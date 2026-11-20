@@ -36,7 +36,7 @@ CASOS A GENERAR, con el desempeño objetivo de cada criterio (puntaje interno de
 Cada criterio tiene que quedar cubierto con al menos 2 casos bajos, 2 medios y 2 altos en el conjunto completo (desde 6 casos); la lista de OBJETIVOS ya viene armada así, no la cambies.
 
 Cada línea de OBJETIVOS tiene la forma: `caso N, nivel general LOW|MEDIUM|HIGH, clave1=puntaje, clave2=puntaje...`
-Bajo es de 15 a 35, medio de 45 a 65 y alto de 75 a 95.
+Los rangos no son fijos: salen de las notas de referencia de los tres niveles de cada criterio. Una nota cuenta para el nivel cuya nota de referencia le queda más cerca (si queda justo en el medio de dos, cuenta el de abajo). Con 25, 60 y 90: bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100.
 
 ## Cómo tenés que escribir cada caso
 

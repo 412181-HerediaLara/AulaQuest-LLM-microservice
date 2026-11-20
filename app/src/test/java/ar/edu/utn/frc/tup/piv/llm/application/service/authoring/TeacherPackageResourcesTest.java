@@ -261,4 +261,40 @@ class TeacherPackageResourcesTest {
       return new TeacherGlossary(MAPPER).markdown();
     }
   }
+
+  private static final List<String> FIXED_RANGES = List.of("15 y 35", "45 y 65", "75 y 95", "15 a 35", "45 a 65",
+      "75 a 95", "15-35", "45-65", "75-95");
+
+  @Test
+  void theSkillAndTheGuideDoNotGiveFixedRangesForTheLevels() {
+    String promptFile = testResource("/teacher-package/golden-cases-prompt.md");
+
+    for (String fixed : FIXED_RANGES) {
+      assertThat(TeacherGuide.full()).as("guía: " + fixed).doesNotContain(fixed);
+      assertThat(TeacherPackageResources.skill()).as("skill: " + fixed).doesNotContain(fixed);
+      assertThat(promptFile).as("prompt de casos: " + fixed).doesNotContain(fixed);
+    }
+  }
+
+  @Test
+  void theGuideDerivesTheRangesFromTheTeachersAnchorsWithTheDefaultTableAndAnExample() {
+    String guide = TeacherGuide.full();
+
+    assertThat(guide).contains("más cerca de la nota de referencia de su nivel que de la del nivel vecino")
+        .contains("cuenta el de abajo")
+        .contains("bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100")
+        .contains("20, 60 y 90: bajo de 0 a 40, medio de 41 a 75 y alto de 76 a 100");
+    assertThat(testResource("/teacher-package/golden-cases-prompt.md"))
+        .contains("bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100");
+  }
+
+  @Test
+  void theRangesThatTheGuideSaysAreTheOnesTheNearestAnchorRuleGives() {
+    for (int score = 0; score <= 100; score++) {
+      int defaults = CalibrationLevels.levelOf(score, List.of(25, 60, 90));
+      assertThat(defaults).as("25/60/90 en " + score).isEqualTo(score <= 42 ? 0 : score <= 75 ? 1 : 2);
+      int own = CalibrationLevels.levelOf(score, List.of(20, 60, 90));
+      assertThat(own).as("20/60/90 en " + score).isEqualTo(score <= 40 ? 0 : score <= 75 ? 1 : 2);
+    }
+  }
 }
