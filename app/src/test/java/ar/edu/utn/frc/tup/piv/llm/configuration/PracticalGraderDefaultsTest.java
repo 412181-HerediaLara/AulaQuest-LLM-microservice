@@ -23,7 +23,7 @@ class PracticalGraderDefaultsTest {
     runner().run(context -> {
       var caps = context.getBean(OutputTokenCaps.class);
 
-      assertThat(caps.practical()).isEqualTo(caps.evaluator()).isEqualTo(2048);
+      assertThat(caps.practical()).isEqualTo(caps.evaluator()).isEqualTo(8192);
     });
     runner().withPropertyValues("llm.evaluation.max-output-tokens=4096").run(context ->
         assertThat(context.getBean(OutputTokenCaps.class).practical()).isEqualTo(4096));
@@ -35,7 +35,7 @@ class PracticalGraderDefaultsTest {
       var caps = context.getBean(OutputTokenCaps.class);
 
       assertThat(caps.practical()).isEqualTo(16_384);
-      assertThat(caps.evaluator()).isEqualTo(2048);
+      assertThat(caps.evaluator()).isEqualTo(8192);
     });
   }
 

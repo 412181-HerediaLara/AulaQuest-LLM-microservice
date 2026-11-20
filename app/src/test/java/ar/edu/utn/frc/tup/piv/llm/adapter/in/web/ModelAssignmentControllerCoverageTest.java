@@ -361,7 +361,7 @@ class ModelAssignmentControllerCoverageTest {
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
         List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING", "SOCIAL_MODERATION",
-            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT", "CALIBRATION_COPILOT")));
+            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT", "CALIBRATION_COPILOT", "EVALUATOR_B", "EVALUATOR_ARBITER")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {

@@ -70,7 +70,7 @@ public record StagedScoringRule(int initialCalls, int maxCalls, int agreementFin
   }
 
   /** @return la regla por defecto: 2 a 5 llamadas, final 10, dimensión 20,
-   *     duda con dispersión mayor que 15 */
+   *     duda con dispersión mayor que 20 */
   public static StagedScoringRule defaults() {
     return new StagedScoringRule(DEFAULT_INITIAL_CALLS, DEFAULT_MAX_CALLS, DEFAULT_AGREEMENT_FINAL,
         DEFAULT_AGREEMENT_DIMENSION, DEFAULT_DOUBT_SPREAD);

@@ -19,7 +19,7 @@ class StagedScoringPropertiesTest {
     var bound = bind(Map.of(), "llm.calibration.staged", StagedScoringProperties.class);
 
     assertThat(bound).isEqualTo(new StagedScoringProperties(2, 5, 10, 20));
-    assertThat(bound.toRule(15)).isEqualTo(StagedScoringRule.defaults());
+    assertThat(bound.toRule(20)).isEqualTo(StagedScoringRule.defaults());
   }
 
   @Test
