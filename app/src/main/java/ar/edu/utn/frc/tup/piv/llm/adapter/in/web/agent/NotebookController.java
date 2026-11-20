@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelServ
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -131,16 +132,16 @@ public class NotebookController {
       @Valid @RequestBody AgentChatController.Question request) {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    conversations.requireOwned(courseId, student, request.conversationId());
+    UUID conversationId = conversations.resolve(courseId, student, request.conversationId());
     var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true,
-        request.conversationId());
+        conversationId);
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new AgentChatController.TurnView(
         AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
   }
 
   /** @param courseId cohorte
-   * @param conversationId conversación, o sin el parámetro la de por defecto
+   * @param conversationId conversación, o sin el parámetro la más reciente
    * @return los últimos mensajes de la conversación y las preguntas que
    *     le quedan hoy */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -150,14 +151,14 @@ public class NotebookController {
       @RequestParam(value = "conversation_id", required = false) UUID conversationId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    conversations.requireOwned(courseId, student, conversationId);
+    UUID resolved = conversations.resolve(courseId, student, conversationId);
     return new AgentChatController.ChatView(true, status.remaining(courseId, student),
-        chat.history(courseId, student, conversationId).stream().map(AgentChatController.MessageView::of).toList());
+        chat.history(courseId, student, resolved).stream().map(AgentChatController.MessageView::of).toList());
   }
 
   /** @param courseId cohorte
-   * @return conversaciones del alumno, la más reciente primero; la de por
-   *     defecto no figura */
+   * @return conversaciones del alumno, la más reciente primero; siempre al
+   *     menos una */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/conversations")
@@ -197,7 +198,7 @@ public class NotebookController {
   }
 
   /** @param courseId cohorte
-   * @param conversationId conversación
+   * @param conversationId conversación; si era la última, queda una vacía
    * @return 204 sin contenido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
@@ -274,12 +275,13 @@ public class NotebookController {
   /** @param id conversación
    * @param title título que ve el alumno
    * @param createdAt cuándo se creó
-   * @param updatedAt cuándo tuvo su último turno */
+   * @param updatedAt cuándo tuvo su último turno
+   * @param pinnedAt cuándo la fijó el alumno, o {@code null} */
   public record ConversationView(UUID id, String title, @JsonProperty("created_at") OffsetDateTime createdAt,
-      @JsonProperty("updated_at") OffsetDateTime updatedAt) {
+      @JsonProperty("updated_at") OffsetDateTime updatedAt, @JsonProperty("pinned_at") OffsetDateTime pinnedAt) {
     static ConversationView of(Conversation conversation) {
       return new ConversationView(conversation.id(), conversation.title(), conversation.createdAt(),
-          conversation.updatedAt());
+          conversation.updatedAt(), conversation.pinnedAt());
     }
   }
 
@@ -338,7 +340,8 @@ public class NotebookController {
   // other; state: queued, running, ready o failed; unit y failure, nullables;
   // generated: nota guardada desde un resumen del agente.
   // content_id: identidad del material en Cursos, solo en una fuente del curso
-  // que viene de Cursos; null en una fuente propia. El JSON queda plano.
+  // que viene de Cursos; null en una fuente propia. url: dirección de un link o
+  // video propio; null en lo demás. El JSON queda plano.
   public record SourceView(@JsonUnwrapped Identity identity, @JsonUnwrapped Placement placement,
       @JsonUnwrapped Status status) {
     /** @param id fuente
@@ -348,8 +351,9 @@ public class NotebookController {
     public record Identity(UUID id, String name, String origin, String kind) { }
 
     /** @param unit título de la unidad de una fuente del curso, o {@code null}
-     * @param contentId identidad del material en Cursos, o {@code null} */
-    public record Placement(String unit, @JsonProperty("content_id") String contentId) { }
+     * @param contentId identidad del material en Cursos, o {@code null}
+     * @param url dirección de un link o video propio, o {@code null} */
+    public record Placement(String unit, @JsonProperty("content_id") String contentId, String url) { }
 
     /** @param state queued, running, ready o failed
      * @param labels etiquetas puestas en la fuente
@@ -387,6 +391,11 @@ public class NotebookController {
       return placement.contentId();
     }
 
+    /** @return dirección de un link o video propio, o {@code null} */
+    public String url() {
+      return placement.url();
+    }
+
     /** @return queued, running, ready o failed */
     public String state() {
       return status.state();
@@ -411,7 +420,7 @@ public class NotebookController {
      * @return cómo se ve en el listado: lista siempre y sin etiquetas */
     static SourceView ofCourse(AgentChatSources.Source source) {
       return new SourceView(new Identity(source.id(), source.name(), "course", source.kind()),
-          new Placement(source.unit(), source.contentId()),
+          new Placement(source.unit(), source.contentId(), null),
           new Status("ready", List.of(), null, false));
     }
 
@@ -428,10 +437,15 @@ public class NotebookController {
       var failure = source.failure();
       return new SourceView(
           new Identity(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT)),
-          new Placement(null, null),
+          new Placement(null, null, ownUrl(source)),
           new Status(source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
               failure == null ? null : new FailureView(failure.message(), failure.retryable()),
               source.generated()));
+    }
+
+    private static String ownUrl(NotebookSource source) {
+      return source.kind() == NotebookSourceKind.LINK || source.kind() == NotebookSourceKind.VIDEO
+          ? source.sourceUrl() : null;
     }
   }
 

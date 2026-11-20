@@ -71,6 +71,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   @Autowired DocumentExtractionPort documents;
   @Autowired TextChunker chunker;
   @Autowired EmbeddingInvocationService embeddings;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceTextService texts;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -90,7 +91,8 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access,
             new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
                 keyResolver, budgetService), sources, labels, conversations),
-            new NotebookSourceController(access, sources, labels))
+            new NotebookSourceController(access, sources, labels),
+            new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSourceTextController(access, texts))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
@@ -142,6 +144,23 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     assertThat(count("notebook_source_uploads", id)).isZero();
     mvc.perform(get("/api/llm/courses/" + course + "/agent/notebook/sources")).andExpect(status().isOk())
         .andExpect(jsonPath("$.items[?(@.origin=='own')].state").value("ready"));
+  }
+
+  @Test
+  void theOwnerReadsTheTextOfAFileOnceReadAndNobodyElseCan() throws Exception {
+    String id = upload("pilas.txt", TEXT).get("id").asText();
+    mvc.perform(get(base() + "/" + id + "/text")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("queued")).andExpect(jsonPath("$.pages").isEmpty());
+
+    worker.processNext();
+
+    mvc.perform(get(base() + "/" + id + "/text")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.kind").value("file")).andExpect(jsonPath("$.state").value("ready"))
+        .andExpect(jsonPath("$.pages.length()").value(1))
+        .andExpect(jsonPath("$.pages[0].text").value(TEXT.strip()));
+    signIn(other);
+    mvc.perform(get(base() + "/" + id + "/text")).andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_FOUND"));
   }
 
   @Test

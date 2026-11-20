@@ -43,29 +43,29 @@ public class NotebookSelectionService {
 
   /** @param courseCohortId curso
    * @param student alumno
-   * @param conversationId conversación, o {@code null} para la de por defecto
+   * @param conversationId conversación, o {@code null} para la más reciente
    * @return lo elegido sin lo que ya no existe; todo el material si no eligió */
   public NotebookSourceSelection get(UUID courseCohortId, CallerIdentity student, UUID conversationId) {
-    conversations.requireOwned(courseCohortId, student, conversationId);
-    var stored = selections.find(courseCohortId, student.delegatedUserId(), conversationId);
+    UUID resolved = conversations.resolve(courseCohortId, student, conversationId);
+    var stored = selections.find(courseCohortId, student.delegatedUserId(), resolved);
     return stored.map(selection -> alive(courseCohortId, student, selection)).orElse(NotebookSourceSelection.ALL);
   }
 
   /** @param courseCohortId curso
    * @param student alumno
-   * @param conversationId conversación, o {@code null} para la de por defecto
+   * @param conversationId conversación, o {@code null} para la más reciente
    * @param requested lo que quiere usar la conversación
    * @return lo guardado; 404 si alguna fuente no es del alumno en el curso */
   public NotebookSourceSelection save(UUID courseCohortId, CallerIdentity student, UUID conversationId,
       NotebookSourceSelection requested) {
-    conversations.requireOwned(courseCohortId, student, conversationId);
+    UUID resolved = conversations.resolve(courseCohortId, student, conversationId);
     Set<UUID> documents = courseDocuments(courseCohortId, student);
     Set<UUID> own = ownIds(courseCohortId, student);
     boolean unknownDocument = requested.documentIds() != null && !documents.containsAll(requested.documentIds());
     if (unknownDocument || !own.containsAll(requested.ownSourceIds())) {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND, "Fuente no encontrada");
     }
-    selections.save(courseCohortId, student.delegatedUserId(), conversationId, requested);
+    selections.save(courseCohortId, student.delegatedUserId(), resolved, requested);
     return requested;
   }
 

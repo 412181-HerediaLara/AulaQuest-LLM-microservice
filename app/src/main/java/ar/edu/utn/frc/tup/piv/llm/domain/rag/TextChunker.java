@@ -41,6 +41,11 @@ public final class TextChunker {
     return defaultChunkSize;
   }
 
+  /** @return el solapamiento configurado entre fragmentos, en caracteres */
+  public int chunkOverlap() {
+    return defaultChunkOverlap;
+  }
+
   /** @param courseCohortId cohorte propietaria
    * @param documentId identificador del documento fuente
    * @param documentName nombre del documento fuente
