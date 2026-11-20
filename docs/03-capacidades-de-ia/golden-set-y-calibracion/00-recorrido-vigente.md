@@ -4,8 +4,8 @@ Corte: 20 de noviembre de 2026. Esta página describe el código de la rama, no 
 
 ## Preparación y revisión
 
-1. El docente prepara sus criterios y ejemplos con la skill del docente y su propia IA, que produce un paquete JSON. La experiencia completa de esa skill fuera de este repositorio no se verificó aquí.
-2. El servicio recibe el paquete, lee y valida su estructura, rúbrica y casos; los errores deben corregirse antes de confirmarlo. El docente revisa y puede editar el borrador y sus casos antes de iniciar la calibración. El copiloto de calibración tiene backend propio; su integración completa de interfaz no está verificada en este repositorio.
+1. El docente prepara sus criterios y ejemplos con la skill del docente y su propia IA, que produce un paquete JSON. La guía incluida en el paquete indica preguntas paso a paso, casos ficticios y un archivo para validar y cargar; no se verificó su ejecución completa en una IA externa.
+2. El servicio recibe el paquete, lee y valida su estructura, rúbrica y casos; los errores deben corregirse antes de confirmarlo. El docente revisa y puede editar el borrador y sus casos antes de iniciar la calibración. El copiloto de calibración permite iniciar o retomar una sesión, conversar y aplicar propuestas al borrador; su integración completa de interfaz no está verificada en este repositorio.
 3. La corrida usa los ejemplos calificados por el docente para comparar el resultado del equipo con las notas de referencia. El docente no elige los modelos en este recorrido; la configuración del equipo corresponde a la operación administrativa.
 
 ## Equipo, veredicto y activación
@@ -28,7 +28,7 @@ El puntaje fino dentro del nivel, entregar al árbitro el mismo contexto que a A
 
 ## Evidencia en el código
 
-- Paquete y revisión: `CourseCalibrationBundleController`, `RubricBundleValidator`, `CalibrationBundleDraftService` y `CalibrationDraftReviewService`.
+- Paquete y revisión: `teacher-package/SKILL.md`, `CourseCalibrationBundleController.validate` y `create`, `RubricBundleValidator`, `CalibrationBundleDraftService.validate` y `create`, `CalibrationDraftReviewService.saveRubric` y `saveCase`; copiloto: `CopilotSessionService.createOrResume`, `submitTurn` y `patchDraft`.
 - Ejecución: `RealCalibrationExecutor` y `CalibrationTeamEvaluator.resolve`, `arbitrate` y `unavailableB`; `EvaluationArbiter.decide`.
 - Decisión: `application.yml` (`llm.calibration.verdict.mode`), `CalibrationMetrics.assessDynamic` y `verdict`.
 - Activación y uso: `CalibrationActivationService`, `CourseEvaluatorCalibrationService.pinCertifiedTeam` y `EvaluationTeamFlow.certifiedDeployments`.

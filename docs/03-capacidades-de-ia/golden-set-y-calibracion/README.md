@@ -24,8 +24,7 @@ Léelos en este orden si vas a tocar skills, subcalibración por desafío o rúb
 
 5. [Skills: catálogo y formato](05-skills-catalogo-y-formato.md) — formato, catálogo, visibilidad,
    versionado, favoritos, asociación a cursos, clonado y metadatos.
-6. [Subcalibración jerárquica](06-subcalibracion-jerarquica.md) — precondición, herencia editable,
-   cascada, modelo `CourseBaseline`/`ChallengeOverlay`, rebase.
+6. [Subcalibración jerárquica](06-subcalibracion-jerarquica.md) — antecedente deprecado: overlays, cascada y rebase fueron retirados.
 7. [Rúbrica ponderada y subcriterios](07-rubrica-ponderada-y-subcriterios.md) — pesos por dimensión,
    subcriterios ponderables y Golden Set derivado. Requiere
    [ADR-021](../../00-gobierno-y-evolucion/adr/ADR-021-rubrica-jerarquica-dimensiones-extendidas-y-subcriterios-ponderables.md).
@@ -53,7 +52,7 @@ reconciliación y los `409` accionables cuando un proveedor no publica el dato.
 ## Plan de calibración real y activación (PAR14)
 
 [`plan-calibracion-real-y-activacion-par14.md`](plan-calibracion-real-y-activacion-par14.md) —
-**Pendiente de implementación** (2026-09-10). Decisiones PAR14-01 a PAR14-07: umbral MAE≤5, tope de
+**Plan histórico** (2026-09-10); contrastar con el [recorrido vigente](00-recorrido-vigente.md). Decisiones PAR14-01 a PAR14-07: umbral MAE≤5, tope de
 error por caso, evidencia institucional+curso, autorización única y cifrado de API key. No sustituye
 a 05-09 ni al ADR-021; léelo como propuesta a confirmar, no como regla vigente.
 
