@@ -382,8 +382,9 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
   @Test
   void listGivesEveryFunctionWithTheDefaultWhereThereIsNoRowAndNeverSocialModeration() throws Exception {
+    // 13: todas las funciones salvo las tres de moderación social, incluidas el segundo evaluador y el árbitro.
     send(orgA, get(BASE)).andExpect(status().isOk())
-        .andExpect(jsonPath("$.items.length()").value(11))
+        .andExpect(jsonPath("$.items.length()").value(13))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].mode").value("ORGANIZATION"))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].is_default").value(true))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].version").value(0))
