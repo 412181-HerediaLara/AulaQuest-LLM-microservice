@@ -2,20 +2,25 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleProposalPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleProposalPort.Proposal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Command;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Scope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,6 +34,14 @@ class TeacherRuleGovernanceIT extends AbstractIntegrationIT {
   @Autowired private CourseEvaluatorRulesPort rules;
   @Autowired private PlatformTransactionManager transactions;
   @MockitoBean private TeacherRuleProposalPort copilot;
+  @MockitoBean private CourseCalibrationPermissionPort calibrationPermissions;
+
+  @BeforeEach
+  void requestedAiCourse() {
+    // IA pedida y calibración PENDING: ai_enabled apagado, pero Cursos autoriza calibrar.
+    lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+  }
 
   @Test
   void teacherApprovalCreatesAVersionAndTheRunFreezesIt() {

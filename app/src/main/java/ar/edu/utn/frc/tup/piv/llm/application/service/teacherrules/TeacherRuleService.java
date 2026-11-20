@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.SourceCase;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorTranscriptScreen;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.teacherrules.RuleTextGuard;
@@ -107,7 +108,7 @@ public class TeacherRuleService {
     }
     SourceCase source = source(scope, attempt);
     List<FrozenRule> approved = rules.approvedRules(scope.organization(), scope.course());
-    aiGuard.requireAi(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+    aiGuard.requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
     var proposal = proposeWithCopilot(request(scope, source, approved));
     validate(proposal.criterion(), source);
     if (proposal.dimension() != null && (!proposal.dimension().matches("[a-z][a-z0-9_]{0,63}")
@@ -154,7 +155,7 @@ public class TeacherRuleService {
     String criterion = command.criterion() == null ? rule.criterion() : command.criterion().strip();
     validate(criterion, source);
     List<FrozenRule> active = rules.approvedRules(scope.organization(), scope.course());
-    aiGuard.requireAi(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+    aiGuard.requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
     List<UUID> conflicts = checkWithCopilot(request(scope, source, active), criterion);
     List<UUID> activeIds = active.stream().map(FrozenRule::id).toList();
     if (!activeIds.containsAll(command.retireIds()) || !command.retireIds().containsAll(conflicts)
@@ -172,7 +173,7 @@ public class TeacherRuleService {
 
   private TeacherRuleProposalPort.Proposal proposeWithCopilot(Request request) {
     try {
-      return copilot.propose(request);
+      return AiCallScope.withCalibrationAuthoring(() -> copilot.propose(request));
     } catch (RuntimeException exception) {
       throw copilotFailure(exception);
     }
@@ -180,7 +181,7 @@ public class TeacherRuleService {
 
   private List<UUID> checkWithCopilot(Request request, String criterion) {
     try {
-      return copilot.contradictions(request, criterion);
+      return AiCallScope.withCalibrationAuthoring(() -> copilot.contradictions(request, criterion));
     } catch (RuntimeException exception) {
       throw copilotFailure(exception);
     }
