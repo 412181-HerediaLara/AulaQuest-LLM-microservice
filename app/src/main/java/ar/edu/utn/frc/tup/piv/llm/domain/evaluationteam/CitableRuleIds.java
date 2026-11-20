@@ -17,7 +17,28 @@ public final class CitableRuleIds {
   private static final Pattern NUMBERED =
       Pattern.compile("(?m)(?:^|\\\\n)\\s*(?:[-*]\\s*)?(?:\\*\\*)?([A-Z]{1,2}\\d{1,3})\\.");
 
+  /** Un id entre corchetes, como lo muestran las pautas y las reglas del docente en
+   * el prompt: {@code [D1]} o {@code [docente:7]}. */
+  private static final Pattern BRACKETED = Pattern.compile("\\[(docente:[^\\]\\s]+|[A-Z]{1,2}\\d{1,3})\\]");
+
   private CitableRuleIds() { }
+
+  /** @param sections texto de las secciones del prompt (guía, pautas, reglas del
+   *     docente), tal como las lee el evaluador; nulo si no hay
+   * @return los ids que esas secciones le ofrecen para citar, en el orden en que
+   *     aparecen: las reglas numeradas de la guía ({@code P1.}) y los ids entre
+   *     corchetes de las pautas y reglas del docente ({@code [D3]}, {@code [docente:…]}) */
+  public static Set<String> inText(String sections) {
+    Set<String> ids = new LinkedHashSet<>();
+    addNumbered(ids, sections);
+    if (sections != null) {
+      Matcher bracketed = BRACKETED.matcher(sections);
+      while (bracketed.find()) {
+        ids.add(bracketed.group(1));
+      }
+    }
+    return ids;
+  }
 
   /** @param rules reglas de la corrida
    * @return sus ids y los de las pautas numeradas de sus textos, sin repetir */

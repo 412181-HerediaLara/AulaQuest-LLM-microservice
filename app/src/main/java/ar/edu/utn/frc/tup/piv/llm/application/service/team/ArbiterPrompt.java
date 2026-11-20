@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterResponseParser;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.DimensionVerdict;
 import java.util.List;
@@ -29,6 +30,9 @@ public final class ArbiterPrompt {
           + "2. DOUBT: declarás duda, con el motivo, si ninguna regla resuelve el desacuerdo o no estás seguro.\n"
           + "Si una pauta del docente (ids D1, D2… o docente:…) aplica al caso, decidí por ella y citala en rule:"
           + " mandan sobre el criterio por defecto.\n"
+          + "En rule citá el id tal como figura en la lista de la dimensión, sin agregarle el nombre del nivel ni de"
+          + " la dimensión; para apoyarte en un ancla citá la regla de la rúbrica y nombrá el ancla en reason. Un id"
+          + " que no figure en esa lista anula tu decisión.\n"
           + "Prohibido: promediar puntajes, proponer un nivel intermedio, elegir sin citar una regla o dar la"
           + " razón al evaluador que suena más seguro. Cada puntaje es la posición que ese evaluador le dio dentro del"
           + " rango de su nivel, no la nota de referencia del ancla: decidí por la regla y la cita, no por la"
@@ -95,6 +99,8 @@ public final class ArbiterPrompt {
       prompt.append("Reglas vigentes:\n");
       disagreement.rules().forEach(rule -> prompt.append("- [").append(rule.id()).append("] ")
           .append(UntrustedText.neutralize(rule.text())).append('\n'));
+      prompt.append("Ids que podés citar en rule para esta dimensión (lista cerrada, tal cual): ")
+          .append(String.join(", ", disagreement.rules().stream().map(ArbiterRule::id).toList())).append('\n');
     }
     return prompt.toString();
   }

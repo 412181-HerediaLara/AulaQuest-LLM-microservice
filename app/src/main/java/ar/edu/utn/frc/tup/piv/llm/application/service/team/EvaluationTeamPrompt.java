@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.team;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationTeamParser;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamEvaluation;
@@ -37,14 +38,16 @@ public final class EvaluationTeamPrompt {
           + "\"rules\":[\"<id de regla>\"],\"justification\":\"<una frase>\"}]}\n"
           + "Reglas del formato:\n"
           + "- Un objeto por dimensión, con exactamente estas claves de unitId, sin repetir ni omitir: %s.\n"
-          + "- citation.turn es el índice (desde 0) del turno del alumno dentro de la transcripción;"
-          + " citation.text es un fragmento textual de ese turno de hasta %d caracteres.\n"
+          + "- citation.turn es el índice (desde 0) del turno dentro de la transcripción, contando TODOS los"
+          + " turnos en el orden del arreglo, también los del tutor: el primer turno es el 0. El turno citado tiene"
+          + " que ser uno escrito por el alumno, y citation.text es un fragmento textual de ESE turno (no del"
+          + " anterior ni del siguiente) de hasta %d caracteres.\n"
           + "- Toda dimensión necesita su cita: sin cita, el nivel no es válido. Citá solo turnos del alumno"
           + " que existan; no inventes ni parafrasees.\n"
           + "- rules lista los ids de las reglas que pesaron en esa dimensión, tal como figuran entre corchetes o"
           + " en negrita en la guía base (P1 a P5, A1 a A6), en las reglas aprobadas del docente (docente:…) y en las"
           + " pautas y skills del docente (D1, D2…, skill-1…); puede ir vacía si ninguna pesó."
-          + " Un id que no figure en esas listas se descarta."
+          + " Un id que no figure en esas listas se descarta.%s"
           + " justification es una sola frase de hasta " + DimensionVerdict.MAX_JUSTIFICATION + " caracteres.\n"
           + "- Primero elegí el nivel contra las anclas; después ubicá el puntaje DENTRO del rango de ese nivel"
           + " (si la rúbrica trae RANGOS DE PUNTAJE POR NIVEL, esos son los rangos; un puntaje fuera del rango de"
@@ -61,6 +64,19 @@ public final class EvaluationTeamPrompt {
           + "- No incluyas razonamiento fuera de justification ni otros campos.\n";
 
   private EvaluationTeamPrompt() { }
+
+  /** @param sections secciones del prompt que ofrecen reglas para citar
+   * @return la frase de la lista cerrada de ids que el evaluador puede citar, o
+   *     vacío si las secciones no ofrecen ninguno */
+  static String closedIds(String sections) {
+    var ids = CitableRuleIds.inText(sections);
+    if (ids.isEmpty()) {
+      return "";
+    }
+    return " Lista cerrada de ids que podés citar: " + String.join(", ", ids) + ". Se citan tal cual figuran,"
+        + " sin prefijos ni sufijos y sin inventar ids (nada de «docente:<tema>» ni «rubrica:<nivel>»); para"
+        + " apoyarte en un ancla nombrala en justification.";
+  }
 
   /** @param dimensions dimensiones efectivas de la rúbrica
    * @return el prompt de sistema del equipo y los pesos por dimensión, sin skills */
@@ -106,7 +122,9 @@ public final class EvaluationTeamPrompt {
             + (teacherSection == null ? "" : teacherSection)
             + (skillSection == null ? "" : skillSection)
             + (rulesSection == null ? "" : rulesSection));
-    String prompt = OPENING + context + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH);
+    String sections = (guideSection == null ? "" : guideSection) + (teacherSection == null ? "" : teacherSection)
+        + (skillSection == null ? "" : skillSection) + (rulesSection == null ? "" : rulesSection);
+    String prompt = OPENING + context + FORMAT.formatted(keys, TurnCitation.MAX_TEXT_LENGTH, closedIds(sections));
     return new EvaluatorPrompt.Rendered(prompt, weights, bands, context);
   }
 
@@ -167,7 +185,7 @@ public final class EvaluationTeamPrompt {
       Map<String, ScoreBands> bands) {
     String lowered = String.join(", ", keys.stream().map(key -> key.toLowerCase(Locale.ROOT)).toList());
     return OPENING + instructionsContext(rubricText, extraSections, bands)
-        + FORMAT.formatted(lowered, TurnCitation.MAX_TEXT_LENGTH);
+        + FORMAT.formatted(lowered, TurnCitation.MAX_TEXT_LENGTH, closedIds(extraSections));
   }
 
   /** @param challengeContext contexto del desafío

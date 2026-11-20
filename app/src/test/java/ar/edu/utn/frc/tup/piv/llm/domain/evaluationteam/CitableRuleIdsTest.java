@@ -26,4 +26,15 @@ class CitableRuleIdsTest {
     assertThat(CitableRuleIds.of(List.of(), profile)).containsExactlyInAnyOrder("D1", "D2", "D3");
     assertThat(CitableRuleIds.of(List.of(), null)).isEmpty();
   }
+
+  @Test
+  void theIdsAnSectionOffersAreTheNumberedOnesOfTheGuideAndTheBracketedOnesOfTheTeacher() {
+    String sections = "**P1. De quién es.** texto\n**A5. Poca conversación.** texto\n"
+        + "- [D1] contar qué hace cuenta\n- [D2] describir el problema\n"
+        + "- [docente:7f3a] (problema) regla aprobada\nNota [x1] o [D1] repetida y [Z] sin número";
+
+    assertThat(CitableRuleIds.inText(sections)).containsExactly("P1", "A5", "D1", "D2", "docente:7f3a");
+    assertThat(CitableRuleIds.inText("sin reglas")).isEmpty();
+    assertThat(CitableRuleIds.inText(null)).isEmpty();
+  }
 }
