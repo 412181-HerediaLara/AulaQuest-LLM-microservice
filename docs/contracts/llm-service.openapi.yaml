@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.118.0
+  version: 4.119.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.119.0 (cuántos cursos usan un modelo candidato)
+
+    Aditivo y compatible. `GET /admin/evaluator-models/{deploymentId}/calibrated-courses` devuelve `{courses}`: la cantidad de cursos cuya calibración activa corrió con ese proveedor y modelo, dentro de la organización dueña de la key. Con ella el administrador distingue un candidato de la organización de uno que ya rige cursos calibrados. Solo ADMIN; 404 `ProblemDetail` si el modelo no existe o es de otra organización.
 
     ## Cambios de la 4.118.0 (el docente elige en la plataforma qué calibra)
 
@@ -2996,6 +3000,13 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Uso del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/Usage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /admin/evaluator-models/{deploymentId}/calibrated-courses:
+    get:
+      summary: Count the courses whose active calibration uses an evaluator model
+      operationId: getEvaluatorModelCalibratedCourses
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Cursos con calibración activa que usan el modelo, content: {application/json: {schema: {$ref: '#/components/schemas/CalibratedCourses'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}:
     delete:
       summary: Archive an evaluator model candidate
@@ -10381,6 +10392,7 @@ components:
     ChatResponse: {type: object, required: [text, input_tokens, output_tokens], properties: {text: {type: string}, input_tokens: {type: integer}, output_tokens: {type: integer}}}
     Deployment: {type: object, required: [id, credential_id, provider_key, credential_name, model_id, state, created_at], properties: {id: {type: string, format: uuid}, credential_id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, state: {type: string}, created_at: {type: string, format: date-time}, candidate_slot: {type: integer}, chat_verified_at: {type: string, format: date-time}, capabilities: {type: object, additionalProperties: {type: string}}, limits_certified: {type: boolean, description: 'Optional (4.106.0). Whether the deployment has a certified context window.'}, limits_source: {type: string, enum: [PROVIDER, MANUAL], description: 'Optional (4.106.0). Origin of the certified limits; omitted when not certified.'}}}
     DeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Deployment'}}}}
+    CalibratedCourses: {type: object, required: [courses], properties: {courses: {type: integer, format: int64, minimum: 0}}}
     Usage: {type: object, required: [input_tokens, output_tokens, admin_tests, evaluations], properties: {input_tokens: {type: integer, format: int64}, output_tokens: {type: integer, format: int64}, admin_tests: {type: integer, format: int64}, evaluations: {type: integer, format: int64}}}
     InstitutionalProfile: {type: object, required: [golden_set_version_id, rubric_version_id, configured_at], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, configured_at: {type: string, format: date-time}}}
     InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
