@@ -110,14 +110,11 @@ public final class EvaluationTeamPrompt {
     return new EvaluatorPrompt.Rendered(prompt, weights, bands, context);
   }
 
-  /** El contexto que leen igual A, B y el árbitro: la rúbrica con sus anclas,
-   * los rangos de puntaje y las secciones de la guía base y del docente. Es la
-   * única pieza que lo arma; lo que cambia entre A/B y el árbitro es lo que lo
-   * rodea (la apertura y el formato de A y B, el rol y el formato del árbitro).
-   * @param rubricBlock rúbrica tal como la ve el evaluador, con las anclas
+  /** El contexto que leen igual A, B y el árbitro; esta es la única pieza
+   * que lo arma.
+   * @param rubricBlock rúbrica con sus anclas
    * @param bands rangos por clave en minúscula; vacío si no hay
-   * @param extraSections guía base, instrucciones del docente, skills y pautas;
-   *     vacío si no hay
+   * @param extraSections guía, instrucciones, skills y pautas; vacío si no hay
    * @return el contexto base */
   public static String baseContext(String rubricBlock, Map<String, ScoreBands> bands, String extraSections) {
     return rubricBlock + ScoreBands.section(bands) + (extraSections == null ? "" : extraSections);
@@ -160,11 +157,10 @@ public final class EvaluationTeamPrompt {
     return instructions(rubricText, keys, extraSections, Map.of());
   }
 
-  /** Igual que {@link #instructions(String, List, String)}, con los rangos de
-   * puntaje por nivel de cada dimensión justo después de la rúbrica.
+  /** Como {@link #instructions(String, List, String)}, con los rangos.
    * @param rubricText rúbrica tal como la ve el evaluador
-   * @param keys claves de las dimensiones, exactamente las que tiene que devolver
-   * @param extraSections instrucciones del docente, skills y perfil; vacío si no hay
+   * @param keys claves de las dimensiones que tiene que devolver
+   * @param extraSections instrucciones, skills y perfil; vacío si no hay
    * @param bands rangos por clave en minúscula; vacío si no hay
    * @return las instrucciones del evaluador del equipo */
   public static String instructions(String rubricText, List<String> keys, String extraSections,
@@ -205,19 +201,16 @@ public final class EvaluationTeamPrompt {
   /** @param text respuesta cruda del modelo
    * @param rubric prompt renderizado, con las dimensiones de la rúbrica
    * @param turnCount cantidad de turnos enviados, de {@link #turnCount}
-   * @param ruleIds ids de las reglas de la corrida, contra los que se valida lo
-   *     que el evaluador cita en {@code rules}; nulo para no validar
-   * @return la evaluación validada, un veredicto con cita por dimensión
-   * @throws ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException
-   *     si no cumple el esquema
-   */
+   * @param ruleIds ids citables, contra los que se valida {@code rules}; nulo
+   *     para no validar
+   * @return la evaluación validada, un veredicto con cita por dimensión */
   public static TeamEvaluation parse(String text, EvaluatorPrompt.Rendered rubric, int turnCount,
       Collection<String> ruleIds) {
     List<String> keys = rubric.keys().stream().map(key -> key.toLowerCase(Locale.ROOT)).toList();
     return EvaluationTeamParser.parse(JsonObjectExtractor.extract(text), keys, turnCount, rubric.bands(), ruleIds);
   }
 
-  /** Deja en el log los ids de regla que un evaluador citó y no existen en la corrida.
+  /** Deja en el log los ids citados que no existen en la corrida.
    * @param log logger de quien llama
    * @param member miembro que respondió (A o B)
    * @param evaluation lectura ya validada */

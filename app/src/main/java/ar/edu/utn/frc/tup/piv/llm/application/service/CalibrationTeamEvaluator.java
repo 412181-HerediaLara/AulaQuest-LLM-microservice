@@ -64,24 +64,20 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     this.evaluator = evaluatorParam;
   }
 
-  /** Lo que se necesita para resolver un caso.
-   * @param item caso del Golden Set
-   * @param keys claves de dimensión de la rúbrica, con su grafía original
-   * @param prompt prompt team-1.0 del caso, el mismo para A y para B
-   * @param rules reglas que el árbitro puede citar
-   * @param bands rangos de puntaje por nivel (clave en minúscula) con que se
-   *     corrige a A y a B; vacío si la rúbrica no los define
-   * @param citableIds ids que A y B pueden citar en rules además de los de las
-   *     reglas del árbitro (por ejemplo las pautas D1… del perfil efectivo)
-   * @param brief contexto base y conversación que leyeron A y B, que el árbitro
-   *     lee también */
+  // Lo que se necesita para resolver un caso: item (caso del Golden Set), keys
+  // (claves de dimensión, con su grafía original), prompt (team-1.0 del caso,
+  // el mismo para A y B), rules (reglas que el árbitro puede citar), bands
+  // (rangos de puntaje por nivel; vacío si no hay), citableIds (ids que A y B
+  // pueden citar además de los de rules) y brief (lo que A y B leyeron, que el
+  // árbitro lee también). `//` y no Javadoc: PMD CommentSize.
   record Request(CalibrationCase item, List<String> keys, String prompt, List<ArbiterRule> rules,
       Map<String, ScoreBands> bands, java.util.Set<String> citableIds, ArbiterBrief brief) {
     // El árbitro no decide sin el contexto de A y B: no hay pedido sin él.
     Request {
       java.util.Objects.requireNonNull(brief, "brief");
-      bands = bands == null ? Map.of() : Map.copyOf(bands);
-      citableIds = citableIds == null ? java.util.Set.of() : java.util.Set.copyOf(citableIds);
+      bands = Map.copyOf(java.util.Objects.requireNonNullElse(bands, Map.of()));
+      citableIds = java.util.Set.copyOf(
+          java.util.Objects.requireNonNullElse(citableIds, java.util.Set.of()));
     }
   }
 

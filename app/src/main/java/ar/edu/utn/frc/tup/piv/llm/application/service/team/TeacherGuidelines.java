@@ -7,7 +7,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,10 +15,10 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Las pautas numeradas del docente ({@code D1.}, {@code D2.}…) que viajan dentro de las
- * skills del perfil efectivo compilado, puestas como una sección legible del prompt de A,
- * B y el árbitro, una por línea y con su id, junto con las reglas aprobadas del docente.
- * El perfil sigue yendo para la trazabilidad, pero sin repetir las pautas en JSON. */
+/** Las pautas numeradas del docente ({@code D1.}, {@code D2.}…) que viajan
+ * dentro de las skills del perfil efectivo, puestas como una sección legible
+ * del prompt de A, B y el árbitro, una por línea y con su id, junto con las
+ * reglas aprobadas. El perfil sigue yendo para la trazabilidad, sin repetirlas. */
 public final class TeacherGuidelines {
   /** Encabezado de la sección. */
   static final String HEADING = "\nPAUTAS DEL DOCENTE (mandan sobre el criterio por defecto; cada una tiene un id"
@@ -39,12 +39,13 @@ public final class TeacherGuidelines {
 
   /** Las pautas y el perfil sin ellas.
    * @param guidelines pautas, en el orden del perfil, sin repetir id
-   * @param profile el perfil efectivo con las skills ya volcadas a las pautas sin su texto; igual al recibido
-   *     si no hay pautas o no se pudo leer */
+   * @param profile perfil sin el texto de las skills volcadas a pautas; el
+   *     recibido si no hay pautas o no se pudo leer */
   public record Extracted(List<Guideline> guidelines, String profile) { }
 
   /** @param effectiveProfile perfil efectivo compilado (JSON), o nulo
-   * @return las pautas numeradas de sus skills y el perfil sin el texto de las skills que quedaron todas en pautas */
+   * @return las pautas numeradas de sus skills y el perfil sin el texto de
+   *     las skills que quedaron todas en pautas */
   public static Extracted from(String effectiveProfile) {
     if (effectiveProfile == null || effectiveProfile.isBlank()) {
       return new Extracted(List.of(), effectiveProfile);
@@ -58,22 +59,7 @@ public final class TeacherGuidelines {
       Map<String, Guideline> found = new LinkedHashMap<>();
       boolean changed = false;
       for (JsonNode skill : skills) {
-        String markdown = skill.path("contentMarkdown").asText("");
-        List<Guideline> own = new ArrayList<>();
-        boolean leftover = false;
-        for (String line : markdown.split("\n")) {
-          Matcher match = LINE.matcher(line);
-          if (match.matches()) {
-            own.add(new Guideline(match.group(1), match.group(2).strip()));
-          } else if (!line.isBlank() && !line.stripLeading().startsWith("#")) {
-            leftover = true;
-          }
-        }
-        own.forEach(guideline -> found.putIfAbsent(guideline.id(), guideline));
-        if (!own.isEmpty() && !leftover) {
-          ((ObjectNode) skill).put("contentMarkdown", MOVED);
-          changed = true;
-        }
+        changed |= take(skill, found);
       }
       return new Extracted(List.copyOf(found.values()), changed ? JSON.writeValueAsString(root) : effectiveProfile);
     } catch (JsonProcessingException | ClassCastException unreadable) {
@@ -81,10 +67,25 @@ public final class TeacherGuidelines {
     }
   }
 
+  // Vuelca las pautas de una skill; si no tenía otra cosa, la reemplaza.
+  private static boolean take(JsonNode skill, Map<String, Guideline> found) {
+    String[] lines = skill.path("contentMarkdown").asText("").split("\n");
+    List<Guideline> own = Arrays.stream(lines).map(LINE::matcher).filter(Matcher::matches)
+        .map(match -> new Guideline(match.group(1), match.group(2).strip())).toList();
+    boolean leftover = Arrays.stream(lines).filter(line -> !LINE.matcher(line).matches())
+        .anyMatch(line -> !line.isBlank() && !line.stripLeading().startsWith("#"));
+    own.forEach(guideline -> found.putIfAbsent(guideline.id(), guideline));
+    boolean onlyGuidelines = !own.isEmpty() && !leftover;
+    if (onlyGuidelines) {
+      ((ObjectNode) skill).put("contentMarkdown", MOVED);
+    }
+    return onlyGuidelines;
+  }
+
   /** @param guidelines pautas del docente
    * @param frozen reglas aprobadas del docente de la corrida
-   * @return la sección con una regla por línea (pautas primero y reglas aprobadas con su id {@code docente:…});
-   *     vacía si no hay ninguna */
+   * @return la sección con una regla por línea (pautas primero y después las
+   *     reglas aprobadas con su id {@code docente:…}); vacía si no hay */
   public static String section(List<Guideline> guidelines, List<FrozenRule> frozen) {
     if (guidelines.isEmpty()) {
       return TeacherRulesSection.of(frozen);
@@ -105,7 +106,8 @@ public final class TeacherGuidelines {
   }
 
   /** @param guidelines pautas del docente
-   * @return las mismas pautas como reglas que el árbitro puede citar, aplicables a todas las dimensiones */
+   * @return las pautas como reglas citables por el árbitro, para todas las
+   *     dimensiones */
   public static List<ArbiterRule> arbiterRules(List<Guideline> guidelines) {
     return guidelines.stream().map(guideline -> new ArbiterRule(guideline.id(), null, guideline.text())).toList();
   }

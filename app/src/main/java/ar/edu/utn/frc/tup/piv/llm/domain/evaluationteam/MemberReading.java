@@ -1,25 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam;
 
 import java.util.List;
+import java.util.Objects;
 
-/** Lo que un miembro del equipo leyó en una dimensión de un caso: nivel,
- * puntaje, el turno del alumno que lo justifica y las reglas que citó.
- * @param level nivel elegido
- * @param score puntaje de 0 a 100
- * @param turn índice del turno citado
- * @param citation extracto del turno citado
- * @param rules ids de las reglas que pesaron; vacía si no citó ninguna (o si la
- *     lectura se guardó antes de que se pidieran)
- * @param discardedRules ids citados que no existían en la corrida
- * @param justification una frase con el porqué; vacía si no la dio */
+// Lo que un miembro del equipo leyó en una dimensión de un caso: level (nivel
+// elegido), score (0 a 100), turn y citation (el turno del alumno que lo
+// justifica), rules (ids que pesaron; vacía si no citó ninguna o si la lectura
+// se guardó antes de que se pidieran), discardedRules (ids citados que no
+// existían en la corrida) y justification (una frase; vacía si no la dio).
+// `//` y no Javadoc: PMD CommentSize.
 public record MemberReading(EvaluationLevel level, int score, int turn, String citation, List<String> rules,
     List<String> discardedRules, String justification) {
 
-  /** Normaliza lo que falte: una lectura guardada con el formato anterior no tiene reglas. */
+  /** Normaliza lo que falte: el formato anterior no tenía reglas. */
   public MemberReading {
-    rules = rules == null ? List.of() : List.copyOf(rules);
-    discardedRules = discardedRules == null ? List.of() : List.copyOf(discardedRules);
-    justification = justification == null ? "" : justification;
+    rules = List.copyOf(Objects.requireNonNullElse(rules, List.of()));
+    discardedRules = List.copyOf(Objects.requireNonNullElse(discardedRules, List.of()));
+    justification = Objects.requireNonNullElse(justification, "");
   }
 
   /** Sin reglas ni justificación.

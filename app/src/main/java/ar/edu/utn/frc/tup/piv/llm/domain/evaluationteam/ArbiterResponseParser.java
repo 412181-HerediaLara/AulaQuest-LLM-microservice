@@ -8,10 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-/** Lee la respuesta estructurada del árbitro: por dimensión, CHOSEN con lado,
- * regla específica (no solo P3) y motivo obligatorio, o DOUBT con motivo. Un CHOSEN sin motivo o que cita solo P3
- * invalida la respuesta (se reintenta una vez y después queda en duda); otra decisión mal formada queda como duda.
- * Que la regla exista lo controla {@link EvaluationArbiter}. */
+/** Lee la respuesta del árbitro: por dimensión, CHOSEN con lado, regla
+ * específica (no solo P3) y motivo obligatorio, o DOUBT con motivo. Un CHOSEN
+ * sin motivo o que cita solo P3 invalida la respuesta (se reintenta una vez y
+ * después queda en duda); otra decisión mal formada queda como duda. Que la
+ * regla exista lo controla {@link EvaluationArbiter}. */
 public final class ArbiterResponseParser {
   /** Versión del formato que pide el prompt del árbitro. */
   public static final String SCHEMA_VERSION = "arbiter-1.0";

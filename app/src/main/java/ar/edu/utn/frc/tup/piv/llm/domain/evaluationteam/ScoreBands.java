@@ -4,11 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Rango de puntaje de cada nivel de una dimensión, derivado de las notas de
- * referencia de sus tres anclas. La nota de referencia es el centro típico del
- * nivel, no un valor fijo: el borde entre dos niveles contiguos es el punto
- * medio entre sus anclas (el mismo criterio con que la calibración por nivel
- * asigna una nota al ancla más cercana, con el empate para el nivel bajo).
+/** Rango de puntaje de cada nivel, con el centro típico en la nota de
+ * referencia de su ancla; el borde es el punto medio entre anclas.
  * @param low rango del nivel bajo, desde 0
  * @param medium rango del nivel medio
  * @param high rango del nivel alto, hasta 100

@@ -7,11 +7,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Los ids que A y B pueden citar en {@code rules}: los de las reglas de la
- * corrida (guía base, reglas aprobadas del docente, skills) y los de las pautas
- * numeradas que traen adentro las skills del docente ({@code D1.}, {@code D2.}…),
- * que se citan sueltas aunque la regla del árbitro sea la skill entera. Las
- * pautas pueden llegar también dentro del perfil efectivo compilado (un JSON, donde
- * el salto de línea viaja escapado como {@code \n}), así que se buscan ahí. */
+ * corrida (guía base, reglas del docente, skills) y los de las pautas
+ * numeradas dentro de las skills ({@code D1.}, {@code D2.}…), que se citan
+ * sueltas aunque la regla del árbitro sea la skill entera. Las pautas pueden
+ * llegar también en el perfil efectivo (un JSON con el salto de línea
+ * escapado como {@code \n}), así que se buscan ahí. */
 public final class CitableRuleIds {
   /** Una pauta numerada al inicio de línea: {@code D3.} o {@code **A1.}. */
   private static final Pattern NUMBERED =

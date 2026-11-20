@@ -123,11 +123,11 @@ final class CalibrationTeamCases implements AutoCloseable {
         resolved.prompts());
   }
 
-  /** El prompt team-1.0 de un caso y lo que lo acompaña, tal como lo reciben A y B.
-   * @param prompt prompt de evaluación con rúbrica, rangos, guía, pautas y la conversación
+  /** El prompt team-1.0 de un caso y lo que lo acompaña.
+   * @param prompt prompt de A y B: rúbrica, rangos, guía, pautas, conversación
    * @param arbiterRules reglas que el árbitro puede citar
    * @param bands rangos de puntaje por nivel de cada dimensión
-   * @param brief el mismo contexto base y la misma conversación, tal como los lee el árbitro */
+   * @param brief lo mismo que leyeron A y B, tal como lo lee el árbitro */
   record TeamPrompt(String prompt, List<ArbiterRule> arbiterRules, Map<String, ScoreBands> bands,
       ArbiterBrief brief) { }
 
@@ -140,7 +140,8 @@ final class CalibrationTeamCases implements AutoCloseable {
     String rubric = execution.content().rubric();
     Map<String, ScoreBands> bands = bandsOf(execution.scoring().anchorScores());
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
-    // Las pautas D1… del perfil van como sección legible (una por línea, con id), no como JSON escapado.
+    // Las pautas D1… van como sección legible (una por línea, con id), no como
+    // JSON escapado dentro del perfil.
     var pautas = full ? TeacherGuidelines.from(inputs.effective())
         : new TeacherGuidelines.Extracted(List.of(), inputs.effective());
     var extras = new CalibrationEvaluationPrompts.TeamExtras(
@@ -163,7 +164,7 @@ final class CalibrationTeamCases implements AutoCloseable {
   // Las notas de referencia de las anclas (ascendentes) de cada dimensión con
   // tres niveles, por clave en minúscula: son el centro de cada rango.
   static Map<String, ScoreBands> bandsOf(Map<String, List<Integer>> anchorScores) {
-    Map<String, ScoreBands> bands = new java.util.LinkedHashMap<>();
+    Map<String, ScoreBands> bands = new LinkedHashMap<>();
     if (anchorScores != null) {
       anchorScores.forEach((key, scores) -> ScoreBands.of(scores)
           .ifPresent(found -> bands.put(key.toLowerCase(java.util.Locale.ROOT), found)));

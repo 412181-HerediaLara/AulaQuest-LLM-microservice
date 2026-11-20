@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam;
 
+import java.util.Objects;
+
 /** Lo que decidió el árbitro en una dimensión con desacuerdo de nivel.
  * @param decision {@code CHOSEN} o {@code DOUBT}
  * @param side lado elegido, solo si eligió
@@ -14,7 +16,7 @@ public record ArbiterReading(String decision, ArbiterSide side, String rule, Str
 
   /** Normaliza la justificación ausente. */
   public ArbiterReading {
-    justification = justification == null ? "" : justification;
+    justification = Objects.requireNonNullElse(justification, "");
   }
 
   /** Sin justificación.

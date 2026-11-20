@@ -1,18 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam;
 
 import java.util.List;
+import java.util.Objects;
 
-/** Lo que un evaluador decidió para una dimensión: nivel, puntaje y la cita que
- * lo justifica. Sin cita no hay nivel, así que no existe un veredicto sin ella.
- * Además deja las reglas que pesaron (ids de la guía base, del docente o de las
- * skills de la corrida) y una frase de justificación, ambas opcionales.
- * @param dimension clave de la dimensión de la rúbrica
- * @param level nivel o ancla elegido
- * @param score puntaje de 0 a 100
- * @param citation turno del alumno que justifica el nivel
- * @param rules ids de las reglas citadas que existen en la corrida; puede ir vacía
- * @param discardedRules ids citados que no existen en la corrida y se descartaron
- * @param justification una frase con el porqué, de hasta {@value #MAX_JUSTIFICATION} caracteres */
+// Lo que un evaluador decidió para una dimensión: nivel, puntaje y la cita que
+// lo justifica (sin cita no hay nivel, así que no existe un veredicto sin ella),
+// más las reglas que pesaron (ids de la guía base, del docente o de las skills)
+// y una frase de justificación, ambas opcionales. Componentes: dimension (clave
+// de la rúbrica), level (nivel o ancla elegido), score (0 a 100), citation
+// (turno del alumno), rules (ids citados que existen en la corrida),
+// discardedRules (ids citados que no existen) y justification (una frase de
+// hasta MAX_JUSTIFICATION caracteres). `//` y no Javadoc: PMD CommentSize.
 public record DimensionVerdict(String dimension, EvaluationLevel level, int score, TurnCitation citation,
     List<String> rules, List<String> discardedRules, String justification) {
   /** Largo máximo de la justificación, en caracteres. */
@@ -34,8 +32,8 @@ public record DimensionVerdict(String dimension, EvaluationLevel level, int scor
     if (score < 0 || score > MAX_SCORE) {
       throw new IllegalArgumentException("El puntaje de " + dimension + " debe estar entre 0 y 100");
     }
-    rules = rules == null ? List.of() : List.copyOf(rules);
-    discardedRules = discardedRules == null ? List.of() : List.copyOf(discardedRules);
+    rules = List.copyOf(Objects.requireNonNullElse(rules, List.of()));
+    discardedRules = List.copyOf(Objects.requireNonNullElse(discardedRules, List.of()));
     justification = clip(justification);
   }
 
@@ -50,7 +48,7 @@ public record DimensionVerdict(String dimension, EvaluationLevel level, int scor
   }
 
   /** @param raw justificación tal como la devolvió el modelo
-   * @return la justificación sin espacios sobrantes y cortada al máximo; vacía si no hay */
+   * @return la justificación sin espacios y cortada al máximo; vacía si no */
   public static String clip(String raw) {
     String stripped = raw == null ? "" : raw.strip();
     return stripped.length() <= MAX_JUSTIFICATION ? stripped : stripped.substring(0, MAX_JUSTIFICATION).strip();
