@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
@@ -63,8 +64,8 @@ public class TeacherRuleController {
 
   /** @param courseId course to read
    * @return rules and current budget */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.read",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/teacher-rules")
   public RuleList list(@PathVariable UUID courseId) {
     Scope scope = scope(courseId, false);
@@ -78,7 +79,7 @@ public class TeacherRuleController {
    * @param body resolved attempt
    * @return newly proposed rule */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/teacher-rule-proposals")
   public ResponseEntity<RuleView> propose(@PathVariable UUID courseId, @Valid @RequestBody ProposalRequest body) {
     return ResponseEntity.status(HttpStatus.CREATED).body(view(service.propose(scope(courseId, true), body.attemptId())));
@@ -89,7 +90,7 @@ public class TeacherRuleController {
    * @param body teacher decision
    * @return updated rule and version */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/teacher-rules/{ruleId}/decision")
   public DecisionView decide(@PathVariable UUID courseId, @PathVariable UUID ruleId,
       @Valid @RequestBody DecisionRequest body) {
@@ -103,8 +104,8 @@ public class TeacherRuleController {
   private Scope scope(UUID course, boolean write) {
     // Solo una persona con permiso gestiona las reglas.
     var actor = write
-        ? courses.requireCourseEditor(course, () -> identity.requirePermittedUser())
-        : courses.requireCourseManager(course, () -> identity.requirePermittedUser());
+        ? courses.requireCourseEditor(course, identity::requirePermittedUser)
+        : courses.requireCourseManager(course, identity::requirePermittedUser);
     UUID organization = organizations.organizationId().orElseThrow(OrganizationScopeUnavailableException::new);
     return new Scope(organization, course, actor.delegatedUserId());
   }

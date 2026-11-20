@@ -59,6 +59,8 @@ CalibrationCopilotController.rehearseCase	llm.calibration.write	ADMIN,DOCENTE,GE
 CalibrationCopilotController.session	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationCopilotController.submitTurn	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationCopilotController.turn	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationDraftReviewController.saveCase	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationDraftReviewController.saveRubric	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.replaceSkills	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -67,6 +69,7 @@ CalibrationDraftController.startRun	llm.calibration.write	ADMIN,DOCENTE,GESTOR,P
 CalibrationDraftController.update	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.updateResources	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.uploadSkill	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationGlossaryController.glossary	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationHistoryController.limits	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationHistoryController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationPackageController.courseCalibrationPackage	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -324,6 +327,7 @@ ProviderCredentialController.activate	llm.catalog.write	ADMIN
 ProviderCredentialController.active	llm.catalog.read	ADMIN
 ProviderCredentialController.archiveCandidate	llm.catalog.write	ADMIN
 ProviderCredentialController.calibrationTarget	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+ProviderCredentialController.calibratedCourses	llm.catalog.read	ADMIN
 ProviderCredentialController.chat	llm.catalog.write	ADMIN
 ProviderCredentialController.create	llm.provider.write	ADMIN
 ProviderCredentialController.credentials	llm.provider.read	ADMIN
@@ -392,9 +396,9 @@ TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROF
 TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-TeacherRuleController.decide	llm.calibration.write	ADMIN,DOCENTE,PROFESSOR,TEACHER
-TeacherRuleController.list	llm.calibration.read	ADMIN,DOCENTE,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-TeacherRuleController.propose	llm.calibration.write	ADMIN,DOCENTE,PROFESSOR,TEACHER
+TeacherRuleController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+TeacherRuleController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+TeacherRuleController.propose	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.attachments	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
