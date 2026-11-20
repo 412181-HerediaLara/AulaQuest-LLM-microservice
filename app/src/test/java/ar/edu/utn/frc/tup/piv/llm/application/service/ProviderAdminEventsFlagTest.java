@@ -44,6 +44,26 @@ class ProviderAdminEventsFlagTest {
     verify(jdbc, never()).update(anyString(), (Object[]) any());
   }
 
+  // PR 536: un valor que no es true ni false dejaba el puerto sin implementación y el servicio no levantaba.
+  @Test
+  void anyValueOtherThanTrueFallsBackToQueuingNothing() {
+    for (String value : new String[] {"1", "yes", "on", ""}) {
+      runner.withPropertyValues("llm.credentials.audit-events.enabled=" + value).run(context -> {
+        assertThat(context).hasSingleBean(ProviderAdminEventPort.class);
+        assertThat(context.getBean(ProviderAdminEventPort.class)).isInstanceOf(NoOpProviderAdminEvents.class);
+      });
+    }
+  }
+
+  @Test
+  void theFlagIsReadWithoutCaringAboutCase() {
+    runner.withPropertyValues("llm.credentials.audit-events.enabled=TRUE").run(context -> {
+      assertThat(context).hasSingleBean(ProviderAdminEventPort.class);
+      assertThat(context.getBean(ProviderAdminEventPort.class))
+          .isInstanceOf(ProviderCredentialAuditOutboxAdapter.class);
+    });
+  }
+
   @Test
   void withTheFlagOnTheOutboxAdapterIsTheOnlyPublisher() {
     runner.withPropertyValues("llm.credentials.audit-events.enabled=true").run(context -> {
