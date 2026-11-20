@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunQueuePort;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.util.EnumMap;
@@ -940,6 +941,30 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     jdbc.update("update llm.calibration_case_results set output_artifact = output_artifact"
         + " || jsonb_build_object('team', cast(? as jsonb))"
         + " where calibration_run_id = ? and golden_set_case_id = ?", teamJson, runId, caseId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveTeamPrompts(UUID runId, UUID caseId, TeamPrompts prompts, boolean firstCase) {
+    ObjectNode entry = new ObjectMapper().createObjectNode()
+        .put("abPromptSha256", prompts.abSha256()).put("abPrompt", prompts.abText());
+    if (prompts.arbiterSha256() != null) {
+      entry.put("arbiterPromptSha256", prompts.arbiterSha256());
+    }
+    String content = new ObjectMapper().createObjectNode().set(caseId.toString(), entry).toString();
+    // Un artefacto por corrida con una entrada por caso; el upsert lo completa de
+    // forma atómica aunque los casos terminen a la vez.
+    jdbc.update("insert into llm.calibration_run_artifacts(calibration_run_id, artifact_type, content,"
+        + " content_sha256) values (?, 'TEAM_PROMPTS', cast(? as jsonb),"
+        + " encode(sha256(convert_to(cast(? as jsonb)::text, 'UTF8')), 'hex'))"
+        + " on conflict (calibration_run_id, artifact_type) do update set"
+        + " content = llm.calibration_run_artifacts.content || excluded.content,"
+        + " content_sha256 = encode(sha256(convert_to("
+        + "(llm.calibration_run_artifacts.content || excluded.content)::text, 'UTF8')), 'hex')",
+        runId, content, content);
+    if (firstCase) {
+      jdbc.update("update llm.calibration_runs set effective_prompt = ? where id = ?", prompts.abText(), runId);
+    }
   }
 
   /** Fila reutilizable de una corrida original.
