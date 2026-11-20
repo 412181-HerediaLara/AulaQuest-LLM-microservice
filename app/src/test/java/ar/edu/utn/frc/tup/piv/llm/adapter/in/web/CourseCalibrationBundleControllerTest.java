@@ -134,6 +134,24 @@ class CourseCalibrationBundleControllerTest {
   }
 
   @Test
+  void createAnswersCreatedWhenTheGatewaySendsTheHeadersInLowercase() {
+    var created = new CalibrationBundleDraftService.Created(UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), List.of(), List.of(), null);
+    when(drafts.create(any(), any(), any(), any(), any())).thenReturn(created);
+    // Mapa sensible a mayúsculas, como el que entrega el gateway: HttpHeaders las ignoraría y no reproduce el 422.
+    var lowercase = new org.springframework.util.LinkedMultiValueMap<String, String>();
+    lowercase.add("idempotency-key", KEY.toString());
+    lowercase.add("x-request-id", "req-lower");
+    lowercase.add("traceparent", "00-trace");
+
+    var response = controller.create(COURSE, lowercase, null, null, bundle(3));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    verify(drafts).create(any(), org.mockito.ArgumentMatchers.eq(KEY), any(), any(),
+        org.mockito.ArgumentMatchers.argThat(c -> "req-lower".equals(c.requestId())));
+  }
+
+  @Test
   void createWithoutCourseWritePermissionIsRejectedBeforeCreatingAnything() {
     doThrow(new PermissionDeniedException()).when(courses).requireCourseMutation(any(), any());
 

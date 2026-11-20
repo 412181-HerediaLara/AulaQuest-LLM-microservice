@@ -114,8 +114,8 @@ public class CourseCalibrationBundleController {
     CallerIdentity actor = teacher(courseId);
     BundleTarget target = target(challengeId, kind);
     UUID idempotencyKey = idempotencyKey(headers);
-    var traced = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), headers.getFirst("X-Request-Id"),
-        headers.getFirst("traceparent"), actor.user());
+    var traced = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), header(headers, "X-Request-Id"),
+        header(headers, "traceparent"), actor.user());
     try {
       var created = drafts.create(courseId, idempotencyKey, bundle, target, traced);
       return ResponseEntity.created(URI.create(DRAFTS + courseId + "/calibration-drafts/" + created.draftId()))
@@ -125,8 +125,19 @@ public class CourseCalibrationBundleController {
     }
   }
 
+  // Los nombres de encabezado HTTP no distinguen mayúsculas (RFC 9110): el gateway
+  // los reenvía en minúsculas, así que se buscan sin importar la grafía.
+  private static String header(MultiValueMap<String, String> headers, String name) {
+    for (Map.Entry<String, java.util.List<String>> entry : headers.entrySet()) {
+      if (entry.getKey().equalsIgnoreCase(name) && !entry.getValue().isEmpty()) {
+        return entry.getValue().get(0);
+      }
+    }
+    return null;
+  }
+
   private static UUID idempotencyKey(MultiValueMap<String, String> headers) {
-    String raw = headers.getFirst(IDEMPOTENCY_KEY);
+    String raw = header(headers, IDEMPOTENCY_KEY);
     if (raw == null || !UUID_TEXT.matcher(raw.trim()).matches()) {
       throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
