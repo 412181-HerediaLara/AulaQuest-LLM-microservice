@@ -184,6 +184,7 @@ public final class CopilotPatchApplier {
       case CopilotPatchOp.SkipRehearsal o -> cases.skipRehearsal(index, o);
       case CopilotPatchOp.ApproveSummary o -> cases.approveSummary(index, o);
       case CopilotPatchOp.SetSkillsDecision o -> cases.setSkillsDecision(index, o);
+      case CopilotPatchOp.SetGuideMode o -> cases.setGuideMode(index, o);
     }
   }
 
@@ -211,6 +212,8 @@ public final class CopilotPatchApplier {
     private final List<CopilotPatchOp.CaseRequest> caseRequests = new ArrayList<>();
     /** Decisión sobre skills. */
     private SkillsDecision skillsDecision;
+    /** Modo de acompañamiento. */
+    private CopilotDraftMeta.Guide guide;
     /** Si el docente aprobó el resumen. */
     private boolean summaryApproved;
     /** Si el desafío usa rúbrica propia. */
@@ -238,6 +241,7 @@ public final class CopilotPatchApplier {
       meta.caseStatus().forEach(status -> caseStatus.put(status.index(), status));
       meta.edits().forEach(edit -> edits.put(edit.path(), edit));
       this.skillsDecision = meta.skillsDecision();
+      this.guide = meta.guide();
       this.summaryApproved = meta.summaryApproved();
       this.ownRubric = meta.ownRubric();
     }
@@ -410,7 +414,7 @@ public final class CopilotPatchApplier {
         statuses.add(statusOf(i));
       }
       var meta = new CopilotDraftMeta(statuses, skillsDecision, summaryApproved, ownRubric,
-          new ArrayList<>(edits.values()));
+          new ArrayList<>(edits.values()), guide);
       return new Result(root, meta, ops, List.of(), caseRequests);
     }
 
@@ -847,6 +851,14 @@ public final class CopilotPatchApplier {
       }
       s.summaryApproved = true;
       s.edits.put("summary", new CopilotDraftMeta.Edit("summary", s.author, s.turnNo));
+    }
+
+    // El modo de acompañamiento no toca el bundle: solo cambia el draft_meta.
+    void setGuideMode(int index, CopilotPatchOp.SetGuideMode op) {
+      if (s.outOfFocus(index)) {
+        return;
+      }
+      s.guide = new CopilotDraftMeta.Guide(op.mode(), op.lang());
     }
 
     // USE y SKIP: SKIP vacía las skills elegidas (sin skills no entrega

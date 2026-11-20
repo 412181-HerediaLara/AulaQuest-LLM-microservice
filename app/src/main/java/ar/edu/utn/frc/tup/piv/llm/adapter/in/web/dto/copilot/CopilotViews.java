@@ -41,6 +41,8 @@ public final class CopilotViews {
   // ownRubric (rúbrica propia; false hereda la del curso),
   // courseCalibrationActive (el curso tiene una calibración que heredar) y
   // challengeFrozen (la calibración del desafío está congelada).
+  // guideMode (opcional, aditivo): FIRST_TIME o DIRECT; ausente hasta que el
+  // docente elige cómo quiere que lo acompañen.
   public record SessionView(
       UUID id,
       @JsonProperty("course_id") UUID courseId,
@@ -62,7 +64,8 @@ public final class CopilotViews {
       @JsonProperty("own_rubric") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean ownRubric,
       @JsonProperty("course_calibration_active") @JsonInclude(JsonInclude.Include.NON_NULL)
       Boolean courseCalibrationActive,
-      @JsonProperty("challenge_frozen") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean challengeFrozen) {
+      @JsonProperty("challenge_frozen") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean challengeFrozen,
+      @JsonProperty("guide_mode") @JsonInclude(JsonInclude.Include.NON_NULL) String guideMode) {
   }
 
   /**
@@ -172,7 +175,8 @@ public final class CopilotViews {
         meta.summaryApproved(), turns,
         snapshot.pending() == null ? null : turn(snapshot.pending()), ownRubric(session, snapshot),
         snapshot.challenge() == null ? null : snapshot.challenge().courseCalibrationActive(),
-        snapshot.challenge() == null ? null : snapshot.challenge().frozen());
+        snapshot.challenge() == null ? null : snapshot.challenge().frozen(),
+        meta.guide().chosen() ? meta.guide().mode().name() : null);
   }
 
   // Solo una sesión de desafío dice si usa rúbrica propia.

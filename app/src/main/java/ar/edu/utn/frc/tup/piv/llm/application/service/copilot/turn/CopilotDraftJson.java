@@ -28,6 +28,12 @@ public final class CopilotDraftJson {
   /** Clave de los pedidos de casos pendientes dentro de {@code draft_meta}. */
   public static final String PENDING_CASE_REQUESTS = "pending_case_requests";
 
+  /** Modo de acompañamiento en {@code draft_meta}; ausente hasta elegir. */
+  public static final String GUIDE_MODE = "guide_mode";
+
+  /** Idioma de las explicaciones del modo de acompañamiento, en {@code draft_meta}. */
+  public static final String GUIDE_LANG = "guide_lang";
+
   /** Propuestas del modelo que esperan al docente, en {@code draft_meta}. */
   public static final String PENDING_PROPOSALS = "pending_proposals";
 
@@ -56,7 +62,8 @@ public final class CopilotDraftJson {
           item.path("turn_no").asInt()));
     }
     return new CopilotDraftMeta(cases, skillsDecisionOf(node.path("skills_decision").asText(null)),
-        node.path("summary_approved").asBoolean(false), node.path("own_rubric").asBoolean(false), edits);
+        node.path("summary_approved").asBoolean(false), node.path("own_rubric").asBoolean(false), edits,
+        guideOf(node.path(GUIDE_MODE).asText(null), node.path(GUIDE_LANG).asText(null)));
   }
 
   /**
@@ -73,6 +80,10 @@ public final class CopilotDraftJson {
     out.put("skills_decision", meta.skillsDecision().name());
     out.put("summary_approved", meta.summaryApproved());
     out.put("own_rubric", meta.ownRubric());
+    if (meta.guide().chosen()) {
+      out.put(GUIDE_MODE, meta.guide().mode().name());
+      out.put(GUIDE_LANG, meta.guide().lang());
+    }
     ArrayNode edits = out.putArray("edits");
     for (Edit edit : meta.edits()) {
       edits.addObject().put("path", edit.path()).put("by", edit.by().name()).put("turn_no", edit.turnNo());
@@ -173,6 +184,13 @@ public final class CopilotDraftJson {
 
   private static SkillsDecision skillsDecisionOf(String value) {
     return value == null ? SkillsDecision.PENDING : SkillsDecision.valueOf(value);
+  }
+
+  private static CopilotDraftMeta.Guide guideOf(String mode, String lang) {
+    if (mode == null) {
+      return CopilotDraftMeta.Guide.UNSET;
+    }
+    return new CopilotDraftMeta.Guide(CopilotDraftMeta.GuideMode.valueOf(mode), lang);
   }
 
   private static JsonNode arrayOf(JsonNode node, String field) {

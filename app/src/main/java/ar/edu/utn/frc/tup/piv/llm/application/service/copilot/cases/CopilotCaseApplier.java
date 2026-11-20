@@ -99,7 +99,7 @@ final class CopilotCaseApplier {
   // El draftMeta con los estados nuevos; lo demás queda como estaba.
   private static ObjectNode metaJson(CopilotDraftMeta meta, List<CaseStatus> statuses, CopilotSession session) {
     return CopilotDraftJson.toJson(new CopilotDraftMeta(statuses, meta.skillsDecision(), meta.summaryApproved(),
-        meta.ownRubric(), meta.edits()), session.draftMeta(), List.of());
+        meta.ownRubric(), meta.edits(), meta.guide()), session.draftMeta(), List.of());
   }
 
   // La lista de estados alineada con los casos: la existente hasta count, y

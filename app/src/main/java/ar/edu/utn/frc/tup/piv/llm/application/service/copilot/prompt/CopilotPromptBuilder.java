@@ -113,6 +113,8 @@ public final class CopilotPromptBuilder {
    */
   public String build(Input in) {
     var prompt = new StringBuilder(PROMPT_SIZE_HINT);
+    // Guía de estilo: texto de la plataforma, no un dato del docente.
+    line(prompt, CopilotStyleGuide.block(in.stage(), in.draftMeta().guide()));
     block(prompt, "etapa", in.stage().name());
     line(prompt, checklistLine(in));
     if (in.focus() != null && !in.focus().isBlank()) {

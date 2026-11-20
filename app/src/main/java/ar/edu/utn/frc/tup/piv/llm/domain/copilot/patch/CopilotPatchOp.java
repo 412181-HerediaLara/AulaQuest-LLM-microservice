@@ -220,6 +220,18 @@ public sealed interface CopilotPatchOp {
   }
 
   /**
+   * Modo de acompañamiento que eligió el docente al empezar la sesión.
+   * @param mode primera vez o al grano
+   * @param lang idioma de las explicaciones (es, en o pt); nulo es español
+   */
+  record SetGuideMode(CopilotDraftMeta.GuideMode mode, String lang) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_guide_mode";
+    }
+  }
+
+  /**
    * Un caso pedido con su puntaje objetivo por dimensión.
    * @param targets clave de dimensión → puntaje objetivo 0..100
    */

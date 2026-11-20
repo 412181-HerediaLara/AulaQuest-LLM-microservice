@@ -36,7 +36,7 @@ public record StageChecklist(CopilotStage stage, List<Item> items, boolean compl
     SCOPE_SET,
     /** Entre uno y cinco dimensiones completas. Detalle: count. */
     DIMENSIONS_COUNT,
-    /** Los pesos suman exactamente 100. Detalle: sum. */
+    /** Cada peso es mayor que cero; la plataforma normaliza. Detalle: sum. */
     WEIGHTS_SUM_100,
     /** Cada dimensión tiene criterio no vacío. */
     CRITERIA_ALL,
