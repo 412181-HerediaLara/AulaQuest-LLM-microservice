@@ -18,19 +18,20 @@ public record ArbiterReading(String decision, ArbiterSide side, String rule, Str
   }
 
   /** Sin justificación.
-   * @param decision {@code CHOSEN} o {@code DOUBT}
-   * @param side lado elegido
-   * @param rule regla citada
-   * @param reason motivo de la duda */
-  public ArbiterReading(String decision, ArbiterSide side, String rule, String reason) {
-    this(decision, side, rule, reason, "");
+   * @param decisionParam {@code CHOSEN} o {@code DOUBT}
+   * @param sideParam lado elegido
+   * @param ruleParam regla citada
+   * @param reasonParam motivo de la duda */
+  public ArbiterReading(String decisionParam, ArbiterSide sideParam, String ruleParam, String reasonParam) {
+    this(decisionParam, sideParam, ruleParam, reasonParam, "");
   }
 
   /** @param decision decisión validada del árbitro
    * @return la lectura equivalente */
   public static ArbiterReading of(ArbiterDecision decision) {
     return switch (decision) {
-      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(), chosen.justification(), chosen.justification());
+      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(),
+          chosen.justification(), chosen.justification());
       case ArbiterDecision.Doubt doubt -> new ArbiterReading(DOUBT, null, null, doubt.reason());
     };
   }

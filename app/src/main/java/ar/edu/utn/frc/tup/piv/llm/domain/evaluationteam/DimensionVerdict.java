@@ -40,12 +40,13 @@ public record DimensionVerdict(String dimension, EvaluationLevel level, int scor
   }
 
   /** Sin reglas ni justificación (el formato anterior).
-   * @param dimension clave de la dimensión
-   * @param level nivel elegido
-   * @param score puntaje de 0 a 100
-   * @param citation turno del alumno que justifica el nivel */
-  public DimensionVerdict(String dimension, EvaluationLevel level, int score, TurnCitation citation) {
-    this(dimension, level, score, citation, List.of(), List.of(), "");
+   * @param dimensionParam clave de la dimensión
+   * @param levelParam nivel elegido
+   * @param scoreParam puntaje de 0 a 100
+   * @param citationParam turno del alumno que justifica el nivel */
+  public DimensionVerdict(String dimensionParam, EvaluationLevel levelParam, int scoreParam,
+      TurnCitation citationParam) {
+    this(dimensionParam, levelParam, scoreParam, citationParam, List.of(), List.of(), "");
   }
 
   /** @param raw justificación tal como la devolvió el modelo

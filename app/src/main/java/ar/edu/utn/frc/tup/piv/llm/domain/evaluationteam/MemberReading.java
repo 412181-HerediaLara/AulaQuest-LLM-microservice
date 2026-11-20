@@ -23,12 +23,12 @@ public record MemberReading(EvaluationLevel level, int score, int turn, String c
   }
 
   /** Sin reglas ni justificación.
-   * @param level nivel elegido
-   * @param score puntaje de 0 a 100
-   * @param turn índice del turno citado
-   * @param citation extracto del turno citado */
-  public MemberReading(EvaluationLevel level, int score, int turn, String citation) {
-    this(level, score, turn, citation, List.of(), List.of(), "");
+   * @param levelParam nivel elegido
+   * @param scoreParam puntaje de 0 a 100
+   * @param turnParam índice del turno citado
+   * @param citationParam extracto del turno citado */
+  public MemberReading(EvaluationLevel levelParam, int scoreParam, int turnParam, String citationParam) {
+    this(levelParam, scoreParam, turnParam, citationParam, List.of(), List.of(), "");
   }
 
   /** @param verdict veredicto de un evaluador en una dimensión

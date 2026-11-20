@@ -11,10 +11,10 @@ public sealed interface ArbiterDecision {
    * @param justification una frase con el porqué; vacía si no la dio */
   record Chosen(ArbiterSide side, String ruleId, String justification) implements ArbiterDecision {
     /** Sin justificación.
-     * @param side lado elegido
-     * @param ruleId regla citada */
-    public Chosen(ArbiterSide side, String ruleId) {
-      this(side, ruleId, "");
+     * @param sideParam lado elegido
+     * @param ruleIdParam regla citada */
+    public Chosen(ArbiterSide sideParam, String ruleIdParam) {
+      this(sideParam, ruleIdParam, "");
     }
 
     /** Exige lado y regla. */
