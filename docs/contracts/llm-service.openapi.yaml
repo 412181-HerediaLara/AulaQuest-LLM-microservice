@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.106.0
+  version: 4.108.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.108.0 (cuaderno del alumno: ver las fuentes propias)
+
+    Aditiva. El alumno puede abrir sus fuentes propias del cuaderno. `NotebookSource` suma `url` (nullable): la dirección de un link o un video propio, para abrirlo en una pestaña nueva; `null` en archivos, notas y fuentes del curso. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/text`: devuelve el texto leído de la fuente, página por página y sin repetir el solapamiento entre fragmentos, tal como lo usa el agente. No es el original: el archivo no se guarda después de leerlo, y los bloques de código y los fragmentos muy cortos que se descartan al leerlo no aparecen; se muestra como texto plano. Antes de que la fuente esté `ready` (o si falló) `pages` llega vacía. Solo el dueño: una fuente ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin códigos nuevos ni migración.
 
     ## Cambios de la 4.106.0 (CAMBIA)
 
@@ -2141,6 +2145,14 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/text:
+    get:
+      summary: 'Read the text extracted from an own source of the notebook'
+      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.108.0'
+      operationId: getNotebookSourceText
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The text read from the source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceText'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
@@ -11807,6 +11819,24 @@ components:
         failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
+        url: {type: string, nullable: true, description: 'Since 4.108.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
+    NotebookSourceText:
+      type: object
+      required: [id, name, kind, state, pages]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        kind: {type: string, enum: [file, link, video, note]}
+        state: {type: string, enum: [queued, running, ready, failed]}
+        pages:
+          type: array
+          description: 'Text read from the source, in order; empty until the source is ready'
+          items:
+            type: object
+            required: [page_number, text]
+            properties:
+              page_number: {type: integer, minimum: 0}
+              text: {type: string, description: 'Plain text of the page; show it as plain text'}
     NotebookNoteRequest:
       type: object
       required: [title, content, format]

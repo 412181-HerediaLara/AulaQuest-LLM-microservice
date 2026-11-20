@@ -169,8 +169,9 @@ class NotebookControllerTest {
         .get("items").get(0);
 
     assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "origin", "kind", "unit",
-        "content_id", "state", "labels", "failure", "generated");
+        "content_id", "url", "state", "labels", "failure", "generated");
     assertThat(json.get("content_id").asText()).isEqualTo("content-42");
+    assertThat(json.get("url").isNull()).isTrue();
     assertThat(json.get("origin").asText()).isEqualTo("course");
     assertThat(json.get("state").asText()).isEqualTo("ready");
     assertThat(json.toString()).doesNotContain("object_ref", "source_url", "identity", "placement", "status\"");
@@ -197,6 +198,22 @@ class NotebookControllerTest {
     assertThat(items.get(2).failure().message()).contains("contraseña");
     assertThat(items.get(2).failure().retryable()).isFalse();
     assertThat(items.get(2).unit()).isNull();
+    assertThat(items.get(1).url()).isEqualTo("https://example.com/a");
+    assertThat(items.get(2).url()).isNull();
+  }
+
+  @Test
+  void onlyAnOwnLinkOrVideoShowsItsAddress() {
+    signIn();
+    when(chat.sources(eq(COURSE), any())).thenReturn(List.of());
+    var video = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.VIDEO, "Clase",
+        "https://www.youtube.com/watch?v=abc", NotebookSourceState.READY, null, AT, false);
+    var note = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.NOTE, "Nota",
+        "https://example.com/no", NotebookSourceState.READY, null, AT, false);
+    when(own.list(eq(COURSE), any())).thenReturn(List.of(video, note));
+
+    assertThat(controller.sources(COURSE).items()).extracting(NotebookController.SourceView::url)
+        .containsExactly("https://www.youtube.com/watch?v=abc", null);
   }
 
   @Test

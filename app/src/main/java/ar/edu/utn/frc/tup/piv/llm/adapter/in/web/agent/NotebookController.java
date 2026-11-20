@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversat
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -317,7 +318,8 @@ public class NotebookController {
   // other; state: queued, running, ready o failed; unit y failure, nullables;
   // generated: nota guardada desde un resumen del agente.
   // content_id: identidad del material en Cursos, solo en una fuente del curso
-  // que viene de Cursos; null en una fuente propia. El JSON queda plano.
+  // que viene de Cursos; null en una fuente propia. url: dirección de un link o
+  // video propio; null en lo demás. El JSON queda plano.
   public record SourceView(@JsonUnwrapped Identity identity, @JsonUnwrapped Placement placement,
       @JsonUnwrapped Status status) {
     /** @param id fuente
@@ -327,8 +329,9 @@ public class NotebookController {
     public record Identity(UUID id, String name, String origin, String kind) { }
 
     /** @param unit título de la unidad de una fuente del curso, o {@code null}
-     * @param contentId identidad del material en Cursos, o {@code null} */
-    public record Placement(String unit, @JsonProperty("content_id") String contentId) { }
+     * @param contentId identidad del material en Cursos, o {@code null}
+     * @param url dirección de un link o video propio, o {@code null} */
+    public record Placement(String unit, @JsonProperty("content_id") String contentId, String url) { }
 
     /** @param state queued, running, ready o failed
      * @param labels etiquetas puestas en la fuente
@@ -366,6 +369,11 @@ public class NotebookController {
       return placement.contentId();
     }
 
+    /** @return dirección de un link o video propio, o {@code null} */
+    public String url() {
+      return placement.url();
+    }
+
     /** @return queued, running, ready o failed */
     public String state() {
       return status.state();
@@ -390,7 +398,7 @@ public class NotebookController {
      * @return cómo se ve en el listado: lista siempre y sin etiquetas */
     static SourceView ofCourse(AgentChatSources.Source source) {
       return new SourceView(new Identity(source.id(), source.name(), "course", source.kind()),
-          new Placement(source.unit(), source.contentId()),
+          new Placement(source.unit(), source.contentId(), null),
           new Status("ready", List.of(), null, false));
     }
 
@@ -407,10 +415,15 @@ public class NotebookController {
       var failure = source.failure();
       return new SourceView(
           new Identity(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT)),
-          new Placement(null, null),
+          new Placement(null, null, ownUrl(source)),
           new Status(source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
               failure == null ? null : new FailureView(failure.message(), failure.retryable()),
               source.generated()));
+    }
+
+    private static String ownUrl(NotebookSource source) {
+      return source.kind() == NotebookSourceKind.LINK || source.kind() == NotebookSourceKind.VIDEO
+          ? source.sourceUrl() : null;
     }
   }
 
