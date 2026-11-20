@@ -86,7 +86,8 @@ class EvaluationTeamPromptTest {
     assertThat(EvaluationTeamPrompt.instructions("RUBRICA", List.of("autonomy"), "", java.util.Map.of()))
         .startsWith(opening);
     assertThat(ArbiterPrompt.systemPrompt()).startsWith("Aplicá la guía base y las pautas del docente que siguen;")
-        .contains("\"justification\"");
+        .contains("\"reason\":\"<una o dos frases>\"").contains("reason es obligatorio")
+        .contains("P3 solo no alcanza");
   }
 
   @Test
@@ -189,8 +190,8 @@ class EvaluationTeamPromptTest {
   @Test
   void parsesTheArbiterResponse() {
     var parsed = ArbiterPrompt.parse("texto {\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"R1\"}]} fin");
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"R1\",\"reason\":\"motivo de prueba\"}]} fin");
 
-    assertThat(parsed.get("clarity")).isEqualTo(new ArbiterDecision.Chosen(ArbiterSide.B, "R1"));
+    assertThat(parsed.get("clarity")).isEqualTo(new ArbiterDecision.Chosen(ArbiterSide.B, "R1", "motivo de prueba"));
   }
 }

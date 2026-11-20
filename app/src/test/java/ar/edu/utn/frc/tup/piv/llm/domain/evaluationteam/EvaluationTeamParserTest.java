@@ -111,9 +111,10 @@ class EvaluationTeamParserTest {
 
     var chosen = ArbiterResponseParser.parse("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
         + "{\"dimension\":\"a\",\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"P1\","
-        + "\"justification\":\"porque sí\"}]}").get("a");
+        + "\"reason\":\"porque sí\"}]}").get("a");
     var arbiter = ArbiterReading.of(chosen);
     assertThat(arbiter.justification()).isEqualTo("porque sí");
+    assertThat(arbiter.reason()).isEqualTo("porque sí");
     assertThat(ArbiterReading.of(new ArbiterDecision.Doubt("duda")).justification()).isEmpty();
     assertThat(new ArbiterDecision.Chosen(ArbiterSide.A, "P1").justification()).isEmpty();
   }

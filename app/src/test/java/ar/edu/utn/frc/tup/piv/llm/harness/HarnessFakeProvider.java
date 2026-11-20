@@ -314,7 +314,7 @@ final class HarnessFakeProvider implements AutoCloseable {
         decision.put("decision", "DOUBT").put("reason", "Ninguna regla resuelve el desacuerdo (proveedor falso)");
       } else {
         decision.put("decision", "CHOSEN").put("side", roll % ARBITER_B_ONE_IN == 0 ? "B" : "A")
-            .put("rule", rule.group(1));
+            .put("rule", rule.group(1)).put("reason", "Decide la regla citada (proveedor falso)");
       }
     }
     return reply.toString();

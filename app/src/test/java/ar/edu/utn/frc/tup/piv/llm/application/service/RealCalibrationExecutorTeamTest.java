@@ -109,7 +109,7 @@ class RealCalibrationExecutorTeamTest {
 
   private static String arbiterChoosing(String side) {
     return "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":[{\"dimension\":\"autonomy\",\"decision\":\"CHOSEN\","
-        + "\"side\":\"" + side + "\",\"rule\":\"rubrica\"}]}";
+        + "\"side\":\"" + side + "\",\"rule\":\"rubrica\",\"reason\":\"motivo de prueba\"}]}";
   }
 
   private static final String ARBITER_DOUBT =

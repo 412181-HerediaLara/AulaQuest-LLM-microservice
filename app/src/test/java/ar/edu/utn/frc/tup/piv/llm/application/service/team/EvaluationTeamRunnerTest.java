@@ -225,7 +225,7 @@ class EvaluationTeamRunnerTest {
     aAnswers(number -> reply(70, 90));
     bAnswers(reply(85, 90));
     arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\"}]}");
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\",\"reason\":\"motivo de prueba\"}]}");
 
     TeamResult result = runner.evaluate(request(staged(), RULES));
 
@@ -243,7 +243,7 @@ class EvaluationTeamRunnerTest {
     aAnswers(number -> reply(70, 90));
     bAnswers(reply(85, 90));
     arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"rubric:clarity\"}]}");
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"rubric:clarity\",\"reason\":\"motivo de prueba\"}]}");
 
     TeamResult result = runner.evaluate(request(staged(), RULES));
 
@@ -257,7 +257,7 @@ class EvaluationTeamRunnerTest {
     aAnswers(number -> reply(70, 90));
     bAnswers(reply(85, 40));
     arbiterAnswers("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\"},"
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\",\"reason\":\"motivo de prueba\"},"
         + "{\"dimension\":\"autonomy\",\"decision\":\"DOUBT\",\"reason\":\"las dos citas valen\"}]}");
 
     TeamResult result = runner.evaluate(request(staged(), RULES));
@@ -399,7 +399,7 @@ class EvaluationTeamRunnerTest {
         any(InferenceSettings.class), any(Duration.class), anyList()))
         .thenThrow(new ModelTimeoutException("tardó"))
         .thenReturn(result("{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":[{\"dimension\":\"clarity\","
-            + "\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"rubric:clarity\"}]}"));
+            + "\"decision\":\"CHOSEN\",\"side\":\"A\",\"rule\":\"rubric:clarity\",\"reason\":\"motivo de prueba\"}]}"));
 
     TeamResult result = runner.evaluate(request(staged(), RULES));
 

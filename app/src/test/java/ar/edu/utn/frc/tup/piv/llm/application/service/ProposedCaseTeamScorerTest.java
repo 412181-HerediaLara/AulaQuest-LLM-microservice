@@ -152,7 +152,7 @@ class ProposedCaseTeamScorerTest {
     answer(MODEL_A, reading("MEDIUM", 60, 60));
     answer(MODEL_B, reading("HIGH", 90, 60));
     answer(MODEL_ARBITER, "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"claridad\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubrica\"}]}");
+        + "{\"dimension\":\"claridad\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubrica\",\"reason\":\"motivo de prueba\"}]}");
 
     var result = rehearse();
 

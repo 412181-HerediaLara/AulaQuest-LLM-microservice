@@ -73,7 +73,9 @@ class RealCalibrationPromptDumpTest {
     TeamPrompt built = teamCases.promptOf(execution, cases.get(1), inputs, guide, rules);
 
     assertThat(built.prompt()).contains("RANGOS DE PUNTAJE POR NIVEL").contains("GUÍA BASE DEL EVALUADOR")
-        .contains("PERFIL EFECTIVO COMPILADO").startsWith("Aplicá la guía base");
+        .contains("PERFIL EFECTIVO COMPILADO").contains("PAUTAS DEL DOCENTE (mandan sobre el criterio por defecto")
+        .contains("- [D1] ").startsWith("Aplicá la guía base");
+    assertThat(built.arbiterRules()).extracting("id").contains("D1", "D5");
     String arbiter = ArbiterPrompt.systemPrompt(guide.section()) + "\n\n" + ArbiterPrompt.userPrompt(sample(built, keys));
     Files.writeString(Path.of(System.getProperty("prompt.out")), document(fixture, built, arbiter));
   }
@@ -96,8 +98,9 @@ class RealCalibrationPromptDumpTest {
         .append(" leídos en solo lectura: rúbrica, anclas, pautas, guía base congelada y caso 2 del golden set (los demás casos cambian")
         .append(" solo la conversación). A y B reciben el mismo texto. Las marcas `⟦…⟧` se agregaron a este documento para ubicar")
         .append(" las secciones; no viajan en el prompt.\n\n")
-        .append("Importante: esta corrida tiene perfil efectivo compilado, así que las pautas del docente (D1–D5) llegan como un")
-        .append(" JSON dentro de «PERFIL EFECTIVO COMPILADO» (con los saltos de línea escapados), no como lista de reglas.\n\n")
+        .append("Esta corrida tiene perfil efectivo compilado: las pautas del docente (D1–D5) van como sección legible «PAUTAS DEL")
+        .append(" DOCENTE» (una por línea, con id) y el perfil queda solo para la trazabilidad, sin repetir su texto. El árbitro las")
+        .append(" recibe como reglas citables.\n\n")
         .append("## Evaluadores A y B (prompt de sistema + conversación)\n\n```text\n")
         .append(mark(built.prompt())).append("\n```\n\n")
         .append("## Árbitro (prompt de sistema con la guía base + prompt de usuario de ejemplo)\n\n")
@@ -111,8 +114,9 @@ class RealCalibrationPromptDumpTest {
   private static String mark(String prompt) {
     String text = wrap(prompt, "\nRANGOS DE PUNTAJE POR NIVEL", "\n\nGUÍA BASE", "RANGOS DE PUNTAJE");
     text = wrap(text, "\nGUÍA BASE DEL EVALUADOR", "\nINSTRUCCIONES DOCENTE:", "GUÍA BASE");
-    text = wrap(text, "\nINSTRUCCIONES DOCENTE:", "\nPERFIL EFECTIVO COMPILADO", "PAUTAS DEL DOCENTE (instrucciones)");
-    return wrap(text, "\nPERFIL EFECTIVO COMPILADO", "\n\nRespondé únicamente", "PAUTAS DEL DOCENTE (perfil con D1–D5)");
+    text = wrap(text, "\nINSTRUCCIONES DOCENTE:", "\nPERFIL EFECTIVO COMPILADO", "INSTRUCCIONES DEL DOCENTE");
+    text = wrap(text, "\nPERFIL EFECTIVO COMPILADO", "\nPAUTAS DEL DOCENTE", "PERFIL (trazabilidad)");
+    return wrap(text, "\nPAUTAS DEL DOCENTE", "\n\nRespondé únicamente", "PAUTAS DEL DOCENTE");
   }
 
   private static String markGuideOnly(String prompt) {

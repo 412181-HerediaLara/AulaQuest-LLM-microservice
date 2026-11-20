@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherGuidelines;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
@@ -137,16 +138,21 @@ final class CalibrationTeamCases implements AutoCloseable {
     List<FrozenRule> frozen = evaluationRules.frozen();
     String rubric = execution.content().rubric();
     Map<String, ScoreBands> bands = bandsOf(execution.scoring().anchorScores());
-    String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
-        execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen), guide),
-        inputs.keys(), promptPackage, bands);
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
+    // Las pautas D1… del perfil van como sección legible (una por línea, con id), no como JSON escapado.
+    var pautas = full ? TeacherGuidelines.from(inputs.effective())
+        : new TeacherGuidelines.Extracted(List.of(), inputs.effective());
+    String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
+        execution.content().userPrompt(), inputs.skills(), pautas.profile(),
+        TeacherGuidelines.section(pautas.guidelines(), frozen), guide),
+        inputs.keys(), promptPackage, bands);
     // La guía base es de la plataforma: sus reglas se pueden citar también en
     // el paquete BASE.
     List<ArbiterRule> arbiterRules = new ArrayList<>(
         CalibrationArbiterRules.of(rubric, full ? inputs.skills() : List.of()));
     arbiterRules.addAll(guide.arbiterRules());
     if (full) {
+      arbiterRules.addAll(TeacherGuidelines.arbiterRules(pautas.guidelines()));
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
     return new TeamPrompt(prompt, List.copyOf(arbiterRules), guide, bands);

@@ -30,7 +30,7 @@ public record ArbiterReading(String decision, ArbiterSide side, String rule, Str
    * @return la lectura equivalente */
   public static ArbiterReading of(ArbiterDecision decision) {
     return switch (decision) {
-      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(), null, chosen.justification());
+      case ArbiterDecision.Chosen chosen -> new ArbiterReading(CHOSEN, chosen.side(), chosen.ruleId(), chosen.justification(), chosen.justification());
       case ArbiterDecision.Doubt doubt -> new ArbiterReading(DOUBT, null, null, doubt.reason());
     };
   }
