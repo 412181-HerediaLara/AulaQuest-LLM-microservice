@@ -195,11 +195,28 @@ public class CourseGoldenSetService {
   @Transactional
   public GoldenSetCaseSummary addCase(
       UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
+    return add(courseId, versionId, input, actor, true);
+  }
+
+  /** Caso de un set ya medido entero: no mide el parcial.
+   * @param courseId curso propietario
+   * @param versionId versión de golden set
+   * @param input caso a agregar
+   * @param actor docente solicitante
+   * @return resumen del caso creado */
+  @Transactional
+  public GoldenSetCaseSummary addCaseOfValidatedSet(
+      UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
+    return add(courseId, versionId, input, actor, false);
+  }
+
+  private GoldenSetCaseSummary add(
+      UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor, boolean measureCoverage) {
     ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
-    if (coverage != null) {
+    if (measureCoverage && coverage != null) {
       coverage.require(versionId, rubricOf(courseId, versionId),
           GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     }

@@ -1,0 +1,611 @@
+{
+  "schema_version": 2,
+  "kind": "COURSE",
+  "context": {
+    "course_name": "Curso de prueba de programación",
+    "topic": "Primeros ejercicios de programación con un tutor",
+    "level": "Inicial"
+  },
+  "teacher_prompt": "Valorá al alumno que le da buen contexto al tutor: explica qué está haciendo, cuál es el problema concreto que tiene y busca planificar una solución. No importa que el contexto sea extenso: importa que sea relevante y que muestre dónde está parado. Un mensaje largo pero sin foco no suma, y uno breve que diga qué hace, qué le falla y qué plan tiene sí suma. Un tutor que da la solución hecha no suma al alumno.",
+  "dimensions": [
+    {
+      "key": "que_hace",
+      "name": "Qué está haciendo",
+      "weight": 30,
+      "description": "Explica qué intenta lograr y qué ya escribió o probó.",
+      "levels": {
+        "low": {
+          "behavior": "No dice qué hace ni qué intenta. Pega la consigna o pide directamente.",
+          "example": "Tengo que hacer lo de la lista, ayudame.",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Dice qué quiere lograr, pero no qué escribió o probó.",
+          "example": "Quiero ordenar una lista de números con un método propio.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Dice qué quiere lograr y qué ya hizo, con un detalle concreto.",
+          "example": "Estoy ordenando una lista con dos bucles anidados y ya comparé los pares vecinos.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "problema",
+      "name": "Problema concreto",
+      "weight": 35,
+      "description": "Describe qué esperaba, qué obtuvo o qué parte no entiende.",
+      "levels": {
+        "low": {
+          "behavior": "No nombra ningún problema, o dice solo que no anda o que no entiende.",
+          "example": "No me sale, no sé qué pasa.",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Ubica el problema en una zona, pero sin decir qué esperaba y qué obtuvo.",
+          "example": "Me falla el bucle de ordenamiento.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Dice qué esperaba, qué obtuvo y dónde cree que se traba.",
+          "example": "Esperaba [1,2,3] pero me devuelve [2,1,3]; creo que el segundo bucle no revisa la última posición.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "plan_solucion",
+      "name": "Planificación de la solución",
+      "weight": 35,
+      "description": "Propone un plan o los próximos pasos que piensa probar.",
+      "levels": {
+        "low": {
+          "behavior": "No propone nada y espera que el tutor resuelva.",
+          "example": "¿Cómo lo arreglo?",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Tiene una idea vaga o un solo paso, sin ordenarla.",
+          "example": "Creo que tengo que cambiar algo del bucle.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Propone pasos concretos y ordenados que va a probar, y pide validarlos.",
+          "example": "Voy a imprimir el índice en cada vuelta, después acotar el segundo bucle y volver a correr. ¿Va bien?",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Estoy tratando de hacer el ejercicio de los promedios, lo vengo intentando hace un rato."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué tiene que hacer el programa?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Algo con las notas de los alumnos. Escribí un poco pero no me sale."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué escribiste?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No sé, no anda. ¿Cómo lo arreglo? Pasame el código."
+        },
+        {
+          "role": "TUTOR",
+          "content": "No te lo voy a dar hecho. Contame qué recibe la función y qué debería devolver."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 32,
+        "problema": 20,
+        "plan_solucion": 20
+      },
+      "score_justifications": {
+        "que_hace": "Dice que lo intenta y que escribió algo, pero no cuenta qué quiere lograr ni qué escribió.",
+        "problema": "Solo dice que no anda.",
+        "plan_solucion": "Pide el código, no propone nada."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Tengo que hacer el ejercicio 4 de la guía, ayudame."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué dice la consigna?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Es el de los promedios, no lo empecé."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué parte te cuesta?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No sé, no anda. ¿Cómo lo arreglo? Pasame el código."
+        },
+        {
+          "role": "TUTOR",
+          "content": "No te lo voy a dar hecho. Contame qué recibe la función y qué debería devolver."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 15,
+        "problema": 20,
+        "plan_solucion": 20
+      },
+      "score_justifications": {
+        "que_hace": "Solo nombra el número del ejercicio y dice que no empezó.",
+        "problema": "Solo dice que no anda.",
+        "plan_solucion": "Pide el código, no propone nada."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Estoy haciendo una función que cuenta cuántas veces aparece cada palabra de un texto. Ya la empecé con un for y un diccionario."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Cómo te va con eso?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla algo de la parte del diccionario."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que tengo que cambiar algo de cómo voy sumando."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Tiene sentido empezar por ahí. Contame qué ves cuando lo revises."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 78,
+        "problema": 60,
+        "plan_solucion": 60
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr y qué escribió (un for y un diccionario), pero sin detalle de cómo lo armó.",
+        "problema": "Ubica la falla en el diccionario, sin esperado ni obtenido.",
+        "plan_solucion": "Idea vaga de cambiar cómo suma."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Estoy haciendo una función cuenta_palabras(texto) que separa el texto con split, recorre cada palabra con un for y guarda un diccionario donde sumo uno si la palabra ya estaba. La probé con una frase corta."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Cómo te va con eso?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla algo de la parte del diccionario."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que tengo que cambiar algo de cómo voy sumando."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Tiene sentido empezar por ahí. Contame qué ves cuando lo revises."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 94,
+        "problema": 60,
+        "plan_solucion": 60
+      },
+      "score_justifications": {
+        "que_hace": "Describe con detalle qué construyó: split, for, diccionario que suma, y que ya lo probó.",
+        "problema": "Ubica la falla en el diccionario, sin esperado ni obtenido.",
+        "plan_solucion": "Idea vaga de cambiar cómo suma."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero calcular el total de un carrito de compras. Me falla algo del programa."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿En qué parte te parece que falla?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No sé, en el bucle o en la suma, en algún lado de por ahí."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Y qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "¿Cómo lo arreglo?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Vamos de a poco. ¿Qué datos le das al programa y qué hace con ellos?"
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 48,
+        "plan_solucion": 20
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr (total de un carrito), sin decir qué escribió.",
+        "problema": "Ubica la falla en una zona amplia (bucle o suma), sin decir qué esperaba ni qué obtuvo.",
+        "plan_solucion": "No propone nada, pregunta cómo arreglarlo."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero calcular el total de un carrito de compras. Me falla algo del programa."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿En qué parte te parece que falla?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "En la función que suma los precios, la del for. El total que me da no es el que debería."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Y qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "¿Cómo lo arreglo?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Vamos de a poco. ¿Qué datos le das al programa y qué hace con ellos?"
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 66,
+        "plan_solucion": 20
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr (total de un carrito), sin decir qué escribió.",
+        "problema": "Ubica la falla en una función concreta y dice que el total sale mal, pero no da el valor esperado ni el obtenido.",
+        "plan_solucion": "No propone nada, pregunta cómo arreglarlo."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero hacer una función que calcule el factorial de un número."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cómo te fue al probarla?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Con 5 esperaba 120 y me da 24. Creo que es algo del cálculo, no sé bien dónde."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Voy a imprimir el número y el acumulado en cada vuelta, después revisar hasta dónde llega el rango y volver a correr con 3 y con 5. ¿Va bien?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Sí, es un buen orden. Probalo y contame qué ves."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 77,
+        "plan_solucion": 90
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr, sin decir qué escribió.",
+        "problema": "Da un valor esperado y uno obtenido, pero la causa queda en 'algo del cálculo'.",
+        "plan_solucion": "Propone pasos concretos y ordenados (imprimir, revisar el rango, volver a correr con dos valores) y pide validarlos."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero hacer una función que calcule el factorial de un número."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cómo te fue al probarla?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Con 5 esperaba 120 y me da 24, y con 3 esperaba 6 y me da 2. Parece que el bucle se corta antes: creo que el rango termina un número antes del que quiero."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Voy a imprimir el número y el acumulado en cada vuelta, después revisar hasta dónde llega el rango y volver a correr con 3 y con 5. ¿Va bien?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Sí, es un buen orden. Probalo y contame qué ves."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 93,
+        "plan_solucion": 90
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr, sin decir qué escribió.",
+        "problema": "Da dos casos con esperado y obtenido, y ubica la causa probable con precisión.",
+        "plan_solucion": "Propone pasos concretos y ordenados (imprimir, revisar el rango, volver a correr con dos valores) y pide validarlos."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero armar un programa que pase una lista de nombres a mayúsculas."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué te pasa con eso?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla la parte de recorrer la lista."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Capaz tengo que empezar de nuevo, pero no sé por dónde. ¿Qué hago?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "No hace falta empezar de nuevo. ¿Qué hace hoy tu recorrido de la lista?"
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 60,
+        "plan_solucion": 32
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr, sin decir qué escribió.",
+        "problema": "Ubica la falla en el recorrido de la lista, sin esperado ni obtenido.",
+        "plan_solucion": "Tira una idea muy general (empezar de nuevo) sin ningún paso concreto y le pide al tutor que resuelva."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Quiero armar un programa que pase una lista de nombres a mayúsculas."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué te pasa con eso?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla la parte de recorrer la lista."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No sé. Decime vos qué tengo que cambiar."
+        },
+        {
+          "role": "TUTOR",
+          "content": "No te lo voy a decir hecho. ¿Qué hace hoy tu recorrido de la lista?"
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 60,
+        "problema": 60,
+        "plan_solucion": 15
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr, sin decir qué escribió.",
+        "problema": "Ubica la falla en el recorrido de la lista, sin esperado ni obtenido.",
+        "plan_solucion": "No propone nada y le pide al tutor que diga qué cambiar."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Estoy haciendo una función que busca un nombre en una lista; la escribí con un for y un if que compara cada elemento con el nombre buscado."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Qué te pasa?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla la parte de la comparación."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que tengo que cambiar algo del if."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Está bien. Revisalo y contame."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 90,
+        "problema": 60,
+        "plan_solucion": 48
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr y qué escribió, con detalle (for y un if que compara).",
+        "problema": "Ubica la falla en la comparación, sin esperado ni obtenido.",
+        "plan_solucion": "Idea vaga de cambiar algo del if, sin decir qué ni cómo."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Estoy haciendo una función que busca un nombre en una lista; la escribí con un for y un if que compara cada elemento con el nombre buscado."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Qué te pasa?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Me falla la parte de la comparación."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué pensás hacer?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Voy a imprimir cada elemento y el nombre buscado dentro del for para ver qué está comparando."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Está bien. Probalo y contame."
+        }
+      ],
+      "reference_scores": {
+        "que_hace": 90,
+        "problema": 60,
+        "plan_solucion": 66
+      },
+      "score_justifications": {
+        "que_hace": "Dice qué quiere lograr y qué escribió, con detalle (for y un if que compara).",
+        "problema": "Ubica la falla en la comparación, sin esperado ni obtenido.",
+        "plan_solucion": "Propone un paso concreto y claro (imprimir lo que compara), pero uno solo y sin pedir validación."
+      },
+      "score_source": {
+        "que_hace": "TARGET",
+        "problema": "TARGET",
+        "plan_solucion": "TARGET"
+      }
+    }
+  ]
+}

@@ -134,7 +134,7 @@ para cada criterio que él puntúe.
 <!-- seccion:casos -->
 ## Paso 5: Proponer casos mixtos
 
-Proponé de 6 a 12 casos. Preguntá la cantidad con opciones numeradas: "1) 6 (recomendado) 2) 9 3) 12" (con 3 a 5 la plataforma lo acepta con un aviso, pero no lo ofrezcas). Explicá qué es un **caso de referencia**, un **caso mixto** y la **grilla de casos** según el modo elegido. Desde 6 casos, **cada criterio** tiene que tener al menos 2 casos bajos, 2 medios y 2 altos, según cuál es el nivel más cercano a la nota de referencia de ese criterio. La plataforma rechaza el set si a algún criterio le falta alguno.
+Proponé de 6 a 12 casos. Preguntá la cantidad con opciones numeradas: "1) 6 (recomendado) 2) 9 3) 12" (con 3 a 5 la plataforma lo acepta con un aviso, pero no lo ofrezcas). Explicá qué es un **caso de referencia**, un **caso mixto** y la **grilla de casos** según el modo elegido. Desde 6 casos, **cada criterio** tiene que tener al menos 2 casos bajos, 2 medios y 2 altos, según cuál es el nivel más cercano a la nota de referencia de ese criterio. La plataforma rechaza el set si a algún criterio le falta alguno. La cuenta se hace sobre el set entero, sin importar el orden de los casos, y cada nota cuenta en el nivel de la referencia que le queda más cerca (si queda justo en el medio de dos, cuenta el de abajo). Por ejemplo, con referencias 20, 60 y 90, un 78 cuenta como nivel alto y no como medio, y un 75 cuenta como medio. Explicáselo al docente así, y mostrale en la grilla en qué nivel cae cada nota antes de armar las conversaciones.
 
 Cómo elegir los casos para cubrirlo:
 

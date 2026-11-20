@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ReferenceScoreSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
@@ -150,6 +151,7 @@ public class CalibrationBundleDraftService {
       return base;
     }
     List<BundleViolation> errors = new ArrayList<>(base.errors());
+    List<BundleViolation> warnings = new ArrayList<>(base.warnings());
     Inherited inherited = inheritedRubric(courseId).orElse(null);
     if (inherited == null) {
       errors.add(new BundleViolation("/dimensions", NOT_INHERITABLE,
@@ -157,8 +159,21 @@ public class CalibrationBundleDraftService {
               + "Calibrá el curso, o agregá 'dimensions' para una rúbrica propia del desafío"));
     } else {
       errors.addAll(keyMismatches(base.v2(), inherited.keys()));
+      // Con la rúbrica heredada las anclas son las del curso: la misma regla de
+      // cobertura que mide un bundle con rúbrica propia.
+      if (errors.isEmpty()) {
+        coverageOf(base.v2(), inherited.anchors()).forEach(issue ->
+            (GoldenSetLevelCoverage.isWarning(issue) ? warnings : errors).add(issue));
+      }
     }
-    return errors.isEmpty() ? base : new BundleValidation(errors, base.warnings(), null, null);
+    return errors.isEmpty() ? new BundleValidation(List.of(), warnings, base.v1(), base.v2())
+        : new BundleValidation(errors, warnings, null, null);
+  }
+
+  private static List<BundleViolation> coverageOf(RubricBundleV2 bundle, Map<String, List<Integer>> anchors) {
+    List<RubricBundleV2.GoldenCase> cases = bundle.goldenCases();
+    return GoldenSetLevelCoverage.issues(cases.size(),
+        cases.stream().map(RubricBundleV2.GoldenCase::referenceScores).toList(), anchors);
   }
 
   // Las notas de cada caso tienen que ser exactamente las de la rúbrica heredada.
@@ -181,15 +196,32 @@ public class CalibrationBundleDraftService {
         inheritance.runs().findTargets(courseId, run).map(targets -> {
           PackVersion rubric = packs.get(courseId, targets.rubricVersionId());
           return new Inherited(run, rubric.id(),
-              rubric.dimensions().stream().map(d -> d.key()).toList());
+              rubric.dimensions().stream().map(d -> d.key()).toList(), anchorsOf(rubric));
         }));
   }
 
   /** Rúbrica de la calibración activa del curso.
    * @param runId calibración activa
    * @param rubricVersionId rúbrica que fijó
-   * @param keys claves de sus dimensiones */
-  private record Inherited(UUID runId, UUID rubricVersionId, List<String> keys) { }
+   * @param keys claves de sus dimensiones
+   * @param anchors notas de ancla por criterio, para la cobertura */
+  private record Inherited(UUID runId, UUID rubricVersionId, List<String> keys,
+      Map<String, List<Integer>> anchors) { }
+
+  // Notas de ancla por criterio; un criterio sin las tres notas no se mide.
+  private static Map<String, List<Integer>> anchorsOf(PackVersion rubric) {
+    Map<String, List<Integer>> anchors = new java.util.LinkedHashMap<>();
+    rubric.dimensions().forEach(dimension -> {
+      var levels = dimension.anchors();
+      if (levels != null && levels.low() != null && levels.medium() != null && levels.high() != null
+          && levels.low().referenceScore() != null && levels.medium().referenceScore() != null
+          && levels.high().referenceScore() != null) {
+        anchors.put(dimension.key(), List.of(levels.low().referenceScore(), levels.medium().referenceScore(),
+            levels.high().referenceScore()));
+      }
+    });
+    return anchors;
+  }
 
   /**
    * Crea el borrador completo. La misma clave devuelve lo ya creado.
@@ -266,7 +298,7 @@ public class CalibrationBundleDraftService {
   private void addCases(UUID courseId, UUID goldenSetId, BundleValidation validation, List<String> keys,
       CallerIdentity actor) {
     for (GoldenSetCaseInput input : cases(validation, keys)) {
-      goldenSets.addCase(courseId, goldenSetId, input, actor);
+      goldenSets.addCaseOfValidatedSet(courseId, goldenSetId, input, actor);
     }
   }
 

@@ -410,6 +410,56 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
     assertThat(both).isEqualTo(422);
   }
 
+  /** Doce casos que cubren los tres niveles de cada criterio solo mirando el set entero: los primeros seis
+   * dejan «problema» sin ningún caso alto. Antes, validar decía que sí y crear respondía 422 LEVELS_MISSING. */
+  @Test
+  void aBundleThatCoversTheLevelsOnlyAsAWholeIsValidatedAndCreatedTheSame() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode bundle = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course-pares-de-fuerza.json"));
+
+    var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
+        .content(bundle.toString())).andExpect(status().isOk()));
+    assertThat(validation.path("valid").asBoolean()).as(validation.toString()).isTrue();
+
+    var created = body(create(course, UUID.randomUUID(), bundle).andExpect(status().isCreated()));
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+    assertThat(count("select count(*) from llm.golden_set_cases where golden_set_version_id = ?", golden))
+        .isEqualTo(12);
+  }
+
+  /** Lo que :validate marca como error de cobertura es exactamente lo que impide crear: misma ruta, mismo código,
+   * mismo criterio y mismos faltantes, y no se crea nada. */
+  @Test
+  void validateReturnsTheSameCoverageErrorsThatStopTheCreation() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode bundle = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course-pares-de-fuerza.json"));
+    // «que_hace» sin ningún caso alto ni bajo: solo notas medias.
+    bundle.get("golden_cases").forEach(c -> ((ObjectNode) c.get("reference_scores")).put("que_hace", 60));
+
+    var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
+        .content(bundle.toString())).andExpect(status().isOk()));
+    var rejected = body(create(course, UUID.randomUUID(), bundle).andExpect(status().isUnprocessableEntity()));
+
+    assertThat(validation.path("valid").asBoolean()).isFalse();
+    assertThat(validation.path("errors")).isNotEmpty();
+    // El 422 de crear lleva cada error en la forma de siempre del bundle (field y params.message);
+    // la ruta, el código, el criterio, los faltantes y el texto son los mismos que devuelve :validate.
+    assertThat(rejected.path("errors")).as(rejected.toString()).hasSameSizeAs(validation.path("errors"));
+    for (int i = 0; i < validation.path("errors").size(); i++) {
+      var shown = validation.path("errors").get(i);
+      var refused = rejected.path("errors").get(i);
+      assertThat(refused.path("field").asText()).isEqualTo(shown.path("path").asText());
+      assertThat(refused.path("code").asText()).isEqualTo(shown.path("code").asText());
+      assertThat(refused.path("params").path("criterion")).isEqualTo(shown.path("params").path("criterion"));
+      assertThat(refused.path("params").path("missing")).isEqualTo(shown.path("params").path("missing"));
+      assertThat(refused.path("params").path("message")).isEqualTo(shown.path("message"));
+    }
+    assertThat(validation.path("errors").get(0).path("code").asText()).isEqualTo("LEVELS_MISSING");
+    assertThat(validation.path("errors").get(0).path("params").path("criterion").asText()).isEqualTo("que_hace");
+    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isZero();
+    assertThat(count("select count(*) from llm.calibration_drafts where course_id = ?", course)).isZero();
+  }
+
   @Test
   void aBundleWithSeveralErrorsIs422WithOneErrorPerPathAndNothingCreated() throws Exception {
     UUID course = UUID.randomUUID();
@@ -439,7 +489,7 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
   void aFailureInTheMiddleRollsBackEverythingIncludingTheDraft() throws Exception {
     UUID course = UUID.randomUUID();
     doThrow(new IllegalStateException("falla simulada al agregar el caso"))
-        .when(goldenSetsSpy).addCase(any(), any(), any(), any());
+        .when(goldenSetsSpy).addCaseOfValidatedSet(any(), any(), any(), any());
 
     mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles")), course)
         .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-rollback")
