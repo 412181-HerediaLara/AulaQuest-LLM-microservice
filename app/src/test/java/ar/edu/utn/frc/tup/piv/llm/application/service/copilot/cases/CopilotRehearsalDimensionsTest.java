@@ -26,6 +26,18 @@ class CopilotRehearsalDimensionsTest {
   }
 
   @Test
+  void unNivelConNotaDeReferenciaPropiaLaConservaYElQueNoLaTraeUsaLaFija() {
+    ObjectNode bundle = bundle("conducta");
+    ObjectNode levels = (ObjectNode) bundle.path("dimensions").get(0).path("levels");
+    ((ObjectNode) levels.get("low")).put("reference_score", 20);
+    ((ObjectNode) levels.get("high")).put("reference_score", 95);
+
+    var anchors = CopilotRehearsalDimensions.specsOf(bundle).get(0).anchors();
+
+    assertThat(anchors.scores()).containsExactly(20, 60, 95);
+  }
+
+  @Test
   void conTresNivelesConConductaYEjemploEstaCompleto() {
     assertThat(CopilotRehearsalDimensions.levelsComplete(bundle("conducta"))).isTrue();
   }

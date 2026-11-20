@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
+import java.util.List;
+
 /** Las tres anclas de una dimensión.
  * @param low nivel bajo
  * @param medium nivel medio
@@ -11,5 +13,10 @@ public record RubricAnchors(RubricAnchor low, RubricAnchor medium, RubricAnchor 
     if (low == null || medium == null || high == null) {
       throw new IllegalArgumentException("anchors need low, medium and high");
     }
+  }
+
+  /** @return las notas de referencia de las tres anclas: bajo, medio y alto */
+  public List<Integer> scores() {
+    return List.of(low.referenceScore(), medium.referenceScore(), high.referenceScore());
   }
 }

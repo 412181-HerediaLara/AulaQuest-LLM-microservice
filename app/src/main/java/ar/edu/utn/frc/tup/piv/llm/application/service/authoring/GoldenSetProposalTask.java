@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,8 +69,7 @@ public final class GoldenSetProposalTask implements AuthoringTask {
   // (decisión 13). El plan de niveles ya lo cumple con seis casos; si el
   // borrador se aparta de los objetivos, la propuesta no se entrega.
   private static void requireLevelCoverage(GoldenSetProposalInput request, List<ProposedGoldenCase> cases) {
-    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
-    request.dimensions().forEach(dimension -> anchors.put(dimension.key(), anchorsOf(dimension.anchors())));
+    Map<String, List<Integer>> anchors = anchorsByKey(request);
     List<BundleViolation> gaps = GoldenSetLevelCoverage.issues(cases.size(),
         cases.stream().map(ProposedGoldenCase::referenceScores).toList(), anchors).stream()
         .filter(issue -> !GoldenSetLevelCoverage.isWarning(issue))
@@ -81,12 +79,12 @@ public final class GoldenSetProposalTask implements AuthoringTask {
     }
   }
 
-  private static List<Integer> anchorsOf(RubricAnchors anchors) {
-    if (anchors == null) {
-      return List.of();
-    }
-    return List.of(anchors.low().referenceScore(), anchors.medium().referenceScore(),
-        anchors.high().referenceScore());
+  // Las notas de las anclas de cada dimensión del docente: con ellas se arman los
+  // objetivos y con ellas mismas se comprueba la cobertura.
+  private static Map<String, List<Integer>> anchorsByKey(GoldenSetProposalInput request) {
+    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
+    request.dimensions().forEach(dimension -> anchors.put(dimension.key(), dimension.anchors().scores()));
+    return anchors;
   }
 
   // La semilla elige los vectores objetivo; los tests la fijan.
@@ -99,7 +97,7 @@ public final class GoldenSetProposalTask implements AuthoringTask {
     List<ProposedGoldenCase> cases = new ArrayList<>();
     String modelId = null;
     List<Map<String, Integer>> targets = targetMode == TargetMode.LEVELS
-        ? TargetScorePlan.planLevels(request.keys(), request.count(), seed)
+        ? TargetScorePlan.planLevels(request.keys(), request.count(), seed, anchorsByKey(request))
         : TargetScorePlan.plan(request.keys(), request.count(), seed);
     for (Map<String, Integer> target : targets) {
       var best = drafter.draft(data, target, request.keys(), scoring);

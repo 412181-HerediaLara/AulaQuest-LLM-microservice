@@ -306,9 +306,11 @@ class GoldenSetProposalTaskTest {
   }
 
   @Test
-  void inLevelsModeTheTargetsAreTheAnchorScoresAndTheCaseIsWrittenWithTheV6Template() throws Exception {
+  void inLevelsModeTheTargetsAreTheTeachersAnchorScoresAndTheCaseIsWrittenWithTheV6Template() throws Exception {
     reply(GOOD);
-    List<Map<String, Integer>> targets = TargetScorePlan.planLevels(KEYS, 4, SEED);
+    // Las anclas de las dimensiones del pedido son 20, 55 y 90 (AuthoringFixtures.dimension), no 25, 60 y 90.
+    List<Map<String, Integer>> targets = TargetScorePlan.planLevels(KEYS, 4, SEED,
+        Map.of("autonomia", List.of(20, 55, 90), "claridad", List.of(20, 55, 90)));
 
     var result = mapper.readValue(taskWith(0, 1, TargetMode.LEVELS).run(input(4), SEED),
         GoldenSetProposalResult.class);
@@ -316,7 +318,7 @@ class GoldenSetProposalTaskTest {
     for (int i = 0; i < 4; i++) {
       var proposed = result.cases().get(i);
       assertThat(proposed.referenceScores()).isEqualTo(targets.get(i));
-      assertThat(proposed.referenceScores().values()).allSatisfy(score -> assertThat(score).isIn(25, 60, 90));
+      assertThat(proposed.referenceScores().values()).allSatisfy(score -> assertThat(score).isIn(20, 55, 90));
       assertThat(proposed.referenceSource()).isEqualTo(ProposedGoldenCase.TARGET_SOURCE);
     }
     assertThat(result.provenance().generatorVersion()).isEqualTo("golden-case-v6");

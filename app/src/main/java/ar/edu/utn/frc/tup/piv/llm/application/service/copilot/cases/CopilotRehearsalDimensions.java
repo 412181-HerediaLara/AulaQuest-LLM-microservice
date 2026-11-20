@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDraftAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchor;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
@@ -15,8 +16,8 @@ final class CopilotRehearsalDimensions {
   }
 
   /**
-   * Las dimensiones del borrador como las ensaya la calibración: con sus tres
-   * niveles como anclas, y la nota de referencia fija del código (25, 60 y 90).
+   * Las dimensiones del borrador como las ensaya la calibración, con sus tres
+   * niveles como anclas y la nota de referencia del borrador (o la fija).
    * @param bundle borrador
    * @return una especificación por dimensión, en orden
    * @throws IllegalArgumentException si algún nivel no tiene conducta o si la
@@ -53,10 +54,10 @@ final class CopilotRehearsalDimensions {
     return true;
   }
 
-  // Ancla de un nivel: conducta y ejemplo del borrador, y la nota de referencia
-  // que pone el código.
+  // Ancla de un nivel: conducta, ejemplo y nota de referencia del borrador (la
+  // fija del código si el nivel no trae la suya).
   private static RubricAnchor anchorOf(JsonNode levels, CopilotLevel level) {
     JsonNode node = levels.path(level.jsonKey());
-    return new RubricAnchor(node.path("behavior").asText(), level.referenceScore(), node.path("example").asText());
+    return new RubricAnchor(node.path("behavior").asText(), CopilotDraftAnchors.scoreOf(node, level), node.path("example").asText());
   }
 }

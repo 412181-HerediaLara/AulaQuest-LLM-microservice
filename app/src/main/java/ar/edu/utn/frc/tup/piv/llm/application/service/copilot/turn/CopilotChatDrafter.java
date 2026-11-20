@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPo
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotBundleCheck;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDraftAnchors;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
@@ -187,7 +188,8 @@ final class CopilotChatDrafter {
         throw new InvalidModelResponseException("La respuesta del copiloto llegó vacía");
       }
       store.markRunning(turn.id(), CopilotTurnTask.PHASE_VALIDATING, null);
-      var parsed = CopilotReplyParser.parse(reply.text(), dimensionKeys);
+      var parsed = CopilotReplyParser.parse(reply.text(), dimensionKeys,
+          CopilotDraftAnchors.of(session.bundleDraft()));
       if (!parsed.valid()) {
         LOG.info("Turno {} del copiloto: respuesta inválida en el intento {} ({} errores)", turn.id(), number,
             parsed.violations().size());

@@ -216,8 +216,8 @@ class GoldenCaseDrafterTest {
     modelReplies();
     when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(Map.of("autonomia", 28, "claridad", 85));
 
-    // 33 es nivel bajo, 72 es alto: el objetivo guardado es la nota del ancla (25 y 90).
-    var drafted = drafter(0, 1, TargetMode.LEVELS).draft(data(), Map.of("autonomia", 33, "claridad", 72), KEYS, scoring());
+    // 33 es nivel bajo, 80 es alto (ancla más cercana): el objetivo guardado es la nota del ancla (25 y 90).
+    var drafted = drafter(0, 1, TargetMode.LEVELS).draft(data(), Map.of("autonomia", 33, "claridad", 80), KEYS, scoring());
 
     var system = ArgumentCaptor.forClass(String.class);
     var user = ArgumentCaptor.forClass(String.class);
@@ -232,6 +232,35 @@ class GoldenCaseDrafterTest {
     assertThat(drafted.drafted().referenceScores()).isEqualTo(Map.of("autonomia", 25, "claridad", 90));
     assertThat(drafted.drafted().referenceSource()).isEqualTo(ProposedGoldenCase.TARGET_SOURCE);
     assertThat(drafter(0, 1, TargetMode.LEVELS).generatorVersion()).isEqualTo("golden-case-v6");
+  }
+
+  // Anclas propias del docente (20/60/90 en la primera dimensión, 10/50/95 en la segunda).
+  private static List<RubricDimensionSpec> rubricWithOwnAnchors() {
+    return List.of(withScores("autonomia", 60, 20, 60, 90), withScores("claridad", 40, 10, 50, 95));
+  }
+
+  private static RubricDimensionSpec withScores(String key, int weight, int low, int medium, int high) {
+    RubricDimensionSpec base = withAnchors(key, weight);
+    return new RubricDimensionSpec(key, base.name(), base.weight(), base.description(),
+        new RubricAnchors(new RubricAnchor("CONDUCTA-BAJA-" + key, low, null),
+            new RubricAnchor("CONDUCTA-MEDIA-" + key, medium, null),
+            new RubricAnchor("CONDUCTA-ALTA-" + key, high, null)));
+  }
+
+  @Test
+  void levelsModeUsesTheTeachersAnchorsOfEachDimensionNotTheFixedCuts() {
+    modelReplies();
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(Map.of("autonomia", 20, "claridad", 50));
+    var scoring = new GoldenCaseDrafter.Scoring(rubricWithOwnAnchors(), "Sumá una lista", "Mirá la autonomía");
+
+    // Con anclas 20/60/90 un 40 es bajo (antes, con cortes fijos, era medio) y con 10/50/95 un 72 es medio.
+    var drafted = drafter(0, 1, TargetMode.LEVELS).draft(data(), Map.of("autonomia", 40, "claridad", 72), KEYS, scoring);
+
+    var user = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(anyString(), user.capture());
+    assertThat(user.getValue()).contains("NIVELES: {\"autonomia\":\"LOW\",\"claridad\":\"MEDIUM\"}")
+        .contains("CONDUCTA-BAJA-autonomia").contains("CONDUCTA-MEDIA-claridad");
+    assertThat(drafted.drafted().referenceScores()).isEqualTo(Map.of("autonomia", 20, "claridad", 50));
   }
 
   @Test

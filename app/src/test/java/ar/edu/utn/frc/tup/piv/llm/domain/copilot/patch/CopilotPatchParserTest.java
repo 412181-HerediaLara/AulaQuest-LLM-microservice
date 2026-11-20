@@ -102,6 +102,21 @@ class CopilotPatchParserTest {
   }
 
   @Test
+  void requestCasesWithoutCasesTargetsTheAnchorsOfTheDraftDimension() throws Exception {
+    JsonNode patch = MAPPER.readTree("[{\"op\":\"request_cases\"}]");
+
+    var parsed = CopilotPatchParser.parse(patch, KEYS,
+        java.util.Map.of("claridad", List.of(20, 60, 90), "autonomia", List.of(10, 50, 95)));
+
+    assertThat(parsed.valid()).isTrue();
+    var request = (CopilotPatchOp.RequestCases) parsed.ops().getFirst();
+    assertThat(request.cases().stream().map(item -> item.targets().get("claridad")))
+        .containsExactlyInAnyOrder(20, 20, 60, 60, 90, 90);
+    assertThat(request.cases().stream().map(item -> item.targets().get("autonomia")))
+        .containsExactlyInAnyOrder(10, 10, 50, 50, 95, 95);
+  }
+
+  @Test
   void requestCasesAcceptsAKeyCreatedInTheSamePatch() {
     var parsed = parse("""
         [{"op":"upsert_dimension","key":"nueva","name":"Nueva","weight":10,"description":"d"},

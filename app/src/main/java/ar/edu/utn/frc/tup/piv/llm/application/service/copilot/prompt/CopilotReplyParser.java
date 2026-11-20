@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -90,6 +91,18 @@ public final class CopilotReplyParser {
    * @return la respuesta validada, o las violaciones
    */
   public static Parsed parse(String raw, Set<String> dimensionKeys) {
+    return parse(raw, dimensionKeys, Map.of());
+  }
+
+  /**
+   * Parsea la respuesta del modelo con las anclas del borrador.
+   * @param raw texto tal como lo devolvió el modelo; puede ser null
+   * @param dimensionKeys claves de las dimensiones del borrador
+   * @param anchors notas de las anclas por clave, para los objetivos de los
+   * casos que el parche pide sin objetivos
+   * @return la respuesta validada, o las violaciones
+   */
+  public static Parsed parse(String raw, Set<String> dimensionKeys, Map<String, List<Integer>> anchors) {
     var violations = new ArrayList<CopilotPatchViolation>();
     var warnings = new ArrayList<String>();
     JsonNode root = root(raw, violations);
@@ -106,7 +119,7 @@ public final class CopilotReplyParser {
     List<CopilotPatchOp> ops = List.of();
     JsonNode patch = root.get("patch");
     if (patch != null && !patch.isNull()) {
-      CopilotPatchParser.Parsed parsed = CopilotPatchParser.parse(patch, dimensionKeys);
+      CopilotPatchParser.Parsed parsed = CopilotPatchParser.parse(patch, dimensionKeys, anchors);
       violations.addAll(parsed.violations());
       ops = parsed.ops();
     }
