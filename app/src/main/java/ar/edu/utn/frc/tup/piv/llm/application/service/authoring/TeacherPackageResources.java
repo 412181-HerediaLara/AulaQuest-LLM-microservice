@@ -6,9 +6,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /** Lee los archivos del paquete del docente desde el classpath y deriva la
- * versión para pegar en un chat. La guía vive una sola vez, en
- * {@code teacher-package/SKILL.md}: la versión pegable es esa guía sin el
- * encabezado de la skill, precedida por una introducción. */
+ * versión para pegar en un chat. La guía por etapas vive una sola vez, en
+ * {@code teacher-package/guia-comun.md} (la usa también el copiloto);
+ * {@code SKILL.md} guarda lo propio de la skill e incluye esa guía. La versión
+ * pegable es la skill ya armada sin el encabezado, precedida por una introducción. */
 final class TeacherPackageResources {
   /** Carpeta de los recursos del paquete en el classpath. */
   static final String ROOT = "/teacher-package/";
@@ -51,7 +52,7 @@ final class TeacherPackageResources {
 
   /** @return la guía de la skill con su frontmatter (name y description) */
   static String skill() {
-    return read(ROOT + SKILL_FILE);
+    return TeacherGuide.expand(read(ROOT + SKILL_FILE));
   }
 
   /** @return la guía sin el frontmatter, la parte que se repite en la versión pegable */

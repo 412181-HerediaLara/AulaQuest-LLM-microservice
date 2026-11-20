@@ -46,6 +46,19 @@ class TeacherPackageResourcesTest {
   }
 
   @Test
+  void theCommonGuideHasOneSectionPerTopicAndStage() {
+    for (String name : java.util.List.of("modos", "nombres", "elecciones", "plataforma", "scope", "focus", "pautas",
+        "criterios", "niveles", "caso_propio", "casos", "revision")) {
+      assertThat(TeacherGuide.section(name)).as(name).isNotBlank().doesNotContain("<!-- seccion:");
+    }
+    assertThat(TeacherGuide.full()).doesNotContain("<!-- seccion:").doesNotContain("<!-- incluir");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> TeacherGuide.section("no_existe"))
+        .isInstanceOf(IllegalArgumentException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> TeacherGuide.expand("sin inclusion"))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void theSkillHasFrontmatterWithNameAndDescription() {
     assertThat(TeacherPackageResources.skill())
         .startsWith("---\nname: armar-calibracion-docente\ndescription: ");

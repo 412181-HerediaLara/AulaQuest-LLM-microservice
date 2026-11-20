@@ -115,6 +115,11 @@ final class CopilotPatchOpJson {
         node.put("case", o.caseIndex());
       }
       case CopilotPatchOp.ApproveSummary o -> node.put("op", "approve_summary");
+      case CopilotPatchOp.SetGuideMode o -> {
+        node.put("op", "set_guide_mode");
+        node.put("mode", o.mode().name());
+        putIfPresent(node, "lang", o.lang());
+      }
       case CopilotPatchOp.SetSkillsDecision o -> {
         node.put("op", "set_skills_decision");
         if (o.decision() == SkillsDecision.INHERIT) {

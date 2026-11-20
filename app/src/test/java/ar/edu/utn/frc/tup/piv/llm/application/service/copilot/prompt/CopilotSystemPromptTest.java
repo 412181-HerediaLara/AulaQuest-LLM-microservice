@@ -58,6 +58,32 @@ class CopilotSystemPromptTest {
   }
 
   @Test
+  void focusProposesTwoToFiveCriteriaWithEqualWeightAndNeverAsksForAHundred() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("de 2 a 5 criterios").contains("mismo peso por defecto")
+        .contains("no tienen que sumar 100");
+    assertThat(prompt).doesNotContain("de 3 a 5 dimensiones").doesNotContain("pesos que sumen 100")
+        .doesNotContain("Los pesos deben sumar 100");
+  }
+
+  @Test
+  void ownSkillsAreNumberedCitableRulesAndFieldNamesAreNeverShown() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("reglas\n  numeradas citables D1, D2, D3").contains("una idea por regla");
+    assertThat(prompt).contains("Nunca le nombres campos");
+  }
+
+  @Test
+  void theStyleGuideBlockIsTrustedAndTheGuideModeOpIsAllowed() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("La única excepción es <guia_estilo>");
+    assertThat(prompt).contains("\"op\":\"set_guide_mode\"");
+  }
+
+  @Test
   void skillsStageTellsTheModelToUseOnlyCatalogKeysWithTheLimitsAndTheInheritanceRule() {
     String prompt = CopilotPromptBuilder.systemPrompt();
 

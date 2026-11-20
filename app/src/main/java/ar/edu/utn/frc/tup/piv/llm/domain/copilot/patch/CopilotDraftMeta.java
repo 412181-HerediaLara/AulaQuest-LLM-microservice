@@ -13,13 +13,39 @@ import java.util.Map;
  * @param summaryApproved si el docente aprobó el resumen
  * @param ownRubric si el desafío usa rúbrica propia
  * @param edits última edición por elemento
+ * @param guide modo de acompañamiento e idioma; puede ser nulo
  */
 public record CopilotDraftMeta(
     List<CaseStatus> caseStatus,
     SkillsDecision skillsDecision,
     boolean summaryApproved,
     boolean ownRubric,
-    List<Edit> edits) {
+    List<Edit> edits,
+    Guide guide) {
+
+  /** Compatibilidad: metadatos sin modo de acompañamiento elegido.
+   * @param statusesParam estado de cada caso
+   * @param skillsParam decisión sobre skills
+   * @param approvedParam si el docente aprobó el resumen
+   * @param ownParam si el desafío usa rúbrica propia
+   * @param editsParam última edición por elemento */
+  public CopilotDraftMeta(List<CaseStatus> statusesParam, SkillsDecision skillsParam, boolean approvedParam,
+      boolean ownParam, List<Edit> editsParam) {
+    this(statusesParam, skillsParam, approvedParam, ownParam, editsParam, null);
+  }
+
+  /** Sin modo de acompañamiento elegido, queda {@link Guide#UNSET}. */
+  public CopilotDraftMeta {
+    if (guide == null) {
+      guide = Guide.UNSET;
+    }
+  }
+
+  /** @param next modo de acompañamiento nuevo
+   * @return copia con ese modo */
+  public CopilotDraftMeta withGuide(Guide next) {
+    return new CopilotDraftMeta(caseStatus, skillsDecision, summaryApproved, ownRubric, edits, next);
+  }
 
   /**
    * @return copia de los estados de casos
@@ -48,6 +74,35 @@ public record CopilotDraftMeta(
   /** @return borrador vacío: sin casos, skills pendientes, resumen sin aprobar */
   public static CopilotDraftMeta empty() {
     return new CopilotDraftMeta(List.of(), SkillsDecision.PENDING, false, false, List.of());
+  }
+
+  /** Cómo quiere el docente que lo acompañen: se elige al empezar la sesión. */
+  public enum GuideMode {
+    /** Primera vez: se explica todo con la versión ampliada. */
+    FIRST_TIME,
+    /** Al grano: un renglón por concepto; la ampliada solo si la pide. */
+    DIRECT
+  }
+
+  /** Modo de acompañamiento e idioma de las explicaciones.
+   * @param mode modo elegido, o nulo si todavía no eligió
+   * @param lang idioma de las explicaciones (es, en o pt); nulo es español */
+  public record Guide(GuideMode mode, String lang) {
+    /** Idioma por defecto. */
+    public static final String DEFAULT_LANG = "es";
+    /** Todavía no se eligió el modo. */
+    public static final Guide UNSET = new Guide(null, DEFAULT_LANG);
+
+    /** @return el idioma normalizado: nulo o vacío es español */
+    @Override
+    public String lang() {
+      return lang == null || lang.isBlank() ? DEFAULT_LANG : lang.strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** @return si el docente ya eligió el modo */
+    public boolean chosen() {
+      return mode != null;
+    }
   }
 
   /** Decisión sobre skills. */

@@ -125,16 +125,25 @@ class CopilotStageRulesTest {
   }
 
   @Test
-  void weightsMustSumExactlyOneHundredAndDetailTheSum() {
+  void weightsDoNotHaveToSumOneHundredButMustBePositiveAndDetailTheSum() {
     var ninetyFive = evaluate(draft(KEYS, List.of(40, 55), 3), completeMeta(3), true);
     Item short95 = item(ninetyFive, CopilotStage.FOCUS, Code.WEIGHTS_SUM_100);
-    assertThat(short95.done()).isFalse();
+    assertThat(short95.done()).isTrue();
     assertThat((BigDecimal) short95.detail().get("sum")).isEqualByComparingTo("95");
+
+    var equalWeights = evaluate(draft(KEYS, List.of(1, 1), 3), completeMeta(3), true);
+    assertThat(done(equalWeights, CopilotStage.FOCUS, Code.WEIGHTS_SUM_100)).isTrue();
 
     var hundred = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
     Item exact = item(hundred, CopilotStage.FOCUS, Code.WEIGHTS_SUM_100);
     assertThat(exact.done()).isTrue();
     assertThat((BigDecimal) exact.detail().get("sum")).isEqualByComparingTo("100");
+  }
+
+  @Test
+  void aZeroWeightMakesTheWeightsItemIncomplete() {
+    var zero = evaluate(draft(KEYS, List.of(0, 50), 3), completeMeta(3), true);
+    assertThat(done(zero, CopilotStage.FOCUS, Code.WEIGHTS_SUM_100)).isFalse();
   }
 
   @Test

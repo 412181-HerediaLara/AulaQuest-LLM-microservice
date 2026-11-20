@@ -48,6 +48,8 @@ public final class CopilotStageRules {
   private static final int MAX_DIMENSIONS = 5;
   /** Suma exacta de los pesos. */
   private static final BigDecimal TOTAL_WEIGHT = BigDecimal.valueOf(100);
+  /** Clave del peso de una dimensión. */
+  private static final String WEIGHT = "weight";
   /** Clave de las dimensiones en el bundle. */
   private static final String DIMENSIONS = "dimensions";
   /** Clave de los casos en el bundle. */
@@ -226,7 +228,7 @@ public final class CopilotStageRules {
         .filter(edit -> !belongsToResetStages(edit.path()))
         .toList();
     var reset = new CopilotDraftMeta(List.of(), challenge ? SkillsDecision.INHERIT : SkillsDecision.PENDING,
-        false, draftMeta.ownRubric(), kept);
+        false, draftMeta.ownRubric(), kept, draftMeta.guide());
     return new ScopeReset(root, reset, CopilotStage.SCOPE);
   }
 
@@ -260,16 +262,24 @@ public final class CopilotStageRules {
     int count = dimensions.size();
     boolean countOk = count >= MIN_DIMENSIONS && count <= MAX_DIMENSIONS
         && dimensions.stream().allMatch(d -> isText(d, "key")
-        && isText(d, "name") && isNumber(d.get("weight")));
+        && isText(d, "name") && isNumber(d.get(WEIGHT)));
     BigDecimal sum = dimensions.stream()
-        .map(d -> d.path("weight"))
+        .map(d -> d.path(WEIGHT))
         .filter(CopilotStageRules::isNumber)
         .map(JsonNode::decimalValue)
         .reduce(BigDecimal.ZERO, BigDecimal::add);
     return List.of(
         new Item(Code.DIMENSIONS_COUNT, countOk, Map.of("count", count)),
-        new Item(Code.WEIGHTS_SUM_100,
-            sum.compareTo(TOTAL_WEIGHT) == 0, Map.of("sum", sum)));
+        new Item(Code.WEIGHTS_SUM_100, weightsOk(dimensions), Map.of("sum", sum)));
+  }
+
+  // La guía común no pide que los pesos sumen 100: por defecto todos valen lo
+  // mismo y la plataforma normaliza y avisa. Alcanza con que cada peso sea
+  // un número mayor que cero. El código conserva su nombre porque es parte del
+  // contrato cerrado que el front traduce.
+  private static boolean weightsOk(List<JsonNode> dimensions) {
+    return !dimensions.isEmpty() && dimensions.stream().allMatch(d -> isNumber(d.get(WEIGHT))
+        && d.get(WEIGHT).decimalValue().signum() > 0);
   }
 
   private static Item criteriaItem(List<JsonNode> dimensions) {

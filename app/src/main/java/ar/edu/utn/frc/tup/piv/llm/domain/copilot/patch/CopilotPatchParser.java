@@ -62,6 +62,8 @@ public final class CopilotPatchParser {
   private static final String PATCH = "/patch";
   /** Nombre del campo de clave en el JSON. */
   private static final String KEY = "key";
+  /** Idiomas de las explicaciones del modo de acompañamiento. */
+  private static final Set<String> GUIDE_LANGUAGES = Set.of("es", "en", "pt");
 
   private CopilotPatchParser() {
   }
@@ -197,6 +199,7 @@ public final class CopilotPatchParser {
         case "skip_rehearsal" -> cases.caseOnly(node, "skip_rehearsal");
         case "approve_summary" -> new CopilotPatchOp.ApproveSummary();
         case "set_skills_decision" -> cases.skillsDecisionOp(node);
+        case "set_guide_mode" -> cases.guideModeOp(node);
         default -> {
           add("op", CopilotPatchViolation.UNKNOWN_OP, "Operación fuera de la lista permitida");
           yield null;
@@ -497,6 +500,29 @@ public final class CopilotPatchParser {
         return null;
       }
       return new CopilotPatchOp.SetSkillsDecision(use.booleanValue());
+    }
+
+    // Modo de acompañamiento: FIRST_TIME o DIRECT, con idioma opcional.
+    CopilotPatchOp guideModeOp(JsonNode node) {
+      JsonNode mode = node.get("mode");
+      CopilotDraftMeta.GuideMode parsed = null;
+      if (mode != null && mode.isTextual()) {
+        for (CopilotDraftMeta.GuideMode candidate : CopilotDraftMeta.GuideMode.values()) {
+          if (candidate.name().equals(mode.asText())) {
+            parsed = candidate;
+          }
+        }
+      }
+      if (parsed == null) {
+        r.add("mode", CopilotPatchViolation.INVALID_VALUE, "Tiene que ser FIRST_TIME o DIRECT");
+        return null;
+      }
+      JsonNode lang = node.get("lang");
+      if (lang != null && !lang.isNull() && !(lang.isTextual() && GUIDE_LANGUAGES.contains(lang.asText()))) {
+        r.add("lang", CopilotPatchViolation.INVALID_VALUE, "Tiene que ser es, en o pt");
+        return null;
+      }
+      return new CopilotPatchOp.SetGuideMode(parsed, lang == null || lang.isNull() ? null : lang.asText());
     }
 
     CopilotPatchOp requestCases(JsonNode node, Set<String> known) {
