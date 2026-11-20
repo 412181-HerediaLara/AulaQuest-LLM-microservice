@@ -64,6 +64,7 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   private static final String[] TEAM_FUNCTIONS = {"evaluator", "evaluator_b", "evaluator_arbiter"};
 
   @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationExecution execution;
   @Autowired private CalibrationActivationService activation;
   @Autowired private CalibrationSkillProfileSnapshotService profileSnapshots;
   @Autowired private SkillManagementUseCase skills;
@@ -230,15 +231,37 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   @Test
   void theArbiterOfAnAttemptReadsTheSameContextAndConversationAsAAndBPlusTheirVerdicts() {
     var scenario = calibratedCourse(VALID, PLAIN, "fake-evaluator-invalid");
-    // B discrepa de nivel con A en alguna dimensión, así que el árbitro tiene que decidir.
+    bDisagreesWithA();
+
+    evaluate(scenario);
+
+    assertTheArbiterReadsWhatAAndBRead();
+  }
+
+  // El reintento de un intento diferido (DeferredEvaluationRetryWorker) llama a retry(), que llega al mismo
+  // armado del prompt del equipo que evaluate(): el árbitro tiene que recibir lo mismo.
+  @Test
+  void theArbiterOfARetriedAttemptReadsTheSameContextAndConversationAsAAndBPlusTheirVerdicts() {
+    var scenario = calibratedCourse(VALID, PLAIN, "fake-evaluator-invalid");
+    bDisagreesWithA();
+
+    // Como el worker: con el claim del intento tomado, llama a retry().
+    var closed = closedAttempt(scenario);
+    execution.initial(closed, () -> evaluation.retry(closed), () -> { });
+
+    assertTheArbiterReadsWhatAAndBRead();
+  }
+
+  // B discrepa de nivel con A en alguna dimensión, así que el árbitro tiene que decidir.
+  private void bDisagreesWithA() {
     doAnswer(call -> new ModelInvocationResult("{\"schemaVersion\":\"team-1.0\",\"dimensions\":["
         + "{\"unitId\":\"design\",\"level\":\"high\",\"score\":95,\"citation\":{\"turn\":0,\"text\":\"cita-de-B\"}},"
         + "{\"unitId\":\"tests\",\"level\":\"low\",\"score\":20,\"citation\":{\"turn\":0,\"text\":\"cita-de-B\"}}]}",
         "fake", PLAIN)).when(models).invokeWithSettings(eq(ModelFunction.EVALUATOR_B), any(Prompts.class),
         any(ProfileSettings.class), any(Duration.class), anyList());
+  }
 
-    evaluate(scenario);
-
+  private void assertTheArbiterReadsWhatAAndBRead() {
     var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
     verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
         any(ProfileSettings.class), any(Duration.class), anyList());
@@ -255,7 +278,7 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
     });
     String contextOfA = promptsOfA.getAllValues().get(0).system();
     assertThat(promptsOfArbiter.getAllValues().get(0).system()).contains(
-        contextOfA.substring(contextOfA.indexOf("- design"), contextOfA.indexOf("Respondé únicamente")));
+        contextOfA.substring(contextOfA.indexOf("- design"), contextOfA.indexOf("Respondé únicamente")).stripTrailing());
   }
 
   @Test
@@ -389,10 +412,14 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   }
 
   private void evaluate(Scenario scenario) {
+    evaluation.evaluate(closedAttempt(scenario));
+  }
+
+  private ClosedAttempt closedAttempt(Scenario scenario) {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "student").put("content", "no entiendo mi recursión");
-    evaluation.evaluate(new ClosedAttempt(scenario.attempt(), scenario.course(), UUID.randomUUID(),
-        UUID.randomUUID(), transcript));
+    return new ClosedAttempt(scenario.attempt(), scenario.course(), UUID.randomUUID(),
+        UUID.randomUUID(), transcript);
   }
 
   /** Modelos que respondieron cada función del intento, según el registro de llamadas. */

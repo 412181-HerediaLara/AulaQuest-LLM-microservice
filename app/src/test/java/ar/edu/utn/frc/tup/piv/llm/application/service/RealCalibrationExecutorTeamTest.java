@@ -558,6 +558,38 @@ class RealCalibrationExecutorTeamTest {
   }
 
   @Test
+  void aDerivedRunGivesTheArbiterOfTheCasesItReevaluatesTheSameContextAndLeavesTheReusedOnesUntouched()
+      throws Exception {
+    completeTeam();
+    when(runs.loadEffectiveProfile(runId)).thenReturn(Optional.of(new CalibrationRunExecution.EffectiveProfile(
+        "profile-hash", "{\"profile\":{\"skills\":[{\"skillKey\":\"pautas\",\"contentMarkdown\":"
+            + "\"D1. Pauta marca-unica-derivada.\"}]}}")));
+    var reused = caseOf("case-agree", 90);
+    var fresh = caseOf("case-dispute", 60);
+    Map<String, Integer> median = new LinkedHashMap<>();
+    for (Dimension dimension : Dimension.values()) {
+      median.put(dimension.name(), 90);
+    }
+    when(runs.loadReusedCases(runId)).thenReturn(Map.of(reused.id(),
+        new CalibrationRunExecutionPort.ReusedCase(median, List.of(median), "{\"outcomes\":[]}")));
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    when(runs.loadExecution(runId)).thenReturn(execution(List.of(reused, fresh), "INSTRUCCIONES-DERIVADA-UNICAS"));
+
+    executor.execute(runId);
+
+    // Solo el caso que se reevalúa llega al árbitro, y llega con la conversación, las instrucciones y las pautas.
+    assertThat(promptsOfArbiter).hasSize(1);
+    assertThat(promptsOfArbiter.get(0)).contains("case-dispute").contains("INSTRUCCIONES-DERIVADA-UNICAS")
+        .contains("- [D1] Pauta marca-unica-derivada.").contains("Rubrica de prueba").doesNotContain("case-agree");
+    verify(runs, never()).saveTeamPrompts(eq(runId), eq(reused.id()), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
+    verify(runs).saveTeamPrompts(eq(runId), eq(fresh.id()), saved.capture(), org.mockito.ArgumentMatchers.anyBoolean());
+    assertThat(saved.getValue().arbiterText()).isEqualTo(promptsOfArbiter.get(0));
+  }
+
+  @Test
   void aReusedCaseKeepsTheTeamReadingOfTheOriginalAndIsNotReserved() throws Exception {
     completeTeam();
     var reused = caseOf("case-agree", 90);
