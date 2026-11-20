@@ -2,14 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.util.UUID;
 
-/** Atribucion opcional de una llamada de IA: dominio, curso y usuario.
- * Todo es opcional para no romper a quien todavia no lo informa.
- * @param domain dominio; nulo equivale a {@link AiCallDomain#UNATTRIBUTED}
- * @param courseCohortId curso-cohorte, o {@code null} si no hay curso
- * @param userId usuario que origino la llamada, o {@code null}
- * @param routingReason motivo del enrutamiento, o {@code null} si no se informa */
+/** Atribución opcional de una llamada de IA.
+ * @param domain dominio, {@link AiCallDomain#UNATTRIBUTED} si falta
+ * @param courseCohortId curso asociado, si lo hay
+ * @param userId usuario que originó la llamada, si se conoce
+ * @param routingReason motivo del enrutamiento, si se informa
+ * @param notebookCreditUsage marca de un turno cosmético del cuaderno */
 public record AiCallAttribution(
-    AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason) {
+    AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason, boolean notebookCreditUsage) {
 
   /** Llamada sin atribucion. */
   public static final AiCallAttribution NONE =
@@ -24,6 +24,15 @@ public record AiCallAttribution(
    */
   public AiCallAttribution(AiCallDomain domainParam, UUID courseCohortIdParam, UUID userIdParam) {
     this(domainParam, courseCohortIdParam, userIdParam, null);
+  }
+
+  /** @param domainParam dominio de la llamada
+   * @param courseCohortIdParam curso-cohorte
+   * @param userIdParam usuario que originó la llamada
+   * @param routingReasonParam motivo del enrutamiento */
+  public AiCallAttribution(AiCallDomain domainParam, UUID courseCohortIdParam, UUID userIdParam,
+      String routingReasonParam) {
+    this(domainParam, courseCohortIdParam, userIdParam, routingReasonParam, false);
   }
 
   /** @param domainParam dominio de la llamada

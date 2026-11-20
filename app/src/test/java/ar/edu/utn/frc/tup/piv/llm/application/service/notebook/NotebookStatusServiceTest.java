@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
@@ -19,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,7 @@ class NotebookStatusServiceTest {
 
   private final AgentChatAllowance allowance = mock(AgentChatAllowance.class);
   private final NotebookKeyResolver keys = mock(NotebookKeyResolver.class);
+  private final CreditQueryPort credits = mock(CreditQueryPort.class);
   private final IndividualBudgetService budget = mock(IndividualBudgetService.class);
   private final IndividualBudgetSettings budgetSettings = mock(IndividualBudgetSettings.class);
   private final NotebookSettings settings = new NotebookSettings(true, true, 10, 1000);
@@ -42,7 +46,7 @@ class NotebookStatusServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new NotebookStatusService(settings, allowance, keys, budget);
+    service = new NotebookStatusService(settings, allowance, keys, budget, credits);
     when(budget.settings()).thenReturn(budgetSettings);
     when(budgetSettings.mode()).thenReturn(IndividualBudgetSettings.Mode.OFF);
     when(allowance.usage(COURSE, STUDENT)).thenReturn(USAGE);
@@ -74,6 +78,17 @@ class NotebookStatusServiceTest {
   }
 
   @Test
+  void theCosmeticBalanceIsShownEvenAtZeroWithNoLedgerLookup() {
+    var account = CreditReadModel.studentAccount(COURSE, STUDENT);
+    when(credits.cosmeticAvailableUsd(account)).thenReturn(Optional.of(new BigDecimal("0.01234567")), Optional.of(BigDecimal.ZERO));
+
+    assertThat(service.status(COURSE, ACTOR).credits()).isEqualTo(new NotebookStatusService.Credits("OBSERVE", "1234"));
+    assertThat(service.status(COURSE, ACTOR).credits()).isEqualTo(new NotebookStatusService.Credits("OBSERVE", "0"));
+    verify(budget, never()).settings();
+    verify(budget, never()).mine(any(), any());
+  }
+
+  @Test
   void inObserveModeTheBalanceIsShownToo() {
     when(budgetSettings.mode()).thenReturn(IndividualBudgetSettings.Mode.OBSERVE);
     var snapshot = mock(IndividualBudgetPort.Snapshot.class);
@@ -98,6 +113,7 @@ class NotebookStatusServiceTest {
     assertThat(status.key().source()).isEqualTo("student");
     assertThat(status.usage()).isEqualTo(ceiling);
     assertThat(status.credits()).isNull();
+    verify(credits, never()).cosmeticAvailableUsd(any());
     verify(budget, never()).mine(any(), any());
   }
 

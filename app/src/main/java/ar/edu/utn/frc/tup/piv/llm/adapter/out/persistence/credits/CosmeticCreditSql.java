@@ -19,19 +19,20 @@ final class CosmeticCreditSql {
       from llm.student_ai_allocation a where a.%s
       """;
   /** Un movimiento por turno (mismo request_id): respuesta, clasificador y
-   * búsqueda en el material. Solo Tutor y Agente de código; un turno con la key
-   * del alumno no descuenta; una fila sin precio vigente en ai_model_price
-   * (costo de respaldo por proveedor) no suma. */
+   * búsqueda en el material. Incluye Tutor, Agente de código y los turnos
+   * identificados del Cuaderno. Un turno con key del alumno no descuenta.
+   * Una fila sin precio vigente en ai_model_price no suma. */
   private static final String USAGE_SQL = """
-      select l.course_cohort_id, l.user_id student_id, l.domain, min(l.occurred_at) at,
+      select l.course_cohort_id, l.user_id student_id, l.domain, min(l.occurred_at) filter(where l.cost_usd is not null) at,
         coalesce(sum(l.cost_usd) filter(where l.priced), 0) cost,
-        (array_agg(l.id order by l.occurred_at, l.id))[1] first_call
+        (array_agg(l.id order by l.occurred_at, l.id) filter(where l.cost_usd is not null))[1] first_call
       from (select c.*, exists(select 1 from llm.ai_model_price p where p.provider=lower(c.provider)
           and p.model=c.model and p.effective_from<=c.occurred_at) priced
-        from llm.ai_call_log c where c.%s and c.user_id is not null and c.domain in ('tutor','assistant')
-          and c.cost_usd is not null and c.function_key<>'CALIBRATION' and c.occurred_at>=:since) l
+        from llm.ai_call_log c where c.%s and c.user_id is not null
+          and (c.domain in ('tutor','assistant') or (c.domain='agent' and c.notebook_credit_usage))
+          and c.function_key<>'CALIBRATION' and c.occurred_at>=:since) l
       group by l.course_cohort_id, l.user_id, l.domain, coalesce(l.request_id, l.id::text)
-      having not coalesce(bool_or(l.credential_scope='STUDENT'), false)
+      having count(l.cost_usd)>0 and not coalesce(bool_or(l.credential_scope='STUDENT'), false)
       """;
 
   private CosmeticCreditSql() { }

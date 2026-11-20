@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -30,10 +32,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceSer
 import ar.edu.utn.frc.tup.piv.llm.application.worker.NotebookIngestionWorker;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
@@ -61,6 +65,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance allowance;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyResolver keyResolver;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService budgetService;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort creditQueries;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
@@ -90,7 +95,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
     mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access,
             new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
-                keyResolver, budgetService), sources, labels, conversations),
+                keyResolver, budgetService, creditQueries), sources, labels, conversations),
             new NotebookSourceController(access, sources, labels),
             new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSourceTextController(access, texts))
         .setControllerAdvice(new ApiExceptionHandler())
@@ -260,15 +265,19 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
 
   @Test
   void aStudentCannotKeepMoreThanTheLimitOfLinksAndNotes() throws Exception {
-    for (int i = 0; i < 10; i++) {
-      mvc.perform(post(base() + "/links").contentType("application/json")
-              .content("{\"url\":\"https://example.com/pagina-" + i + "\"}"))
-          .andExpect(status().isAccepted());
-    }
+    try (var publicUrls = mockStatic(OutboundUrlGuard.class)) {
+      publicUrls.when(() -> OutboundUrlGuard.requirePublicHttpUrl(anyString()))
+          .thenAnswer(call -> URI.create(call.getArgument(0)));
+      for (int i = 0; i < 10; i++) {
+        mvc.perform(post(base() + "/links").contentType("application/json")
+                .content("{\"url\":\"https://example.com/pagina-" + i + "\"}"))
+            .andExpect(status().isAccepted());
+      }
 
-    mvc.perform(post(base() + "/links").contentType("application/json")
-            .content("{\"url\":\"https://example.com/pagina-once\"}"))
-        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+      mvc.perform(post(base() + "/links").contentType("application/json")
+              .content("{\"url\":\"https://example.com/pagina-once\"}"))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_LIMIT_REACHED"));
+    }
   }
 
   @Test

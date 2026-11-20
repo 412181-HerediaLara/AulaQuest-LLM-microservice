@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
+import ar.edu.utn.frc.tup.piv.llm.configuration.CreditBalanceSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.util.UUID;
@@ -17,11 +18,22 @@ public final class AgentChatPolicy {
   /** Resolución compartida de política y key. */
   private final FunctionAvailabilityResolver resolver;
 
+  /** El modo cosmético permite responder sin admisión por saldo. */
+  private final CreditBalanceSettings credits;
+
   /** @param assignmentsParam model assignments
-   * @param keys teacher key routing */
-  public AgentChatPolicy(FunctionModelAssignmentPort assignmentsParam, PersonalKeyRouting keys) {
+   * @param keys teacher key routing
+   * @param creditsParam modo de saldo vigente */
+  public AgentChatPolicy(FunctionModelAssignmentPort assignmentsParam, PersonalKeyRouting keys,
+      CreditBalanceSettings creditsParam) {
     assignments = assignmentsParam;
     resolver = new FunctionAvailabilityResolver(keys);
+    credits = creditsParam;
+  }
+
+  /** @return si el saldo se proyecta sin bloqueos monetarios */
+  public boolean usesCosmeticCredits() {
+    return credits.cosmetic();
   }
 
   /** @param course course being served
