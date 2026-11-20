@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.SourceCase;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleService.Command;
@@ -103,9 +104,39 @@ class TeacherRuleServiceTest {
   void disabledCourseDoesNotCallTheCopilot() throws Exception {
     when(store.sourceCase(scope.organization(), scope.course(), attempt)).thenReturn(Optional.of(source()));
     doThrow(new CourseAiDisabledException(scope.course(), AiCallDomain.CALIBRATION_COPILOT))
-        .when(aiGuard).requireAi(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+        .when(aiGuard).requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
     assertThatThrownBy(() -> service.propose(scope, attempt)).isInstanceOf(CourseAiDisabledException.class);
     verify(copilot, never()).propose(any());
+  }
+
+  @Test
+  void requestedAiCourseProposesInsideTheCalibrationAuthoringScope() throws Exception {
+    when(store.sourceCase(scope.organization(), scope.course(), attempt)).thenReturn(Optional.of(source()));
+    when(store.approvedRules(scope.organization(), scope.course())).thenReturn(List.of());
+    when(copilot.propose(any())).thenAnswer(invocation -> {
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      return new Proposal("Valorar autonomía", null, List.of());
+    });
+    when(store.saveProposal(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
+    assertThat(service.propose(scope, attempt).criterion()).isEqualTo("Valorar autonomía");
+    verify(aiGuard).requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+    verify(aiGuard, never()).requireAi(any(), any());
+    assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
+
+  @Test
+  void requestedAiCourseChecksContradictionsInsideTheCalibrationAuthoringScope() throws Exception {
+    Rule proposed = new Rule(id, attempt, "Valorar la autonomía", null, "PROPOSED", null, null, List.of());
+    when(store.find(scope.organization(), scope.course(), id)).thenReturn(Optional.of(proposed));
+    when(store.sourceCase(scope.organization(), scope.course(), attempt)).thenReturn(Optional.of(source()));
+    when(store.approvedRules(scope.organization(), scope.course())).thenReturn(List.of());
+    when(copilot.contradictions(any(), any())).thenAnswer(invocation -> {
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      return List.of();
+    });
+    service.decide(scope, new Command(id, "APPROVE", null, List.of()));
+    verify(aiGuard).requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+    verify(aiGuard, never()).requireAi(any(), any());
   }
 
   private static SourceCase source() throws Exception {
