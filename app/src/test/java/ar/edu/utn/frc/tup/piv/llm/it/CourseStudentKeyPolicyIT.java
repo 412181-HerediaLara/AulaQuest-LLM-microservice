@@ -15,6 +15,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.N
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
@@ -29,10 +31,13 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +50,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @Autowired private StudentAssistantKeyPort keys;
   @Autowired private CourseStudentKeyPolicyPort policies;
   @Autowired private StudentKeyRouting routing;
+  @Autowired private StudentKeyCatalog catalog;
+  @Autowired private StudentKeySettingsService settings;
   @MockitoBean private CourseRosterPort roster;
 
   private final Map<UUID, String> padron = new HashMap<>();
@@ -531,5 +538,84 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     if (StudentAssistantKeyPort.FAILING.equals(status)) {
       keys.markFailing(credential, "STUDENT_KEY_INVALID", Instant.now());
     }
+  }
+
+  private Object originalAllowlist;
+  private UUID openCodeDeployment;
+  private UUID codexDeployment;
+
+  @AfterEach
+  void restoreAllowlist() {
+    if (originalAllowlist != null) {
+      Object target = AopTestUtils.getUltimateTargetObject(catalog);
+      ReflectionTestUtils.setField(target, "allowlist", originalAllowlist);
+    }
+  }
+
+  // La lista permitida es una propiedad fija del contexto compartido: se amplía solo en estos tests y se restaura.
+  private void admitGroqOpenCodeAndCodex() {
+    Object target = AopTestUtils.getUltimateTargetObject(catalog);
+    originalAllowlist = ReflectionTestUtils.getField(target, "allowlist");
+    ReflectionTestUtils.setField(target, "allowlist",
+        java.util.Set.of("openai", "gemini", "api-groq-com", "opencode-ai", "chatgpt-codex"));
+    openCodeDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://opencode.ai/zen/v1\"}", "GLOBAL",
+        null, TestOrganization.ID, "opencode-model");
+    enable(openCodeDeployment, false, true);
+    codexDeployment = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, provider_key, adapter_version, model_id, model_version,"
+        + " capabilities, evaluator_state, organization_id) values (?, 'chatgpt-codex', '1', 'gpt-5-codex', 'v1',"
+        + " '{}'::jsonb, 'CANDIDATE', ?)", codexDeployment, TestOrganization.ID);
+    enable(codexDeployment, false, true);
+  }
+
+  private String threePins() {
+    return pin("STUDENT_THEN_SYSTEM", "api-groq-com", groqDeployment.toString(), "opencode-ai",
+        openCodeDeployment.toString(), "chatgpt-codex", codexDeployment.toString());
+  }
+
+  // T3.7: el admin deja marcado solo Codex y el profesor reenvía Groq, OpenCode y Codex.
+  @Test
+  void theAdminLeavingOnlyCodexMarkedKeepsGroqAndOpenCodeInvalidAndCodexValid() throws Exception {
+    admitGroqOpenCodeAndCodex();
+    asProfessor(put(policyUri()).content(threePins()), 200);
+    enable(groqDeployment, false, false);
+    enable(openCodeDeployment, false, false);
+
+    JsonNode saved = asProfessor(put(policyUri()).content(threePins()), 200);
+
+    assertThat(values(saved.get("models"), "provider")).containsExactly("api-groq-com", "opencode-ai",
+        "chatgpt-codex");
+    assertThat(values(saved.get("models"), "valid")).containsExactly("false", "false", "true");
+  }
+
+  // T3.6: el fijado de Groq se conserva con valid=false si deja de estar disponible por cualquier causa.
+  private void assertGroqKeptInvalid(Runnable breakIt) throws Exception {
+    admitGroqOpenCodeAndCodex();
+    asProfessor(put(policyUri()).content(pin("STUDENT_ONLY", "api-groq-com", groqDeployment.toString())), 200);
+    breakIt.run();
+
+    JsonNode kept = asProfessor(put(policyUri()).content(pin("STUDENT_ONLY", "api-groq-com",
+        groqDeployment.toString())), 200);
+
+    assertThat(values(kept.get("models"), "provider")).containsExactly("api-groq-com");
+    assertThat(values(kept.get("models"), "valid")).containsExactly("false");
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+  }
+
+  @Test
+  void aPinWhoseProviderTheOrganizationSwitchedOffIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> settings.setProvider(TestOrganization.ID, "api-groq-com", false, TEACHER));
+  }
+
+  @Test
+  void aPinWhoseDeploymentWasArchivedIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> jdbc.update("update llm.model_deployments set candidate_archived_at = now(),"
+        + " candidate_slot = null where id = ?", groqDeployment));
+  }
+
+  @Test
+  void aPinWhoseCredentialWasDeactivatedIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> jdbc.update("update llm.provider_credentials set state = 'DISABLED' where id ="
+        + " (select credential_id from llm.model_deployments where id = ?)", groqDeployment));
   }
 }
