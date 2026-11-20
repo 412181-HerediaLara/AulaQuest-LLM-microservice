@@ -41,11 +41,22 @@ final class PolicyChoiceValidator {
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {
         throw invalid("La función no es válida.");
       }
-      boolean repeated = choice.deploymentId() != null
-          && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
-      if (repeated) {
-        throw invalid("El mismo modelo no puede repetirse.");
-      }
+      rejectRepeated(deployments, choice);
+    }
+  }
+
+  /** Rechaza un despliegue repetido, también entre los conservados.
+   * @param choices todos los modelos pedidos, en orden */
+  static void requireUnique(List<ModelChoice> choices) {
+    Set<String> deployments = new HashSet<>();
+    choices.forEach(choice -> rejectRepeated(deployments, choice));
+  }
+
+  private static void rejectRepeated(Set<String> deployments, ModelChoice choice) {
+    boolean repeated = choice.deploymentId() != null
+        && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
+    if (repeated) {
+      throw invalid("El mismo modelo no puede repetirse.");
     }
   }
 

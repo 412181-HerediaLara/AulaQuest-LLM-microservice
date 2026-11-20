@@ -110,6 +110,18 @@ class CourseStudentKeyStalePinsTest {
   }
 
   @Test
+  void aRepeatedKeptPinIsRejectedAsADuplicate() {
+    assertThatThrownBy(() -> service.replace(COURSE,
+        new Change("STUDENT_ONLY", null, List.of(choice(stale), choice(stale))), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(failure.httpStatus()).isEqualTo(422);
+          assertThat(failure.getMessage()).contains("El mismo modelo no puede repetirse.");
+          assertThat(failure.errors()).extracting(error -> error.get("field")).contains("models");
+        });
+    verify(policies, never()).save(any());
+  }
+
+  @Test
   void leavingASavedPinOutRemovesIt() {
     service.replace(COURSE, new Change("STUDENT_ONLY", null, List.of(choice(marked))), ACTOR);
 

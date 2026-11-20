@@ -275,6 +275,7 @@ public class CourseStudentKeyPolicyService {
     }
     List<ModelChoice> fresh = kept.fresh(change.models());
     choices.require(organizations.requireOrganizationId(), fresh);
+    PolicyChoiceValidator.requireUnique(change.models());
     for (ModelChoice choice : fresh) {
       FunctionPin pinned = pin(choice, available);
       if (!kept.marked(pinned.deploymentId(), pinned.function())) {
