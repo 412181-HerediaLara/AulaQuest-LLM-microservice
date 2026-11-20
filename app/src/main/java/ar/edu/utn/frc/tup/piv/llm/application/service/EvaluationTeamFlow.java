@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
@@ -50,6 +52,9 @@ public class EvaluationTeamFlow {
    * está disponible.
    */
   private BaseGuideService guides;
+  /** Calibración vigente, de donde salen los despliegues certificados; nulo si
+   * no está disponible. */
+  private CalibratedRubricPort calibrated;
 
   /** @param runnerParam ejecutor del equipo
    * @param policyParam fuente del perfil por defecto
@@ -77,6 +82,22 @@ public class EvaluationTeamFlow {
   @Autowired(required = false)
   void setBaseGuides(BaseGuideService guidesParam) {
     this.guides = guidesParam;
+  }
+
+  /** @param calibratedParam calibración vigente */
+  @Autowired(required = false)
+  void setCalibrated(CalibratedRubricPort calibratedParam) {
+    this.calibrated = calibratedParam;
+  }
+
+  /**
+   * @param calibrationRunId calibración que gobierna, o nulo
+   * @return los despliegues con que se certificó el equipo de esa calibración;
+   *     sin calibración, ninguno (rigen las asignaciones de las funciones)
+   */
+  CertifiedDeployments certifiedDeployments(UUID calibrationRunId) {
+    return calibrated == null || calibrationRunId == null ? CertifiedDeployments.NONE
+        : calibrated.certifiedDeploymentsOf(calibrationRunId);
   }
 
   /**

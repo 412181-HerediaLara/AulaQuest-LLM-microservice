@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.team;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy.TeamMember;
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings;
@@ -31,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringDecision.Insuffici
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringDecision.Scored;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule.Repetition;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -53,8 +55,11 @@ import org.springframework.stereotype.Service;
 // settings con que la calibración los certificó. Si B o el árbitro fallan se
 // reintenta una vez; si siguen fallando la nota queda en duda y se retiene (como
 // en la calibración): nunca se publica la nota de A sola. Si B o el árbitro no
-// están asignados no hay equipo en ese curso y la nota sale de A, como certificó
-// la calibración; queda registrado.
+// están asignados y la calibración no certificó equipo, la nota sale de A, como
+// certificó la calibración; queda registrado. Con una calibración que certificó el
+// equipo, cada miembro responde con SU despliegue certificado (nunca con la
+// asignación vigente de la función) y si ese despliegue no responde la nota queda
+// en duda: no se cae a otro modelo ni se publica A sola.
 /** Evalúa un intento con el equipo (A, B y el árbitro). */
 @Service
 public class EvaluationTeamRunner {
@@ -96,11 +101,13 @@ public class EvaluationTeamRunner {
   // prompt de usuario, turnos, perfil certificado, reglas citables, perfil
   // por defecto y guía base (que ve también el árbitro).
   public record Request(EvaluatorPrompt.Rendered rubric, String userPrompt, int turnCount,
-      EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile, BaseGuideContext guide) {
+      EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile, BaseGuideContext guide,
+      CertifiedDeployments certified) {
     /** Copia defensiva de las reglas. */
     public Request {
       rules = List.copyOf(rules);
       java.util.Objects.requireNonNull(guide, "guide");
+      java.util.Objects.requireNonNull(certified, "certified");
     }
 
     /**
@@ -114,7 +121,7 @@ public class EvaluationTeamRunner {
     public Request(EvaluatorPrompt.Rendered rubricParam, String userPromptParam, int turnCountParam,
         EvaluationProfile profileParam, List<ArbiterRule> rulesParam, EvaluationProfile defaultProfileParam) {
       this(rubricParam, userPromptParam, turnCountParam, profileParam, rulesParam, defaultProfileParam,
-          BaseGuideContext.NONE);
+          BaseGuideContext.NONE, CertifiedDeployments.NONE);
     }
 
     /** Sin perfil por defecto: A usa siempre el certificado.
@@ -182,7 +189,8 @@ public class EvaluationTeamRunner {
     try {
       ModelInvocationResult result = models.invokeWithSettings(ModelFunction.EVALUATOR,
           new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
-          new ModelInvocationService.ProfileSettings(settings, defaults), profile.callTimeout(), List.copyOf(request.rubric().keys()));
+          new ModelInvocationService.ProfileSettings(settings, defaults, request.certified().evaluator()),
+          profile.callTimeout(), List.copyOf(request.rubric().keys()));
       TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
       return Call.valid(new ACall(result, evaluation), repetitionOf(request.rubric(), evaluation));
     } catch (InvalidModelResponseException invalid) {
@@ -195,7 +203,7 @@ public class EvaluationTeamRunner {
   // semilla siguiente, como la calibración); un B sin asignar no se reintenta.
   private BOutcome callB(Request request) {
     try {
-      return new BOutcome(retrying(TeamCallSettings.B_ATTEMPTS, "El evaluador B",
+      return new BOutcome(retrying(TeamCallSettings.B_ATTEMPTS, "El evaluador B", request.certified(),
           attempt -> askB(request, attempt)), null);
     } catch (RuntimeException failure) {
       return new BOutcome(null, failure);
@@ -205,29 +213,44 @@ public class EvaluationTeamRunner {
   private TeamEvaluation askB(Request request, int attempt) {
     InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.EVALUATOR_B, attempt,
         POLICY);
-    var result = models.invokeWithSettings(ModelFunction.EVALUATOR_B,
-        new Prompts(request.rubric().systemPrompt(), request.userPrompt()), settings,
-        request.profile().callTimeout(), List.copyOf(request.rubric().keys()));
+    var result = invokeMember(ModelFunction.EVALUATOR_B,
+        new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
+        new ModelInvocationService.ProfileSettings(settings, null, request.certified().evaluatorB()), request);
     return EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
   }
 
-  // Sin modelo asignado (o función apagada) no hay equipo: no es una caída.
-  private static boolean isNotAssigned(RuntimeException failure) {
-    return failure instanceof FunctionModelNotAssignedException || failure instanceof ModelNotAssignedException;
+  // Con despliegue certificado la llamada sale por él; sin calibración que lo
+  // certifique, por el asignado a la función como siempre.
+  private ModelInvocationResult invokeMember(ModelFunction function, Prompts prompts,
+      ModelInvocationService.ProfileSettings settings, Request request) {
+    Duration timeout = request.profile().callTimeout();
+    List<String> keys = List.copyOf(request.rubric().keys());
+    if (settings.deploymentId() == null) {
+      return models.invokeWithSettings(function, prompts, settings.certified(), timeout, keys);
+    }
+    return models.invokeWithSettings(function, prompts, settings, timeout, keys);
+  }
+
+  // Sin modelo asignado (o función apagada) no hay equipo: no es una caída. Pero
+  // si la calibración certificó el equipo, que un miembro no responda sí es una
+  // falla: la nota queda en duda y no se publica con A sola.
+  private static boolean isNotAssigned(RuntimeException failure, CertifiedDeployments certified) {
+    return !certified.teamCertified()
+        && (failure instanceof FunctionModelNotAssignedException || failure instanceof ModelNotAssignedException);
   }
 
   // Hasta `attempts` llamadas; una función sin asignar corta de entrada (repetir
   // no la arregla) y, agotadas, se relanza la última falla.
-  private static <T> T retrying(int attempts, String member, IntFunction<T> call) {
+  private static <T> T retrying(int attempts, String member, CertifiedDeployments certified, IntFunction<T> call) {
     RuntimeException last = null;
     for (int attempt = 0; attempt < attempts && !Thread.currentThread().isInterrupted(); attempt++) {
       try {
         return call.apply(attempt);
-      } catch (FunctionModelNotAssignedException | ModelNotAssignedException notAssigned) {
-        last = notAssigned;
-        break;
       } catch (RuntimeException failure) {
         last = failure;
+        if (isNotAssigned(failure, certified)) {
+          break;
+        }
         LOG.warn("{} falló en la evaluación (intento {} de {}) [error={}]", member, attempt + 1, attempts,
             failure.getClass().getSimpleName());
       }
@@ -275,7 +298,7 @@ public class EvaluationTeamRunner {
     List<String> degraded = new ArrayList<>();
     TeamEvaluation bEvaluation = b.evaluation();
     // Sin asignar no hay equipo; asignado y caído, la nota va a duda.
-    boolean bFailed = bEvaluation == null && !isNotAssigned(b.failure());
+    boolean bFailed = bEvaluation == null && !isNotAssigned(b.failure(), request.certified());
     if (bEvaluation == null) {
       degrade(degraded, "EVALUATOR_B", b.failure());
     }
@@ -298,12 +321,12 @@ public class EvaluationTeamRunner {
     }
     try {
       return EvaluationArbiter.decide(disagreements, retrying(TeamCallSettings.ARBITER_ATTEMPTS, "El árbitro",
-          attempt -> askArbiter(request, disagreements, attempt)));
-    } catch (FunctionModelNotAssignedException | ModelNotAssignedException notAssigned) {
-      degrade(degraded, "EVALUATOR_ARBITER", notAssigned);
-      return null;
+          request.certified(), attempt -> askArbiter(request, disagreements, attempt)));
     } catch (RuntimeException failure) {
       degrade(degraded, "EVALUATOR_ARBITER", failure);
+      if (isNotAssigned(failure, request.certified())) {
+        return null;
+      }
       // Un árbitro que no responde no decide: los desacuerdos quedan en duda.
       return EvaluationArbiter.decide(disagreements, Map.of());
     }
@@ -312,9 +335,9 @@ public class EvaluationTeamRunner {
   private Map<String, ArbiterDecision> askArbiter(Request request, List<Disagreement> disagreements, int attempt) {
     InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.ARBITER,
         TeamCallSettings.ARBITER_FIRST_CALL + attempt, POLICY);
-    var result = models.invokeWithSettings(ModelFunction.EVALUATOR_ARBITER,
-        new Prompts(ArbiterPrompt.systemPrompt(request.guide().section()), ArbiterPrompt.userPrompt(disagreements)), settings,
-        request.profile().callTimeout(), List.copyOf(request.rubric().keys()));
+    var result = invokeMember(ModelFunction.EVALUATOR_ARBITER,
+        new Prompts(ArbiterPrompt.systemPrompt(request.guide().section()), ArbiterPrompt.userPrompt(disagreements)),
+        new ModelInvocationService.ProfileSettings(settings, null, request.certified().arbiter()), request);
     return ArbiterPrompt.parse(result.text());
   }
 

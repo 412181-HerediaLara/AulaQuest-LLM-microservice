@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,14 @@ public interface CalibratedRubricPort {
    * @param courseCohortId curso/cohorte del intento
    * @return la corrida que rige y su rúbrica, si existe */
   Optional<GoverningCalibration> governingOf(UUID challengeId, UUID courseCohortId);
+
+  /** Los despliegues con que esa corrida certificó a A, B y el árbitro.
+   * @param calibrationRunId corrida que rige la evaluación
+   * @return los despliegues certificados; {@link CertifiedDeployments#NONE} si la
+   *     corrida no los guardó */
+  default CertifiedDeployments certifiedDeploymentsOf(UUID calibrationRunId) {
+    return CertifiedDeployments.NONE;
+  }
 
   /** Congela la calibración del primer intento calificado (no-op por defecto).
    * @param courseCohortId curso del intento

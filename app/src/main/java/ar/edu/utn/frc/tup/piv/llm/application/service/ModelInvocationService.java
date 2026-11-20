@@ -61,6 +61,8 @@ import org.springframework.stereotype.Service;
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */
   private static final String FUNCTION_LABEL_PREFIX = "La función ";
+  /** Estado de un despliegue que puede responder. */
+  private static final String CERTIFIED_STATE = "ENABLED";
   /** Sufijo del motivo cuando la función no tiene modelo asignado. */
   private static final String NOT_ASSIGNED_SUFFIX = " no tiene modelo asignado";
   /** Sufijo del motivo cuando la organización deshabilitó la función. */
@@ -217,8 +219,17 @@ public class ModelInvocationService {
 
   /** Settings del perfil certificado y, para otro modelo, los por defecto.
    * @param certified settings del perfil certificado
-   * @param defaults settings por defecto, o nulo */
-  public record ProfileSettings(InferenceSettings certified, InferenceSettings defaults) { }
+   * @param defaults settings por defecto, o nulo
+   * @param deploymentId despliegue que certificó la calibración y que responde la
+   *     llamada en lugar del asignado a la función; nulo: el asignado */
+  public record ProfileSettings(InferenceSettings certified, InferenceSettings defaults, java.util.UUID deploymentId) {
+    /** Sin despliegue fijo: responde el asignado a la función.
+     * @param certifiedParam settings del perfil certificado
+     * @param defaultsParam settings por defecto, o nulo */
+    public ProfileSettings(InferenceSettings certifiedParam, InferenceSettings defaultsParam) {
+      this(certifiedParam, defaultsParam, null);
+    }
+  }
 
   // Los settings del perfil certificado valen para el modelo certificado. Si
   // la llamada sale por la key personal del docente con otro modelo, se aplican
@@ -236,7 +247,7 @@ public class ModelInvocationService {
     Objects.requireNonNull(settings, "settings");
     return invokeInternal(function, prompts.system(), prompts.user(), timeout,
         InvocationExtras.withProfile(expectedScoreKeys, Objects.requireNonNull(settings.certified(), "settings"),
-            settings.defaults()), null);
+            settings.defaults()).pinnedTo(settings.deploymentId()), null);
   }
 
   /** @param function función de IA solicitada
@@ -299,6 +310,15 @@ public class ModelInvocationService {
         FunctionAvailabilityResolver.query(function, null, () -> configurationFor(function)))
         .configOrThrow(label + NOT_ASSIGNED_SUFFIX, label + DISABLED_SUFFIX,
             message -> configurationFailure(function, message));
+  }
+
+  // El despliegue que certificó la calibración. Si ya no existe o no está
+  // habilitado no se cae a otro: la llamada falla.
+  private ModelDeploymentSummary certifiedDeployment(ModelFunction function, java.util.UUID deploymentId) {
+    return deployments.byId(deploymentId)
+        .filter(found -> CERTIFIED_STATE.equals(found.state()))
+        .orElseThrow(() -> new ModelUnavailableException(
+            "El despliegue certificado para " + name(function) + " no está disponible"));
   }
 
   // Solo la key personal: no consulta la configuración de la organización.
@@ -380,7 +400,8 @@ public class ModelInvocationService {
       boolean systemKeyOnly,
       AssistantConversation conversation,
       InferenceSettings inference,
-      InferenceSettings defaultInference) {
+      InferenceSettings defaultInference,
+      java.util.UUID pinnedDeploymentId) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
 
@@ -389,7 +410,16 @@ public class ModelInvocationService {
      * @param keysParam claves de rúbrica esperadas
      * @param inferenceParam settings explícitos */
     InvocationExtras(List<String> keysParam, InferenceSettings inferenceParam) {
-      this(keysParam, null, null, false, null, inferenceParam, null);
+      this(keysParam, null, null, false, null, inferenceParam, null, null);
+    }
+
+    /** Con el despliegue que certificó la calibración, que responde en lugar
+     * del asignado a la función.
+     * @param deploymentId despliegue fijo, o {@code null} para el asignado
+     * @return los mismos extras con el despliegue fijo */
+    InvocationExtras pinnedTo(java.util.UUID deploymentId) {
+      return new InvocationExtras(expectedScoreKeys, outputCapOverride, decision, systemKeyOnly, conversation,
+          inference, defaultInference, deploymentId);
     }
 
     /** Con los settings por defecto para un modelo que no es el certificado.
@@ -399,7 +429,7 @@ public class ModelInvocationService {
      * @return los extras de una llamada con perfil */
     static InvocationExtras withProfile(
         List<String> keysParam, InferenceSettings inferenceParam, InferenceSettings defaultParam) {
-      return new InvocationExtras(keysParam, null, null, false, null, inferenceParam, defaultParam);
+      return new InvocationExtras(keysParam, null, null, false, null, inferenceParam, defaultParam, null);
     }
 
     /** Sin settings explícitos.
@@ -410,7 +440,7 @@ public class ModelInvocationService {
      * @param conversationParam conversación con roles nativos, o {@code null} */
     InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam,
         boolean systemKeyOnlyParam, AssistantConversation conversationParam) {
-      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null, null);
+      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null, null, null);
     }
 
     /** Con la key personal cuando el uso la admite.
@@ -692,13 +722,12 @@ public class ModelInvocationService {
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
 
-    // Desde la V26, proveedor y modelo salen del despliegue asignado.
-    var deployment =
-        deployments
-            .byId(config.modelDeploymentId())
-            .orElseThrow(
-                () ->
-                    configurationFailure(function, "El despliegue asignado a " + name(function) + " ya no existe"));
+    // Desde la V26, proveedor y modelo salen del despliegue asignado, salvo que la
+    // calibración que rige haya certificado otro: ese responde y nunca el asignado.
+    var deployment = extras.pinnedDeploymentId() == null
+        ? deployments.byId(config.modelDeploymentId()).orElseThrow(() -> configurationFailure(function,
+            "El despliegue asignado a " + name(function) + " ya no existe"))
+        : certifiedDeployment(function, extras.pinnedDeploymentId());
     String providerKey =
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
 
@@ -712,7 +741,8 @@ public class ModelInvocationService {
         extras.outputCapOverride()).withInference(extras.inference());
     int estimatedIn = ConversationInvocations.estimatedInput(systemPrompt, userPrompt, extras.conversation());
     var callSchema = schemaOf(extras);
-    if (globalFallbacks(function)) {
+    // Un despliegue certificado no tiene respaldo: si falla, falla (no cae al global).
+    if (extras.pinnedDeploymentId() == null && globalFallbacks(function)) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt,
@@ -831,8 +861,8 @@ public class ModelInvocationService {
         AiCallScope.current()));
   }
 
-  // El perfil certificado es el del modelo asignado a la función; la key
-  // personal del docente puede traer otro, y a ese no se le aplica.
+  // El perfil certificado es el del modelo certificado por la calibración (o,
+  // sin ella, el asignado); si la key personal trae otro, no se le aplica.
   final InferenceSettings inferenceForPersonal(
       ModelFunction function, ModelDeploymentSummary deployment, InvocationExtras extras) {
     if (extras == null) {
@@ -841,8 +871,9 @@ public class ModelInvocationService {
     if (extras.inference() == null || extras.defaultInference() == null) {
       return extras.inference();
     }
-    boolean assigned = configurationFor(function)
-        .map(config -> deployment.id().equals(config.modelDeploymentId())).orElse(false);
+    boolean assigned = extras.pinnedDeploymentId() != null
+        ? deployment.id().equals(extras.pinnedDeploymentId())
+        : configurationFor(function).map(config -> deployment.id().equals(config.modelDeploymentId())).orElse(false);
     if (assigned) {
       return extras.inference();
     }
