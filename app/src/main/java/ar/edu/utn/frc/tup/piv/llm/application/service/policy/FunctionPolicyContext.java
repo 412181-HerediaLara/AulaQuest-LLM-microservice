@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCo
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Decision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import java.math.BigDecimal;
@@ -124,7 +125,8 @@ public class FunctionPolicyContext {
     try {
       result = RoutingReasonScope.with(RoutingReason.ORG_FALLBACK, call);
       spend.settle(cap.key(), reserved, cost.apply(result));
-    } catch (ModelTimeoutException | InferenceOutcomeUnknownException unsure) {
+    } catch (ModelTimeoutException | InferenceOutcomeUnknownException | InvalidModelResponseException unsure) {
+      // Una respuesta que no pasó la validación igual la facturó el proveedor.
       spend.settle(cap.key(), reserved, reserved);
       throw unsure;
     } catch (RuntimeException failure) {

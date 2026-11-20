@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -298,15 +297,11 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
     // El respaldo se liquida con el costo real de la respuesta (auditoría
     // 2026-11-19, K1): con cero el tope del respaldo nunca se consumía.
-    var reply = new AtomicReference<ModelInvocationResult>();
-    return policyRouting.organization(decision,
-        () -> {
-          var result = invoke(ModelFunction.OPEN_ANSWER_GRADER, deployment,
-              deployments.credentialOf(deployment.id()).orElse(null), question, deadline);
-          reply.set(result);
-          return question.parser().apply(result.text(), deployment.modelId());
-        },
-        evaluation -> reply.get() == null ? BigDecimal.ZERO : policyRouting.costOf(reply.get()));
+    var reply = policyRouting.organization(decision,
+        () -> invoke(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+            deployments.credentialOf(deployment.id()).orElse(null), question, deadline),
+        policyRouting::costOf);
+    return question.parser().apply(reply.text(), deployment.modelId());
   }
 
   // credentialId es la key con la que sale la llamada (la del docente o la del

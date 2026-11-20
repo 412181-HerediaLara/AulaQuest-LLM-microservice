@@ -661,6 +661,22 @@ class GatewayPhysicalAccountingIT {
   }
 
   @Test
+  void theRoutingReasonOfThePolicyReachesEveryRowOnTheLogicalPath() {
+    // La operación lógica autoriza por el ledger y no por el Request: el motivo
+    // viaja en el intento para que fallback-usage cuente también estos respaldos.
+    var command = logicalCommand();
+    var service = tutorChain();
+    logicalCore(ledger).executeOperation(command, Duration.ofSeconds(5), () ->
+        AiCallScope.with(command.attribution(), () ->
+            RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG_FALLBACK, () ->
+                service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(5)))));
+
+    assertEquals(List.of("ORG_FALLBACK"), jdbc.queryForList(
+        "select distinct coalesce(routing_reason, 'NULL') from llm.ai_call_log where request_id = ?",
+        String.class, request.toString()));
+  }
+
+  @Test
   void connectedOperationReleasesOnlyWhenNothingWasAuthorized() {
     var command = logicalCommand();
     var service = tutorChain();

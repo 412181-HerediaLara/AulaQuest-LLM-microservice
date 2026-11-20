@@ -101,9 +101,19 @@ final class EconomicAttempts {
         .addValue("organization", request.organizationId())
         // Igual que el escritor legado: manda la atribución explícita del llamador
         // (asistente) y, si no trae, el motivo del alcance que abrió la política.
-        .addValue("routing", command.attribution().routingReason() != null
-            ? command.attribution().routingReason() : request.routingReason());
+        // La operación lógica no arma el Request con el motivo: viaja en el intento.
+        .addValue("routing", routingReason(command.attribution().routingReason(), request.routingReason(),
+            attempt.routingReason()));
     new NamedParameterJdbcTemplate(jdbc).update(INSERT_SQL, params);
+  }
+
+  private static String routingReason(String... candidates) {
+    for (String candidate : candidates) {
+      if (candidate != null) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   Optional<StoredPhysicalAttempt> find(UUID id) {

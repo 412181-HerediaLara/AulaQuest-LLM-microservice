@@ -223,7 +223,7 @@ public final class GatewayPhysicalAccounting {
       }
       Instant now = Instant.now();
       var price = durable(() -> prices.findSnapshot(target.provider(), target.model(), now)).orElse(null);
-      var attempt = new EconomicLedgerPort.Attempt(id, sequence, target, price, courseMode());
+      var attempt = new EconomicLedgerPort.Attempt(id, sequence, target, price, courseMode(), routingReason);
       Duration left = timeout.minus(elapsed());
       if (left.isNegative() || left.isZero()) {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
