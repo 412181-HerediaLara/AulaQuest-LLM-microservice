@@ -72,6 +72,7 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     PROVIDER.resetAll();
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     systemChain();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);
@@ -433,6 +434,6 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
       assertThat(item.path("byok_applicable").asBoolean()).as(assistance).isTrue();
       assertThat(item.path("reason").isNull()).as(assistance).isTrue();
     }
-    assertThat(level(report, "SOCRATIC_TUTOR").path("byok_applicable").asBoolean()).isTrue();
+    assertThat(level(report, "SOCRATIC_TUTOR").path("byok_applicable").asBoolean()).isFalse();
   }
 }

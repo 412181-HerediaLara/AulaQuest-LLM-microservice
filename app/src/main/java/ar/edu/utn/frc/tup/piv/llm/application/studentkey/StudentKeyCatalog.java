@@ -63,6 +63,8 @@ public class StudentKeyCatalog {
   private final ByokModelPort models;
   /** Si se admiten URLs http y destinos internos: solo desarrollo y tests. */
   private final boolean insecure;
+  /** Interruptores de la organización y de cada proveedor. */
+  private final StudentKeySettingsService settings;
 
   /** URL de inferencia de Codex. */
   private String codexBaseUrl = CHATGPT_CODEX_BASE_URL;
@@ -72,18 +74,21 @@ public class StudentKeyCatalog {
   /** @param admittedParam identificadores permitidos, separados por coma
    * @param consentVersionParam versión vigente del consentimiento
    * @param modelsParam modelos habilitados por el ADMIN
-   * @param insecureParam {@code true} solo en desarrollo o tests (http) */
+   * @param insecureParam {@code true} solo en desarrollo o tests (http)
+   * @param settingsParam interruptores de la organización y de cada proveedor */
   public StudentKeyCatalog(
       @Value("${llm.student-keys.admitted-providers:}") String admittedParam,
       @Value("${llm.student-keys.consent-version:byok-v1}") String consentVersionParam,
       ByokModelPort modelsParam,
-      @Value("${llm.student-keys.allow-insecure-http:false}") boolean insecureParam) {
+      @Value("${llm.student-keys.allow-insecure-http:false}") boolean insecureParam,
+      StudentKeySettingsService settingsParam) {
     this.allowlist = Arrays.stream(admittedParam == null ? new String[0] : admittedParam.split(","))
         .map(value -> value.trim().toLowerCase(Locale.ROOT)).filter(value -> !value.isEmpty())
         .collect(Collectors.toUnmodifiableSet());
     this.currentConsent = consentVersionParam;
     this.models = modelsParam;
     this.insecure = insecureParam;
+    this.settings = settingsParam;
   }
 
   /** Configuración de la cuenta de ChatGPT, que fija el servidor.
@@ -109,8 +114,13 @@ public class StudentKeyCatalog {
    * @return los proveedores con al menos un modelo habilitado por el ADMIN y
    *     permitidos por la configuración, ordenados por identificador */
   public List<StudentKeyProvider> admitted(UUID organization) {
+    if (!settings.studentKeysOn(organization)) {
+      return List.of();
+    }
     Map<String, List<ByokModel>> byProvider = new LinkedHashMap<>();
-    models.list(organization).stream().filter(ByokModel::marked).filter(model -> allowed(model.provider()))
+    models.list(organization).stream().filter(ByokModel::marked)
+        .filter(model -> settings.providerOn(organization, model.provider()))
+        .filter(model -> allowed(model.provider()))
         .filter(model -> model.origin().baseUrl() == null
             || StudentEndpointRules.acceptable(model.origin().baseUrl(), insecure))
         .forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));

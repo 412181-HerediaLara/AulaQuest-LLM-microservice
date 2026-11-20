@@ -67,12 +67,14 @@ public class CourseStudentKeyPolicyService {
   private final CourseRosterPort roster;
   /** Estado efectivo de cada función. */
   private final FunctionGate gate;
+  /** Interruptor de las keys de alumnos de la organización. */
+  private final StudentKeySettingsService settings;
 
   // Dependencies injected by Spring; package-private because only the
   // container builds it.
   CourseStudentKeyPolicyService(CourseStudentKeyPolicyPort policiesParam, StudentAssistantKeyPort keysParam,
       StudentKeyCatalog catalogParam, OrganizationScopeContext organizationsParam, Clock clockParam,
-      CourseRosterPort rosterParam, FunctionGate gateParam) {
+      CourseRosterPort rosterParam, FunctionGate gateParam, StudentKeySettingsService settingsParam) {
     this.roster = rosterParam;
     this.gate = gateParam;
     this.policies = policiesParam;
@@ -81,6 +83,7 @@ public class CourseStudentKeyPolicyService {
     this.choices = new PolicyChoiceValidator(catalogParam);
     this.organizations = organizationsParam;
     this.clock = clockParam;
+    this.settings = settingsParam;
   }
 
   /** @param course curso (cohorte)
@@ -104,6 +107,9 @@ public class CourseStudentKeyPolicyService {
    * @return el modo de práctica que rige */
   public String effectivePracticeMode(UUID course) {
     UUID organization = organizations.requireOrganizationId();
+    if (!settings.studentKeysOn(organization)) {
+      return SYSTEM_ONLY;
+    }
     String configured = policies.find(organization, course).map(Policy::practiceMode).orElse(SYSTEM_ONLY);
     boolean useful = !SYSTEM_ONLY.equals(configured)
         && effective(organization, course).stream().anyMatch(LevelState::byokApplicable);
@@ -208,7 +214,8 @@ public class CourseStudentKeyPolicyService {
             FunctionGate.Source.SYSTEM))
         : student;
     boolean available = reason == FunctionGate.Reason.ALLOWED;
-    boolean byok = student == FunctionGate.Reason.ALLOWED;
+    boolean byok = level != Assistance.SOCRATIC_TUTOR && settings.studentKeysOn(organization)
+        && student == FunctionGate.Reason.ALLOWED;
     return new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,
         available ? null : reason.name(), byok);
   }
@@ -216,11 +223,15 @@ public class CourseStudentKeyPolicyService {
   private PolicyView viewOf(UUID organization, UUID course) {
     List<String> admittedIds = catalog.admittedIds(organization);
     List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
-    List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);
+    List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds).stream()
+        .filter(model -> CourseStudentKeyPolicyPort.CODE_AGENT.equals(model.function())).toList();
     List<LevelState> levels = effective(organization, course);
+    StudentKeySettingsService.State state = settings.current(organization);
     return policies.find(organization, course)
-        .map(policy -> new PolicyView(course, true, policy, available, admittedIds, enabled, levels))
-        .orElseGet(() -> new PolicyView(course, false, null, available, admittedIds, enabled, levels));
+        .map(policy -> new PolicyView(course, true, policy, available, admittedIds, enabled, levels,
+            state.enabled(), state.lockedReason()))
+        .orElseGet(() -> new PolicyView(course, false, null, available, admittedIds, enabled, levels,
+            state.enabled(), state.lockedReason()));
   }
 
   private Set<String> relevantProviders(UUID organization, Optional<Policy> policy) {
@@ -299,8 +310,11 @@ public class CourseStudentKeyPolicyService {
   // - enabled: modelos habilitados por el ADMIN, una entrada por (modelo,
   //   función)
   // - effective: estado efectivo de los tres niveles
+  // - organizationEnabled: si la organización prendió las keys de alumnos
+  // - organizationLockedReason: CODE_AGENT_OFF si el Agente de código la bloquea
   public record PolicyView(UUID courseId, boolean configured, Policy policy, List<AvailableModel> available,
-      List<String> admittedProviders, List<FunctionModel> enabled, List<LevelState> effective) {
+      List<String> admittedProviders, List<FunctionModel> enabled, List<LevelState> effective,
+      boolean organizationEnabled, String organizationLockedReason) {
     /** @return modelos fijados de todas las funciones, con si siguen habilitados */
     public List<PinnedView> pinned() {
       if (policy == null) {

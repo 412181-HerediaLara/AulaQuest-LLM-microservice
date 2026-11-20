@@ -149,6 +149,8 @@ public enum LlmErrorCode {
   LLM_FUNCTION_MODERATOR_UNAVAILABLE(HttpStatus.CONFLICT),
   /** BYOK policy or limit. */
   LLM_STUDENT_KEY_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Las keys de alumnos están bloqueadas porque el Agente de código está en OFF. */
+  STUDENT_KEYS_LOCKED_BY_CODE_AGENT(HttpStatus.CONFLICT),
 
   /** Ese modelo ya existe. */
   LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),

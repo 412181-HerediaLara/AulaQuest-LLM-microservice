@@ -42,6 +42,7 @@ class StudentAssistantKeyLimitsIT extends AbstractIntegrationIT {
   @BeforeEach
   void providerAccepts() {
     ByokCatalogSeed.openAiAndGemini(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     doReturn(new ConnectionResult(12, List.of())).when(connection).testConnection(anyString(), anyMap(), anyMap());
   }
 

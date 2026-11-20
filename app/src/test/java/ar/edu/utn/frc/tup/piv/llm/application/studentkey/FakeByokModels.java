@@ -39,7 +39,7 @@ public final class FakeByokModels implements ByokModelPort {
    * @param policy retención, aceptación y prueba
    * @return este objeto */
   public FakeByokModels with(String provider, String providerKey, String baseUrl, Policy policy) {
-    models.add(new ByokModel(UUID.randomUUID(), provider, provider + "-model", provider + "-model", true, true,
+    models.add(new ByokModel(UUID.randomUUID(), provider, provider + "-model", provider + "-model", false, true,
         new Origin(providerKey, baseUrl, ByokProviderId.label(providerKey, baseUrl)), policy));
     return this;
   }

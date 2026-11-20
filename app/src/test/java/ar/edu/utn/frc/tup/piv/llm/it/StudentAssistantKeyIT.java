@@ -67,6 +67,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
     logs.start();
     ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).addAppender(logs);
     ByokCatalogSeed.openAiAndGemini(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     providerAccepts();
   }
 

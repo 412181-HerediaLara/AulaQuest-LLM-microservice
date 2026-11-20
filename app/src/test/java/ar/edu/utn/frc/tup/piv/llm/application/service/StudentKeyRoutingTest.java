@@ -33,6 +33,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsFixtures;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -82,8 +84,9 @@ class StudentKeyRoutingTest {
   private final Map<String, UUID> deployments = new HashMap<>();
   private final List<FunctionModel> enabled = new ArrayList<>();
   private final Map<UUID, ModelRetention> retention = new HashMap<>();
+  private final StudentKeySettingsService settings = StudentKeySettingsFixtures.allOn();
   private StudentKeyRouting routing;
-  private StudentKeyCatalog catalog = new StudentKeyCatalog("openai,gemini", "byok-v1", FakeByokModels.openAiAndGemini(), false);
+  private StudentKeyCatalog catalog = new StudentKeyCatalog("openai,gemini", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings);
 
   @BeforeEach
   void wire() {
@@ -133,7 +136,8 @@ class StudentKeyRoutingTest {
   private void wireRouting() {
     Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     routing = new StudentKeyRouting(keys,
-        new StudentKeyChain(keys, policies, turns, catalog, clock, Duration.ofMinutes(30)), turns, models, gate, clock);
+        new StudentKeyChain(keys, policies, turns, catalog, settings, clock, Duration.ofMinutes(30)), turns, models,
+        gate, clock);
   }
 
   // Fixtures
@@ -270,6 +274,33 @@ class StudentKeyRoutingTest {
     verify(keys, never()).list(any(), any());
   }
 
+  @Test
+  void socraticTutorNeverEvaluatesStudentKeys() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    key("openai", 1);
+
+    CredentialChoice socratic = routing.choose(tutorPractice(ONLY, "turn-1"));
+
+    assertThat(socratic.student()).isFalse();
+    assertThat(socratic.routingReason()).isEqualTo("ORG");
+    assertThat(socratic.skipped()).isEmpty();
+    assertThat(routing.resolve(tutorPractice(ONLY, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
+  }
+
+  @Test
+  void organizationOffNeverEvaluatesStudentKeys() {
+    when(settings.studentKeysOn(ORGANIZATION)).thenReturn(false);
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.student()).isFalse();
+    assertThat(choice.routingReason()).isEqualTo("ORG");
+    assertThat(choice.skipped()).isEmpty();
+    verify(keys, never()).list(any(), any());
+  }
+
   // Tests: the chain of the turn (AC-69, AC-70)
 
   @Test
@@ -322,16 +353,17 @@ class StudentKeyRoutingTest {
   }
 
   @Test
-  void theSocraticTutorUsesTheModelPinnedForTutorAndAskAndAgentTheOneForCodeAgent() {
-    policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR));
+  void theSocraticTutorStaysOnTheSystemKeyAndAskAndAgentUseTheCodeAgentModel() {
+    policy(THEN, pin("openai", CODE_AGENT));
     key("openai", 1);
 
     CredentialChoice socratic = routing.choose(request(Assistance.SOCRATIC_TUTOR, "PRACTICE", THEN, "t-1"));
     CredentialChoice ask = routing.choose(request(Assistance.ASSISTED, "PRACTICE", THEN, "t-2"));
     CredentialChoice agent = routing.choose(request(Assistance.AGENT, "PRACTICE", ONLY, "t-3"));
 
-    assertThat(socratic.deploymentId()).isEqualTo(deployment("openai", TUTOR));
-    assertThat(socratic.modelId()).isEqualTo("openai-tutor-model");
+    assertThat(socratic.student()).isFalse();
+    assertThat(socratic.routingReason()).isEqualTo("ORG");
+    assertThat(socratic.deploymentId()).isEqualTo(SYSTEM_DEPLOYMENT);
     assertThat(ask.deploymentId()).isEqualTo(deployment("openai", CODE_AGENT));
     assertThat(agent.deploymentId()).isEqualTo(deployment("openai", CODE_AGENT));
     assertThat(agent.modelId()).isEqualTo("openai-code_agent-model");
@@ -367,7 +399,7 @@ class StudentKeyRoutingTest {
   }
 
   @Test
-  void aProviderAdmittedForCodeAgentButNotForTutorIsSkippedOnlyForTheSocraticLevel() {
+  void theSocraticLevelNeverEvaluatesTheChainEvenWithoutATutorPin() {
     policy(THEN, pin("openai", CODE_AGENT));
     key("openai", 1);
 
@@ -375,8 +407,8 @@ class StudentKeyRoutingTest {
     CredentialChoice agent = routing.choose(request(Assistance.AGENT, "PRACTICE", THEN, "t-2"));
 
     assertThat(socratic.student()).isFalse();
-    assertThat(socratic.routingReason()).isEqualTo("STUDENT_FALLBACK");
-    assertThat(socratic.skipped()).containsExactly(new SkippedKey("openai", "no_model_for_function"));
+    assertThat(socratic.routingReason()).isEqualTo("ORG");
+    assertThat(socratic.skipped()).isEmpty();
     assertThat(agent.student()).isTrue();
   }
 
@@ -912,9 +944,9 @@ class StudentKeyRoutingTest {
   // Tests: retention of the pinned model (any provider)
 
   @Test
-  void aModelWithUnknownRetentionOnlyServesTheTutorUnlessTheAdminAcceptedIt() {
-    policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR));
-    Key primary = key("openai", 1);
+  void aModelWithUnknownRetentionIsSkippedForTheCodeAgentAndTheTutorResolvesBySystem() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
     UUID codeAgentModel = deployment("openai", CODE_AGENT);
     retention.put(codeAgentModel, new ModelRetention(RetentionClass.UNKNOWN, false));
 
@@ -923,8 +955,10 @@ class StudentKeyRoutingTest {
 
     assertThat(assisted.student()).isFalse();
     assertThat(assisted.skipped()).containsExactly(new SkippedKey("openai", "retention_not_allowed"));
-    assertThat(tutor.student()).isTrue();
-    assertThat(tutor.credentialId()).isEqualTo(primary.credential);
+    assertThat(tutor.student()).isFalse();
+    assertThat(tutor.routingReason()).isEqualTo("ORG");
+    assertThat(tutor.deploymentId()).isEqualTo(SYSTEM_DEPLOYMENT);
+    assertThat(tutor.skipped()).isEmpty();
   }
 
   @Test
@@ -960,7 +994,7 @@ class StudentKeyRoutingTest {
 
   @Test
   void aProviderRemovedFromTheAdmittedListIsSkippedInTheTurnEvenWithItsKeyAndPinSaved() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings);
     wireRouting();
     policy(THEN, pin("gemini", CODE_AGENT));
     key("gemini", 1);
@@ -973,7 +1007,7 @@ class StudentKeyRoutingTest {
 
   @Test
   void theViewResolutionAgreesWithTheTurnWhenTheProviderIsSwitchedOff() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings);
     wireRouting();
     policy(THEN, pin("gemini", CODE_AGENT), pin("openai", CODE_AGENT));
     key("gemini", 1);
@@ -990,7 +1024,7 @@ class StudentKeyRoutingTest {
 
   @Test
   void theStrictModeIsCutWhenTheOnlyKeyBelongsToAProviderSwitchedOff() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false, settings);
     wireRouting();
     policy(ONLY, pin("gemini", CODE_AGENT));
     key("gemini", 1);

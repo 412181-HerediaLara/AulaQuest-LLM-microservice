@@ -34,7 +34,7 @@ class ByokCodexCatalogServiceTest {
   private final StudentKeyCatalog catalog = mock(StudentKeyCatalog.class);
   private final OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
   private final ByokModelService service = new ByokModelService(models, catalog, organizations,
-      Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC));
+      Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), StudentKeySettingsFixtures.allOn());
 
   @BeforeEach
   void wire() {
@@ -107,7 +107,7 @@ class ByokCodexCatalogServiceTest {
     UUID actor = UUID.randomUUID();
     when(catalog.allowed(CODEX)).thenReturn(true);
     when(models.list(ORGANIZATION)).thenReturn(java.util.List.of(luna));
-    var mark = new ByokModelPort.Mark(DEPLOYMENT, true, true, RetentionClass.FORCED_NO_STORE, true, "MODELS");
+    var mark = new ByokModelPort.Mark(DEPLOYMENT, false, true, RetentionClass.FORCED_NO_STORE, true, "MODELS");
 
     assertThat(service.replace(java.util.List.of(mark), actor)).containsExactly(luna);
     verify(models).replace(any(), any(), any(), any());

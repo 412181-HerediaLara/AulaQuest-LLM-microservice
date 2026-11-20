@@ -171,12 +171,15 @@ class GeminiNoStorageTest {
     var org = java.util.UUID.randomUUID();
     var models = FakeByokModels.openAiAndGemini();
 
-    var catalog = new StudentKeyCatalog(defaults, "byok-v1", models, false);
+    var catalog = new StudentKeyCatalog(defaults, "byok-v1", models, false,
+        ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsFixtures.allOn());
 
     assertThat(defaults).isEmpty();
     assertThat(catalog.admitted(org)).extracting(provider -> provider.id()).containsExactly("openai");
     assertThat(catalog.find(org, "gemini")).isEmpty();
-    assertThat(new StudentKeyCatalog("openai,gemini", "byok-v1", models, false).find(org, "gemini")).isPresent();
+    assertThat(new StudentKeyCatalog("openai,gemini", "byok-v1", models, false,
+        ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsFixtures.allOn())
+        .find(org, "gemini")).isPresent();
   }
 
   @Test

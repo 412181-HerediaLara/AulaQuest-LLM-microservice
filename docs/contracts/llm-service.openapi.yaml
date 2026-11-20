@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.107.0
+  version: 4.108.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.108.0 (CAMBIA)
+
+    Interruptor de keys de alumnos de la organización: `GET`/`PUT /admin/student-keys/settings`. Sin configurar está apagado y, apagado, ningún alumno usa su key (todo curso rige como `SYSTEM_ONLY`). Se puede prender con el Agente de código en cualquier modo menos `OFF`; cuando su `OFF` entra en vigencia, la primera lectura lo apaga (`disabled_reason = CODE_AGENT_OFF`) y queda bloqueado (`locked`) hasta que el agente vuelva: mientras tanto `PUT settings` con `enabled=true`, `PUT /admin/student-keys/providers/{provider}`, `PUT /admin/byok-models` y el alta y baja del catálogo responden 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Interruptor por proveedor: `GET /admin/student-keys/providers` y `PUT /admin/student-keys/providers/{provider}` (sin configurar, habilitado); un proveedor deshabilitado no se ofrece aunque tenga modelos marcados. El tutor socrático deja de usar keys de alumnos: la migración V293 borra sus marcas y sus modelos de curso, `tutor_enabled: true` y `function: tutor` responden 422 `BYOK_TUTOR_NOT_ALLOWED`, y `byok_applicable` del tutor es siempre falso. `GET /courses/{courseId}/student-key-policy` suma `organization_enabled` y `organization_locked_reason`; `GET /me/assistant-key` suma `student_keys_enabled`. Migración V293.
 
     ## Cambios de la 4.107.0 (cuaderno del alumno: topes por curso, límite de interacciones y key propia)
 
@@ -3284,8 +3288,9 @@ paths:
         despliegue no está entre `available_models` (o no es del proveedor indicado), si el mismo despliegue se repite
         en la lista o si `assessment_mode` es otro que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa
         función responde 422 con campo `models` y `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva
-        `function` (`tutor` o `code_agent`; ausente equivale a `code_agent`). Un docente de solo lectura no puede
-        cambiarla.
+        `function` (`code_agent`; ausente equivale a `code_agent`) y `function: tutor` responde 422 con campo `models`
+        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Un docente de solo
+        lectura no puede cambiarla.
       operationId: putCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -3329,6 +3334,36 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionModeInput'}}}}
       responses: {'200': {description: The mode stored, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/settings:
+    get:
+      summary: Whether the students of the organization may use their own keys
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin fila está apagado. `locked` es `true` mientras el modo vigente del Agente de código de la organización sea `OFF`: la primera lectura en ese estado apaga el interruptor (`disabled_reason = CODE_AGENT_OFF`, con `updated_by` en null) y ningún alumno usa su key hasta que un ADMIN lo prenda de nuevo.'
+      operationId: getStudentKeySettings
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The switch and its lock, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Turn the student keys of the organization on or off
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). Con `locked` y `enabled=true` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código; con `enabled=false` responde 200 sin cambios. Guardar `true` deja `disabled_reason` en null; guardar `false` es un apagado manual.'
+      operationId: putStudentKeySettings
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettingsInput'}}}}
+      responses: {'200': {description: The stored switch, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettings'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/providers:
+    get:
+      summary: Providers the students of the organization may use, with their own switch
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los proveedores distintos de la lista admitida por la regla del servidor, aunque no tengan modelos marcados por el ADMIN, más `chatgpt-codex` si esa regla lo admite. `provider_label` es el nombre del primer modelo del proveedor. Orden: `openai`, `gemini`, `anthropic` primero y el resto por `provider` ascendente. Sin fila de interruptor, habilitado.'
+      operationId: listStudentKeyProviders
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The providers, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/student-keys/providers/{provider}:
+    put:
+      summary: Turn one provider on or off for the student keys of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). Un proveedor que no está en la lista del `GET` responde 404 uniforme. Con `locked` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un proveedor deshabilitado no se ofrece a ningún alumno aunque tenga modelos marcados; las marcas no se tocan.'
+      operationId: putStudentKeyProvider
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderInput'}}}}
+      responses: {'200': {description: The provider with its switch, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProvider'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models:
     get:
       summary: System and Codex models of the BYOK catalog providers and their BYOK marks
@@ -3338,15 +3373,15 @@ paths:
       responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the BYOK marks of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
       operationId: putByokModels
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
-      responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models/catalog:
     post:
       summary: Add a Codex model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
@@ -3354,11 +3389,11 @@ paths:
   /admin/byok-models/catalog/{deploymentId}:
     delete:
       summary: Remove a Codex model from the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
       operationId: deleteByokCatalogModel
       security: [{gatewayUser: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/practical-grader-models:
     get:
       summary: Models the organization of the course admits for practical grading
@@ -8094,9 +8129,10 @@ components:
       type: object
       description: '`keys` viene ordenado por `priority`. `admitted_providers` es el catálogo admitido por el servidor; qué proveedores conviene ofrecer en cada curso sale de `GET /me/assistant-key/courses`.'
       properties:
-        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}}
+        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}, description: 'Vacío cuando la organización tiene las keys de alumnos apagadas.'}
         consent_version: {type: string}
         keys: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKey'}}
+        student_keys_enabled: {type: boolean, description: 'Si la organización dejó usar las keys de alumnos (4.106.0); es el aviso que ve el alumno.'}
     StudentAssistantKeyInput:
       type: object
       additionalProperties: false
@@ -8176,10 +8212,10 @@ components:
             required: [course_id, practice_mode, admitted_providers, levels]
             properties:
               course_id: {type: string, format: uuid}
-              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Modo que rige: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno.'}
-              configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
-              byok_available: {type: boolean, description: Si algún nivel admite la key del alumno.}
-              admitted_providers: {type: array, items: {type: string}}
+              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Modo que rige: el configurado, o SYSTEM_ONLY si ningún nivel admite la key del alumno o la organización tiene las keys de alumnos apagadas (4.106.0).'}
+              configured_practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Lo guardado por el docente, aunque la organización lo apague.'}
+              byok_available: {type: boolean, description: Si algún nivel admite la key del alumno; false con la organización apagada.}
+              admitted_providers: {type: array, items: {type: string}, description: 'Vacío con la organización apagada.'}
               levels:
                 type: array
                 description: Una entrada por nivel, siempre las tres.
@@ -8224,6 +8260,44 @@ components:
       required: [functions]
       properties:
         functions: {type: array, items: {$ref: '#/components/schemas/FunctionMode'}}
+    StudentKeySettings:
+      type: object
+      required: [enabled, locked, locked_reason, disabled_reason, updated_at, updated_by]
+      properties:
+        enabled: {type: boolean, description: Estado guardado, después de aplicar el apagado por el Agente de código en `OFF`.}
+        locked: {type: boolean, description: '`true` mientras el modo vigente del Agente de código de la organización sea `OFF`: ningún cambio de interruptor se acepta.'}
+        locked_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si `locked`; si no, null.'}
+        disabled_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si se apagó porque el Agente de código pasó a `OFF` y nadie lo prendió después; si no, null.'}
+        updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
+        updated_by: {type: string, format: uuid, nullable: true, description: null sin fila y tras el apagado automático del Agente de código.}
+    StudentKeySettingsInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: Obligatorio; ausente responde 422, campo `enabled`.}
+    StudentKeyProvider:
+      type: object
+      required: [provider, provider_label, enabled, models_total, models_enabled]
+      properties:
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
+        provider_label: {type: string, description: 'Nombre para mostrar; en `chatgpt-codex` sin modelos, `ChatGPT (Codex)`.'}
+        enabled: {type: boolean, description: Si el proveedor se ofrece a los alumnos; sin fila, habilitado.}
+        models_total: {type: integer, minimum: 0, description: Total de modelos de ese proveedor, con marca o sin ella.}
+        models_enabled: {type: integer, minimum: 0, description: Los que tienen el Agente de código habilitado.}
+    StudentKeyProviderList:
+      type: object
+      required: [providers]
+      properties:
+        providers: {type: array, items: {$ref: '#/components/schemas/StudentKeyProvider'}}
+    StudentKeyProviderInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: Obligatorio; ausente responde 422, campo `enabled`.}
     ByokModel:
       type: object
       required: [deployment_id, provider, model_id, display_name, tutor_enabled, code_agent_enabled]
@@ -8232,7 +8306,7 @@ components:
         provider: {type: string, description: 'Identificador estable del proveedor (openai, gemini, anthropic o el host con los puntos pasados a guion).'}
         model_id: {type: string}
         display_name: {type: string}
-        tutor_enabled: {type: boolean}
+        tutor_enabled: {type: boolean, description: 'Siempre false desde 4.106.0: el tutor socrático no usa keys de alumnos.'}
         code_agent_enabled: {type: boolean}
         provider_label: {type: string}
         host: {type: string, nullable: true, description: Host al que sale la key del alumno; siempre el del despliegue del ADMIN.}
@@ -8279,7 +8353,7 @@ components:
             required: [deployment_id, tutor_enabled, code_agent_enabled]
             properties:
               deployment_id: {type: string, format: uuid}
-              tutor_enabled: {type: boolean}
+              tutor_enabled: {type: boolean, description: 'Sigue siendo obligatorio por compatibilidad, pero el tutor socrático no usa keys de alumnos: `true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`.'}
               code_agent_enabled: {type: boolean}
               retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Ausente conserva la actual (o la derivada del host).}
               accepted_for_assisted_levels: {type: boolean, description: Ausente conserva la actual. Al pasar a true se registran accepted_by y accepted_at.}
@@ -8300,7 +8374,7 @@ components:
       description: 'Una entrada por (modelo, función). En `available_models` trae `display_name` (uno por modelo y función que el ADMIN habilitó); en `models` trae `valid`.'
       properties:
         provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
-        function: {type: string, enum: [tutor, code_agent]}
+        function: {type: string, enum: [code_agent], description: 'Solo `code_agent` desde 4.106.0: el tutor socrático no usa keys de alumnos. `available_models` ya no trae entradas `tutor`.'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
         display_name: {type: string, description: Solo en available_models.}
@@ -8314,7 +8388,7 @@ components:
       required: [provider, deployment_id]
       properties:
         provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
-        function: {type: string, enum: [tutor, code_agent], default: code_agent, description: Ausente equivale a code_agent.}
+        function: {type: string, enum: [tutor, code_agent], default: code_agent, description: 'Ausente equivale a code_agent. `tutor` solo se admite para responder 422, campo `models`, con `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`: el tutor socrático no usa keys de alumnos.'}
         deployment_id: {type: string, format: uuid}
     StudentKeyPolicyInput:
       type: object
@@ -8332,9 +8406,11 @@ components:
         assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
         models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
         available_models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
-        admitted_providers: {type: array, items: {type: string}}
+        admitted_providers: {type: array, items: {type: string}, description: 'Vacío cuando la organización tiene las keys de alumnos apagadas.'}
         updated_at: {type: string, format: date-time, nullable: true}
         updated_by: {type: string, format: uuid, nullable: true}
+        organization_enabled: {type: boolean, description: 'Si la organización prendió las keys de alumnos (4.106.0). Con false, `admitted_providers` y `available_models` vienen vacíos y `effective[].byok_applicable` es false en los tres niveles.'}
+        organization_locked_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si el Agente de código de la organización tiene el interruptor bloqueado; si no, null.'}
         effective:
           type: array
           description: Estado efectivo por nivel, siempre los tres.
@@ -8346,7 +8422,7 @@ components:
               function: {type: string, enum: [tutor, code_agent]}
               available: {type: boolean}
               reason: {$ref: '#/components/schemas/EffectiveReason'}
-              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0): aunque el curso fije modelos, la key del alumno no aplica.'}
+              byok_applicable: {type: boolean, description: 'false con la función apagada, sin moderador o con el tutor en TEACHER_KEY_ONLY (el agente de código en TEACHER_KEY_ONLY sí la admite, 4.103.0), y siempre false en `SOCRATIC_TUTOR` y con la organización apagada (4.106.0): aunque el curso fije modelos, la key del alumno no aplica.'}
     StudentKeyStatusItem:
       type: object
       properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
@@ -9585,6 +9661,7 @@ components:
         - LLM_FUNCTION_TEACHER_KEY_ONLY
         - LLM_FUNCTION_MODERATOR_UNAVAILABLE
         - LLM_STUDENT_KEY_RATE_LIMITED
+        - STUDENT_KEYS_LOCKED_BY_CODE_AGENT
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - AI_DISABLED

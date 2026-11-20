@@ -59,8 +59,17 @@ final class ByokCatalogSeed {
         deployment, credential, providerKey, model);
     jdbc.update("insert into llm.byok_enabled_model(organization_id, deployment_id, tutor_enabled, code_agent_enabled,"
         + " updated_by, updated_at, accepted_for_assisted_levels, accepted_by, accepted_at)"
-        + " values (?, ?, true, true, ?, ?, true, ?, ?)", TestOrganization.ID, deployment, admin,
+        + " values (?, ?, false, true, ?, ?, true, ?, ?)", TestOrganization.ID, deployment, admin,
         Timestamp.from(Instant.now()), admin, Timestamp.from(Instant.now()));
     return deployment;
+  }
+
+  /** Prende las keys de alumnos de la organización del test.
+   * @param jdbc acceso a la base
+   * @param organizationId organización */
+  static void enableStudentKeys(JdbcTemplate jdbc, UUID organizationId) {
+    jdbc.update("INSERT INTO llm.student_key_settings (organization_id, enabled, updated_at)"
+        + " VALUES (?, true, now()) ON CONFLICT (organization_id) DO UPDATE SET enabled = true,"
+        + " disabled_reason = NULL", organizationId);
   }
 }
