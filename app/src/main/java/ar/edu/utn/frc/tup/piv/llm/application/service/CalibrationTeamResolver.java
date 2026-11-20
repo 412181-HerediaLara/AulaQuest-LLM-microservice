@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,8 +50,10 @@ class CalibrationTeamResolver {
 
   private CalibrationTeam.Member member(ModelFunction function, UUID courseId) {
     try {
-      return assignments.findConfiguration(function, courseId)
-          .filter(configuration -> configuration.enabled() && configuration.modelDeploymentId() != null)
+      return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+              function, null, () -> assignments.findConfiguration(function, courseId)))
+          .organizationConfig()
+          .filter(configuration -> configuration.modelDeploymentId() != null)
           .flatMap(configuration -> usable(configuration.modelDeploymentId()))
           .orElse(null);
     } catch (RuntimeException failure) {
