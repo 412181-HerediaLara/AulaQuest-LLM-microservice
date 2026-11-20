@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -47,6 +48,28 @@ public class CalibratedRubricAdapter implements CalibratedRubricPort {
     return GoverningCalibrationQuery.find(jdbc, challengeId, courseCohortId)
         .map(run -> new GoverningCalibration(run.rubricVersionId(), run.runId(), run.teacherPrompt(),
             profileOf(run)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CertifiedDeployments certifiedDeploymentsOf(UUID calibrationRunId) {
+    if (calibrationRunId == null) {
+      return CertifiedDeployments.NONE;
+    }
+    return jdbc.query("select model_deployment_id, inference_policy -> 'team' -> 'members' -> 'b' ->> 'deploymentId'"
+        + " as member_b, inference_policy -> 'team' -> 'members' -> 'arbiter' ->> 'deploymentId' as member_arbiter"
+        + " from llm.calibration_runs where id = ?",
+        (rs, row) -> new CertifiedDeployments(rs.getObject("model_deployment_id", UUID.class),
+            uuidOf(rs.getString("member_b")), uuidOf(rs.getString("member_arbiter"))),
+        calibrationRunId).stream().findFirst().orElse(CertifiedDeployments.NONE);
+  }
+
+  private static UUID uuidOf(String value) {
+    try {
+      return value == null ? null : UUID.fromString(value);
+    } catch (IllegalArgumentException unreadable) {
+      return null;
+    }
   }
 
   // El perfil con el que se certificó la corrida. Una corrida anterior al perfil

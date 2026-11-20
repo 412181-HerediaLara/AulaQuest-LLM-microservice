@@ -157,4 +157,81 @@ class ModelInvocationServiceExplicitSettingsTest {
         ModelInvocationService.InvocationExtras.NONE)).isNull();
     assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, other, null)).isNull();
   }
+
+  @Test
+  void aCertifiedDeploymentAnswersInsteadOfTheOneAssignedToTheFunction() {
+    UUID certifiedId = UUID.randomUUID();
+    when(deployments.byId(certifiedId)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(certifiedId, "openai-compatible", "gpt-6-luna", "1", "ENABLED")));
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult(TEAM_JSON, "openai-compatible", "gpt-6-luna"));
+
+    service.invokeWithSettings(ModelFunction.EVALUATOR, new Prompts("s", "u"),
+        new ModelInvocationService.ProfileSettings(SETTINGS, null, certifiedId), TIMEOUT, List.of("clarity"));
+
+    var captor = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter).invoke(captor.capture());
+    assertThat(captor.getValue().deployment().id()).isEqualTo(certifiedId);
+    assertThat(captor.getValue().request().modelId()).isEqualTo("gpt-6-luna");
+    assertThat(captor.getValue().inference()).isEqualTo(SETTINGS);
+  }
+
+  @Test
+  void aCertifiedDeploymentThatNoLongerExistsOrIsDisabledFailsInsteadOfFallingToTheAssignedOne() {
+    UUID gone = UUID.randomUUID();
+    UUID disabled = UUID.randomUUID();
+    when(deployments.byId(gone)).thenReturn(Optional.empty());
+    when(deployments.byId(disabled)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(disabled, "openai-compatible", "gpt-6-luna", "1", "DISABLED")));
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+
+    for (UUID certified : List.of(gone, disabled)) {
+      assertThatThrownBy(() -> service.invokeWithSettings(ModelFunction.EVALUATOR, new Prompts("s", "u"),
+          new ModelInvocationService.ProfileSettings(SETTINGS, null, certified), TIMEOUT, List.of("clarity")))
+          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException.class)
+          .isNotInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException.class)
+          .hasMessageContaining("certificado");
+    }
+    org.mockito.Mockito.verifyNoInteractions(adapter);
+  }
+
+  @Test
+  void aCertifiedDeploymentHasNoGlobalFallback() {
+    UUID certifiedId = UUID.randomUUID();
+    when(deployments.byId(certifiedId)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(certifiedId, "openai-compatible", "gpt-6-luna", "1", "ENABLED")));
+    var fallbacks = mock(FunctionFallbackPort.class);
+    var service = new ModelInvocationService(configs, deployments, List.of(adapter), GatewayExecutor.disabled(),
+        Optional.empty(), Optional.of(fallbacks));
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult(TEAM_JSON, "openai-compatible", "gpt-6-luna"));
+
+    service.invokeWithSettings(ModelFunction.EVALUATOR, new Prompts("s", "u"),
+        new ModelInvocationService.ProfileSettings(SETTINGS, null, certifiedId), TIMEOUT, List.of("clarity"));
+
+    org.mockito.Mockito.verifyNoInteractions(fallbacks);
+    var captor = ArgumentCaptor.forClass(ResolvedModelInvocation.class);
+    verify(adapter).invoke(captor.capture());
+    assertThat(captor.getValue().deployment().id()).isEqualTo(certifiedId);
+  }
+
+  @Test
+  void aPersonalKeyIsComparedWithTheCertifiedDeploymentNotWithTheAssignedOne() {
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter, GatewayExecutor.disabled());
+    var defaults = new InferenceSettings("evaluator-default-v3", 0d, null, null, 7L, true, 2048, null);
+    UUID certifiedId = UUID.randomUUID();
+    var certified = new ModelDeploymentSummary(certifiedId, "openai", "gpt-6-luna", "1", "ENABLED");
+    var assigned = new ModelDeploymentSummary(DEPLOYMENT_ID, "opencode", "deepseek-v4.1-flash", "1", "ENABLED");
+    var extras = ModelInvocationService.InvocationExtras.withProfile(List.of("clarity"), SETTINGS, defaults)
+        .pinnedTo(certifiedId);
+
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, certified, extras)).isEqualTo(SETTINGS);
+    assertThat(service.inferenceForPersonal(ModelFunction.EVALUATOR, assigned, extras)).isEqualTo(defaults);
+  }
+
+  @Test
+  void withoutAnExplicitDeploymentTheProfileSettingsKeepTheAssignedOne() {
+    assertThat(new ModelInvocationService.ProfileSettings(SETTINGS, null).deploymentId()).isNull();
+  }
 }

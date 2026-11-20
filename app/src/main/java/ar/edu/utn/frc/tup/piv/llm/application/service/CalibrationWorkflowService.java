@@ -82,6 +82,7 @@ public class CalibrationWorkflowService {
     }
     if (courseEvaluators != null) {
       courseEvaluators.activateCourseEvaluator(courseId, runId);
+      courseEvaluators.pinCertifiedTeam(courseId, runId, actor.delegatedUserId());
     }
   }
 

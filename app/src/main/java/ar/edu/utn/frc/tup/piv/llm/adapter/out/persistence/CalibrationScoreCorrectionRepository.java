@@ -101,7 +101,39 @@ from llm.calibration_runs p where p.id = ? and p.course_id = ?
     if (inserted != EXPECTED_INSERT_COUNT) {
       throw new IllegalStateException("La corrida original no pertenece al curso");
     }
+    inheritFrozenInputs(id, request.parentRunId());
     return id;
+  }
+
+  // La derivada rige igual que la original (misma rúbrica, mismo perfil, mismo
+  // modelo): hereda lo que la original congeló al empezar. Sin esto la derivada
+  // apunta a un perfil con skills pero no tiene su foto, y el intento que ella
+  // gobierna se evalúa sin las pautas del docente, sin sus reglas y con la guía
+  // vigente en vez de la certificada.
+  private void inheritFrozenInputs(UUID derivedId, UUID parentId) {
+    jdbc.update(
+        """
+insert into llm.calibration_skill_snapshots(snapshot_id, calibration_run_id, skill_version_id, skill_key,
+  version_number, display_name, content_markdown, content_hash, execution_order, captured_at)
+select gen_random_uuid(), ?, skill_version_id, skill_key, version_number, display_name, content_markdown,
+  content_hash, execution_order, captured_at
+from llm.calibration_skill_snapshots where calibration_run_id = ?
+on conflict (calibration_run_id, skill_version_id) do nothing
+""", derivedId, parentId);
+    jdbc.update(
+        """
+insert into llm.calibration_teacher_rule_sets(calibration_run_id, organization_id, course_cohort_id, version)
+select ?, organization_id, course_cohort_id, version
+from llm.calibration_teacher_rule_sets where calibration_run_id = ?
+on conflict (calibration_run_id) do nothing
+""", derivedId, parentId);
+    jdbc.update(
+        """
+insert into llm.calibration_base_guides(calibration_run_id, organization_id, guide_version_id, version, content_hash)
+select ?, organization_id, guide_version_id, version, content_hash
+from llm.calibration_base_guides where calibration_run_id = ?
+on conflict (calibration_run_id) do nothing
+""", derivedId, parentId);
   }
 
   /** {@inheritDoc} */

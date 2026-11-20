@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort.GoverningCalibration;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -128,5 +129,41 @@ class CalibratedRubricAdapterTest {
 
     assertThatThrownBy(() -> adapter.freezeOnFirstGradedAttempt(COURSE, CHALLENGE, attempt, RUN))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  private void certifiedRow(UUID runDeployment, String memberB, String memberArbiter) throws SQLException {
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getObject("model_deployment_id", UUID.class)).thenReturn(runDeployment);
+    when(rs.getString("member_b")).thenReturn(memberB);
+    when(rs.getString("member_arbiter")).thenReturn(memberArbiter);
+    when(jdbc.query(contains("from llm.calibration_runs where id = ?"), any(RowMapper.class), eq(RUN)))
+        .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(rs, 0)));
+  }
+
+  @Test
+  void theCertifiedDeploymentsAreTheOneOfTheRunAndTheMembersOfItsTeam() throws SQLException {
+    UUID a = UUID.randomUUID();
+    UUID b = UUID.randomUUID();
+    UUID arbiter = UUID.randomUUID();
+    certifiedRow(a, b.toString(), arbiter.toString());
+
+    assertThat(adapter.certifiedDeploymentsOf(RUN)).isEqualTo(new CertifiedDeployments(a, b, arbiter));
+  }
+
+  @Test
+  void aRunWithoutTeamOrWithAnUnreadableMemberCertifiesOnlyWhatItCan() throws SQLException {
+    UUID a = UUID.randomUUID();
+    certifiedRow(a, null, "no-es-un-uuid");
+
+    var certified = adapter.certifiedDeploymentsOf(RUN);
+
+    assertThat(certified).isEqualTo(new CertifiedDeployments(a, null, null));
+    assertThat(certified.teamCertified()).isFalse();
+  }
+
+  @Test
+  void withoutARunOrWithAnUnknownOneNothingIsCertified() {
+    assertThat(adapter.certifiedDeploymentsOf(null)).isEqualTo(CertifiedDeployments.NONE);
+    assertThat(adapter.certifiedDeploymentsOf(UUID.randomUUID())).isEqualTo(CertifiedDeployments.NONE);
   }
 }

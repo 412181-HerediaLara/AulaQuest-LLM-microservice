@@ -41,6 +41,10 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
 
   /** Columna skill_key compartida en mapeos JDBC. */
   private static final String COLUMN_SKILL_KEY = "skill_key";
+  /** Columna del texto de una skill. */
+  private static final String COLUMN_CONTENT = "content_markdown";
+  /** Columna del nombre visible de una skill. */
+  private static final String COLUMN_DISPLAY_NAME = "display_name";
 
   /** Estado disponible predeterminado. */
   private static final String STATE_AVAILABLE = "AVAILABLE";
@@ -191,7 +195,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
         where a.skill_key = ? and (a.visibility = 'PUBLIC' or a.author_id = ?)
           and (a.organization_id = ? or a.organization_id is null)
         """,
-        (rs, row) -> rs.getString("content_markdown"),
+        (rs, row) -> rs.getString(COLUMN_CONTENT),
         skillKey,
         callerUserId,
         organizations.organizationFilter()).stream().findFirst();
@@ -228,7 +232,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
         (rs, row) -> new AttachedSkill(
             rs.getString(COLUMN_SKILL_KEY),
             rs.getString("name"),
-            rs.getString("content_markdown"),
+            rs.getString(COLUMN_CONTENT),
             rs.getObject("skill_version_id", UUID.class),
             rs.getInt("execution_order")),
         courseId, courseId);
@@ -247,12 +251,33 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
   @Override
   public Optional<List<EvaluatorSkillDirective>> findGovernedDirectives(
       UUID courseId, UUID challengeId) {
-    return governingRunWithProfile(courseId, challengeId).map(runId -> jdbc.query(
+    return governingRunWithProfile(courseId, challengeId).map(this::frozenDirectives);
+  }
+
+  // Las skills que vio la calibración: su foto por corrida. Una corrida derivada
+  // anterior a que heredara la foto de su original (corrección de notas) tiene el
+  // perfil con las skills pero no las filas: se leen del perfil congelado, que es
+  // lo mismo que vieron A y B al calibrar, nunca "ninguna".
+  private List<EvaluatorSkillDirective> frozenDirectives(UUID runId) {
+    List<EvaluatorSkillDirective> snapshots = jdbc.query(
         "select skill_key, display_name, content_markdown from llm.calibration_skill_snapshots"
             + " where calibration_run_id = ? order by execution_order, snapshot_id",
         (rs, row) -> new EvaluatorSkillDirective(rs.getString(COLUMN_SKILL_KEY),
-            rs.getString("display_name"), rs.getString("content_markdown")),
-        runId));
+            rs.getString(COLUMN_DISPLAY_NAME), rs.getString(COLUMN_CONTENT)),
+        runId);
+    if (!snapshots.isEmpty()) {
+      return snapshots;
+    }
+    return jdbc.query(
+        "select skill ->> 'skillKey' as skill_key, skill ->> 'displayName' as display_name,"
+            + " skill ->> 'contentMarkdown' as content_markdown"
+            + " from llm.calibration_runs r join llm.evaluation_profile_snapshots p on p.id = r.profile_snapshot_id"
+            + " cross join lateral jsonb_array_elements(coalesce(p.profile_content -> 'profile' -> 'skills',"
+            + " '[]'::jsonb)) with ordinality as item(skill, position)"
+            + " where r.id = ? order by (skill ->> 'executionOrder')::int, position",
+        (rs, row) -> new EvaluatorSkillDirective(rs.getString(COLUMN_SKILL_KEY),
+            rs.getString(COLUMN_DISPLAY_NAME), rs.getString(COLUMN_CONTENT)),
+        runId);
   }
 
   /** Corrida que rige la evaluación si tiene foto de skills: la misma de la
@@ -712,7 +737,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
             + "where a.skill_key=? and v.version_number=(select max(v2.version_number) "
             + "from llm.evaluator_skill_versions v2 where v2.artifact_id=a.artifact_id) "
             + "order by t.display_name asc",
-        (rs, row) -> rs.getString("display_name"),
+        (rs, row) -> rs.getString(COLUMN_DISPLAY_NAME),
         skillKey);
   }
 
@@ -732,7 +757,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
           and (a.organization_id = ? or a.organization_id is null)
         order by t.display_name asc
         """,
-        (rs, row) -> rs.getString("display_name"),
+        (rs, row) -> rs.getString(COLUMN_DISPLAY_NAME),
         callerUserId, organizations.organizationFilter(), organizations.organizationFilter());
   }
 
