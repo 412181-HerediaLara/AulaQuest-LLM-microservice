@@ -394,12 +394,13 @@ class NotebookControllerTest {
     UUID conversation = UUID.randomUUID();
     var turn = new AgentChatPort.Turn(message("student", "¿Qué es una pila?", null),
         message("agent", "Una pila es LIFO.", "material"));
+    when(conversations.resolve(eq(COURSE), any(), eq(conversation))).thenReturn(conversation);
     when(chat.ask(eq(COURSE), any(), any(AgentChatService.Ask.class), isNull())).thenReturn(turn);
 
     controller.ask(COURSE, null,
         new AgentChatController.Question("¿Qué es una pila?", null, null, conversation));
 
-    verify(conversations).requireOwned(eq(COURSE), any(CallerIdentity.class), eq(conversation));
+    verify(conversations).resolve(eq(COURSE), any(CallerIdentity.class), eq(conversation));
     var ask = org.mockito.ArgumentCaptor.forClass(AgentChatService.Ask.class);
     verify(chat).ask(eq(COURSE), any(), ask.capture(), isNull());
     assertThat(ask.getValue().conversationId()).isEqualTo(conversation);
@@ -411,7 +412,7 @@ class NotebookControllerTest {
     signIn();
     UUID conversation = UUID.randomUUID();
     org.mockito.Mockito.doThrow(new CodedException("LLM_NOTEBOOK_SOURCE_NOT_FOUND", "no"))
-        .when(conversations).requireOwned(eq(COURSE), any(), eq(conversation));
+        .when(conversations).resolve(eq(COURSE), any(), eq(conversation));
 
     assertThatThrownBy(() -> controller.ask(COURSE, null,
         new AgentChatController.Question("hola", null, null, conversation)))
@@ -425,6 +426,7 @@ class NotebookControllerTest {
     signIn();
     UUID conversation = UUID.randomUUID();
     when(status.remaining(eq(COURSE), any())).thenReturn(7);
+    when(conversations.resolve(eq(COURSE), any(), eq(conversation))).thenReturn(conversation);
     when(chat.history(eq(COURSE), any(), eq(conversation)))
         .thenReturn(List.of(message("student", "hola", null), message("agent", "¡Hola!", "small_talk")));
 
@@ -432,15 +434,17 @@ class NotebookControllerTest {
 
     assertThat(view.remainingQuestions()).isEqualTo(7);
     assertThat(view.messages()).extracting(AgentChatController.MessageView::text).containsExactly("hola", "¡Hola!");
-    verify(conversations).requireOwned(eq(COURSE), any(CallerIdentity.class), eq(conversation));
+    verify(conversations).resolve(eq(COURSE), any(CallerIdentity.class), eq(conversation));
   }
 
   @Test
-  void withoutAConversationTheMessagesAreTheDefaultOnes() {
+  void withoutAConversationTheMessagesAreTheMostRecentOnes() {
     signIn();
-    when(chat.history(eq(COURSE), any(), isNull())).thenReturn(List.of());
+    UUID recent = UUID.randomUUID();
+    when(conversations.resolve(eq(COURSE), any(), isNull())).thenReturn(recent);
+    when(chat.history(eq(COURSE), any(), eq(recent))).thenReturn(List.of(message("student", "hola", null)));
 
-    assertThat(controller.messages(COURSE, null).messages()).isEmpty();
+    assertThat(controller.messages(COURSE, null).messages()).hasSize(1);
   }
 
   @Test
@@ -477,9 +481,9 @@ class NotebookControllerTest {
   @Test
   void theConversationWireNamesAreSnakeCase() throws Exception {
     var mapper = new ObjectMapper().findAndRegisterModules();
-    var view = new NotebookController.ConversationView(UUID.randomUUID(), "t", AT, AT);
+    var view = new NotebookController.ConversationView(UUID.randomUUID(), "t", AT, AT, AT);
 
-    assertThat(mapper.writeValueAsString(view)).contains("\"created_at\"", "\"updated_at\"")
+    assertThat(mapper.writeValueAsString(view)).contains("\"created_at\"", "\"updated_at\"", "\"pinned_at\"")
         .doesNotContain("createdAt");
     assertThat(mapper.writeValueAsString(new AgentChatController.Question("x", null, null, UUID.randomUUID())))
         .contains("\"conversation_id\"");

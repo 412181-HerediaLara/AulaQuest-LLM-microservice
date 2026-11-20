@@ -6,9 +6,13 @@ info:
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.109.0 (cuaderno del alumno: ver las fuentes propias)
+    ## Cambios de la 4.109.0 (CAMBIA: cuaderno del alumno, fuentes propias y conversaciones)
 
     Aditiva. El alumno puede abrir sus fuentes propias del cuaderno. `NotebookSource` suma `url` (nullable): la dirección de un link o un video propio, para abrirlo en una pestaña nueva; `null` en archivos, notas y fuentes del curso. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/text`: devuelve el texto leído de la fuente, página por página y sin repetir el solapamiento entre fragmentos, tal como lo usa el agente. No es el original: el archivo no se guarda después de leerlo, y los bloques de código y los fragmentos muy cortos que se descartan al leerlo no aparecen; se muestra como texto plano. Antes de que la fuente esté `ready` (o si falló) `pages` llega vacía. Solo el dueño: una fuente ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin códigos nuevos ni migración.
+
+    Conversaciones (CAMBIA). Ya no hay una conversación por defecto implícita: todas son filas, se listan, se renombran, se borran y se fijan igual. Migración V297: los mensajes y la selección de fuentes sin conversación pasan a una conversación «Conversación general» por alumno y curso, sin borrar nada; los perfiles del profesor sin conversación siguen siendo el predeterminado del alumno. `GET /conversations` nunca vuelve vacío: si el alumno no tiene ninguna, crea una «Nueva conversación» vacía y la devuelve. `DELETE /conversations/{conversationId}` sobre la última la borra y deja una vacía; sigue respondiendo 204. Sin `conversation_id` (`POST`, `GET` y `DELETE .../messages`, y la burbuja `/agent/chat`) se usa la conversación de actividad más reciente del alumno, creándola si no hay. `default` como `conversationId` en `.../conversations/default/sources` y `.../conversations/default/profile` se sigue aceptando: en la selección es la más reciente y en el perfil, el predeterminado del alumno, como antes; queda obsoleto.
+
+    Fijar conversaciones (aditivo). `NotebookConversation` suma `pinned_at` (nullable): cuándo la fijó el alumno. `PUT /courses/{courseId}/agent/notebook/conversations/{conversationId}/pin` la fija y `DELETE` la quita de fijados; las dos responden 200 con la conversación y se pueden repetir sin efecto (fijar una ya fijada no cambia su `pinned_at`). Fijar no cambia `updated_at`. Sin tope. Solo el dueño: ajena o inexistente es 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`.
 
     ## Cambios de la 4.108.0 (CAMBIA)
 
@@ -2098,14 +2102,14 @@ paths:
   /courses/{courseId}/agent/notebook/messages:
     delete:
       summary: 'Clear the chat of a conversation of the notebook'
-      description: 'Only the active student of the course, for themselves. Deletes the messages of the conversation (the default one without conversation_id). The conversation, its source selection and its tutor profile stay, and the questions already spent from the daily quota are not given back. Notes saved from a deleted summary stay and stop being generated. The default conversation is shared with the agent bubble, so clearing it clears that history too. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      description: 'Only the active student of the course, for themselves. Deletes the messages of the conversation (without conversation_id, the one with the most recent activity). The conversation, its source selection and its tutor profile stay, and the questions already spent from the daily quota are not given back. Notes saved from a deleted summary stay and stop being generated. The default conversation is shared with the agent bubble, so clearing it clears that history too. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
       operationId: clearNotebookChat
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Chat cleared}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     get:
       summary: 'History of a conversation of the notebook'
-      description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the default conversation (the same as GET .../agent/chat). A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
+      description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the conversation with the most recent activity (the same as GET .../agent/chat), created empty if the student has none. A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
       operationId: listNotebookMessages
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
@@ -2235,7 +2239,7 @@ paths:
   /courses/{courseId}/agent/notebook/conversations:
     get:
       summary: 'List the conversations of the student in the notebook'
-      description: 'Only the active student of the course, for themselves. Most recent activity first. The default conversation (the one used without conversation_id) is not listed.'
+      description: 'Only the active student of the course, for themselves. Most recent activity first. Never empty: a student without conversations gets a new empty one (Nueva conversación). Since 4.109.0 there is no implicit default conversation.'
       operationId: listNotebookConversations
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -2259,11 +2263,26 @@ paths:
       responses: {'200': {description: Renamed conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Delete a conversation of the notebook with its messages'
-      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      description: 'Only the owner. Deleting the last one leaves a new empty conversation, so the student always has one (since 4.109.0). 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
       operationId: deleteNotebookConversation
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}/pin:
+    put:
+      summary: 'Pin a conversation of the notebook'
+      description: 'Only the owner. Pinning one already pinned keeps its pinned_at; it does not change updated_at. No limit. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist. Since 4.109.0'
+      operationId: pinNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The pinned conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Unpin a conversation of the notebook'
+      description: 'Only the owner. Idempotent: 200 with pinned_at null also when it was not pinned. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist. Since 4.109.0'
+      operationId: unpinNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The conversation, no longer pinned, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/profile:
     get:
       summary: 'Default tutor profile of the student in the notebook of the course'
@@ -2313,7 +2332,7 @@ paths:
   /courses/{courseId}/agent/notebook/conversations/{conversationId}/sources:
     get:
       summary: 'Source selection of a conversation of the notebook'
-      description: 'Only the active student of the course, for themselves. conversationId is the id of a conversation or the literal default for the default one. Without a saved selection it answers document_ids null (all the course material) and own_source_ids empty. Sources that no longer exist are left out; nothing saved is deleted. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      description: 'Only the active student of the course, for themselves. conversationId is the id of a conversation; the literal default (deprecated since 4.109.0) is the conversation with the most recent activity. Without a saved selection it answers document_ids null (all the course material) and own_source_ids empty. Sources that no longer exist are left out; nothing saved is deleted. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
       operationId: getNotebookConversationSources
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/NotebookConversationRef'}]
@@ -7704,7 +7723,7 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
-    NotebookConversationRef: {name: conversationId, in: path, required: true, description: 'Id of a conversation of the notebook, or the literal default for the default one', schema: {type: string, pattern: '^(default|[0-9a-fA-F-]{36})$'}}
+    NotebookConversationRef: {name: conversationId, in: path, required: true, description: 'Id of a conversation of the notebook. The literal default is deprecated since 4.109.0: for sources it is the conversation with the most recent activity, for the profile the default of the student', schema: {type: string, pattern: '^(default|[0-9a-fA-F-]{36})$'}}
     FunctionPolicyFunction:
       name: function
       in: path
@@ -11898,7 +11917,7 @@ components:
         text: {type: string, minLength: 1, maxLength: 2000}
         document_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}, description: 'Sources the agent searches, from GET .../agent/chat/materials. Without it, all the available material (omit it for every source, do not list them); empty or with no available source, 422 LLM_AGENT_CHAT_NO_SOURCES. Since 4.64.0'}
         own_source_ids: {type: array, maxItems: 10, items: {type: string, format: uuid}, description: 'Own sources of the student the notebook searches (only POST .../agent/notebook/messages; the bubble ignores it). Since 4.85.0'}
-        conversation_id: {type: string, format: uuid, description: 'Conversation of the notebook; without it, the default one. The bubble ignores it. Since 4.86.0'}
+        conversation_id: {type: string, format: uuid, description: 'Conversation of the notebook; without it, the one with the most recent activity. The bubble ignores it and always writes in the most recent one. Since 4.86.0'}
     NotebookInfo:
       type: object
       required: [available, remaining_questions, daily_quota, limits]
@@ -12069,6 +12088,7 @@ components:
         title: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time, description: 'Last turn of the conversation'}
+        pinned_at: {type: string, format: date-time, nullable: true, description: 'Since 4.109.0: when the student pinned it, or null'}
     NotebookLabel:
       type: object
       required: [id, name]

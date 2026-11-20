@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,7 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** Las conversaciones del cuaderno son del alumno y del curso: una ajena se trata como inexistente. */
+/** Las conversaciones del cuaderno son del alumno y del curso: una ajena se trata como inexistente,
+ * siempre hay al menos una y sin conversación elegida se usa la más reciente. */
 class NotebookConversationServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
@@ -73,5 +75,70 @@ class NotebookConversationServiceTest {
     verify(port, never()).exists(null, COURSE, STUDENT);
     assertThatCode(() -> service.requireOwned(COURSE, ACTOR, ID)).doesNotThrowAnyException();
     assertThatThrownBy(() -> service.requireOwned(COURSE, ACTOR, foreign)).isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void aStudentWithoutConversationsGetsAnEmptyOneWhenListing() {
+    var created = new Conversation(ID, NotebookConversationService.NEW_TITLE, AT, AT);
+    when(port.list(COURSE, STUDENT)).thenReturn(List.of(), List.of(created));
+    when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.empty());
+    when(port.create(COURSE, STUDENT, NotebookConversationService.NEW_TITLE)).thenReturn(created);
+
+    assertThat(service.list(COURSE, ACTOR)).containsExactly(created);
+    verify(port).lockOwner(COURSE, STUDENT);
+  }
+
+  @Test
+  void withoutAChosenConversationItUsesTheMostRecentAndCreatesOneOnlyWhenThereIsNone() {
+    var recent = new Conversation(ID, "Repaso", AT, AT);
+    when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.of(recent));
+
+    assertThat(service.resolve(COURSE, ACTOR, null)).isEqualTo(ID);
+    verify(port, never()).create(any(), any(), any());
+
+    UUID fresh = UUID.randomUUID();
+    when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.empty());
+    when(port.create(COURSE, STUDENT, NotebookConversationService.NEW_TITLE))
+        .thenReturn(new Conversation(fresh, NotebookConversationService.NEW_TITLE, AT, AT));
+    assertThat(service.resolve(COURSE, ACTOR, null)).isEqualTo(fresh);
+  }
+
+  @Test
+  void aChosenConversationIsUsedOnlyWhenItIsTheStudents() {
+    UUID foreign = UUID.randomUUID();
+    when(port.exists(ID, COURSE, STUDENT)).thenReturn(true);
+
+    assertThat(service.resolve(COURSE, ACTOR, ID)).isEqualTo(ID);
+    assertThatThrownBy(() -> service.resolve(COURSE, ACTOR, foreign)).isInstanceOf(CodedException.class);
+    verify(port, never()).mostRecent(any(), any());
+  }
+
+  @Test
+  void deletingTheLastConversationLeavesAnEmptyOneAndDeletingAnotherDoesNot() {
+    UUID other = UUID.randomUUID();
+    when(port.delete(ID, COURSE, STUDENT)).thenReturn(true);
+    when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.empty());
+
+    service.delete(COURSE, ACTOR, ID);
+    verify(port).create(COURSE, STUDENT, NotebookConversationService.NEW_TITLE);
+
+    when(port.delete(other, COURSE, STUDENT)).thenReturn(true);
+    when(port.mostRecent(COURSE, STUDENT)).thenReturn(Optional.of(new Conversation(ID, "Queda", AT, AT)));
+    service.delete(COURSE, ACTOR, other);
+    verify(port).create(any(), any(), any());
+  }
+
+  @Test
+  void itPinsAndUnpinsOnlyAnOwnedConversation() {
+    var owner = new AgentChatConversationPort.Owner(COURSE, STUDENT);
+    var pinned = new Conversation(ID, "Parcial", AT, AT, AT);
+    when(port.pin(ID, owner, true)).thenReturn(Optional.of(pinned));
+    when(port.pin(ID, owner, false)).thenReturn(Optional.of(new Conversation(ID, "Parcial", AT, AT)));
+    UUID foreign = UUID.randomUUID();
+    when(port.pin(foreign, owner, true)).thenReturn(Optional.empty());
+
+    assertThat(service.pin(COURSE, ACTOR, ID, true).pinnedAt()).isEqualTo(AT);
+    assertThat(service.pin(COURSE, ACTOR, ID, false).pinnedAt()).isNull();
+    assertThatThrownBy(() -> service.pin(COURSE, ACTOR, foreign, true)).isInstanceOf(CodedException.class);
   }
 }

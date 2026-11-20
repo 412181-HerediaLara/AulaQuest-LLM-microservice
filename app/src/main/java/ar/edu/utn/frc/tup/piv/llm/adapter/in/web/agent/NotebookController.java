@@ -132,16 +132,16 @@ public class NotebookController {
       @Valid @RequestBody AgentChatController.Question request) {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    conversations.requireOwned(courseId, student, request.conversationId());
+    UUID conversationId = conversations.resolve(courseId, student, request.conversationId());
     var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true,
-        request.conversationId());
+        conversationId);
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new AgentChatController.TurnView(
         AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
   }
 
   /** @param courseId cohorte
-   * @param conversationId conversación, o sin el parámetro la de por defecto
+   * @param conversationId conversación, o sin el parámetro la más reciente
    * @return los últimos mensajes de la conversación y las preguntas que
    *     le quedan hoy */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -151,14 +151,14 @@ public class NotebookController {
       @RequestParam(value = "conversation_id", required = false) UUID conversationId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    conversations.requireOwned(courseId, student, conversationId);
+    UUID resolved = conversations.resolve(courseId, student, conversationId);
     return new AgentChatController.ChatView(true, status.remaining(courseId, student),
-        chat.history(courseId, student, conversationId).stream().map(AgentChatController.MessageView::of).toList());
+        chat.history(courseId, student, resolved).stream().map(AgentChatController.MessageView::of).toList());
   }
 
   /** @param courseId cohorte
-   * @return conversaciones del alumno, la más reciente primero; la de por
-   *     defecto no figura */
+   * @return conversaciones del alumno, la más reciente primero; siempre al
+   *     menos una */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/conversations")
@@ -198,7 +198,7 @@ public class NotebookController {
   }
 
   /** @param courseId cohorte
-   * @param conversationId conversación
+   * @param conversationId conversación; si era la última, queda una vacía
    * @return 204 sin contenido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
@@ -275,12 +275,13 @@ public class NotebookController {
   /** @param id conversación
    * @param title título que ve el alumno
    * @param createdAt cuándo se creó
-   * @param updatedAt cuándo tuvo su último turno */
+   * @param updatedAt cuándo tuvo su último turno
+   * @param pinnedAt cuándo la fijó el alumno, o {@code null} */
   public record ConversationView(UUID id, String title, @JsonProperty("created_at") OffsetDateTime createdAt,
-      @JsonProperty("updated_at") OffsetDateTime updatedAt) {
+      @JsonProperty("updated_at") OffsetDateTime updatedAt, @JsonProperty("pinned_at") OffsetDateTime pinnedAt) {
     static ConversationView of(Conversation conversation) {
       return new ConversationView(conversation.id(), conversation.title(), conversation.createdAt(),
-          conversation.updatedAt());
+          conversation.updatedAt(), conversation.pinnedAt());
     }
   }
 

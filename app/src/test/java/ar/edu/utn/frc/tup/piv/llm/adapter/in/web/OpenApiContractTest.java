@@ -306,6 +306,24 @@ class OpenApiContractTest {
     assertThat((List<String>) text.get("required")).containsExactly("id", "name", "kind", "state", "pages");
   }
 
+  // La 4.109.0 también saca la conversación por defecto implícita y deja fijar conversaciones.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookConversationsPublished4109WithoutTheDefaultAndWithPins() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> conversation = (Map<String, Object>) schemas().get("NotebookConversation");
+    Map<String, Object> pinnedAt =
+        (Map<String, Object>) ((Map<String, Object>) conversation.get("properties")).get("pinned_at");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.109.0 (CAMBIA").contains("V297").contains("Conversación general");
+    assertThat(pinnedAt.get("nullable")).isEqualTo(true);
+    assertThat((List<String>) conversation.get("required")).doesNotContain("pinned_at");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/conversations/{conversationId}/pin"))
+        .containsOnlyKeys("put", "delete");
+  }
+
   // Topes de archivos del cuaderno por curso (V293) publican la 4.107.0.
   @Test
   @SuppressWarnings("unchecked")
