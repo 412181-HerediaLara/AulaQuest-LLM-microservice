@@ -68,8 +68,9 @@ llamada al modelo y el grupo se reequilibra.
 
 ### Calibración
 
-- `llm.calibration.call-timeout-ms`: **30000 → 90000** (rango permitido: 1000 a 120000). Con 30 s se
-  descartaba una de cada diez repeticiones de deepseek (p90 30 s, p99 49 s).
+- `llm.calibration.call-timeout-ms`: **30000 → 90000** (rango permitido: 1000 a 120000). Se subió por
+  margen, no por un descarte medido: en producción las 9 llamadas de 30 a 49 s terminaron VALID con 30 s
+  (p90 30 s, p99 49 s). Queda alineado con `llm.evaluation.timeout-ms`.
 - `llm.calibration.time-budget-ms`: **600000 → 1200000**. El p95 de una calibración con 5 casos es de 5,4 min;
   con golden sets de hasta 12 casos en serie pasaría los 10 min de antes. Es una red contra corridas colgadas:
   el objetivo de 3 min se sigue midiendo en el arnés.

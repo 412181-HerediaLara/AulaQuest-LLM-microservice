@@ -199,8 +199,9 @@ llm:
     # en el evaluador de intentos por igual.
     unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:20}
     # Timeout de cada llamada al proveedor durante una calibración, en milisegundos. Rango: 1000 a 120000.
-    # Medido en producción con deepseek-v4.1-flash (2026-11-18): p90 30 s y p99 49 s, así que con 30 s se
-    # descartaba una de cada diez repeticiones. 90 s es el mismo valor que llm.evaluation.timeout-ms.
+    # Medido en producción con deepseek-v4.1-flash (2026-11-18): p90 30 s y p99 49 s; las 9 llamadas de 30 a
+    # 49 s terminaron VALID con 30 s. Se subió a 90 s por margen, no por un descarte medido, para alinearlo
+    # con llm.evaluation.timeout-ms.
     call-timeout-ms: ${LLM_CALIBRATION_CALL_TIMEOUT_MS:90000}
     # Tope de tiempo de toda la corrida, desde la primera llamada, en milisegundos. Es una red contra
     # corridas colgadas: al superarlo no se invocan más casos y la corrida falla. El objetivo de 3 min
