@@ -86,6 +86,8 @@ class CalibrationWorkflowServiceCoverageTest {
 
     verify(store).activate(course, run, actor);
     verify(evaluators).activateCourseEvaluator(course, run);
+    // Al activarse, el equipo que certificó la corrida queda fijado en el curso.
+    verify(evaluators).pinCertifiedTeam(course, run, actor.delegatedUserId());
   }
 
   @Test
