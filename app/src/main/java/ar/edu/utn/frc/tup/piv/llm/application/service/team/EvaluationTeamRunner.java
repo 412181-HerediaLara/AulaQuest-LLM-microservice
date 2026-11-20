@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.EvaluationArbiter;
@@ -99,7 +100,7 @@ public class EvaluationTeamRunner {
   // El pedido de evaluación de un intento.
   // El pedido de evaluación de un intento: prompt de sistema y pesos,
   // prompt de usuario, turnos, perfil certificado, reglas citables, perfil
-  // por defecto y guía base (que ve también el árbitro).
+  // por defecto y guía base (parte del contexto que ve también el árbitro).
   public record Request(EvaluatorPrompt.Rendered rubric, String userPrompt, int turnCount,
       EvaluationProfile profile, List<ArbiterRule> rules, EvaluationProfile defaultProfile, BaseGuideContext guide,
       CertifiedDeployments certified) {
@@ -108,6 +109,15 @@ public class EvaluationTeamRunner {
       rules = List.copyOf(rules);
       java.util.Objects.requireNonNull(guide, "guide");
       java.util.Objects.requireNonNull(certified, "certified");
+      // Falla acá y no en la llamada al árbitro: sin el contexto que leyeron A y B
+      // decidiría entre dos citas sueltas.
+      new ArbiterBrief(rubric.baseContext(), userPrompt);
+    }
+
+    /** @return lo que lee el árbitro además de los veredictos: el contexto base de
+     *     A y B y la conversación que ellos recibieron */
+    ArbiterBrief brief() {
+      return new ArbiterBrief(rubric.baseContext(), userPrompt);
     }
 
     /**
@@ -191,7 +201,9 @@ public class EvaluationTeamRunner {
           new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
           new ModelInvocationService.ProfileSettings(settings, defaults, request.certified().evaluator()),
           profile.callTimeout(), List.copyOf(request.rubric().keys()));
-      TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
+      TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount(),
+          ruleIds(request));
+      EvaluationTeamPrompt.logDiscardedRules(LOG, "A", evaluation);
       return Call.valid(new ACall(result, evaluation), repetitionOf(request.rubric(), evaluation));
     } catch (InvalidModelResponseException invalid) {
       invalids.add(invalid);
@@ -216,7 +228,15 @@ public class EvaluationTeamRunner {
     var result = invokeMember(ModelFunction.EVALUATOR_B,
         new Prompts(request.rubric().systemPrompt(), request.userPrompt()),
         new ModelInvocationService.ProfileSettings(settings, null, request.certified().evaluatorB()), request);
-    return EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount());
+    TeamEvaluation evaluation = EvaluationTeamPrompt.parse(result.text(), request.rubric(), request.turnCount(),
+        ruleIds(request));
+    EvaluationTeamPrompt.logDiscardedRules(LOG, "B", evaluation);
+    return evaluation;
+  }
+
+  // Los ids que A y B pueden citar en rules: los de las reglas de la corrida.
+  private static List<String> ruleIds(Request request) {
+    return List.copyOf(CitableRuleIds.of(request.rules()));
   }
 
   // Con despliegue certificado la llamada sale por él; sin calibración que lo
@@ -335,8 +355,9 @@ public class EvaluationTeamRunner {
   private Map<String, ArbiterDecision> askArbiter(Request request, List<Disagreement> disagreements, int attempt) {
     InferenceSettings settings = TeamCallSettings.ofMember(request.profile(), team, TeamMember.ARBITER,
         TeamCallSettings.ARBITER_FIRST_CALL + attempt, POLICY);
+    ArbiterBrief brief = request.brief();
     var result = invokeMember(ModelFunction.EVALUATOR_ARBITER,
-        new Prompts(ArbiterPrompt.systemPrompt(request.guide().section()), ArbiterPrompt.userPrompt(disagreements)),
+        new Prompts(ArbiterPrompt.systemPrompt(brief), ArbiterPrompt.userPrompt(brief, disagreements)),
         new ModelInvocationService.ProfileSettings(settings, null, request.certified().arbiter()), request);
     return ArbiterPrompt.parse(result.text());
   }

@@ -5,8 +5,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Lee y valida por esquema la respuesta de un evaluador del equipo (A o B):
@@ -21,6 +23,10 @@ public final class EvaluationTeamParser {
   private static final String DIMENSIONS_FIELD = "dimensions";
   /** Campo con la clave de la dimensión. */
   private static final String UNIT_FIELD = "unitId";
+  /** Campo con los ids de las reglas que pesaron. */
+  private static final String RULES_FIELD = "rules";
+  /** Campo con la frase de justificación. */
+  private static final String JUSTIFICATION_FIELD = "justification";
   /** Campo con la cita. */
   private static final String CITATION_FIELD = "citation";
   /** Puntaje máximo de una dimensión. */
@@ -37,6 +43,35 @@ public final class EvaluationTeamParser {
    * @return la evaluación, con un veredicto por dimensión en el orden de la rúbrica
    * @throws InvalidModelResponseException si la respuesta no cumple el esquema */
   public static TeamEvaluation parse(String json, List<String> expectedKeys, int turnCount) {
+    return parse(json, expectedKeys, turnCount, Map.of());
+  }
+
+  // Como parse(json, keys, turnCount), y lleva el puntaje al rango de su
+  // nivel: el que cae fuera es incoherente con las anclas y se corrige al
+  // borde más cercano en vez de descartar la respuesta (otra llamada). El
+  // nivel y la cita no se tocan; una dimensión sin rangos no se corrige.
+  /** @param json respuesta del evaluador, ya sin Markdown alrededor
+   * @param expectedKeys claves de las dimensiones, todas obligatorias
+   * @param turnCount cantidad de turnos de la transcripción
+   * @param bands rangos por nivel de cada dimensión (clave en minúscula)
+   * @return la evaluación, con un veredicto por dimensión */
+  public static TeamEvaluation parse(String json, List<String> expectedKeys, int turnCount,
+      Map<String, ScoreBands> bands) {
+    return parse(json, expectedKeys, turnCount, bands, null);
+  }
+
+  // Como parse(json, keys, turnCount, bands), y valida las reglas que el
+  // evaluador cita por dimensión (rules) contra las de la corrida: los ids que
+  // no existen se descartan (quedan en discardedRules) y no invalidan la
+  // respuesta. Las reglas y la justificación son opcionales.
+  /** @param json respuesta del evaluador, ya sin Markdown alrededor
+   * @param expectedKeys claves de las dimensiones, todas obligatorias
+   * @param turnCount cantidad de turnos de la transcripción
+   * @param bands rangos por nivel de cada dimensión (clave en minúscula)
+   * @param ruleIds ids citables (guía, docente, skills); nulo no los valida
+   * @return la evaluación, con un veredicto por dimensión */
+  public static TeamEvaluation parse(String json, List<String> expectedKeys, int turnCount,
+      Map<String, ScoreBands> bands, Collection<String> ruleIds) {
     JsonNode root = readRoot(json);
     if (!SCHEMA_VERSION.equals(root.path(SCHEMA_FIELD).asText())) {
       throw invalid("schemaVersion debe ser \"" + SCHEMA_VERSION + "\"");
@@ -49,7 +84,7 @@ public final class EvaluationTeamParser {
     List<DimensionVerdict> verdicts = new ArrayList<>();
     Set<String> seen = new HashSet<>();
     for (JsonNode entry : dimensions) {
-      DimensionVerdict verdict = verdictOf(entry, allowed, turnCount);
+      DimensionVerdict verdict = coherent(verdictOf(entry, allowed, turnCount, ruleIds), bands);
       if (!seen.add(verdict.dimension())) {
         throw invalid("La dimensión " + verdict.dimension() + " está repetida");
       }
@@ -65,7 +100,19 @@ public final class EvaluationTeamParser {
     return TeamEvaluation.of(verdicts);
   }
 
-  private static DimensionVerdict verdictOf(JsonNode entry, Set<String> allowed, int turnCount) {
+  private static DimensionVerdict coherent(DimensionVerdict verdict, Map<String, ScoreBands> bands) {
+    ScoreBands own = bands == null ? null : bands.get(verdict.dimension());
+    if (own == null) {
+      return verdict;
+    }
+    int score = own.coerce(verdict.level(), verdict.score());
+    return score == verdict.score() ? verdict
+        : new DimensionVerdict(verdict.dimension(), verdict.level(), score, verdict.citation(), verdict.rules(),
+            verdict.discardedRules(), verdict.justification());
+  }
+
+  private static DimensionVerdict verdictOf(JsonNode entry, Set<String> allowed, int turnCount,
+      Collection<String> ruleIds) {
     if (entry == null || !entry.isObject()) {
       throw invalid("Cada dimensión debe ser un objeto");
     }
@@ -80,7 +127,9 @@ public final class EvaluationTeamParser {
       throw invalid("La dimensión " + key + " necesita un puntaje entero entre 0 y 100");
     }
     TurnCitation citation = TurnCitationReader.read(key, entry.get(CITATION_FIELD), turnCount);
-    return new DimensionVerdict(key, level, score.intValue(), citation);
+    RuleCitations rules = RuleCitations.read(entry.get(RULES_FIELD), ruleIds);
+    return new DimensionVerdict(key, level, score.intValue(), citation, rules.valid(), rules.discarded(),
+        DimensionVerdict.clip(textOrNull(entry.get(JUSTIFICATION_FIELD))));
   }
 
   private static String textOrNull(JsonNode node) {

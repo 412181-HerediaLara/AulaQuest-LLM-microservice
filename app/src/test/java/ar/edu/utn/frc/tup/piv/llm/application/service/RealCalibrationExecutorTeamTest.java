@@ -109,7 +109,7 @@ class RealCalibrationExecutorTeamTest {
 
   private static String arbiterChoosing(String side) {
     return "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":[{\"dimension\":\"autonomy\",\"decision\":\"CHOSEN\","
-        + "\"side\":\"" + side + "\",\"rule\":\"rubrica\"}]}";
+        + "\"side\":\"" + side + "\",\"rule\":\"rubrica\",\"reason\":\"motivo de prueba\"}]}";
   }
 
   private static final String ARBITER_DOUBT =
@@ -150,7 +150,7 @@ class RealCalibrationExecutorTeamTest {
           throw new ProviderException("PROVIDER_DOWN", "caído", null,
               ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
         }
-        // El prompt del árbitro no lleva la conversación: cada test tiene un solo desacuerdo.
+        // El árbitro responde lo mismo sin importar el prompt: cada test tiene un solo desacuerdo.
         return reply(script.arbiter.values().iterator().next(), "fp-arbiter");
       }
 
@@ -189,6 +189,10 @@ class RealCalibrationExecutorTeamTest {
   }
 
   private CalibrationRunExecution execution(List<CalibrationCase> cases) {
+    return execution(cases, null);
+  }
+
+  private CalibrationRunExecution execution(List<CalibrationCase> cases, String teacherInstructions) {
     Map<Dimension, Integer> weights = new EnumMap<>(Dimension.class);
     Map<String, List<Integer>> anchors = new LinkedHashMap<>();
     for (Dimension dimension : Dimension.values()) {
@@ -199,7 +203,7 @@ class RealCalibrationExecutorTeamTest {
         new CalibrationRunExecution.RunContext(new CalibrationRunExecution.CalibrationRun(runId, courseId, "COURSE"),
             new CalibrationRunExecution.CalibrationDeployment(deploymentA, UUID.randomUUID(), "openai-compatible",
                 "deepseek")),
-        new CalibrationRunExecution.Content("Rubrica de prueba", null, null, List.of(), cases),
+        new CalibrationRunExecution.Content("Rubrica de prueba", null, teacherInstructions, List.of(), cases),
         new CalibrationRunExecution.Scoring(weights, Map.of(), anchors),
         new CalibrationRunExecution.Inference(7L));
   }
@@ -293,6 +297,38 @@ class RealCalibrationExecutorTeamTest {
   }
 
   @Test
+  void theArbiterReadsTheSameContextAndConversationAsAAndBAndTheSavedPromptIsTheOneItRead() throws Exception {
+    completeTeam();
+    when(runs.loadEffectiveProfile(runId)).thenReturn(Optional.of(new CalibrationRunExecution.EffectiveProfile(
+        "profile-hash", "{\"profile\":{\"skills\":[{\"skillKey\":\"pautas\",\"contentMarkdown\":"
+            + "\"D1. Contar qué hace cuenta como contexto.\"}]}}")));
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    CalibrationCase item = caseOf("case-dispute", 60);
+    when(runs.loadExecution(runId)).thenReturn(
+        execution(List.of(item), "INSTRUCCIONES-DEL-DOCENTE: pedí siempre un ejemplo"));
+
+    executor.execute(runId);
+
+    assertThat(promptsOfArbiter).hasSize(1);
+    String arbiter = promptsOfArbiter.get(0);
+    String ab = promptsOfA.get(0);
+    // Lo que sostiene la medición: el árbitro ve la conversación, la rúbrica, los rangos, las instrucciones y las pautas.
+    assertThat(arbiter).contains("case-dispute").contains("Rubrica de prueba")
+        .contains("RANGOS DE PUNTAJE POR NIVEL").contains("INSTRUCCIONES-DEL-DOCENTE: pedí siempre un ejemplo")
+        .contains("- [D1] Contar qué hace cuenta como contexto.").contains("PAUTAS DEL DOCENTE")
+        .contains("cita de autonomy").contains("DIMENSIONES EN DESACUERDO");
+    // Y lo ve igual que A y B: el tramo del contexto base es el mismo texto.
+    String abContext = ab.substring(ab.indexOf("Rubrica de prueba"), ab.indexOf("Respondé únicamente"));
+    assertThat(arbiter).contains(abContext);
+    var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
+    verify(runs).saveTeamPrompts(eq(runId), eq(item.id()), saved.capture(), eq(true));
+    assertThat(saved.getValue().arbiterText()).isEqualTo(arbiter);
+    assertThat(saved.getValue().arbiterSha256()).isEqualTo(CalibrationTeamEvaluator.sha256(arbiter));
+  }
+
+  @Test
   void aCaseResolvedWithoutTheArbiterSavesNoArbiterHash() throws Exception {
     completeTeam();
     script.a.put("case-agree", team("high:90", Map.of()));
@@ -303,6 +339,7 @@ class RealCalibrationExecutorTeamTest {
     var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
     verify(runs).saveTeamPrompts(eq(runId), any(), saved.capture(), eq(true));
     assertThat(saved.getValue().arbiterSha256()).isNull();
+    assertThat(saved.getValue().arbiterText()).isNull();
     assertThat(promptsOfArbiter).isEmpty();
   }
 
@@ -518,6 +555,38 @@ class RealCalibrationExecutorTeamTest {
     assertThat(team.path("missing").get(0).asText()).isEqualTo("EVALUATOR_B");
     assertThat(team.path("members").isMissingNode()).isTrue();
     verify(publisher).completeAndPublish(eq(runId), eq(courseId), any(), any());
+  }
+
+  @Test
+  void aDerivedRunGivesTheArbiterOfTheCasesItReevaluatesTheSameContextAndLeavesTheReusedOnesUntouched()
+      throws Exception {
+    completeTeam();
+    when(runs.loadEffectiveProfile(runId)).thenReturn(Optional.of(new CalibrationRunExecution.EffectiveProfile(
+        "profile-hash", "{\"profile\":{\"skills\":[{\"skillKey\":\"pautas\",\"contentMarkdown\":"
+            + "\"D1. Pauta marca-unica-derivada.\"}]}}")));
+    var reused = caseOf("case-agree", 90);
+    var fresh = caseOf("case-dispute", 60);
+    Map<String, Integer> median = new LinkedHashMap<>();
+    for (Dimension dimension : Dimension.values()) {
+      median.put(dimension.name(), 90);
+    }
+    when(runs.loadReusedCases(runId)).thenReturn(Map.of(reused.id(),
+        new CalibrationRunExecutionPort.ReusedCase(median, List.of(median), "{\"outcomes\":[]}")));
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    when(runs.loadExecution(runId)).thenReturn(execution(List.of(reused, fresh), "INSTRUCCIONES-DERIVADA-UNICAS"));
+
+    executor.execute(runId);
+
+    // Solo el caso que se reevalúa llega al árbitro, y llega con la conversación, las instrucciones y las pautas.
+    assertThat(promptsOfArbiter).hasSize(1);
+    assertThat(promptsOfArbiter.get(0)).contains("case-dispute").contains("INSTRUCCIONES-DERIVADA-UNICAS")
+        .contains("- [D1] Pauta marca-unica-derivada.").contains("Rubrica de prueba").doesNotContain("case-agree");
+    verify(runs, never()).saveTeamPrompts(eq(runId), eq(reused.id()), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
+    verify(runs).saveTeamPrompts(eq(runId), eq(fresh.id()), saved.capture(), org.mockito.ArgumentMatchers.anyBoolean());
+    assertThat(saved.getValue().arbiterText()).isEqualTo(promptsOfArbiter.get(0));
   }
 
   @Test

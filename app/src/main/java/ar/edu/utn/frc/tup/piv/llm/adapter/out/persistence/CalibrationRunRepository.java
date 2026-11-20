@@ -949,7 +949,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     ObjectNode entry = new ObjectMapper().createObjectNode()
         .put("abPromptSha256", prompts.abSha256()).put("abPrompt", prompts.abText());
     if (prompts.arbiterSha256() != null) {
-      entry.put("arbiterPromptSha256", prompts.arbiterSha256());
+      entry.put("arbiterPromptSha256", prompts.arbiterSha256()).put("arbiterPrompt", prompts.arbiterText());
     }
     String content = new ObjectMapper().createObjectNode().set(caseId.toString(), entry).toString();
     // Un artefacto por corrida con una entrada por caso; el upsert lo completa de

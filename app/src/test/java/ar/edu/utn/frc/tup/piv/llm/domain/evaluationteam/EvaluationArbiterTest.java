@@ -128,10 +128,32 @@ class EvaluationArbiterTest {
     assertThat(ArbiterSide.parse("C")).isEmpty();
   }
 
+  private static String chosen(String extra) {
+    return "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":[{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\","
+        + "\"side\":\"A\"," + extra + "}]}";
+  }
+
+  @Test
+  void aChosenWithoutReasonOrCitingOnlyP3InvalidatesTheResponse() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> ArbiterResponseParser.parse(chosen("\"rule\":\"D2\"")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException.class)
+        .hasMessageContaining("sin explicar el motivo");
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> ArbiterResponseParser.parse(chosen("\"rule\":\"D2\",\"reason\":\"  \"")))
+        .hasMessageContaining("reason");
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> ArbiterResponseParser.parse(chosen("\"rule\":\"p3\",\"reason\":\"cumple el ancla\"")))
+        .hasMessageContaining("solo P3");
+    assertThat(ArbiterResponseParser.parse(chosen("\"rule\":\"D2\",\"reason\":\" Describe qué obtuvo. \"")).get("clarity"))
+        .isEqualTo(new ArbiterDecision.Chosen(ArbiterSide.A, "D2", "Describe qué obtuvo."));
+    assertThat(ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterReading
+        .of(new ArbiterDecision.Chosen(ArbiterSide.A, "D2", "Porque sí.")).reason()).isEqualTo("Porque sí.");
+  }
+
   @Test
   void parserReadsChosenAndDoubtAndDowngradesMalformedDecisionsToDoubt() {
     String json = "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"a\",\"rule\":\"R1\"},"
+        + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"a\",\"rule\":\"R1\",\"reason\":\"motivo\"},"
         + "{\"dimension\":\"autonomy\",\"decision\":\"DOUBT\",\"reason\":\"ambiguo\"},"
         + "{\"dimension\":\"d3\",\"decision\":\"CHOSEN\",\"side\":\"A\"},"
         + "{\"dimension\":\"d4\",\"decision\":\"DOUBT\"},"
@@ -141,7 +163,7 @@ class EvaluationArbiterTest {
 
     var parsed = ArbiterResponseParser.parse(json);
 
-    assertThat(parsed.get("clarity")).isEqualTo(new ArbiterDecision.Chosen(ArbiterSide.A, "R1"));
+    assertThat(parsed.get("clarity")).isEqualTo(new ArbiterDecision.Chosen(ArbiterSide.A, "R1", "motivo"));
     assertThat(parsed.get("autonomy")).isEqualTo(new ArbiterDecision.Doubt("ambiguo"));
     assertThat(parsed.get("d3")).isInstanceOf(ArbiterDecision.Doubt.class);
     assertThat(parsed.get("d4")).isInstanceOf(ArbiterDecision.Doubt.class);

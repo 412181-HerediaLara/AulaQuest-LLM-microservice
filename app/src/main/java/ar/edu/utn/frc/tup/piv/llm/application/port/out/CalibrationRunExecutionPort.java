@@ -110,8 +110,9 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
   /** Lo que recibieron los miembros del equipo en un caso.
    * @param abSha256 SHA-256 del prompt de A y de B
    * @param abText texto completo del prompt de A y de B
-   * @param arbiterSha256 SHA-256 del prompt del árbitro, o nulo si no se lo consultó */
-  record TeamPrompts(String abSha256, String abText, String arbiterSha256) { }
+   * @param arbiterSha256 SHA-256 del prompt del árbitro; nulo si no actuó
+   * @param arbiterText texto del prompt del árbitro; nulo si no actuó */
+  record TeamPrompts(String abSha256, String abText, String arbiterSha256, String arbiterText) { }
 
   /** Persists scores, weights and the valid repetitions of a case.
    * @param runId run identifier

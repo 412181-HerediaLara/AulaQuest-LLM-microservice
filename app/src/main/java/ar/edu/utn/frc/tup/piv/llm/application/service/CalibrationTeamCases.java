@@ -9,9 +9,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterBrief;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherGuidelines;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.TeacherRulesSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.CitableRuleIds;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -109,28 +113,63 @@ final class CalibrationTeamCases implements AutoCloseable {
   // ensayo no es una corrida y no tiene foto congelada.
   CalibrationTeamEvaluator.Resolved resolve(CaseSlot slot, EvaluationRun run, CalibrationCase item,
       ProfileInputs inputs, CalibrationTeam team, Map<String, Integer> human, EvaluationRules evaluationRules) {
+    CalibrationRunExecution execution = run.execution();
+    TeamPrompt built = promptOf(execution, item, inputs, guideOf(execution, inputs), evaluationRules);
+    var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
+        built.prompt(), built.arbiterRules(), built.bands(),
+        CitableRuleIds.of(List.of(), inputs.effective()), built.brief()));
+    return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
+        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
+        resolved.prompts());
+  }
+
+  /** El prompt team-1.0 de un caso y lo que lo acompaña.
+   * @param prompt prompt de A y B: rúbrica, rangos, guía, pautas, conversación
+   * @param arbiterRules reglas que el árbitro puede citar
+   * @param bands rangos de puntaje por nivel de cada dimensión
+   * @param brief lo mismo que leyeron A y B, tal como lo lee el árbitro */
+  record TeamPrompt(String prompt, List<ArbiterRule> arbiterRules, Map<String, ScoreBands> bands,
+      ArbiterBrief brief) { }
+
+  // Arma el prompt del caso y las reglas del árbitro: lo único que resolve()
+  // hace antes de llamar a los modelos, aparte para poder verlo tal cual.
+  TeamPrompt promptOf(CalibrationRunExecution execution, CalibrationCase item, ProfileInputs inputs,
+      BaseGuideContext guide, EvaluationRules evaluationRules) {
     CalibrationEvaluationPrompts.PromptPackage promptPackage = evaluationRules.promptPackage();
     List<FrozenRule> frozen = evaluationRules.frozen();
-    CalibrationRunExecution execution = run.execution();
     String rubric = execution.content().rubric();
-    BaseGuideContext guide = guideOf(execution, inputs);
-    String prompt = prompts.promptTeam(rubric, item, new CalibrationEvaluationPrompts.TeamExtras(
-        execution.content().userPrompt(), inputs.skills(), inputs.effective(), TeacherRulesSection.of(frozen), guide),
-        inputs.keys(), promptPackage);
+    Map<String, ScoreBands> bands = bandsOf(execution.scoring().anchorScores());
     boolean full = promptPackage != CalibrationEvaluationPrompts.PromptPackage.BASE;
+    // Las pautas D1… van como sección legible (una por línea, con id), no como
+    // JSON escapado dentro del perfil.
+    var pautas = full ? TeacherGuidelines.from(inputs.effective())
+        : new TeacherGuidelines.Extracted(List.of(), inputs.effective());
+    var extras = new CalibrationEvaluationPrompts.TeamExtras(
+        execution.content().userPrompt(), inputs.skills(), pautas.profile(),
+        TeacherGuidelines.section(pautas.guidelines(), frozen), guide);
+    String prompt = prompts.promptTeam(rubric, item, extras, inputs.keys(), promptPackage, bands);
+    ArbiterBrief brief = prompts.teamBrief(rubric, item, extras, promptPackage, bands);
     // La guía base es de la plataforma: sus reglas se pueden citar también en
     // el paquete BASE.
     List<ArbiterRule> arbiterRules = new ArrayList<>(
         CalibrationArbiterRules.of(rubric, full ? inputs.skills() : List.of()));
     arbiterRules.addAll(guide.arbiterRules());
     if (full) {
+      arbiterRules.addAll(TeacherGuidelines.arbiterRules(pautas.guidelines()));
       arbiterRules.addAll(TeacherRulesSection.arbiterRules(frozen));
     }
-    var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
-        prompt, List.copyOf(arbiterRules), guide));
-    return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
-        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
-        resolved.prompts());
+    return new TeamPrompt(prompt, List.copyOf(arbiterRules), bands, brief);
+  }
+
+  // Las notas de referencia de las anclas (ascendentes) de cada dimensión con
+  // tres niveles, por clave en minúscula: son el centro de cada rango.
+  static Map<String, ScoreBands> bandsOf(Map<String, List<Integer>> anchorScores) {
+    Map<String, ScoreBands> bands = new LinkedHashMap<>();
+    if (anchorScores != null) {
+      anchorScores.forEach((key, scores) -> ScoreBands.of(scores)
+          .ifPresent(found -> bands.put(key.toLowerCase(java.util.Locale.ROOT), found)));
+    }
+    return bands;
   }
 
   /** Lo que comparten A, B y el árbitro además de la rúbrica.

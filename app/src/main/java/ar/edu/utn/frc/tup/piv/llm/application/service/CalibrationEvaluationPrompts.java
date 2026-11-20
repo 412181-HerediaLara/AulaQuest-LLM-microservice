@@ -2,11 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterBrief;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -159,14 +161,39 @@ final class CalibrationEvaluationPrompts {
   // evaluador de intentos.
   String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
       PromptPackage promptPackage) {
+    return promptTeam(rubric, item, extras, keys, promptPackage, Map.of());
+  }
+
+  // Con los rangos de puntaje por nivel de cada dimensión, derivados de las
+  // notas de referencia de sus anclas.
+  String promptTeam(String rubric, CalibrationCase item, TeamExtras extras, List<String> keys,
+      PromptPackage promptPackage, Map<String, ScoreBands> bands) {
+    return EvaluationTeamPrompt.instructions(rubric, keys, teamSections(extras, promptPackage), bands)
+        + "\nConversación: " + transcriptOf(item) + "\nContexto: " + item.challengeContext() + '\n';
+  }
+
+  // Lo que lee el árbitro además de los veredictos: el contexto base de A y B,
+  // armado por la misma función y con las mismas secciones que su prompt, y la
+  // conversación completa por el mismo armado que la evaluación de intentos
+  // (delimitada como texto no confiable).
+  ArbiterBrief teamBrief(String rubric, CalibrationCase item, TeamExtras extras, PromptPackage promptPackage,
+      Map<String, ScoreBands> bands) {
+    return new ArbiterBrief(
+        EvaluationTeamPrompt.instructionsContext(rubric, teamSections(extras, promptPackage), bands),
+        EvaluatorPrompt.userPrompt(item.challengeContext(), item.transcript(), transcriptMaxChars));
+  }
+
+  // Las secciones que van entre la rúbrica y el formato: la guía base en los dos
+  // paquetes; en FULL, además las instrucciones del docente, las skills, el
+  // perfil y las reglas.
+  private static String teamSections(TeamExtras extras, PromptPackage promptPackage) {
     StringBuilder extra = new StringBuilder(extras.guide() == null ? "" : extras.guide().section());
     if (promptPackage == PromptPackage.FULL) {
       appendTeacherInstructions(extra, extras.userPrompt());
       appendSkillsAndProfile(extra, extras.skills(), extras.effectiveProfile());
       extra.append(extras.rulesSection() == null ? "" : extras.rulesSection());
     }
-    return EvaluationTeamPrompt.instructions(rubric, keys, extra.toString())
-        + "\nConversación: " + transcriptOf(item) + "\nContexto: " + item.challengeContext() + '\n';
+    return extra.toString();
   }
 
   /** @param rubric rúbrica aplicable

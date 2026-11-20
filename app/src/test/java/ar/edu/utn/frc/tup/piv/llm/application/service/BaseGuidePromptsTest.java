@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Cali
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationEvaluationPrompts.PromptPackage;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
+import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterBrief;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.ArbiterPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.team.EvaluationTeamPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
@@ -63,10 +64,11 @@ class BaseGuidePromptsTest {
 
   @Test
   void theArbiterSeesTheGuideAndCanCiteItsRules() {
-    assertThat(ArbiterPrompt.systemPrompt(GUIDE.section())).startsWith(ArbiterPrompt.systemPrompt())
-        .contains("GUIA-PISO-UNO");
-    assertThat(ArbiterPrompt.systemPrompt("")).isEqualTo(ArbiterPrompt.systemPrompt());
-    assertThat(ArbiterPrompt.systemPrompt(null)).isEqualTo(ArbiterPrompt.systemPrompt());
+    var rendered = EvaluationTeamPrompt.render(DIMENSIONS, "", "", "", GUIDE.section());
+    var brief = new ArbiterBrief(rendered.baseContext(), "CONVERSACION");
+
+    assertThat(ArbiterPrompt.systemPrompt(brief)).startsWith(ArbiterPrompt.systemPrompt())
+        .contains("GUIA-PISO-UNO").contains("GUIA-CRITERIO-UNO");
     assertThat(GUIDE.arbiterRules()).extracting(rule -> rule.id()).containsExactly("P1", "A1");
   }
 

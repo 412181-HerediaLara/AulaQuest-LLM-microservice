@@ -104,6 +104,13 @@ corre el mismo equipo que la calibración del curso (`ProposedCaseTeamScorer`, s
   El perfil se compila con `EffectiveProfileCompiler.preview`, sin guardar nada.
 - **Regla.** Si A y B coinciden de nivel en un criterio, vale A. Si no, decide el árbitro: elige el lado del
   evaluador principal o del segundo citando una regla, o declara duda. El árbitro no pone nota propia.
+- **El puntaje va dentro del nivel (2026-11-19).** El prompt `team-1.0` trae, por dimensión con tres anclas, los
+  rangos de puntaje de cada nivel (`ScoreBands`): el borde entre dos niveles contiguos es el punto medio entre
+  las notas de referencia (con 20/60/90: bajo 0-40, medio 41-75, alto 76-100) y la nota de referencia es el
+  centro típico, no un valor fijo. Antes el modelo veía solo las notas de referencia y devolvía siempre 20/60/90.
+  El parser lleva el puntaje al borde más cercano del rango de su nivel si lo excede (el nivel y la cita no se
+  tocan), en vez de descartar la respuesta. Dimensiones sin tres anclas con nota de referencia crecientes no
+  llevan rangos ni corrección. El modo `levels` del veredicto no cambia: es solo la forma de juzgar la corrida.
 - **Sin equipo completo** (falta B o el árbitro) el ensayo corre con A solo y no guarda `team_rehearsal`.
 - **Qué se guarda.** `case_status[i].team_rehearsal` con `has_differences` y, por criterio, `outcome`
   (AGREED, ARBITER_RESOLVED, DOUBT), `primary`, `secondary`, `chosen`, `rule` y `final`. `rehearsal_scores`

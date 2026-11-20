@@ -8,12 +8,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-/** Lee la respuesta estructurada del árbitro: por dimensión, CHOSEN con lado
- * y regla, o DOUBT con motivo. Una decisión mal formada queda como duda.
- * Que la regla exista lo controla {@link EvaluationArbiter}. */
+/** Lee la respuesta del árbitro: por dimensión, CHOSEN con lado, regla
+ * específica (no solo P3) y motivo obligatorio, o DOUBT con motivo. Un CHOSEN
+ * sin motivo o que cita solo P3 invalida la respuesta (se reintenta una vez y
+ * después queda en duda); otra decisión mal formada queda como duda. Que la
+ * regla exista lo controla {@link EvaluationArbiter}. */
 public final class ArbiterResponseParser {
   /** Versión del formato que pide el prompt del árbitro. */
   public static final String SCHEMA_VERSION = "arbiter-1.0";
+  /** Regla general de comparación con el ancla: no alcanza como regla que decide. */
+  private static final String GENERIC_RULE = "P3";
   /** Decisión de elegir un lado. */
   private static final String CHOSEN = "CHOSEN";
   /** Decisión de declarar duda. */
@@ -52,7 +56,16 @@ public final class ArbiterResponseParser {
       Optional<ArbiterSide> side = ArbiterSide.parse(entry.path("side").asText(null));
       String rule = entry.path("rule").asText("").trim();
       if (side.isPresent() && !rule.isEmpty()) {
-        return new ArbiterDecision.Chosen(side.get(), rule);
+        String reason = entry.path("reason").asText("").strip();
+        String dimension = entry.path("dimension").asText("").trim();
+        if (reason.isEmpty()) {
+          throw new InvalidModelResponseException("El árbitro eligió en " + dimension + " sin explicar el motivo (reason)");
+        }
+        if (GENERIC_RULE.equalsIgnoreCase(rule)) {
+          throw new InvalidModelResponseException("El árbitro citó solo " + GENERIC_RULE + " en " + dimension
+              + ": tiene que citar la regla o el ancla específica que decide");
+        }
+        return new ArbiterDecision.Chosen(side.get(), rule, reason);
       }
       return new ArbiterDecision.Doubt("El árbitro eligió sin indicar el lado o la regla que cita");
     }

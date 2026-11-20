@@ -22,7 +22,7 @@ class CalibrationTeamCasesTest {
 
   @Test
   void savesWhatTheTeamReadWithTheRunAndFlagsTheFirstCase() {
-    var prompts = new TeamPrompts("sha", "texto", "sha-arbitro");
+    var prompts = new TeamPrompts("sha", "texto", "sha-arbitro", "texto del árbitro");
 
     cases.savePrompts(runId, item, true, prompts);
 
