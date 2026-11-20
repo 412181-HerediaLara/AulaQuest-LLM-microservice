@@ -58,8 +58,10 @@ class EvaluationTeamPromptTest {
         .contains("- autonomy: low 0 a 40 (centro típico 20), medium 41 a 75 (centro típico 60),"
             + " high 76 a 100 (centro típico 90)")
         .contains("ubicá el puntaje DENTRO del rango de ese nivel")
-        .contains("el puntaje es la nota de referencia del ancla")
-        .contains("más arriba dentro del rango si además muestra rasgos del nivel siguiente")
+        .contains("el puntaje sale de la evidencia, no de un número de referencia")
+        .contains("no es una nota obligada ni un valor por defecto")
+        .doesNotContain("el puntaje es la nota de referencia del ancla")
+        .contains("más arriba si además de la conducta del ancla muestra rasgos del nivel siguiente")
         .contains("más abajo si la cumple solo en parte")
         .contains("La cita es la evidencia que sostiene el nivel");
     assertThat(rendered.systemPrompt()).doesNotContain("por debajo del centro")
