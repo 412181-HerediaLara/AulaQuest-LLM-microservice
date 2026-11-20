@@ -15,7 +15,7 @@ Una nueva versión de rúbrica o Golden Set no altera versiones publicadas ni re
 
 1. Back Office invoca a `admin-service`, que cruza Gateway hacia Tema 07 con identidad docente.
 2. El docente crea o modifica una rúbrica y un Golden Set en estado borrador.
-3. Publica ambos, selecciona un modelo candidato e inicia una corrida asíncrona.
+3. Publica ambos e inicia una corrida asíncrona con el equipo configurado; el docente no elige modelos. Ver [recorrido vigente](03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md).
 4. Tema 07 publica `CALIBRATION_APPROVED` o `CALIBRATION_OUT_OF_TOLERANCE`.
 5. Una calibración aprobada queda disponible para nuevas prácticas de esa cohorte.
 

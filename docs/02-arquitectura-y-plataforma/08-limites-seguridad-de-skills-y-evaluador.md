@@ -1,5 +1,7 @@
 # 08 — Límites, seguridad de skills y modelo evaluador
 
+> **Antecedente:** las decisiones sobre evaluador único fueron superadas por el equipo certificado. Para el comportamiento actual ver [recorrido vigente](../03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md); el resto debe contrastarse con el código.
+
 > **Decisiones:** D-27 a D-38 y D-88 a D-91. D-28 conserva la brecha de cuota como referencia
 > futura del punto 2; D-31 a D-38 conservan reglas de dominio, sin adelantar el
 > pipeline de sanitización del punto 4, ambos fuera del sprint actual.

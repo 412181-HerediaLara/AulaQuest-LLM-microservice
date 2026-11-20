@@ -1,5 +1,8 @@
 # Golden Set y calibración
 
+**Entrada vigente:** [Recorrido de calibración y evaluación](00-recorrido-vigente.md). Los documentos enlazados a continuación contienen decisiones y planes históricos: no acreditan el comportamiento actual sin contrastarlos con el código. En particular, sus referencias al evaluador único y al mecanismo de overlays fueron superadas.
+
+
 Leé los documentos en orden: primero el recorrido, luego la regla funcional y finalmente el modelo.
 
 1. [Plan de revisión](01-plan-de-revision.md)
@@ -12,9 +15,7 @@ Leé los documentos en orden: primero el recorrido, luego la regla funcional y f
 Directivas de Producto que se suman a 02 y 03, y que en el caso de la rúbrica jerárquica los
 **contradicen y evolucionan** (ver nota de evolución en cada uno y el ADR-021). Fuente completa de
 las 166 directivas (D-01 a D-166): [`plan-skills-calibracion.md`](plan-skills-calibracion.md) —
-registro incremental de decisiones de Producto, distingue confirmadas de propuestas. **Todavía no
-se implementó en código**; los docs 05-09 de abajo son la especificación derivada, ya vigente como
-documentación. Para retomar la implementación, usar
+registro incremental de decisiones de Producto, distingue confirmadas de propuestas. Los documentos 05–09 son antecedentes de diseño; su implementación y vigencia deben verificarse contra el recorrido actual y el código. Para retomar la implementación, usar
 [`prompt-agente-implementacion-skills-calibracion.md`](prompt-agente-implementacion-skills-calibracion.md)
 (prompt listo para pegarle a un agente implementador, con el orden técnico y las reglas de alcance
 del sprint).
