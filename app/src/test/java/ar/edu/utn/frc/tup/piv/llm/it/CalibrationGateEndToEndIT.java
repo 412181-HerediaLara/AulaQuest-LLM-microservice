@@ -183,6 +183,9 @@ class CalibrationGateEndToEndIT extends AbstractIntegrationIT {
   }
 
   /** Deja al curso con una corrida PASSED activa y asignada al desafío; devuelve la corrida. */
+  // El intento responde con el despliegue que certificó la corrida y nunca con el asignado a la
+  // función: por eso la corrida certifica un despliegue operable (modelo que el proveedor fake sabe
+  // contestar y credencial activa).
   private UUID calibrate(UUID courseId, UUID challengeId) {
     UUID adapterId = UUID.randomUUID();
     UUID depId = UUID.randomUUID();
@@ -195,9 +198,9 @@ class CalibrationGateEndToEndIT extends AbstractIntegrationIT {
         "insert into llm.model_adapters (id, provider, created_by_user_id) values (?,?,?)",
         adapterId, "gate-e2e-" + adapterId, TEACHER);
     jdbc.update(
-        "insert into llm.model_deployments (id, adapter_id, model_id, model_version,"
-            + " provider_key) values (?, ?, 'gate-e2e-model', 'v1', 'fake')",
-        depId, adapterId);
+        "insert into llm.model_deployments (id, adapter_id, credential_id, model_id, model_version,"
+            + " provider_key) values (?, ?, ?, 'fake-evaluator-v1', 'v1', 'fake')",
+        depId, adapterId, FAKE_CREDENTIAL);
     jdbc.update(
         "insert into llm.rubric_families (id, scope, name, created_by_user_id, organization_id)"
             + " values (?, 'PLATFORM', ?, ?, 'a0000000-0000-4000-8000-000000000001')",
