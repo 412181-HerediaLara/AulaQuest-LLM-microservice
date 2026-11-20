@@ -223,7 +223,7 @@ Estos criterios y valores son un ejemplo para cargar en el formulario, no valore
 
 ### Para qué sirve
 
-El paso **Golden Set** vincula al pack un conjunto de casos con puntajes humanos para cada clave técnica. El pack necesita entre **3 y 5 casos** completos para que el Golden Set se pueda publicar. Cada caso requiere desafío/contexto, transcripción con mensajes de estudiante y tutor, y un puntaje de 0 a 100 por cada dimensión del pack.
+El paso **Golden Set** vincula al pack un conjunto de casos con puntajes humanos para cada clave técnica. El pack necesita entre **3 y 12 casos** completos para que el Golden Set se pueda publicar. Cada caso requiere desafío/contexto, transcripción con mensajes de estudiante y tutor, y un puntaje de 0 a 100 por cada dimensión del pack.
 
 ### Elegir, adaptar o crear
 

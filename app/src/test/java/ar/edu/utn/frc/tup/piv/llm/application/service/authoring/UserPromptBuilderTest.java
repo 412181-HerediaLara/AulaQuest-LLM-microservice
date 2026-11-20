@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,16 @@ class UserPromptBuilderTest {
   void rejectsACaseCountOutOfRange() {
     assertThatThrownBy(() -> UserPromptBuilder.build(drafts(), 2)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> UserPromptBuilder.build(drafts(), 13)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theCaseCountMessageNamesTheRealLimits() {
+    assertThatThrownBy(() -> UserPromptBuilder.requireCaseCount(RubricBundle.MIN_CASES - 1))
+        .isInstanceOf(IllegalArgumentException.class).hasMessage("case_count must be between 3 and 12");
+    assertThatThrownBy(() -> UserPromptBuilder.requireCaseCount(RubricBundle.MAX_CASES + 1))
+        .isInstanceOf(IllegalArgumentException.class).hasMessage("case_count must be between 3 and 12");
+    assertThat(UserPromptBuilder.requireCaseCount(RubricBundle.MIN_CASES)).isEqualTo(3);
+    assertThat(UserPromptBuilder.requireCaseCount(RubricBundle.MAX_CASES)).isEqualTo(12);
   }
 
   @Test

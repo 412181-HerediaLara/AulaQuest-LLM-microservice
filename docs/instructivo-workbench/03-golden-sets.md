@@ -134,13 +134,13 @@ Al guardar, el diálogo se cierra y el caso aparece en la lista con su transcrip
 Publicar convierte la versión en una referencia inmutable. Usalo cuando ya revisaste todos sus casos y puntajes.
 
 1. En el editor, verificá el encabezado `DRAFT` y el conteo de **Casos de Prueba**.
-2. Confirmá que haya entre **3 y 5 casos**, inclusive.
+2. Confirmá que haya entre **3 y 12 casos**, inclusive.
 3. Elegí **Publicar Golden Set**.
 4. La pantalla recarga el detalle y la lista después de la respuesta del servidor. El estado esperado pasa a `PUBLISHED`.
 
 | Control | Obligatorio | Qué hacer | Ejemplo | Límite/validación |
 |---|---|---|---|---|
-| Publicar Golden Set | Sí para publicar | Activarlo luego de revisar los casos | Publicar el set de Bases de datos 2025-2 con cuatro casos | Está deshabilitado con menos de 3 o más de 5 casos. El mensaje indica: `Se requieren estrictamente entre 3 y 5 casos para poder publicarlo.` |
+| Publicar Golden Set | Sí para publicar | Activarlo luego de revisar los casos | Publicar el set de Bases de datos 2025-2 con cuatro casos | Está deshabilitado con menos de 3 o más de 12 casos. El mensaje indica: `Se requieren estrictamente entre 3 y 5 casos para poder publicarlo.` |
 
 La publicación no se habilita por completar una rúbrica Exigente, Normal o Permisiva: la condición visible en el editor es únicamente la cantidad de casos. El servicio backend puede aplicar controles adicionales y mostrar un error global.
 
@@ -254,7 +254,7 @@ La interfaz de Golden Sets no oculta controles por rol. El servidor exige identi
 | `Agregá al menos dos mensajes, uno del estudiante y otro del tutor.` | Hay menos de dos turnos válidos. | Agregá un turno de estudiante y otro de tutor. |
 | `La conversación debe incluir mensajes del estudiante y del tutor.` | Todos los turnos quedaron asociados al mismo rol. | Revisá las etiquetas y asegurate de incluir ambos roles. |
 | `Guardar Caso` está deshabilitado | Falta contexto, la conversación tiene errores o no alcanza los requisitos de puntajes. | Completá **Desafío y aprendizaje esperado**, corregí el diálogo y asigná todos los puntajes requeridos. |
-| `Requisito de publicación... Se requieren estrictamente entre 3 y 5 casos...` | El número de casos no está en el rango permitido. | Agregá casos hasta llegar a 3, o revisá el set si tiene más de 5. |
+| `Requisito de publicación... Se requieren estrictamente entre 3 y 5 casos...` | El número de casos no está en el rango permitido. | Agregá casos hasta llegar a 3, o revisá el set si tiene más de 12. |
 | `JSON inválido: ...` | El contenido no se puede interpretar como JSON. | Usá **Usar plantilla aquí** y reemplazá los textos sin borrar comillas, comas ni corchetes. |
 | `El JSON debe contener un arreglo de casos no vacío` | El JSON no es un arreglo, o el arreglo está vacío. | Pegá al menos un caso dentro de `[...]`. |
 | `El lote quedó en estado ...` | El backend no dejó el lote listo para confirmar. | Revisá propiedades, roles y puntajes de cada fila; corregí y volvé a enviar. |

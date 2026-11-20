@@ -528,7 +528,7 @@ public class CourseGoldenSetService {
   }
 
   /** Se lanza cuando el golden set no tiene la cantidad de casos exigida (entre
-   * 3 y 5). */
+   * 3 y 12). */
   public static class GoldenSetSizeException extends RuntimeException {
     /** Versión de serialización, fija porque la clase no persiste estado. */
     private static final long serialVersionUID = 1L;
