@@ -132,17 +132,17 @@
       "es": {
         "name": "Nota de referencia",
         "brief": "La nota de 0 a 100 que un caso debería recibir en cada criterio.",
-        "extended": "Qué es: la nota esperada de un caso en un criterio, de 0 a 100.\nPor qué importa: la calibración compara lo que el evaluador pone contra estas notas; bajo va de 15 a 35, medio de 45 a 65 y alto de 75 a 95.\nEjemplo: un caso de nivel bajo en Autonomía tiene nota de referencia 20.\nSi no lo decidís: se usan 25 para bajo, 60 para medio y 90 para alto."
+        "extended": "Qué es: la nota esperada de un caso en un criterio, de 0 a 100. La de cada nivel es su centro típico, no la única nota posible: dentro del nivel, un caso más firme saca más y uno más justo saca menos.\nPor qué importa: la calibración compara lo que el evaluador pone contra estas notas; bajo va de 15 a 35, medio de 45 a 65 y alto de 75 a 95.\nEjemplo: un caso de nivel bajo en Autonomía tiene nota de referencia 20; otro de nivel bajo, pero más flojo todavía, 15.\nSi no lo decidís: se usan 25 para bajo, 60 para medio y 90 para alto."
       },
       "en": {
         "name": "Reference grade",
         "brief": "The 0-to-100 grade a case should get on each criterion.",
-        "extended": "What it is: the expected grade of a case on a criterion, from 0 to 100.\nWhy it matters: calibration compares what the evaluator gives against these grades; low is 15 to 35, medium 45 to 65 and high 75 to 95.\nExample: a low-level case on Autonomy has reference grade 20.\nIf you don't decide: 25 is used for low, 60 for medium and 90 for high."
+        "extended": "What it is: the expected grade of a case on a criterion, from 0 to 100. The one for each level is its typical center, not the only possible grade: within a level, a firmer case scores higher and a barely-there one scores lower.\nWhy it matters: calibration compares what the evaluator gives against these grades; low is 15 to 35, medium 45 to 65 and high 75 to 95.\nExample: a low-level case on Autonomy has reference grade 20; another low-level case, but even weaker, 15.\nIf you don't decide: 25 is used for low, 60 for medium and 90 for high."
       },
       "pt": {
         "name": "Nota de referência",
         "brief": "A nota de 0 a 100 que um caso deveria receber em cada critério.",
-        "extended": "O que é: a nota esperada de um caso em um critério, de 0 a 100.\nPor que importa: a calibração compara o que o avaliador dá com essas notas; baixo vai de 15 a 35, médio de 45 a 65 e alto de 75 a 95.\nExemplo: um caso de nível baixo em Autonomia tem nota de referência 20.\nSe você não decidir: usam-se 25 para baixo, 60 para médio e 90 para alto."
+        "extended": "O que é: a nota esperada de um caso em um critério, de 0 a 100. A de cada nível é o seu centro típico, não a única nota possível: dentro do nível, um caso mais firme tira mais e um mais justo tira menos.\nPor que importa: a calibração compara o que o avaliador dá com essas notas; baixo vai de 15 a 35, médio de 45 a 65 e alto de 75 a 95.\nExemplo: um caso de nível baixo em Autonomia tem nota de referência 20; outro de nível baixo, mas ainda mais fraco, 15.\nSe você não decidir: usam-se 25 para baixo, 60 para médio e 90 para alto."
       }
     },
     {
@@ -186,17 +186,17 @@
       "es": {
         "name": "Grilla de casos",
         "brief": "Una tabla con un caso por fila y un criterio por columna, con el nivel de cada celda.",
-        "extended": "Qué es: una tabla para planificar los casos antes de escribirlos: qué nivel va a mostrar cada caso en cada criterio.\nPor qué importa: asegura que cada criterio tenga al menos 2 casos bajos, 2 medios y 2 altos, que es lo que pide la plataforma desde 6 casos.\nEjemplo: el caso 1 es bajo en Autonomía y alto en Claridad; el caso 2, al revés.\nSi no lo decidís: se arma la grilla y te la mostramos para que la confirmes."
+        "extended": "Qué es: una tabla para planificar los casos antes de escribirlos: qué nivel va a mostrar cada caso en cada criterio.\nPor qué importa: asegura que cada criterio tenga al menos 2 casos bajos, 2 medios y 2 altos, que es lo que pide la plataforma desde 6 casos. Además, los dos casos de un mismo nivel conviene que sean uno más justo y otro más sólido, para que el evaluador aprenda a distinguir dentro del nivel.\nEjemplo: el caso 1 es bajo en Autonomía y alto en Claridad; el caso 2, al revés.\nSi no lo decidís: se arma la grilla y te la mostramos para que la confirmes."
       },
       "en": {
         "name": "Case grid",
         "brief": "A table with one case per row and one criterion per column, with the level in each cell.",
-        "extended": "What it is: a table to plan the cases before writing them: which level each case will show on each criterion.\nWhy it matters: it ensures each criterion has at least 2 low, 2 medium and 2 high cases, which the platform requires from 6 cases.\nExample: case 1 is low on Autonomy and high on Clarity; case 2, the opposite.\nIf you don't decide: the grid is built and shown to you to confirm."
+        "extended": "What it is: a table to plan the cases before writing them: which level each case will show on each criterion.\nWhy it matters: it ensures each criterion has at least 2 low, 2 medium and 2 high cases, which the platform requires from 6 cases. It also helps if the two cases of the same level are one more borderline and one more solid, so the evaluator learns to tell them apart within the level.\nExample: case 1 is low on Autonomy and high on Clarity; case 2, the opposite.\nIf you don't decide: the grid is built and shown to you to confirm."
       },
       "pt": {
         "name": "Grade de casos",
         "brief": "Uma tabela com um caso por linha e um critério por coluna, com o nível de cada célula.",
-        "extended": "O que é: uma tabela para planejar os casos antes de escrevê-los: que nível cada caso vai mostrar em cada critério.\nPor que importa: garante que cada critério tenha pelo menos 2 casos baixos, 2 médios e 2 altos, que é o que a plataforma pede a partir de 6 casos.\nExemplo: o caso 1 é baixo em Autonomia e alto em Clareza; o caso 2, o contrário.\nSe você não decidir: a grade é montada e mostrada a você para confirmar."
+        "extended": "O que é: uma tabela para planejar os casos antes de escrevê-los: que nível cada caso vai mostrar em cada critério.\nPor que importa: garante que cada critério tenha pelo menos 2 casos baixos, 2 médios e 2 altos, que é o que a plataforma pede a partir de 6 casos. Convém também que os dois casos de um mesmo nível sejam um mais justo e outro mais sólido, para que o avaliador aprenda a distinguir dentro do nível.\nExemplo: o caso 1 é baixo em Autonomia e alto em Clareza; o caso 2, o contrário.\nSe você não decidir: a grade é montada e mostrada a você para confirmar."
       }
     },
     {

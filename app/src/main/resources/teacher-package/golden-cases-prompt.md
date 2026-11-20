@@ -44,6 +44,7 @@ Bajo es de 15 a 35, medio de 45 a 65 y alto de 75 a 95.
 - Los niveles bajo, medio y alto de cada criterio tienen que notarse claramente distintos entre sí: el evaluador decide comparando con la conducta y el ejemplo de cada nivel.
 - El objetivo es que la conversación muestre el desempeño pedido en cada criterio: en unas el alumno tiene que mostrar poco dominio y en otras mucho, según el objetivo. El evaluador va a leer la conversación sin saber el objetivo, así que tiene que verse en lo que hacen y dicen el alumno y el tutor.
 - No repitas la misma combinación de niveles entre casos.
+- La nota de cada criterio dice también qué tan firme es la conducta dentro de su nivel: la de referencia del nivel (25, 60 o 90 por defecto) es el centro típico; una nota más alta dentro del mismo nivel pide una conducta más clara y sostenida en toda la conversación, y una más baja, una conducta que aparece solo en parte o se cae en algún momento. Escribí la conversación para que su fuerza corresponda a la nota pedida: dos casos del mismo nivel con notas distintas tienen que distinguirse por lo que hace el alumno, no por el número.
 - NUNCA escribas los puntajes, los números del objetivo, los niveles bajo, medio o alto, ni el nombre de la rúbrica o de sus claves dentro de la conversación: el alumno y el tutor hablan del desafío, no de la evaluación.
 - Usá datos inventados: sin nombres reales, correos ni datos personales.
 - El tutor nunca entrega la solución completa del desafío.

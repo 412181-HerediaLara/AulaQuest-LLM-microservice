@@ -34,6 +34,8 @@ entregarlo, repasá vos, leyendo el JSON, esta lista de control (es interna: no 
 - Si hay `skills` propias, cada una es `{"name", "markdown"}`, sus reglas están numeradas (D1, D2...) y el total no pasa de 12000 caracteres.
 - Cada caso tiene una nota para cada clave de criterio, ni una más ni una menos.
 - Cada caso tiene `score_source` con una procedencia para cada clave.
+- Cada nota queda más cerca del valor de referencia de su nivel que del de los niveles vecinos (con 25, 60 y 90, un 75 justo cuenta como medio, no como alto) y, si no es la de referencia, el motivo de la nota dice cómo se ubicó dentro del nivel.
+- Con 6 o más casos, en cada criterio los dos casos de un mismo nivel tienen notas distintas y se distinguen por la firmeza de la conducta (un más justo y un más sólido).
 - Cada criterio tiene los tres niveles (`low`, `medium` y `high`), cada uno con `behavior` y `example`.
 - Las notas son enteros de 0 a 100 y los niveles van en orden creciente.
 - Hay al menos un turno `STUDENT` y uno `TUTOR` en cada conversación.
@@ -51,7 +53,7 @@ Si la validación muestra solo avisos (por ejemplo, pesos que se normalizaron), 
 
 (Si ves ids en un ejemplo, son de relleno: los reales salen de `contexto.json`, nunca del docente.)
 
-Así queda un bundle completo de un curso con tres criterios, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos. Usalo como molde:
+Así queda un bundle completo de un curso con tres criterios, una pauta con reglas numeradas y seis casos que cubren cada criterio con dos casos bajos, dos medios y dos altos, y en cada nivel uno más justo y otro más sólido (por ejemplo, en claridad: bajo 20 y 30, medio 55 y 65, alto 85 y 92). Cuando la nota no es la de referencia del nivel, el motivo dice cómo se ubicó. Usalo como molde:
 
 ```json
 {
@@ -153,11 +155,12 @@ Así queda un bundle completo de un curso con tres criterios, una pauta con regl
       ],
       "reference_scores": {
         "autonomia": 20,
-        "claridad": 30,
+        "claridad": 20,
         "precision_tecnica": 25
       },
       "score_justifications": {
-        "autonomia": "No intentó nada antes de pedir la solución."
+        "autonomia": "No intentó nada antes de pedir la solución.",
+        "claridad": "Más abajo del centro: no dice qué no entiende, solo que no entiende nada."
       },
       "score_source": {
         "autonomia": "TEACHER",
@@ -202,11 +205,11 @@ Así queda un bundle completo de un curso con tres criterios, una pauta con regl
       ],
       "reference_scores": {
         "autonomia": 90,
-        "claridad": 85,
+        "claridad": 92,
         "precision_tecnica": 90
       },
       "score_justifications": {
-        "claridad": "Explica el paso recursivo con precisión."
+        "claridad": "Más arriba del centro: explica el paso recursivo con precisión y además dice por qué termina."
       },
       "score_source": {
         "autonomia": "MODEL_ACCEPTED",
@@ -268,7 +271,10 @@ Así queda un bundle completo de un curso con tres criterios, una pauta con regl
       "reference_scores": {
         "autonomia": 65,
         "claridad": 30,
-        "precision_tecnica": 90
+        "precision_tecnica": 84
+      },
+      "score_justifications": {
+        "precision_tecnica": "Más abajo del centro: razona bien el caso negativo, pero no nombra el caso base ni el paso recursivo."
       },
       "score_source": {
         "autonomia": "TARGET",
@@ -298,8 +304,12 @@ Así queda un bundle completo de un curso con tres criterios, una pauta con regl
       ],
       "reference_scores": {
         "autonomia": 85,
-        "claridad": 55,
-        "precision_tecnica": 25
+        "claridad": 65,
+        "precision_tecnica": 32
+      },
+      "score_justifications": {
+        "claridad": "Más arriba del centro: dice qué ya sabe y acota la duda, aunque la formula con poca precisión.",
+        "precision_tecnica": "Más arriba del centro: usa bien caso base y llamadas, pero describe la recursión de forma vaga."
       },
       "score_source": {
         "autonomia": "TARGET",

@@ -2,12 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationLevels;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -110,6 +115,52 @@ class TeacherPackageResourcesTest {
     assertThat(result.errors()).isEmpty();
     assertThat(result.warnings()).isEmpty();
     assertThat(result.valid()).isTrue();
+  }
+
+  @Test
+  void theGuideTellsHowToPlaceTheScoreInsideTheLevelWithoutForcingItAwayFromTheCenter() {
+    String guide = TeacherPackageResources.skill();
+
+    assertThat(guide).contains("centro típico", "no la única nota posible", "clara y sostenida",
+        "no la muevas por mover", "más arriba dentro del rango", "más abajo dentro del rango",
+        "un 75 cuenta como medio", "cómo se ubicó");
+  }
+
+  @Test
+  void theGuideAsksForPairsOfTheSameLevelWithDifferentStrengthAndExplainsThemInPlainWords() {
+    String guide = TeacherPackageResources.skill();
+
+    assertThat(guide).contains("pares del mismo nivel con distinta fuerza", "un medio flojo y un medio sólido",
+        "Qué tan firme", "para que el evaluador aprenda a distinguir");
+  }
+
+  @Test
+  void theCaseGeneratorPromptTiesTheStrengthOfTheConversationToTheScoreInsideTheLevel() {
+    String prompt = new String(TeacherPackageResources.bytes("golden-cases-prompt.md"), StandardCharsets.UTF_8);
+
+    assertThat(prompt).contains("centro típico", "no por el número");
+  }
+
+  @Test
+  void theSkillExampleShowsPairsOfDifferentStrengthInsideEachLevelWithoutLeavingTheLevel() {
+    JsonNode example = exampleFromSkill();
+    for (JsonNode dimension : example.get("dimensions")) {
+      String key = dimension.get("key").asText();
+      List<Integer> anchors = List.of(dimension.at("/levels/low/reference_score").asInt(),
+          dimension.at("/levels/medium/reference_score").asInt(), dimension.at("/levels/high/reference_score").asInt());
+      List<Set<Integer>> byLevel = List.of(new HashSet<>(), new HashSet<>(), new HashSet<>());
+      List<Integer> perLevelCount = new ArrayList<>(List.of(0, 0, 0));
+      for (JsonNode golden : example.get("golden_cases")) {
+        int score = golden.at("/reference_scores/" + key).asInt();
+        int level = CalibrationLevels.levelOf(score, anchors);
+        byLevel.get(level).add(score);
+        perLevelCount.set(level, perLevelCount.get(level) + 1);
+      }
+      for (int level = 0; level < byLevel.size(); level++) {
+        assertThat(byLevel.get(level)).as(key + " nivel " + level + ": dos casos con notas distintas")
+            .hasSize(perLevelCount.get(level)).hasSizeGreaterThanOrEqualTo(2);
+      }
+    }
   }
 
   @Test
