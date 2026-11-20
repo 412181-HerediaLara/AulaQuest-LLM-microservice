@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryR
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CalibratedCoursesResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
@@ -610,6 +611,21 @@ public class ProviderCredentialController {
     authorize();
     requireOwnDeployment(id);
     return toUsage(repository.usage(id));
+  }
+
+  /** Cuenta los cursos con calibración activa que usan un modelo candidato.
+   * @param id modelo candidato a consultar.
+   * @return cantidad de cursos calibrados con ese modelo. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
+  @GetMapping("/evaluator-models/{id}/calibrated-courses")
+  public CalibratedCoursesResponse calibratedCourses(
+      @PathVariable UUID id) {
+    authorize();
+    requireOwnDeployment(id);
+    return new CalibratedCoursesResponse(repository.calibratedCourses(id));
   }
 
   private CredentialSummaryResponse toSummary(ProviderCredentialRepository.CredentialSummary summary,
