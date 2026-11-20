@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
@@ -156,7 +157,16 @@ public class ProviderCredentialAdminService {
         current.organizationId(), current.secretHandle()), newSecrets);
     String mask = ProviderCredentialService.mask(adapter.descriptor(), newSecrets);
     // La key nueva ya está guardada: recién ahí se registra la rotación.
-    trail.rotated(current, actor, () -> admin.rotate(id, stored, mask, actor.delegatedUserId()));
+    try {
+      trail.rotated(current, actor, () -> admin.rotate(id, stored, mask, actor.delegatedUserId()));
+    } catch (RuntimeException failure) {
+      // La base sigue apuntando a la versión anterior, que el almacén conserva:
+      // se sigue usando la key de antes, con su máscara y su fecha. La falla
+      // completa la registra quien responde el error.
+      LOG.error("No se registró la rotación de la credencial {}: sigue vigente la key anterior y la nueva"
+          + " no quedó en uso", id);
+      throw failure;
+    }
     results.invalidate(id);
     // Una key rotada puede volver a servir lo que la política retenía.
     wakeHeldWork(current.courseCohortId());
@@ -181,8 +191,8 @@ public class ProviderCredentialAdminService {
     this.holdWakeup = wakeupParam;
   }
 
-  /** Quita un proveedor que ninguna función usa: borra su key del Vault,
-   * archiva sus modelos y lo deshabilita.
+  /** Quita un proveedor que ninguna función usa: archiva sus modelos, lo
+   * deshabilita y, con la baja confirmada, borra su key del Vault.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param actor quien lo quita
@@ -208,15 +218,29 @@ public class ProviderCredentialAdminService {
           usages.stream().map(u -> u.function() + " · " + u.role() + " · " + u.modelId()
               + (u.courseCohortId() == null ? "" : " · curso " + u.courseCohortId())).toList());
     }
-    if (current.secretHandle() instanceof VaultSecret) {
-      secrets.destroy(current.secretHandle());
-    }
     // Los rechazos (404 y 409) ya salieron: se audita la deshabilitación confirmada.
     trail.disabled(current, actor, () -> {
       admin.archiveModelsOf(id);
       repository.disable(id);
     });
+    // La key se borra con la baja ya confirmada: si la transacción falla, la
+    // credencial sigue activa y con su secreto.
+    destroyRemovedSecret(id, current.secretHandle());
     results.invalidate(id);
+  }
+
+  // La baja ya quedó: un Vault caído deja una key sin dueño para borrar a mano,
+  // no una credencial activa sin secreto.
+  private void destroyRemovedSecret(UUID id, SecretHandle handle) {
+    if (!(handle instanceof VaultSecret)) {
+      return;
+    }
+    try {
+      secrets.destroy(handle);
+    } catch (RuntimeException failure) {
+      LOG.error("La credencial {} quedó deshabilitada pero su key sigue en el Vault: hay que borrarla a mano",
+          id, failure);
+    }
   }
 
   /** Prueba una key antes de guardarla (paso "Probar conexión" del alta).

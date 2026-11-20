@@ -23,7 +23,10 @@ Origen: [issue 511](https://github.com/2026-P4-BE/tpi-llm/issues/511), pedida po
 1. **Auditoría en origen, siempre.** Alta, edición, rotación y baja dejan una fila en `llm.audit_events`
    (`resource_type = 'provider-credential'`, acciones `provider-credential.created`, `.updated`, `.secret-rotated` y
    `.disabled`) con actor, momento del hecho, curso y organización. El cambio en la base, su fila y su evento van en
-   una sola transacción (`ProviderAdminAuditTrail`). Las llamadas al Vault siguen afuera, como antes.
+   una sola transacción (`ProviderAdminAuditTrail`). Las llamadas al Vault siguen afuera, en un orden que no rompe
+   nada si esa transacción falla: al rotar, la key nueva se guarda antes y la base sigue apuntando a la versión
+   anterior hasta confirmar; al quitar, la key se borra recién después de confirmada la baja (si el Vault no
+   responde ahí, la baja queda y el log pide borrar la key a mano).
 2. **Qué no se audita.** Una edición que no cambia nada responde igual y no escribe. Un rechazo (404, 409, clave que
    el proveedor no acepta) no deja fila. La repetición de un pedido de saldo con la misma `Idempotency-Key` tampoco.
 3. **Datos seguros.** Ni la auditoría ni el evento llevan el secreto, su máscara, la referencia al Vault, su versión

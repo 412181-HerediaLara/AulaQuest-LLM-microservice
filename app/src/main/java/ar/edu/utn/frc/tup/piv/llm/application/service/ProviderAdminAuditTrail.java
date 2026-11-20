@@ -19,8 +19,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
 // El cambio en la base, su fila de auditoría y su evento van en una sola
-// transacción. Las llamadas al Vault quedan afuera: una transacción de base no
-// vuelve atómico el cambio remoto del secreto.
+// transacción. Las llamadas al Vault quedan afuera, porque una transacción de
+// base no vuelve atómico el cambio remoto del secreto, y en un orden que no
+// rompe nada si la transacción falla: la key se guarda antes (la versión
+// anterior sigue vigente) y se borra recién después de confirmada la baja.
 /** Rastro de las operaciones administrativas sobre credenciales de proveedor
  * (issue 511): audita el hecho confirmado y, si corresponde, lo publica para
  * el historial de Backoffice. Una operación rechazada no llega hasta acá. */
@@ -86,7 +88,7 @@ public class ProviderAdminAuditTrail {
 
   /** @param current credencial que se deshabilita
    * @param actor quien la quita
-   * @param disable escritura de la deshabilitación */
+   * @param disable escritura de la deshabilitación; el secreto se borra después */
   public void disabled(Credential current, CallerIdentity actor, Runnable disable) {
     transactions.executeWithoutResult(status -> {
       disable.run();

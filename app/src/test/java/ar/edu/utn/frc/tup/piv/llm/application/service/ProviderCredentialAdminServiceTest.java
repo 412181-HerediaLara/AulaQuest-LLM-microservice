@@ -34,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
@@ -230,14 +231,66 @@ class ProviderCredentialAdminServiceTest {
     service.remove(null, ID, WHO);
 
     var order = inOrder(secrets, admin, repository, audit);
-    order.verify(secrets).destroy(CURRENT);
     order.verify(admin).archiveModelsOf(ID);
     order.verify(repository).disable(ID);
     order.verify(audit).append(any());
+    order.verify(secrets).destroy(CURRENT);
     ProviderAdminFact fact = onlyFact();
     assertThat(fact.action()).isEqualTo(ProviderAdminFact.Action.DISABLED);
     assertThat(fact.actor().delegatedUserId()).isEqualTo(ACTOR);
     assertThat(fact.credential().displayName()).isEqualTo("Proveedor");
+  }
+
+  // PR 536: si la baja no se puede registrar, la transacción se revierte y la credencial sigue activa.
+  @Test
+  void aRemovalThatCannotBeAuditedKeepsTheKeyInTheVault() {
+    storedInAnOrganization(Map.of());
+    doThrow(new IllegalStateException("audit_events no responde")).when(audit).append(any());
+
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(IllegalStateException.class);
+
+    verify(secrets, never()).destroy(any());
+  }
+
+  @Test
+  void aRemovalThatCannotBePublishedKeepsTheKeyInTheVault() {
+    storedInAnOrganization(Map.of());
+    when(events.publish(any())).thenThrow(new IllegalStateException("event_outbox no responde"));
+
+    assertThatThrownBy(() -> service.remove(null, ID, WHO)).isInstanceOf(IllegalStateException.class);
+
+    verify(secrets, never()).destroy(any());
+  }
+
+  @Test
+  void aConfirmedRemovalStandsEvenIfTheVaultCannotDeleteTheKey() {
+    storedInAnOrganization(Map.of());
+    doThrow(new SecretStoreUnavailableException(new IllegalStateException("vault caído")))
+        .when(secrets).destroy(CURRENT);
+
+    service.remove(null, ID, WHO);
+
+    verify(repository).disable(ID);
+    assertThat(onlyFact().action()).isEqualTo(ProviderAdminFact.Action.DISABLED);
+  }
+
+  // La base sigue apuntando a la versión anterior de la key: no se borra ni se despierta nada.
+  @Test
+  void aRotationThatCannotBeAuditedFailsAndLeavesTheCurrentKeyInPlace() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    anthropic();
+    storedInAnOrganization(Map.of());
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret(CURRENT.path(), 4));
+    var failure = new IllegalStateException("audit_events no responde");
+    doThrow(failure).when(audit).append(any());
+
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), WHO))
+        .isSameAs(failure);
+
+    verify(secrets, never()).destroy(any());
+    verify(events, never()).publish(any());
+    verify(wakeup, never()).review();
   }
 
   @Test
@@ -336,15 +389,15 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void removingAFreeProviderDeletesItsKeyFromTheVaultArchivesItsModelsAndDisablesIt() {
+  void removingAFreeProviderArchivesItsModelsDisablesItAndThenDeletesItsKeyFromTheVault() {
     stored("anthropic", Map.of(), "ACTIVE", null);
 
     service.remove(null, ID, WHO);
 
     var order = inOrder(secrets, admin, repository);
-    order.verify(secrets).destroy(CURRENT);
     order.verify(admin).archiveModelsOf(ID);
     order.verify(repository).disable(ID);
+    order.verify(secrets).destroy(CURRENT);
   }
 
   @Test
