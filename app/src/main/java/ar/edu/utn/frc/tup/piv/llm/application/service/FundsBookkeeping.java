@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictExceptio
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,8 @@ import org.springframework.transaction.support.TransactionOperations;
 public class FundsBookkeeping {
   /** Nombre de la operacion en la tabla de idempotencia. */
   private static final String OPERATION = "consumption.provider-funds.declare";
+  /** Campo de la respuesta guardada con el saldo cargado. */
+  private static final String FUNDED_USD = "funded_usd";
   /** Idempotencia ya existente. */
   private final VerificationIdempotencyPort idempotency;
   /** Bitacora de auditoria ya existente. */
@@ -32,20 +35,25 @@ public class FundsBookkeeping {
   private final ObjectMapper mapper;
   /** Transaccion de la carga. */
   private final TransactionOperations transactions;
+  /** Publica el movimiento de saldo de una key para el historial de Backoffice. */
+  private final ProviderAdminAuditTrail trail;
 
   /** @param idempotencyParam idempotencia de comandos
    * @param auditParam bitacora de auditoria
    * @param mapperParam serializador JSON
-   * @param transactionsParam transaccion de la carga */
+   * @param transactionsParam transaccion de la carga
+   * @param trailParam publicacion del movimiento de saldo de una key */
   public FundsBookkeeping(
       VerificationIdempotencyPort idempotencyParam,
       ProviderFundsAuditPort auditParam,
       ObjectMapper mapperParam,
-      TransactionOperations transactionsParam) {
+      TransactionOperations transactionsParam,
+      ProviderAdminAuditTrail trailParam) {
     this.idempotency = idempotencyParam;
     this.audit = auditParam;
     this.mapper = mapperParam;
     this.transactions = transactionsParam;
+    this.trail = trailParam;
   }
 
   /** @param actor administrador que carga
@@ -91,15 +99,26 @@ public class FundsBookkeeping {
   // Como commit, para un movimiento del saldo de una key (corrección o
   // recarga).
   // Devuelve la respuesta armada con la escritura, para responder a una
-  // repetición.
+  // repetición. El evento del movimiento se encola en la misma transacción:
+  // una repetición no llega hasta acá, así que no lo duplica.
   final JsonNode commitKeyMovement(
       Runnable write, CallerIdentity actor, UUID key, KeyFundsMovement movement, UUID credentialId,
       Supplier<JsonNode> response) {
     ObjectNode details = details(movement.entry())
         .put("credential_id", credentialId.toString())
         .put("movement", movement.movement().name());
-    return record(write, actor, key, movement.entry(), response,
+    Supplier<JsonNode> published = () -> {
+      JsonNode stored = response.get();
+      trail.fundsMoved(movement, credentialId, actor, fundedOf(stored));
+      return stored;
+    };
+    return record(write, actor, key, movement.entry(), published,
         "consumption.credential-funds." + movement.movement().name().toLowerCase(Locale.ROOT), details);
+  }
+
+  // Saldo cargado tras el movimiento, tal como quedó en la respuesta guardada.
+  private static BigDecimal fundedOf(JsonNode stored) {
+    return stored != null && stored.hasNonNull(FUNDED_USD) ? new BigDecimal(stored.get(FUNDED_USD).asText()) : null;
   }
 
   private JsonNode record(Runnable write, CallerIdentity actor, UUID key, ProviderFundsEntry entry,

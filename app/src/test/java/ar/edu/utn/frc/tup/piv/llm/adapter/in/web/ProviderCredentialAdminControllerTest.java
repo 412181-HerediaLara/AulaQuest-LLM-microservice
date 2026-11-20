@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 class ProviderCredentialAdminControllerTest {
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
+  private static final CallerIdentity WHO = CallerIdentity.ofUser(ACTOR, "req", "tp");
 
   private final ProviderCredentialAdminService service = mock(ProviderCredentialAdminService.class);
   private final GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
@@ -39,8 +40,8 @@ class ProviderCredentialAdminControllerTest {
   @Test
   void editingAndRotatingReturnTheFullCardWithModelsAndUsage() {
     UUID deployment = UUID.randomUUID();
-    when(service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Claude", null), ACTOR)).thenReturn(view(null));
-    when(service.rotate(null, ID, Map.of("apiKey", "sk-ant-nueva"), ACTOR)).thenReturn(view(Instant.parse("2026-10-14T12:00:00Z")));
+    when(service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Claude", null), WHO)).thenReturn(view(null));
+    when(service.rotate(null, ID, Map.of("apiKey", "sk-ant-nueva"), WHO)).thenReturn(view(Instant.parse("2026-10-14T12:00:00Z")));
     when(service.models(ID)).thenReturn(List.of(new ProviderCredentialAdminService.RegisteredModel(deployment, "claude-haiku-5-5", "chat")));
     when(service.usages(ID)).thenReturn(List.of(new ProviderCredentialAdminService.Usage("TUTOR", "respaldo 1", deployment, "claude-haiku-5-5", null)));
 

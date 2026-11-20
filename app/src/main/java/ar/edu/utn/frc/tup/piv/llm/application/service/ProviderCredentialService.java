@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
@@ -44,25 +45,37 @@ public class ProviderCredentialService {
   /** Protocolos instalados. */
   private final ProviderCatalogPort registry;
 
+  /** Auditoría del alta, en la transacción de la fila. */
+  private final ProviderAdminAuditTrail trail;
+
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad de nombre y URL
    * @param secretsParam almacén de API keys
-   * @param registryParam protocolos instalados */
+   * @param registryParam protocolos instalados
+   * @param trailParam auditoría del alta */
   public ProviderCredentialService(
       ProviderCredentialPort repositoryParam, ProviderCredentialAdminPort adminParam,
-      ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam) {
+      ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam, ProviderAdminAuditTrail trailParam) {
     this.repository = repositoryParam;
     this.admin = adminParam;
     this.secrets = secretsParam;
     this.registry = registryParam;
+    this.trail = trailParam;
   }
 
+  /** @return la auditoría del alta, que comparten edición, rotación y baja */
+  ProviderAdminAuditTrail auditTrail() {
+    return trail;
+  }
+
+  // La fila y su auditoría van en una transacción; la key del Vault se escribe
+  // antes y afuera. Si la fila o la auditoría fallan, se borra la key.
   /** Valida con el adapter, prueba la key con el proveedor, guarda la key y
    * después la fila; si la fila falla, borra la key ya escrita (compensación).
    * @param command datos de la credencial y sus secretos
-   * @param actor usuario que la crea
+   * @param actor quien la crea
    * @return la credencial creada, sin secretos en claro */
-  public Credential create(NewCredentialCommand command, UUID actor) {
+  public Credential create(NewCredentialCommand command, CallerIdentity actor) {
     var adapter = registry.required(command.providerKey());
     ProviderDescriptor descriptor = adapter.descriptor();
     var material = new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets());
@@ -75,13 +88,12 @@ public class ProviderCredentialService {
     var handle = secrets.store(
         new SecretSlot(id, command.courseCohortId(), command.ownerUserId(),
             repository.organizationForNewSecret().orElse(null), null), command.secrets());
+    var stored = new StoredCredential(
+        new CredentialIdentity(id, descriptor.key(), command.displayName().trim()),
+        command.courseCohortId(), command.configuration(), handle, mask(descriptor, command.secrets()),
+        command.ownerUserId());
     try {
-      return repository.create(
-          new StoredCredential(
-              new CredentialIdentity(id, descriptor.key(), command.displayName().trim()),
-              command.courseCohortId(), command.configuration(), handle, mask(descriptor, command.secrets()),
-              command.ownerUserId()),
-          actor);
+      return trail.created(() -> repository.create(stored, actor.delegatedUserId()), actor);
     } catch (RuntimeException failure) {
       try {
         secrets.destroy(handle);

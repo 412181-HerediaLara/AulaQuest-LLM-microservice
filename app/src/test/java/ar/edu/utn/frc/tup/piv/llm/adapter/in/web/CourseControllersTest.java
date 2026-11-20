@@ -33,6 +33,7 @@ class CourseControllersTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
+  private static final CallerIdentity WHO = CallerIdentity.ofUser(ACTOR, "req", "tp");
 
   private final ProviderCredentialService credentials = mock(ProviderCredentialService.class);
   private final ProviderCredentialAdminService admin = mock(ProviderCredentialAdminService.class);
@@ -60,13 +61,13 @@ class CourseControllersTest {
 
   @Test
   void courseKeysAreCreatedListedAndManagedInsideTheCourse() {
-    when(credentials.create(any(), eq(ACTOR))).thenReturn(new ProviderCredentialPort.Credential(
+    when(credentials.create(any(), eq(WHO))).thenReturn(new ProviderCredentialPort.Credential(
         new ProviderCredentialPort.CredentialIdentity(ID, "gemini", "Gemini del curso"),
         new ProviderCredentialPort.CredentialSecrets(null, null, "AIza••••1234", "p", 1),
         new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), COURSE, null)));
     when(admin.cards(COURSE)).thenReturn(List.of(new ProviderCredentialAdminService.CredentialCard(view(), List.of(), List.of())));
-    when(admin.update(eq(COURSE), eq(ID), any(), eq(ACTOR))).thenReturn(view());
-    when(admin.rotate(COURSE, ID, Map.of("apiKey", "AIza-nueva"), ACTOR)).thenReturn(view());
+    when(admin.update(eq(COURSE), eq(ID), any(), eq(WHO))).thenReturn(view());
+    when(admin.rotate(COURSE, ID, Map.of("apiKey", "AIza-nueva"), WHO)).thenReturn(view());
     when(admin.testConnection(COURSE, ID)).thenReturn(new ProviderCredentialAdminService.ConnectionResult(5, List.of()));
     when(admin.testConnection("gemini", Map.of(), Map.of())).thenReturn(new ProviderCredentialAdminService.ConnectionResult(7, List.of()));
     when(admin.registerModel(COURSE, ID, "text-embedding-004", null))
@@ -75,7 +76,7 @@ class CourseControllersTest {
     var created = keys.create(COURSE, new CourseProviderCredentialController.CreateCourseCredential(
         "gemini", "Gemini del curso", null, Map.of("apiKey", "AIza-ejemplo")));
     assertThat(created.mask()).isEqualTo("AIza••••1234");
-    verify(credentials).create(org.mockito.ArgumentMatchers.argThat(c -> COURSE.equals(c.courseCohortId())), eq(ACTOR));
+    verify(credentials).create(org.mockito.ArgumentMatchers.argThat(c -> COURSE.equals(c.courseCohortId())), eq(WHO));
 
     assertThat(keys.list(COURSE).items()).hasSize(1);
     assertThat(keys.update(COURSE, ID, new ProviderCredentialAdminController.UpdateCredential("Otro", null)).id()).isEqualTo(ID);
@@ -88,7 +89,7 @@ class CourseControllersTest {
         .kind()).isEqualTo("embedding");
     keys.remove(COURSE, ID);
     keys.removeModel(COURSE, ID);
-    verify(admin).remove(COURSE, ID);
+    verify(admin).remove(COURSE, ID, WHO);
     verify(admin).removeModel(COURSE, ID);
     // Leer pide docente del curso; crear, editar, rotar, probar, registrar y quitar piden escritura.
     verify(courses, org.mockito.Mockito.times(1)).requireCourseManager(eq(COURSE), any());

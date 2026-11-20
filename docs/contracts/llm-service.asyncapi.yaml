@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.25.0
+  version: 9.26.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -64,7 +64,7 @@ channels:
       (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `rubric_version_id`
       para otros CALIBRATION_*; `llm-budget` para LLM_BUDGET_ALERT; `attempt_id` para
       ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un UUID nuevo
-      (la key recibida no se reusa).
+      (la key recibida no se reusa); `credential_id` para los PROVIDER_CREDENTIAL_* (propuestos).
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
@@ -99,6 +99,7 @@ channels:
       authoringChangeSetFailed: { $ref: '#/components/messages/AuthoringChangeSetFailed' }
       inferenceStatusChanged: { $ref: '#/components/messages/InferenceStatusChanged' }
       parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
+      providerCredentialAudited: { $ref: '#/components/messages/ProviderCredentialAudited' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -288,6 +289,19 @@ operations:
       guardar el estado; si no se pudo encolar, el estado no cambia y el GET sigue siendo la fuente de verdad, así
       que el consumidor conserva una consulta lenta de respaldo. Sale solo con
       llm.inference.practical.events.enabled=true (apagado por defecto).
+  publishProviderCredentialAudit:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+    x-message-key: credential_id
+    description: >
+      PROPUESTO a Backoffice (Tema 12, issue 511): todavía no hay acuerdo escrito sobre nombres, alcance ni doble
+      conteo. Avisa las operaciones administrativas confirmadas sobre una credencial de proveedor de IA: alta,
+      edición, rotación de la clave, deshabilitación, recarga y corrección de saldo. Se encola en la misma
+      transacción que el cambio y su fila de auditoría, con la organización dueña de la credencial en el sobre y
+      el header. Sale solo para credenciales de organización (GLOBAL) o de curso (COURSE); las personales no se
+      publican. El código existe detrás de llm.credentials.audit-events.enabled=true (apagado por defecto): con
+      el flag apagado no se encola nada y la auditoría local se escribe igual.
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -538,6 +552,9 @@ components:
     InferenceStatusChanged:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/InferenceStatusEvent' }
+    ProviderCredentialAudited:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ProviderCredentialAuditEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -664,7 +681,7 @@ components:
             Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
             event_version o con otro valor se rechaza a `event_dead_letter`.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
-        organization_id: { type: string, format: uuid, description: "Organización del evento; obligatoria cuando interviene EventCourseOwnership." }
+        organization_id: { type: string, format: uuid, description: "Organización del evento; obligatoria cuando interviene EventCourseOwnership y en los PROVIDER_CREDENTIAL_* (dueña de la credencial)." }
         producer:
           type: string
           description: >
@@ -1408,6 +1425,86 @@ components:
                 status: { type: string, enum: [COMPLETED, FAILED, CANCELLED] }
                 failure_code: { type: string, description: 'Solo con FAILED.' }
                 external_reference: { type: string }
+    ProviderCredentialAuditEvent:
+      description: >
+        PROPUESTO (issue 511). Operación administrativa confirmada sobre una credencial de proveedor de IA. Sale
+        una vez por hecho: event_id es un UUID determinista del hecho, así que una reentrega lo repite y el
+        consumidor deduplica por event_id. `timestamp` del sobre y `occurred_at` son el momento del hecho, no el
+        de publicación. `organization_id` del sobre es la organización dueña de la credencial y siempre viaja.
+        No lleva secretos, máscaras, referencias al Vault, versión ni hash de la clave. De la configuración solo
+        viajan los nombres de las claves que cambiaron, nunca sus valores. Una edición sin cambios, un rechazo
+        (404, 409, proveedor que no acepta la clave) y la repetición de un pedido con la misma Idempotency-Key no
+        publican nada. `changes` viaja solo con PROVIDER_CREDENTIAL_UPDATED; `funds` y `reason`, solo con los
+        dos de saldo.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          required: [organization_id]
+          properties:
+            event_type:
+              type: string
+              enum:
+                - PROVIDER_CREDENTIAL_CREATED
+                - PROVIDER_CREDENTIAL_UPDATED
+                - PROVIDER_CREDENTIAL_SECRET_ROTATED
+                - PROVIDER_CREDENTIAL_DISABLED
+                - PROVIDER_CREDENTIAL_FUNDS_TOPPED_UP
+                - PROVIDER_CREDENTIAL_FUNDS_SET
+            payload:
+              type: object
+              required: [schema_version, credential_id, occurred_at, actor, entity]
+              additionalProperties: false
+              properties:
+                schema_version: { type: integer, const: 1 }
+                credential_id: { type: string, format: uuid, description: 'Igual a la Message Key.' }
+                occurred_at: { type: string, format: date-time, description: 'Momento del hecho, en UTC.' }
+                actor:
+                  type: object
+                  required: [user_id, kind]
+                  additionalProperties: false
+                  properties:
+                    user_id: { type: string, format: uuid }
+                    kind: { type: string, enum: [PERSON] }
+                    via_service:
+                      type: string
+                      description: 'Servicio que actuó en nombre del usuario; se omite si el usuario llegó directo.'
+                entity:
+                  type: object
+                  required: [type, display_name, provider_key, scope]
+                  additionalProperties: false
+                  properties:
+                    type: { type: string, const: PROVIDER_CREDENTIAL }
+                    display_name: { type: string, description: 'Nombre al momento del hecho.' }
+                    provider_key: { type: string, description: 'Protocolo del proveedor, p.ej. openai.' }
+                    scope: { type: string, enum: [GLOBAL, COURSE] }
+                    course_cohort_id: { type: string, format: uuid, description: 'Solo con scope COURSE.' }
+                changes:
+                  type: object
+                  additionalProperties: false
+                  description: 'Solo con PROVIDER_CREDENTIAL_UPDATED. Trae al menos uno de sus dos campos.'
+                  properties:
+                    display_name:
+                      type: object
+                      required: [before, after]
+                      additionalProperties: false
+                      properties:
+                        before: { type: string, description: 'Nombre anterior.' }
+                        after: { type: string, description: 'Nombre nuevo.' }
+                    configuration_keys:
+                      type: array
+                      items: { type: string }
+                      description: 'Nombres de las claves de configuración agregadas, quitadas o cambiadas.'
+                funds:
+                  type: object
+                  required: [movement_id, movement, amount_usd]
+                  additionalProperties: false
+                  description: 'Solo con los dos eventos de saldo.'
+                  properties:
+                    movement_id: { type: string, format: uuid }
+                    movement: { type: string, enum: [TOP_UP, SET] }
+                    amount_usd: { type: string, description: 'Decimal como texto, en USD.' }
+                    funded_usd_after: { type: string, description: 'Saldo cargado después del movimiento.' }
+                reason: { type: string, description: 'Motivo informado; solo con los dos eventos de saldo.' }
     AgentMentionResolvedEvent:
       description: >
         Resultado de una mención al agente. Sale siempre, una vez por request_id, también cuando no hay respuesta:
@@ -2002,6 +2099,13 @@ components:
 
 # Historial de versiones
 
+# - **v9.26.0 (2026-11-20):** PROPUESTO a Backoffice (Tema 12, issue 511). `llm.events` declara los seis
+#   `PROVIDER_CREDENTIAL_*` (`_CREATED`, `_UPDATED`, `_SECRET_ROTATED`, `_DISABLED`, `_FUNDS_TOPPED_UP`,
+#   `_FUNDS_SET`) con las operaciones administrativas sobre credenciales de proveedor de IA. Mensaje
+#   `ProviderCredentialAudited`, esquema `ProviderCredentialAuditEvent` y operación
+#   `publishProviderCredentialAudit` (`x-implementation-status: proposed`) son nuevos y aditivos: no cambia ningún
+#   evento ni endpoint existente. Detrás de `llm.credentials.audit-events.enabled`, apagado por defecto, hasta
+#   el acuerdo escrito de T12.
 # - **v9.25.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
 #   consumo de `COURSE_SECTION_AVAILABILITY_CHANGED` (`CourseSectionAvailabilityChangedEvent`, operación
 #   `consumeCourseSectionAvailabilityChanged`), que Cursos ya publicaba, y `CourseMaterialPublishedEvent` declara

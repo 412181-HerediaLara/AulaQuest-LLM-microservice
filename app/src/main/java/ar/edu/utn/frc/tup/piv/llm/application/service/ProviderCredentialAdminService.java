@@ -6,7 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderAdminFact.Changes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
@@ -79,6 +81,8 @@ public class ProviderCredentialAdminService {
   private PersonalKeyActivationPort activations;
   /** Avisos de cambio de evaluador a los cursos; nulos en los tests que no los usan. */
   private CourseEvaluatorNoticePort evaluatorNotices;
+  /** Auditoría de editar, rotar y quitar, en la transacción del cambio. */
+  private final ProviderAdminAuditTrail trail;
 
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
@@ -97,29 +101,36 @@ public class ProviderCredentialAdminService {
     this.registry = registryParam;
     this.results = discoveryParam.results();
     this.allowlist = discoveryParam.allowlist();
+    // El mismo rastro del alta: una sola auditoría para todo el ciclo de vida.
+    this.trail = credentialsParam.auditTrail();
   }
 
   /** Edita nombre y configuración (por ejemplo la URL) sin tocar la key.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param edit nombre y configuración nuevos; nulos conservan los actuales
-   * @param actor usuario que edita
+   * @param actor quien edita
    * @return el proveedor actualizado */
-  public CredentialView update(UUID course, UUID id, CredentialEdit edit, UUID actor) {
+  public CredentialView update(UUID course, UUID id, CredentialEdit edit, CallerIdentity actor) {
     return update(CredentialScope.course(course), id, edit, actor);
   }
 
-  private CredentialView update(CredentialScope scope, UUID id, CredentialEdit edit, UUID actor) {
+  private CredentialView update(CredentialScope scope, UUID id, CredentialEdit edit, CallerIdentity actor) {
     Credential current = active(scope, id);
     String displayName = edit.displayName();
     Map<String, String> configuration = edit.configuration();
     String name = displayName == null || displayName.isBlank() ? current.displayName() : displayName.trim();
     Map<String, String> config = configuration == null ? current.configuration() : Map.copyOf(configuration);
+    Changes changes = Changes.between(current.displayName(), current.configuration(), name, config);
+    if (changes.none()) {
+      // Sin diferencias no se escribe ni se audita: no hubo modificación.
+      return view(current);
+    }
     var adapter = registry.required(current.providerKey());
     adapter.validate(new ProviderCredentialMaterial(
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
     credentials.ensureUnique(scope, name, id);
-    admin.updateDetails(id, name, config, actor);
+    trail.updated(current, changes, actor, () -> admin.updateDetails(id, name, config, actor.delegatedUserId()));
     results.invalidate(id);
     return view(active(scope, id));
   }
@@ -128,13 +139,14 @@ public class ProviderCredentialAdminService {
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param newSecrets secretos nuevos
-   * @param actor usuario que rota
+   * @param actor quien rota
    * @return el proveedor con la máscara y la fecha de rotación nuevas */
-  public CredentialView rotate(UUID course, UUID id, Map<String, String> newSecrets, UUID actor) {
+  public CredentialView rotate(UUID course, UUID id, Map<String, String> newSecrets, CallerIdentity actor) {
     return rotate(CredentialScope.course(course), id, newSecrets, actor);
   }
 
-  private CredentialView rotate(CredentialScope scope, UUID id, Map<String, String> newSecrets, UUID actor) {
+  private CredentialView rotate(CredentialScope scope, UUID id, Map<String, String> newSecrets,
+      CallerIdentity actor) {
     Credential current = active(scope, id);
     var adapter = registry.required(current.providerKey());
     var material = new ProviderCredentialMaterial(current.providerKey(), current.configuration(), newSecrets);
@@ -142,7 +154,9 @@ public class ProviderCredentialAdminService {
     adapter.discoverModels(material);
     var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId(),
         current.organizationId(), current.secretHandle()), newSecrets);
-    admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
+    String mask = ProviderCredentialService.mask(adapter.descriptor(), newSecrets);
+    // La key nueva ya está guardada: recién ahí se registra la rotación.
+    trail.rotated(current, actor, () -> admin.rotate(id, stored, mask, actor.delegatedUserId()));
     results.invalidate(id);
     // Una key rotada puede volver a servir lo que la política retenía.
     wakeHeldWork(current.courseCohortId());
@@ -171,12 +185,13 @@ public class ProviderCredentialAdminService {
    * archiva sus modelos y lo deshabilita.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
+   * @param actor quien lo quita
    * @throws CredentialInUseException si alguna función usa sus modelos */
-  public void remove(UUID course, UUID id) {
-    remove(CredentialScope.course(course), id);
+  public void remove(UUID course, UUID id, CallerIdentity actor) {
+    remove(CredentialScope.course(course), id, actor);
   }
 
-  private void remove(CredentialScope scope, UUID id) {
+  private void remove(CredentialScope scope, UUID id, CallerIdentity actor) {
     Credential current = owned(scope, id);
     if (!"ACTIVE".equals(current.state())) {
       // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no
@@ -196,8 +211,11 @@ public class ProviderCredentialAdminService {
     if (current.secretHandle() instanceof VaultSecret) {
       secrets.destroy(current.secretHandle());
     }
-    admin.archiveModelsOf(id);
-    repository.disable(id);
+    // Los rechazos (404 y 409) ya salieron: se audita la deshabilitación confirmada.
+    trail.disabled(current, actor, () -> {
+      admin.archiveModelsOf(id);
+      repository.disable(id);
+    });
     results.invalidate(id);
   }
 
@@ -385,8 +403,8 @@ public class ProviderCredentialAdminService {
    * @param id una de sus keys
    * @param edit nombre y configuración nuevos; nulos conservan los actuales
    * @return la key actualizada */
-  public CredentialView updateMine(UUID owner, UUID id, CredentialEdit edit) {
-    return update(CredentialScope.owner(owner), id, edit, owner);
+  public CredentialView updateMine(CallerIdentity owner, UUID id, CredentialEdit edit) {
+    return update(CredentialScope.owner(owner.delegatedUserId()), id, edit, owner);
   }
 
   /** "Probar y rotar" una key propia: cambia en todos los cursos que la usan.
@@ -394,14 +412,14 @@ public class ProviderCredentialAdminService {
    * @param id una de sus keys
    * @param newSecrets secretos nuevos
    * @return la key con la máscara nueva */
-  public CredentialView rotateMine(UUID owner, UUID id, Map<String, String> newSecrets) {
-    return rotate(CredentialScope.owner(owner), id, newSecrets, owner);
+  public CredentialView rotateMine(CallerIdentity owner, UUID id, Map<String, String> newSecrets) {
+    return rotate(CredentialScope.owner(owner.delegatedUserId()), id, newSecrets, owner);
   }
 
   /** @param owner docente dueño
    * @param id una de sus keys, que ninguna función use */
-  public void removeMine(UUID owner, UUID id) {
-    remove(CredentialScope.owner(owner), id);
+  public void removeMine(CallerIdentity owner, UUID id) {
+    remove(CredentialScope.owner(owner.delegatedUserId()), id, owner);
     if (activations != null) {
       activations.deleteByCredential(id);
     }

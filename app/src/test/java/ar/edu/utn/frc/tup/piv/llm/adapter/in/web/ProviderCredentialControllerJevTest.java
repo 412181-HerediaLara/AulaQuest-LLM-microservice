@@ -60,7 +60,8 @@ class ProviderCredentialControllerJevTest {
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
 
     var credService = new ProviderCredentialService(
-        repository, adminRepo, new LocalEncryptedSecretStore(crypto, new ObjectMapper()), registry);
+        repository, adminRepo, new LocalEncryptedSecretStore(crypto, new ObjectMapper()), registry,
+        ar.edu.utn.frc.tup.piv.llm.application.service.ProviderAdminAuditTrails.silent());
 
     controller = new ProviderCredentialController(
         new ProviderCredentialController.ProviderStack(repository, credService, registry, gateway, adminService),

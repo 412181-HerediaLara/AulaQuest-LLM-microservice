@@ -103,6 +103,10 @@ llm:
   credentials:
     store: ${LLM_CREDENTIALS_STORE:vault}
     cache-ttl: ${LLM_CREDENTIALS_CACHE_TTL:PT5M}
+    # Issue 511: eventos PROVIDER_CREDENTIAL_* para el historial de Backoffice. Contrato propuesto:
+    # apagado hasta acordarlo con T12. La auditoría local se escribe siempre, con o sin este flag.
+    audit-events:
+      enabled: ${LLM_CREDENTIALS_AUDIT_EVENTS_ENABLED:false}
   vault:
     uri: ${VAULT_ADDR:}
     ca-cert: ${VAULT_CACERT:}
