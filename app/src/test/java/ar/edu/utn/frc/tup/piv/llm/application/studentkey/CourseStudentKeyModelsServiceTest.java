@@ -46,8 +46,8 @@ class CourseStudentKeyModelsServiceTest {
   private final CourseRosterPort roster = mock(CourseRosterPort.class);
   private final FunctionGate gate = mock(FunctionGate.class);
   private final CourseStudentKeyPolicyService service = new CourseStudentKeyPolicyService(policies, keys, catalog,
-      organizations, Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), roster, gate,
-      StudentKeySettingsFixtures.allOn());
+      organizations, Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), roster,
+      new StudentKeyAvailability(gate, StudentKeySettingsFixtures.allOn()));
 
   private final UUID first = UUID.randomUUID();
   private final UUID second = UUID.randomUUID();
