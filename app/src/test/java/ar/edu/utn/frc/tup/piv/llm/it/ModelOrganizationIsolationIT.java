@@ -169,6 +169,17 @@ class ModelOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theEvaluationTeamOfAnotherOrganizationIsNotListed() throws Exception {
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id)"
+        + " values (?, 'evaluator', ?)", otherOrganization, otherDeployment);
+    var own = mvc.perform(asHumanAdmin(get("/api/llm/model-assignments/evaluation-team")))
+        .andReturn().getResponse();
+
+    assertThat(own.getStatus()).as(own.getContentAsString()).isEqualTo(200);
+    assertThat(own.getContentAsString()).doesNotContain("fake-tutor-other");
+  }
+
+  @Test
   void theCourseOverridesOfAnotherOrganizationAreNotListed() throws Exception {
     UUID otherCourse = UUID.randomUUID();
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",

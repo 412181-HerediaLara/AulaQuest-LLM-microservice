@@ -46,6 +46,7 @@ class AdminRouteOrganizationCoverageTest {
       entry("AdminPersonalKeyController", "PersonalKeyActivationLifecycleIT"),
       entry("ModelAssignmentController", "ModelOrganizationIsolationIT"),
       entry("CourseModelAssignmentController#overrides", "ModelOrganizationIsolationIT"),
+      entry("EvaluationTeamController", "ModelOrganizationIsolationIT"),
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
