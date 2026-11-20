@@ -301,7 +301,9 @@ operations:
       transacción que el cambio y su fila de auditoría, con la organización dueña de la credencial en el sobre y
       el header. Sale solo para credenciales de organización (GLOBAL) o de curso (COURSE); las personales no se
       publican. El código existe detrás de llm.credentials.audit-events.enabled=true (apagado por defecto): con
-      el flag apagado no se encola nada y la auditoría local se escribe igual.
+      el flag apagado no se encola nada y la auditoría local se escribe igual. La Message Key es `credential_id`
+      y no el curso: una credencial GLOBAL no tiene curso, y la key por credencial conserva el orden de sus
+      operaciones. El curso de una credencial COURSE viaja en el payload.
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
