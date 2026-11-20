@@ -50,7 +50,8 @@ class EvaluationTeamRunnerCertifiedTest {
   private static final List<ArbiterRule> RULES = List.of(
       new ArbiterRule("rubric:clarity", "clarity", "Gana quien cita lo que el alumno explicó"));
   private static final String CHOOSES_B = "{\"schemaVersion\":\"arbiter-1.0\",\"decisions\":["
-      + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\"}]}";
+      + "{\"dimension\":\"clarity\",\"decision\":\"CHOSEN\",\"side\":\"B\",\"rule\":\"rubric:clarity\","
+      + "\"reason\":\"motivo de prueba\"}]}";
 
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final EvaluationMetrics metrics = mock(EvaluationMetrics.class);
