@@ -168,4 +168,3 @@ Mostrá una tabla para que el docente confirme o corrija (sin nombres técnicos:
 
 En "Origen" escribí "Propuesta" (`TARGET`) o "Docente" (`TEACHER`). Pedile que marque qué cambia.
 Repetí la revisión hasta que confirme todos los casos.
-
