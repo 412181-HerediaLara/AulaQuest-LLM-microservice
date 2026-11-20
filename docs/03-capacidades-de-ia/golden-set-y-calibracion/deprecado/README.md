@@ -7,3 +7,6 @@ Deprecados desde el 20 de noviembre de 2026. El reemplazo como descripción de f
 - `plan-skills-calibracion.md`: registro histórico de decisiones, incluidas las de evaluador único y overlays superadas por el equipo y el retiro del mecanismo.
 
 Los enlaces internos de estos documentos son históricos y pueden requerir resolverse desde su ubicación anterior.
+
+- `01-plan-de-revision.md`: plan y cierre históricos con evaluador único; el recorrido vigente reemplaza sus afirmaciones operativas.
+- `plan-calibracion-real-y-activacion-par14.md`: plan de 2026-09 con criterios, credenciales y selección superados; el recorrido vigente reemplaza su descripción operativa.

@@ -19,7 +19,7 @@ decisión afecte alcance, seguridad, contratos o planificación.
    (rúbrica jerárquica, dimensiones extendidas y subcriterios ponderables; **propuesto, pendiente de
    aprobación** — numerado 021 para no colisionar con el ADR-004 narrado en `02-decisiones-y-pendientes.md`,
    ya que este documento usa una numeración continua de ADR-001 a ADR-020 antes de que existiera el
-   primer archivo formal separado).
+   primer archivo formal separado). [ADR-036](adr/ADR-036-equipo-evaluador-certificado-sin-eleccion-del-docente.md) registra el equipo evaluador y reemplaza parcialmente ADR-018.
 3. [Glosario y metadata](03-glosario-y-metadata.md): términos que distintos equipos pueden usar
    con sentidos diferentes.
 4. [Matriz de trazabilidad](04-matriz-trazabilidad.md): relación entre requisitos, contratos,

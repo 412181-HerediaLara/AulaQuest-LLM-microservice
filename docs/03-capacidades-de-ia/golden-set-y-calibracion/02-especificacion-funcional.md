@@ -1,5 +1,7 @@
 # Especificación funcional de Golden Set y calibración
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** vigente para implementación  
 > **Fecha:** 2026-09-06  
 > **Base normativa:** PRD RF-IA-12, RF-IA-13, RF-IA-23, RF-IA-30, RF-IA-31, RF-IA-32, RF-IA-36 y PAR-14; adendas [ADR-017 y ADR-018](../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)

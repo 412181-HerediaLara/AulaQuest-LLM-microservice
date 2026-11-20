@@ -20,7 +20,7 @@ no se versionan (`.gitignore`) y no se modifican: se distribuyen por los canales
 Las decisiones de producto que amplían el PRD para Golden Set y calibración son:
 
 - [ADR-017](02-decisiones-y-pendientes.md#adr-017--rúbricas-editables-y-versionadas-por-curso): el docente puede editar criterios, anclas, prompts y pesos; las cinco dimensiones siguen siendo obligatorias y los pesos deben sumar 100 %.
-- [ADR-018](02-decisiones-y-pendientes.md#adr-018--selección-de-modelo-por-curso-sujeta-a-doble-calibración): el docente puede elegir por curso entre modelos habilitados por ADMIN; cada candidato debe superar calibración base y del curso.
+- [ADR-018](02-decisiones-y-pendientes.md#adr-018--selección-de-modelo-por-curso-sujeta-a-doble-calibración), parcialmente reemplazada por [ADR-036](adr/ADR-036-equipo-evaluador-certificado-sin-eleccion-del-docente.md): se conserva la doble calibración; la elección de modelos corresponde a la plataforma, no al docente. La implementación conserva desvíos detallados en ADR-036.
 
 Estos dos ADR funcionan como adendas limitadas. No cambian ningún otro requisito del PRD.
 

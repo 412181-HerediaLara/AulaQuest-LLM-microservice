@@ -43,7 +43,7 @@ documento canónico debe actualizarse cuando una regla cambie.
 | ADR-013, rolling update; ADR-014, readiness sin proveedor; ADR-015, nginx en el borde | Vigente con ajuste | Operación y plataforma; normalizar nombres/rutas al tocar sus documentos. |
 | ADR-016, LangChain4j dentro de adapters | Vigente | Es la implementación acordada del gateway interno de LLM. |
 | ADR-017, rúbricas editables/versionadas | Vigente | Decisión de producto aprobada: cinco dimensiones, borrador editable, pesos 100 %, publicación inmutable. |
-| ADR-018, modelo por cohorte y doble calibración | Vigente | Admin administra credenciales/modelos; la cohorte solo puede activar un candidato calibrado. |
+| ADR-018, modelo por cohorte y doble calibración | Reemplazada parcialmente por [ADR-036](adr/ADR-036-equipo-evaluador-certificado-sin-eleccion-del-docente.md) | Se conserva la doble calibración; la elección docente queda reemplazada por la asignación de plataforma. |
 
 ## Preguntas y pendientes del documento 08
 
