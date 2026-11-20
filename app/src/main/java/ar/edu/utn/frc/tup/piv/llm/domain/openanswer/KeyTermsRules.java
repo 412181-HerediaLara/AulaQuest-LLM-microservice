@@ -10,17 +10,32 @@ package ar.edu.utn.frc.tup.piv.llm.domain.openanswer;
 // - statementTermsWhenCovered: con excludeStatementTerms, las palabras del
 //   enunciado que están en la referencia vuelven, pero solo cuentan si la
 //   respuesta cubre también otro término (registro 2026-11-16).
+// - unlimitedReferenceTerms: la respuesta modelo aporta todos sus términos, sin
+//   el tope de 15 (registro 2026-11-19).
 /** @param maxFragmentTerms tope del material sin respuesta modelo
  * @param materialTermsWithReference tope del material con respuesta modelo
  * @param statementTermsFirst si el enunciado va primero en el material
  * @param excludeStatementTerms si el enunciado deja de contar
- * @param statementTermsWhenCovered si el enunciado cuenta junto a otro término */
+ * @param statementTermsWhenCovered si el enunciado cuenta junto a otro término
+ * @param unlimitedReferenceTerms si la respuesta modelo aporta todos */
 public record KeyTermsRules(
     int maxFragmentTerms,
     int materialTermsWithReference,
     boolean statementTermsFirst,
     boolean excludeStatementTerms,
-    boolean statementTermsWhenCovered) {
+    boolean statementTermsWhenCovered,
+    boolean unlimitedReferenceTerms) {
+
+  /** Las reglas con el tope de la respuesta modelo, como antes del 2026-11-19.
+   * @param maxTerms tope del material sin respuesta modelo
+   * @param termsWithReference tope del material con respuesta modelo
+   * @param statementFirst si el enunciado va primero en el material
+   * @param excludeStatement si el enunciado deja de contar
+   * @param whenCovered si el enunciado cuenta junto a otro término */
+  public KeyTermsRules(int maxTerms, int termsWithReference, boolean statementFirst,
+      boolean excludeStatement, boolean whenCovered) {
+    this(maxTerms, termsWithReference, statementFirst, excludeStatement, whenCovered, false);
+  }
 
   /** Las reglas sin el enunciado condicional, como antes del 2026-11-16.
    * @param maxTerms tope del material sin respuesta modelo

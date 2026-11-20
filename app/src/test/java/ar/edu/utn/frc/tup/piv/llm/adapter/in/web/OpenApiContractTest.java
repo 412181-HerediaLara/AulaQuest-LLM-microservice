@@ -188,7 +188,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.109.0");
+    assertThat(info.get("version")).isEqualTo("4.110.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -280,7 +280,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.109.0");
+    assertThat(info.get("version")).isEqualTo("4.110.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);

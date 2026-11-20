@@ -128,6 +128,27 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
         .andExpect(jsonPath("$.coverage").doesNotExist());
   }
 
+  // Registro 2026-11-19 (4.110.0): sin material, la pregunta igual se corrige con los términos que dejó el
+  // docente, con sus sinónimos.
+  @Test
+  void withoutMaterialTheTeacherTermsStillCorrectTheAnswer() throws Exception {
+    var node = json.createObjectNode()
+        .put("question_statement", STATEMENT)
+        .put("student_answer", "Una pila es LIFO: el último en entrar sale primero; se usa push y pop.")
+        .put("ai_correction", false);
+    var terms = node.putArray("key_terms");
+    terms.addObject().put("term", "LIFO");
+    terms.addObject().put("term", "apilar").putArray("synonyms").add("push");
+    terms.addObject().put("term", "desapilar").putArray("synonyms").add("pop");
+
+    mvc.perform(correction(json.writeValueAsString(node), UUID.randomUUID()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correct").value(true))
+        .andExpect(jsonPath("$.reference_kind").value("NONE"))
+        .andExpect(jsonPath("$.matched_terms.length()").value(3))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v7-teacher"));
+  }
+
   // CA7: nunca material retirado.
   @Test
   void aRetiredDocumentIsNeverUsed() throws Exception {

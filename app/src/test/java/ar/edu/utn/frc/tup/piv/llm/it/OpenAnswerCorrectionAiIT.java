@@ -140,7 +140,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
           .andExpect(jsonPath("$.needs_review").value(true))
           .andExpect(jsonPath("$.correction_path").value("NO_AI"))
           .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
-          .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v6"))
+          .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v7"))
           .andExpect(jsonPath("$.score").doesNotExist());
     }
     verifyNoInteractions(judge);
