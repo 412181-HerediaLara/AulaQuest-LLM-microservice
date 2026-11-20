@@ -424,6 +424,36 @@ class GatewayPhysicalAccountingIT {
   }
 
   @Test
+  void theRoutingReasonOfThePolicyReachesTheRowOnTheEconomicPath() {
+    // Auditoría 2026-11-19 (H01): con la observación económica el escritor legado
+    // no escribe, y la fila quedaba sin motivo; fallback-usage contaba 0 respaldos.
+    RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG_FALLBACK, () -> {
+      run(Duration.ofSeconds(5), result -> { });
+      return null;
+    });
+
+    assertEquals("ORG_FALLBACK", row().get("routing_reason"));
+  }
+
+  @Test
+  void anExplicitAttributionReasonWinsOverTheScopeLikeTheLegacyWriter() {
+    var attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, null, "STUDENT_FALLBACK");
+    RoutingReasonScope.with(ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason.ORG, () -> {
+      AiCallScope.with(attribution, () -> run(Duration.ofSeconds(5), result -> { }));
+      return null;
+    });
+
+    assertEquals("STUDENT_FALLBACK", row().get("routing_reason"));
+  }
+
+  @Test
+  void withoutAPolicyScopeTheRowKeepsNoReason() {
+    run(Duration.ofSeconds(5), result -> { });
+
+    assertNull(row().get("routing_reason"));
+  }
+
+  @Test
   void tutorTimedWorkerRetainsCourseAttributionAndStreamingIdentity() {
     credential = credential(course);
     when(provider.stream(any(), any(), any())).thenAnswer(invocation -> {

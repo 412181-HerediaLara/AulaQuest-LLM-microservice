@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingReasonScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -197,6 +198,8 @@ public final class GatewayPhysicalAccounting {
     private final ProviderCostSession providerCost = ProviderCostScope.current();
     /** Capturada acá: el contexto no cruza al worker que prepara el despacho. */
     private final UUID organization = organizations == null ? null : organizations.organizationId().orElse(null);
+    /** Por dónde sale la llamada; se lee en el hilo del llamador. */
+    private final String routingReason = RoutingReasonScope.current().map(Enum::name).orElse(null);
 
     private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam,
         GatewayLogicalSession logicalParam) {
@@ -243,7 +246,7 @@ public final class GatewayPhysicalAccounting {
     }
 
     private boolean authorize(EconomicLedgerPort.Attempt attempt, Instant deadline, ProviderCostQuotes.DispatchBounds bounds) {
-      var request = new PhysicalAttemptPort.Request(operation, attempt, deadline, organization);
+      var request = new PhysicalAttemptPort.Request(operation, attempt, deadline, organization, routingReason);
       if (providerCost == null) {
         return durable(() -> logical == null ? physical.prepare(request) : logical.authorize(attempt));
       }
