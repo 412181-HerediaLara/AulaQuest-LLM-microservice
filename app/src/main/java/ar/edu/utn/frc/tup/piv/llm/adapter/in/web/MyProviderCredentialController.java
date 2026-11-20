@@ -123,11 +123,11 @@ public class MyProviderCredentialController {
       legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(@Valid @RequestBody CreateCourseCredential request) {
-    UUID owner = me();
+    var owner = GatewayUserSupport.requireHumanAccount();
     var saved = credentials.create(new ProviderCredentialService.NewCredentialCommand(
         request.providerKey(), request.displayName(),
         request.configuration() == null ? Map.of() : request.configuration(),
-        request.secrets() == null ? Map.of() : request.secrets(), null, owner), owner);
+        request.secrets() == null ? Map.of() : request.secrets(), null, owner.delegatedUserId()), owner);
     return new CredentialSummaryResponse(saved.id(), saved.providerKey(), saved.displayName(), saved.configuration(),
         saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of(), null);
   }
@@ -163,7 +163,7 @@ public class MyProviderCredentialController {
       legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
-    var view = admin.updateMine(me(), id,
+    var view = admin.updateMine(GatewayUserSupport.requireHumanAccount(), id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()));
     return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id), null);
   }
@@ -177,7 +177,7 @@ public class MyProviderCredentialController {
       legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
-    var view = admin.rotateMine(me(), id, request.secrets());
+    var view = admin.rotateMine(GatewayUserSupport.requireHumanAccount(), id, request.secrets());
     return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id), null);
   }
 
@@ -187,7 +187,7 @@ public class MyProviderCredentialController {
       legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID id) {
-    admin.removeMine(me(), id);
+    admin.removeMine(GatewayUserSupport.requireHumanAccount(), id);
   }
 
   /** @param id una de mis keys

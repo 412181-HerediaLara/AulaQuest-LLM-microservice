@@ -79,7 +79,7 @@ class StudentKeySettingsControllerTest {
   @Test
   void putsTheSettingsEnabled() throws Exception {
     Instant now = Instant.parse("2026-11-19T12:00:00Z");
-    when(settings.setEnabled(ORG, true, ADMIN)).thenReturn(new State(true, false, null, null, ADMIN, now));
+    when(settings.switchTo(ORG, true, ADMIN)).thenReturn(new State(true, false, null, null, ADMIN, now));
 
     mvc.perform(put(BASE + "/settings").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
         .andExpect(status().isOk())
@@ -104,7 +104,7 @@ class StudentKeySettingsControllerTest {
 
   @Test
   void lockedSettingsIsA409() throws Exception {
-    when(settings.setEnabled(eq(ORG), eq(true), any())).thenThrow(
+    when(settings.switchTo(eq(ORG), eq(true), any())).thenThrow(
         CodedException.withStatus(409, StudentKeySettingsService.LOCKED_CODE,
             "Prendé el Agente de código de la organización para usar keys de alumnos."));
 

@@ -133,7 +133,8 @@ class ProviderErrorRedactionTest {
                 mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence
                     .ProviderCredentialAdminRepository.class),
                 new LocalEncryptedSecretStore(crypto, new ObjectMapper()),
-                new ProviderRegistry(List.of(adapter))),
+                new ProviderRegistry(List.of(adapter)),
+                ar.edu.utn.frc.tup.piv.llm.application.service.ProviderAdminAuditTrails.silent()),
             new ProviderRegistry(List.of(adapter)), gateway,
             mock(ar.edu.utn.frc.tup.piv.llm.application.service
                 .ProviderCredentialAdminService.class)),

@@ -93,7 +93,8 @@ class ApiKeyCustodyTest {
                     mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence
                         .ProviderCredentialAdminRepository.class),
                     new LocalEncryptedSecretStore(crypto, json),
-                    registry),
+                    registry,
+                    ar.edu.utn.frc.tup.piv.llm.application.service.ProviderAdminAuditTrails.silent()),
                 registry,
                 gateway,
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service

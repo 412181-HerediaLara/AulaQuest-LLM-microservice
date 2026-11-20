@@ -12,6 +12,10 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderAdminFact;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAdminAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAdminEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.StoredCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
@@ -45,13 +49,20 @@ class ProviderCredentialServiceTest {
   private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final AiProviderAdapter adapter = mock(AiProviderAdapter.class);
   private final UUID actor = UUID.randomUUID();
+  private final CallerIdentity who = ProviderAdminAuditTrails.admin(actor);
+  private final UUID organization = UUID.randomUUID();
+  private final ProviderAdminAuditPort audit = mock(ProviderAdminAuditPort.class);
+  private final ProviderAdminEventPort events = mock(ProviderAdminEventPort.class);
+  private final ProviderAdminAuditTrail trail = ProviderAdminAuditTrails.recording(audit, events, repository);
   private ProviderCredentialService service;
 
   @BeforeEach
   void setUp() {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     when(adapter.descriptor()).thenReturn(GROQ);
-    service = new ProviderCredentialService(repository, admin, secrets, registry);
+    when(repository.create(any(StoredCredential.class), any()))
+        .thenAnswer(call -> ProviderAdminAuditTrails.saved(call.getArgument(0), organization));
+    service = new ProviderCredentialService(repository, admin, secrets, registry, trail);
   }
 
   private static ProviderCredentialService.NewCredentialCommand groq(UUID course) {
@@ -65,7 +76,7 @@ class ProviderCredentialServiceTest {
     var written = new VaultSecret("tpi/g03/llm-providers/global/x", 1);
     when(secrets.store(any(), any())).thenReturn(written);
 
-    service.create(groq(null), actor);
+    service.create(groq(null), who);
 
     var row = ArgumentCaptor.forClass(StoredCredential.class);
     verify(repository).create(row.capture(), eq(actor));
@@ -82,7 +93,7 @@ class ProviderCredentialServiceTest {
     UUID course = UUID.randomUUID();
     when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
 
-    service.create(groq(course), actor);
+    service.create(groq(course), who);
 
     var row = ArgumentCaptor.forClass(StoredCredential.class);
     verify(repository).create(row.capture(), eq(actor));
@@ -95,7 +106,7 @@ class ProviderCredentialServiceTest {
     when(repository.organizationForNewSecret()).thenReturn(java.util.Optional.of(organization));
     when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
 
-    service.create(groq(null), actor);
+    service.create(groq(null), who);
 
     var slot = ArgumentCaptor.forClass(ProviderSecretStorePort.SecretSlot.class);
     verify(secrets).store(slot.capture(), any());
@@ -107,7 +118,7 @@ class ProviderCredentialServiceTest {
   void anInvalidCredentialWritesNothing() {
     doThrow(new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null)).when(adapter).validate(any());
 
-    assertThatThrownBy(() -> service.create(groq(null), actor)).isInstanceOf(ProviderException.class);
+    assertThatThrownBy(() -> service.create(groq(null), who)).isInstanceOf(ProviderException.class);
     verify(secrets, never()).store(any(), any());
     verify(repository, never()).create(any(StoredCredential.class), any());
   }
@@ -116,7 +127,7 @@ class ProviderCredentialServiceTest {
   void theKeyIsTestedWithTheProviderBeforeSavingIt() {
     when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
 
-    service.create(groq(null), actor);
+    service.create(groq(null), who);
 
     var order = org.mockito.Mockito.inOrder(adapter, secrets, repository);
     order.verify(adapter).validate(any());
@@ -133,7 +144,7 @@ class ProviderCredentialServiceTest {
     when(adapter.discoverModels(any()))
         .thenThrow(new ProviderException("PROVIDER_HTTP_401", "El proveedor respondió HTTP 401", null));
 
-    assertThatThrownBy(() -> service.create(groq(null), actor))
+    assertThatThrownBy(() -> service.create(groq(null), who))
         .isInstanceOfSatisfying(ProviderException.class, e -> assertThat(e.code()).isEqualTo("PROVIDER_HTTP_401"));
     verify(secrets, never()).store(any(), any());
     verify(repository, never()).create(any(StoredCredential.class), any());
@@ -145,8 +156,48 @@ class ProviderCredentialServiceTest {
     when(secrets.store(any(), any())).thenReturn(written);
     when(repository.create(any(StoredCredential.class), any())).thenThrow(new IllegalStateException("duplicada"));
 
-    assertThatThrownBy(() -> service.create(groq(null), actor)).hasMessage("duplicada");
+    assertThatThrownBy(() -> service.create(groq(null), who)).hasMessage("duplicada");
     verify(secrets).destroy(written);
+  }
+
+  @Test
+  void aCreatedCredentialIsAuditedAndPublishedWithoutItsKey() {
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret("tpi/g03/llm-providers/global/x", 1));
+
+    var saved = service.create(groq(null), who);
+
+    var fact = ArgumentCaptor.forClass(ProviderAdminFact.class);
+    verify(audit).append(fact.capture());
+    verify(events).publish(fact.getValue());
+    assertThat(fact.getValue().action()).isEqualTo(ProviderAdminFact.Action.CREATED);
+    assertThat(fact.getValue().actor()).isEqualTo(who);
+    assertThat(fact.getValue().occurredAt()).isEqualTo(ProviderAdminAuditTrails.NOW);
+    assertThat(fact.getValue().credential()).isEqualTo(new ProviderAdminFact.Subject(
+        saved.id(), "Groq", "openai-compatible", "GLOBAL", null, organization));
+    assertThat(fact.getValue().toString() + fact.getValue().auditDetails())
+        .doesNotContain("gsk_").doesNotContain("a91F").doesNotContain("tpi/g03").doesNotContain("api.groq.com");
+  }
+
+  @Test
+  void aRejectedCreationLeavesNoAuditRow() {
+    doThrow(new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null)).when(adapter).validate(any());
+
+    assertThatThrownBy(() -> service.create(groq(null), who)).isInstanceOf(ProviderException.class);
+
+    verify(audit, never()).append(any());
+    verify(events, never()).publish(any());
+  }
+
+  @Test
+  void ifTheAuditRowFailsTheKeyAlreadyWrittenIsDeleted() {
+    var written = new VaultSecret("p", 1);
+    when(secrets.store(any(), any())).thenReturn(written);
+    doThrow(new IllegalStateException("auditoría caída")).when(audit).append(any());
+
+    assertThatThrownBy(() -> service.create(groq(null), who)).hasMessage("auditoría caída");
+
+    verify(secrets).destroy(written);
+    verify(events, never()).publish(any());
   }
 
   @Test
@@ -156,7 +207,7 @@ class ProviderCredentialServiceTest {
     when(repository.create(any(StoredCredential.class), any())).thenThrow(new IllegalStateException("duplicada"));
     doThrow(new IllegalStateException("vault caído")).when(secrets).destroy(written);
 
-    assertThatThrownBy(() -> service.create(groq(null), actor)).hasMessage("duplicada");
+    assertThatThrownBy(() -> service.create(groq(null), who)).hasMessage("duplicada");
   }
 
   @Test

@@ -200,6 +200,36 @@ broker compartido). Filtren por `event_type`. Message key de los `CALIBRATION_*`
 no debe contener soluciones esperadas, transcripciones, Markdown ni secretos. **Sin estos
 endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta a punta.**
 
+### 4.1 Auditoría de proveedores de IA para el historial — propuesto (issue 511)
+
+🟡 **Propuesto, sin acuerdo escrito de Tema 12.** Implementado en `llm-service` detrás de
+`llm.credentials.audit-events.enabled` (apagado por defecto): hasta acordar el contrato no sale ningún evento.
+El contrato exacto es `ProviderCredentialAuditEvent` del AsyncAPI 9.26.0 (operación
+`publishProviderCredentialAudit`, `x-implementation-status: proposed`).
+
+| `event_type` | Operación | Datos propios |
+|---|---|---|
+| `PROVIDER_CREDENTIAL_CREATED` | Alta de un proveedor | — |
+| `PROVIDER_CREDENTIAL_UPDATED` | Edición con cambios | `changes`: nombre anterior y nuevo; de la configuración solo los nombres de las claves que cambiaron |
+| `PROVIDER_CREDENTIAL_SECRET_ROTATED` | Rotación de la clave | — (solo quién, cuándo y sobre qué credencial) |
+| `PROVIDER_CREDENTIAL_DISABLED` | Quitar un proveedor (deshabilitación, no borrado físico) | — |
+| `PROVIDER_CREDENTIAL_FUNDS_TOPPED_UP` | Agregar saldo | `funds` y `reason` |
+| `PROVIDER_CREDENTIAL_FUNDS_SET` | Corregir saldo | `funds` y `reason` |
+
+- **Canal y clave:** `llm.events`, Message Key `credential_id`. `organization_id` del sobre es la organización
+  dueña de la credencial: desde el aislamiento por organización toda key `GLOBAL` tiene una, así que no hay
+  eventos de plataforma sin organización.
+- **Idempotencia:** `event_id` determinista por hecho; una reentrega lo repite. La repetición de un pedido con
+  la misma `Idempotency-Key` no genera otro evento; una corrección con el mismo importe pedida dos veces, sí.
+- **Qué no genera evento:** una edición sin cambios, un rechazo (404, 409, clave que el proveedor no acepta) y
+  las keys personales de un docente ("Mis keys"), que quedan solo en la auditoría de `llm-service`.
+- **Datos seguros:** nunca viajan el secreto, su máscara, la referencia al Vault, su versión ni un hash; tampoco
+  los valores de la configuración, que pueden traer una URL con credenciales.
+- **Actor:** `user_id` y `kind = PERSON` (más `via_service` si actuó por un servicio). Nombre y rol los resuelve
+  Back Office.
+- **Auditoría en origen:** con el flag apagado o encendido, cada operación confirmada deja su fila en
+  `llm.audit_events` en la misma transacción que el cambio.
+
 ## 5. Bloqueos críticos (no son pendientes de diseño, son dependencias externas)
 
 - El **Golden Set** — sin las muestras del docente para calibrar la rúbrica, ningún curso puede
@@ -222,6 +252,10 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
 | 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
+| 7 | Auditoría de proveedores (§4.1, issue 511): Back Office ya registra `LLM_CREDENTIAL_CREATED` y `LLM_CREDENTIAL_DELETED` desde su fachada; hay que decidir qué fuente queda para alta y baja, para no contar dos veces. | 🟡 Propuesto, espera respuesta de Tema 12 |
+| 8 | Auditoría de proveedores: nombres de los seis `event_type`, y si `DISABLED` (deshabilitación) les sirve como "eliminado". | 🟡 Propuesto, espera respuesta de Tema 12 |
+| 9 | Auditoría de proveedores: alcance (se emiten keys de organización y de curso; las personales no) y actor sin nombre ni rol. | 🟡 Propuesto, espera respuesta de Tema 12 |
+| 10 | Auditoría de proveedores: historia previa. Los movimientos de saldo anteriores se pueden reemitir; altas, ediciones, rotaciones y bajas anteriores no tienen registro y no se reconstruyen. | 🟡 Propuesto, espera respuesta de Tema 12 |
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 

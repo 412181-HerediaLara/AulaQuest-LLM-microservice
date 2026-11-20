@@ -60,7 +60,7 @@ class StudentKeySettingsServiceTest {
     codeAgent(FunctionMode.ORGANIZATION);
     when(port.find(ORG)).thenReturn(Optional.empty());
 
-    StudentKeySettingsService.State state = service.setEnabled(ORG, true, ADMIN);
+    StudentKeySettingsService.State state = service.switchTo(ORG, true, ADMIN);
 
     assertThat(state.enabled()).isTrue();
     assertThat(state.disabledReason()).isNull();
@@ -74,7 +74,7 @@ class StudentKeySettingsServiceTest {
     codeAgent(FunctionMode.TEACHER_KEY_ONLY);
     when(port.find(ORG)).thenReturn(Optional.empty());
 
-    assertThat(service.setEnabled(ORG, true, ADMIN).enabled()).isTrue();
+    assertThat(service.switchTo(ORG, true, ADMIN).enabled()).isTrue();
   }
 
   @Test
@@ -98,7 +98,7 @@ class StudentKeySettingsServiceTest {
     codeAgent(FunctionMode.OFF);
     when(port.find(ORG)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.setEnabled(ORG, true, ADMIN))
+    assertThatThrownBy(() -> service.switchTo(ORG, true, ADMIN))
         .isInstanceOfSatisfying(CodedException.class, failure -> {
           assertThat(failure.code()).isEqualTo(StudentKeySettingsService.LOCKED_CODE);
           assertThat(failure.httpStatus()).isEqualTo(409);
@@ -106,7 +106,7 @@ class StudentKeySettingsServiceTest {
     assertThatThrownBy(() -> service.setProvider(ORG, "openai", false, ADMIN))
         .isInstanceOfSatisfying(CodedException.class,
             failure -> assertThat(failure.code()).isEqualTo(StudentKeySettingsService.LOCKED_CODE));
-    assertThat(service.setEnabled(ORG, false, ADMIN).enabled()).isFalse();
+    assertThat(service.switchTo(ORG, false, ADMIN).enabled()).isFalse();
     verify(port, never()).save(any());
     verify(port, never()).saveProvider(any(), any(), eq(false), any(), any());
   }
@@ -122,7 +122,7 @@ class StudentKeySettingsServiceTest {
     assertThat(read.locked()).isFalse();
     assertThat(read.disabledReason()).isEqualTo(StudentKeySettingsService.CODE_AGENT_OFF);
 
-    StudentKeySettingsService.State enabled = service.setEnabled(ORG, true, ADMIN);
+    StudentKeySettingsService.State enabled = service.switchTo(ORG, true, ADMIN);
     assertThat(enabled.enabled()).isTrue();
     assertThat(enabled.disabledReason()).isNull();
     ArgumentCaptor<Settings> saved = ArgumentCaptor.forClass(Settings.class);
