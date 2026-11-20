@@ -132,8 +132,11 @@ public class CourseStudentKeyPolicyService {
     List<String> admittedIds = catalog.admittedIds(organization);
     List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
     List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);
-    validate(change, available, enabled);
-    List<FunctionPin> pins = change.models().stream().map(choice -> pin(choice, available)).toList();
+    List<FunctionPin> saved = policies.find(organization, course).map(Policy::pins).orElse(List.of());
+    KeptPins kept = new KeptPins(available, enabled, saved);
+    validate(change, available, kept);
+    List<FunctionPin> pins = change.models().stream()
+        .map(choice -> kept.preserved(choice).orElseGet(() -> pin(choice, available))).toList();
     List<PinnedModel> codeAgent = pins.stream()
         .filter(pin -> CourseStudentKeyPolicyPort.CODE_AGENT.equals(pin.function()))
         .map(pin -> new PinnedModel(pin.provider(), pin.deploymentId(), pin.modelId())).toList();
@@ -260,7 +263,7 @@ public class CourseStudentKeyPolicyService {
     return new FunctionPin(found.provider(), choice.functionOrDefault(), found.deploymentId(), found.modelId());
   }
 
-  private void validate(Change change, List<AvailableModel> available, List<FunctionModel> enabled) {
+  private void validate(Change change, List<AvailableModel> available, KeptPins kept) {
     if (!PRACTICE_MODES.contains(change.practiceMode())) {
       throw invalid("El modo de práctica no es válido.", "practice_mode");
     }
@@ -270,12 +273,11 @@ public class CourseStudentKeyPolicyService {
     if (!SYSTEM_ONLY.equals(change.practiceMode()) && change.models().isEmpty()) {
       throw invalid("Hay que fijar al menos un modelo del sistema.", MODELS_FIELD);
     }
-    choices.require(organizations.requireOrganizationId(), change.models());
-    for (ModelChoice choice : change.models()) {
+    List<ModelChoice> fresh = kept.fresh(change.models());
+    choices.require(organizations.requireOrganizationId(), fresh);
+    for (ModelChoice choice : fresh) {
       FunctionPin pinned = pin(choice, available);
-      boolean marked = enabled.stream().anyMatch(model -> model.deploymentId().equals(pinned.deploymentId())
-          && model.function().equals(pinned.function()));
-      if (!marked) {
+      if (!kept.marked(pinned.deploymentId(), pinned.function())) {
         throw CatalogCodes.unprocessable("El modelo no está habilitado para esta función.", MODELS_FIELD,
             BYOK_MODEL_NOT_ENABLED, Map.of("function", pinned.function()));
       }

@@ -13,6 +13,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.L
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewKey;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -40,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @Autowired private StudentAssistantKeyPort keys;
   @Autowired private CourseStudentKeyPolicyPort policies;
+  @Autowired private StudentKeyRouting routing;
   @MockitoBean private CourseRosterPort roster;
 
   private final Map<UUID, String> padron = new HashMap<>();
@@ -244,7 +249,10 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", openAiDeployment)), 200);
     // Sin ningún modelo habilitado el proveedor deja de estar admitido en la organización.
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);
+    // Lo ya guardado se conserva (valid:false); un proveedor nuevo no admitido sigue rechazado.
     assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", null, openAiDeployment)),
+        200).get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", null, geminiDeployment)),
         422).toString()).contains("VALIDATION_ERROR");
   }
 
@@ -281,7 +289,7 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndCannotBeSavedAgain() throws Exception {
+  void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndIsKeptWhenSavedAgain() throws Exception {
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
     enable(geminiDeployment, false, false);
 
@@ -289,7 +297,70 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
 
     assertThat(policy.get("models")).hasSize(1);
     assertThat(policy.get("models").get(0).get("valid").asBoolean()).isFalse();
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
+    JsonNode kept = asProfessor(put(policyUri()).content(
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
+    assertThat(kept.get("models")).hasSize(1);
+    assertThat(kept.get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+    // Un modelo nuevo sin marca sigue rechazado, y no cambia lo guardado.
+    UUID unmarked = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-unmarked");
+    assertThat(asProfessor(put(policyUri()).content(
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", unmarked)), 422).toString())
+        .contains("BYOK_MODEL_NOT_ENABLED");
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+  }
+
+  @Test
+  void theProductionCaseKeepsTheModelsTheAdminUnmarkedAndMarksOnlyWhatIsStillEnabled() throws Exception {
+    asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(),
+        "openai", openAiDeployment.toString())), 200);
+    enable(geminiDeployment, false, false);
+
+    JsonNode saved = asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "gemini",
+        geminiDeployment.toString(), "openai", openAiDeployment.toString())), 200);
+
+    assertThat(values(saved.get("models"), "provider")).containsExactly("gemini", "openai");
+    assertThat(saved.get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(saved.get("models").get(1).get("valid").asBoolean()).isTrue();
+    // Lo que el profesor no manda se borra: es su forma de quitarlo.
+    JsonNode removed = asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "openai",
+        openAiDeployment.toString())), 200);
+    assertThat(values(removed.get("models"), "provider")).containsExactly("openai");
+  }
+
+  // T3.8: el fijado conservado sin marca nunca llega a la cadena del alumno.
+  @Test
+  void theChainNeverUsesAKeptPinTheAdminUnmarked() {
+    UUID onlyUnmarked = UUID.randomUUID();
+    UUID both = UUID.randomUUID();
+    insertKey(TestOrganization.ID, onlyUnmarked, "gemini", StudentAssistantKeyPort.ACTIVE);
+    insertKey(TestOrganization.ID, both, "gemini", StudentAssistantKeyPort.ACTIVE);
+    insertKey(TestOrganization.ID, both, "openai", StudentAssistantKeyPort.ACTIVE);
+    saveAsProfessor(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(), "openai",
+        openAiDeployment.toString()));
+    enable(geminiDeployment, false, false);
+    saveAsProfessor(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(), "openai",
+        openAiDeployment.toString()));
+
+    var withBoth = routing.choose(chainRequest(both));
+    assertThat(withBoth.student()).isTrue();
+    assertThat(withBoth.provider()).isEqualTo("openai");
+    assertThat(withBoth.deploymentId()).isEqualTo(openAiDeployment);
+    assertThat(routing.choose(chainRequest(onlyUnmarked)).student()).isFalse();
+  }
+
+  private void saveAsProfessor(String body) {
+    try {
+      asProfessor(put(policyUri()).content(body), 200);
+    } catch (Exception failure) {
+      throw new AssertionError(failure);
+    }
+  }
+
+  private ChoiceRequest chainRequest(UUID student) {
+    return new ChoiceRequest(TestOrganization.ID, AiCallDomain.ASSISTANT, Assistance.ASSISTED, null, student,
+        UUID.randomUUID(), course, StudentKeyRouting.PRACTICE, StudentKeyRouting.STUDENT_THEN_SYSTEM,
+        "turn-" + UUID.randomUUID());
   }
 
   @Test
