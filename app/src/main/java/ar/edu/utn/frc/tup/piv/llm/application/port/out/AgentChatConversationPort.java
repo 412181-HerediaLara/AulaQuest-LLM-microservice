@@ -70,9 +70,9 @@ public interface AgentChatConversationPort {
    * @return si la conversación existe y es del alumno en ese curso */
   boolean exists(UUID id, UUID courseCohortId, UUID learnerId);
 
-  /** Pasa a la conversación lo que quedó sin conversación del alumno en el
-   * curso: mensajes y la selección de fuentes (si la conversación no tiene una).
-   * Cubre lo que escriba una versión anterior durante un deploy escalonado.
+  /** Transitorio: pasa a la conversación lo que una versión anterior a V300
+   * dejó sin conversación en un deploy escalonado (mensajes y la selección, si
+   * no tiene una). Se retira cuando no queden versiones anteriores desplegadas.
    * @param conversationId conversación que lo recibe
    * @param owner cohorte y alumno dueño
    * @return cuántos mensajes pasaron */

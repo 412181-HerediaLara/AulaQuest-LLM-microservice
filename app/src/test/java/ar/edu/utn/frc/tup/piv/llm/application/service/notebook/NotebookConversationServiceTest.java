@@ -88,6 +88,8 @@ class NotebookConversationServiceTest {
 
     assertThat(service.list(COURSE, ACTOR)).containsExactly(created);
     verify(port).lockOwner(COURSE, STUDENT);
+    // Lo que haya quedado suelto de una versión anterior pasa a la que se acaba de crear.
+    verify(port).adoptLoose(ID, new AgentChatConversationPort.Owner(COURSE, STUDENT));
   }
 
   @Test

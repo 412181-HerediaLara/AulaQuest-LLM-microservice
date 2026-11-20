@@ -55,7 +55,7 @@ public class NotebookConversationService {
     UUID learner = student.delegatedUserId();
     List<Conversation> all = conversations.list(courseCohortId, learner);
     if (all.isEmpty()) {
-      ensureOne(courseCohortId, learner);
+      adoptLoose(ensureOne(courseCohortId, learner).id(), courseCohortId, learner);
       return conversations.list(courseCohortId, learner);
     }
     adoptLoose(all.get(0).id(), courseCohortId, learner);
@@ -143,8 +143,11 @@ public class NotebookConversationService {
     }));
   }
 
-  // Lo que una versión anterior dejó sin conversación durante un deploy
-  // escalonado pasa a la más reciente, para que no quede invisible.
+  // TRANSITORIO: lo que una versión anterior a V300 dejó sin conversación
+  // durante un deploy escalonado pasa a la más reciente, para que no quede
+  // invisible. Retirar (aquí y en el puerto) cuando no queden versiones
+  // anteriores desplegadas: mientras tanto son dos UPDATE por pedido sin
+  // conversación, que no escriben nada si no hay filas sueltas.
   private void adoptLoose(UUID conversationId, UUID courseCohortId, UUID learner) {
     conversations.adoptLoose(conversationId, new Owner(courseCohortId, learner));
   }
