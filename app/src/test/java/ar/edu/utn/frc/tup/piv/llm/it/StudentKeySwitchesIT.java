@@ -336,6 +336,8 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
     IntegrationIdentityStubState.reset();
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
+    // La membresía es un mock en este IT: sin esta respuesta devuelve null y la ruta del docente da 500.
+    when(memberships.membership(any(), eq(professor), any())).thenReturn(new Membership("PROFESSOR", "ACTIVE"));
     return GatewayHeaders.humanAs(professor, "PROFESSOR").apply(request)
         .header("X-Organization-Id", TestOrganization.ID.toString()).contentType(MediaType.APPLICATION_JSON);
   }

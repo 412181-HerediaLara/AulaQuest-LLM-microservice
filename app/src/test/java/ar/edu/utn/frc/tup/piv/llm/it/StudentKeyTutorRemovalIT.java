@@ -218,6 +218,8 @@ class StudentKeyTutorRemovalIT extends AbstractIntegrationIT {
     assertThat(problem.get("detail").asText()).isEqualTo("El tutor socrático no usa keys de alumnos.");
     assertThat(problem.get("errors").get(0).get("field").asText()).isEqualTo("models");
     assertThat(problem.get("errors").get(0).get("code").asText()).isEqualTo(TUTOR_NOT_ALLOWED);
+    // El modelo referencia a la credencial: se borra primero para no violar la clave foránea.
+    jdbc.update("delete from llm.model_deployments where id = ?", byokMarkDeployment);
     jdbc.update("delete from llm.provider_credentials where id = ?", credential);
   }
 
@@ -245,8 +247,9 @@ class StudentKeyTutorRemovalIT extends AbstractIntegrationIT {
     assertThat(answer.get("credential_scope").asText()).isEqualTo("SYSTEM");
     assertThat(answer.get("model").asText()).isEqualTo("sys-model");
     assertThat(calls(STUDENT_SECRET)).isEmpty();
-    assertThat(jdbc.queryForObject("select count(*) from llm.assistant_turn_credential where student_id = ?",
-        Integer.class, student)).isZero();
+    // El turno queda fijado al sistema (StudentKeyRouting.choose guarda su fila); nunca a la key del alumno.
+    assertThat(jdbc.queryForList("select credential_scope from llm.assistant_turn_credential where student_id = ?",
+        String.class, student)).containsExactly("SYSTEM");
     assertThat(jdbc.queryForObject("select last_used_at from llm.student_assistant_key where student_id = ?",
         java.sql.Timestamp.class, student)).isNull();
   }
