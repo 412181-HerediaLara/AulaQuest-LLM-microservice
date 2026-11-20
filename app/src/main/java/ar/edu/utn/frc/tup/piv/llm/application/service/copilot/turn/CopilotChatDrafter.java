@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotBundleCheck;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotCourseRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
@@ -13,6 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotRepl
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
@@ -116,6 +119,15 @@ final class CopilotChatDrafter {
     return Optional.empty();
   }
 
+  // Misma regla que POST /stage, con las propuestas pendientes.
+  private static boolean stageComplete(CopilotSession session, CopilotDraftMeta meta) {
+    boolean bundleValid = CopilotBundleCheck.check(session.bundleDraft()).valid();
+    List<StageChecklist> checklist = CopilotStageRules.withPending(CopilotStageRules.evaluate(
+        session.bundleDraft(), meta, bundleValid, CopilotCasesPolicy.newCasesPolicy(session.draftMeta())),
+        session.draftMeta());
+    return checklist.stream().anyMatch(item -> item.stage() == session.stage() && item.complete());
+  }
+
   /**
    * Resultado de un intento.
    * @param proposal la propuesta, o nulo
@@ -146,6 +158,8 @@ final class CopilotChatDrafter {
     private final CopilotFocus focus;
     /** Claves de las dimensiones del borrador. */
     private final Set<String> dimensionKeys;
+    /** Si el checklist da por completa la etapa (lo que habilita Continuar). */
+    private final boolean stageComplete;
 
     Attempt(CopilotSession sessionParam, CopilotTurn turnParam, CopilotContext contextParam,
         CopilotSkillRules skillRulesParam, CopilotInheritedRubric inheritedParam, List<HistoryTurn> historyParam) {
@@ -160,12 +174,13 @@ final class CopilotChatDrafter {
       this.meta = CopilotDraftJson.metaOf(sessionParam.draftMeta());
       this.focus = focusOf(turnParam);
       this.dimensionKeys = dimensionKeys(sessionParam.bundleDraft());
+      this.stageComplete = stageComplete(sessionParam, this.meta);
     }
 
     Step run(int number, List<CopilotPatchViolation> previousErrors) {
       store.markRunning(turn.id(), CopilotTurnTask.PHASE_DRAFTING, null);
       String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage(), turn.focus(),
-          session.bundleDraft(), meta, history, context, turn.text(), previousErrors, frozen));
+          session.bundleDraft(), meta, history, context, turn.text(), previousErrors, frozen, stageComplete));
       prompt += rehacer();
       ModelInvocationResult reply = model.ask(CopilotPromptBuilder.systemPrompt(), prompt, maxOutputTokens);
       if (reply == null || reply.text() == null || reply.text().isBlank()) {
