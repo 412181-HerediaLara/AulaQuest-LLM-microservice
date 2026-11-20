@@ -1,0 +1,205 @@
+[
+  {
+    "id": "lg01-es",
+    "topic": "monitoring-vs-observability",
+    "language": "es",
+    "statement": "¿En qué se diferencia el monitoreo tradicional de la observabilidad?",
+    "references": [
+      "El monitoreo tradicional se enfoca en métricas de alto nivel, como la CPU, la memoria y el tráfico de red. Ofrece una visión limitada de la salud del sistema y es principalmente reactivo: detecta problemas obvios cuando ya ocurrieron.",
+      "La observabilidad recopila datos detallados de métricas, registros (logs) y trazas, y se enfoca en poder buscarlos y analizarlos. Fomenta un enfoque proactivo: permite detectar problemas antes de que se conviertan en fallos."
+    ],
+    "reference_answer": "El monitoreo tradicional recopila métricas de alto nivel (CPU, memoria, red), da una visión limitada y es reactivo. La observabilidad recopila métricas, logs y trazas detalladas, permite buscar y analizar los datos y es proactiva.",
+    "key_terms": [
+      {"term": "alto nivel", "synonyms": ["generales", "métricas generales"]},
+      {"term": "reactivo", "synonyms": ["reacciona", "reactiva"]},
+      {"term": "logs", "synonyms": ["registros"]},
+      {"term": "trazas", "synonyms": ["traces"]},
+      {"term": "detalladas", "synonyms": ["detalle", "detallada"]},
+      {"term": "analizar", "synonyms": ["análisis", "buscar", "búsqueda"]},
+      {"term": "proactiva", "synonyms": ["proactivo", "anticipa"]}
+    ]
+  },
+  {
+    "id": "lg02-es",
+    "topic": "log-levels",
+    "language": "es",
+    "statement": "¿Cuáles son los niveles de log y para qué sirven?",
+    "references": [
+      "Los niveles de log, también llamados niveles de gravedad, se usan para clasificar los mensajes de registro según su importancia y gravedad. Los más comunes, de menor a mayor gravedad, son TRACE, DEBUG, INFO, WARNING, ERROR, CRITICAL y FATAL.",
+      "Estos niveles permiten filtrar los mensajes: en operación normal se registra INFO, mientras que ERROR y CRITICAL se usan para identificar y abordar problemas críticos."
+    ],
+    "reference_answer": "TRACE, DEBUG, INFO, WARNING, ERROR, CRITICAL y FATAL. Sirven para clasificar los mensajes de registro según su importancia y gravedad, y así filtrar los eventos y enfocarse en los problemas críticos.",
+    "key_terms": [
+      {"term": "trace", "synonyms": []},
+      {"term": "debug", "synonyms": []},
+      {"term": "info", "synonyms": []},
+      {"term": "warning", "synonyms": ["warn"]},
+      {"term": "error", "synonyms": []},
+      {"term": "critical", "synonyms": ["crítico"]},
+      {"term": "fatal", "synonyms": []},
+      {"term": "clasificar", "synonyms": ["clasificación", "ordenar", "categorizar"]},
+      {"term": "gravedad", "synonyms": ["severidad", "importancia"]}
+    ]
+  },
+  {
+    "id": "lg03-es",
+    "topic": "metric-instruments",
+    "language": "es",
+    "statement": "¿Qué diferencia hay entre Counter, UpDownCounter y Gauge?",
+    "references": [
+      "Counter: un valor que se acumula con el tiempo y solo sube, como el odómetro de un auto o los cafés vendidos en el día. UpDownCounter: un valor que se acumula pero que también puede volver a bajar, como la longitud de una cola.",
+      "Las métricas de tipo Gauge registran un valor puntual en un momento específico y no acumulan los cambios. Sirven para medir valores instantáneos, como el uso de la CPU, la memoria disponible o la temperatura."
+    ],
+    "reference_answer": "El Counter acumula un valor que solo sube. El UpDownCounter acumula pero también puede bajar, como la longitud de una cola. El Gauge registra un valor puntual en un momento, como la temperatura o el uso de CPU.",
+    "key_terms": [
+      {"term": "acumula", "synonyms": ["acumulativo", "acumulación"]},
+      {"term": "sube", "synonyms": ["aumenta", "incrementa", "crece"]},
+      {"term": "bajar", "synonyms": ["baja", "disminuye", "decrece"]},
+      {"term": "puntual", "synonyms": ["instante", "instantáneo", "momento"]},
+      {"term": "cpu", "synonyms": ["temperatura", "memoria"]}
+    ]
+  },
+  {
+    "id": "lg04-es",
+    "topic": "angular-resources",
+    "language": "es",
+    "statement": "¿Qué son resource() y httpResource() y cuándo no usar httpResource()?",
+    "references": [
+      "resource() expone cualquier fuente asincrónica como un recurso con estado: el valor, la carga y el error dejan de ser variables sueltas y se leen como signals (value, hasValue, isLoading, error, status).",
+      "httpResource() es un resource especializado en peticiones HTTP que envuelve HttpClient. Sirve para leer datos; para las mutaciones (POST, PUT, DELETE) el camino sigue siendo HttpClient, porque una escritura ocurre cuando el usuario la pide."
+    ],
+    "reference_answer": "Exponen una operación asincrónica como un objeto con estado que se lee con signals (value, hasValue, isLoading, error, status). httpResource es para consultas HTTP y no sirve para mutaciones (POST, PUT, DELETE), que siguen con HttpClient.",
+    "key_terms": [
+      {"term": "asincrónica", "synonyms": ["asíncrona", "async"]},
+      {"term": "estado", "synonyms": []},
+      {"term": "signals", "synonyms": ["signal"]},
+      {"term": "isLoading", "synonyms": ["carga", "cargando", "loading"]},
+      {"term": "error", "synonyms": []},
+      {"term": "consultas", "synonyms": ["consultar", "lectura", "leer"]},
+      {"term": "mutaciones", "synonyms": ["mutar", "escrituras", "modificar"]},
+      {"term": "HttpClient", "synonyms": []}
+    ]
+  },
+  {
+    "id": "lg05-es",
+    "topic": "database-index",
+    "language": "es",
+    "statement": "¿Para qué sirve un índice en una base de datos y qué costo tiene?",
+    "references": [
+      "Un índice permite encontrar filas sin recorrer toda la tabla, como el índice de un libro: acelera las búsquedas, los filtros y los ordenamientos.",
+      "Cada índice ocupa espacio en disco y se tiene que mantener: las inserciones, actualizaciones y borrados se vuelven más lentos porque también hay que actualizar el índice."
+    ],
+    "reference_answer": "Un índice acelera las búsquedas y los ordenamientos porque evita recorrer toda la tabla: la base de datos encuentra las filas como en el índice de un libro. El costo es que ocupa espacio extra en disco y hace más lentas las inserciones, actualizaciones y borrados, porque el índice también se tiene que mantener.",
+    "key_terms": [
+      {"term": "acelera", "synonyms": ["rápidas", "rápido", "agiliza"]},
+      {"term": "búsquedas", "synonyms": ["consultas", "buscar"]},
+      {"term": "recorrer tabla", "synonyms": ["escanear", "tabla completa"]},
+      {"term": "espacio", "synonyms": ["disco", "almacenamiento"]},
+      {"term": "inserciones", "synonyms": ["insertar", "escrituras"]},
+      {"term": "actualizaciones", "synonyms": ["actualizar", "modificaciones"]},
+      {"term": "lentas", "synonyms": ["lento", "demoran", "costosas"]}
+    ]
+  },
+  {
+    "id": "lg06-es",
+    "topic": "unit-tests",
+    "language": "es",
+    "statement": "¿Qué es una prueba unitaria y para qué se usan los mocks?",
+    "references": [
+      "Una prueba unitaria verifica una unidad pequeña de código, como un método o una clase, en aislamiento. Tiene que ser rápida y repetible.",
+      "Los mocks reemplazan las dependencias externas, como la base de datos, la red o un servicio remoto, para que la prueba no dependa de ellas, sea determinística y pueda simular respuestas o errores."
+    ],
+    "reference_answer": "Una prueba unitaria verifica una unidad pequeña de código, como un método o una clase, de forma aislada, rápida y repetible. Los mocks reemplazan las dependencias externas, como la base de datos, la red o un servicio remoto, para que la prueba no dependa de ellas, sea determinística y pueda simular respuestas o errores.",
+    "key_terms": [
+      {"term": "verifica", "synonyms": ["comprueba", "valida", "testea"]},
+      {"term": "unidad", "synonyms": ["método", "clase", "función"]},
+      {"term": "aislada", "synonyms": ["aislamiento", "aislado", "independiente"]},
+      {"term": "rápida", "synonyms": ["rápido", "veloz"]},
+      {"term": "reemplazan", "synonyms": ["sustituyen", "simulan", "reemplazar"]},
+      {"term": "dependencias", "synonyms": ["dependencia"]},
+      {"term": "externas", "synonyms": ["base de datos", "servicio remoto", "red"]},
+      {"term": "determinística", "synonyms": ["repetible", "mismo resultado"]}
+    ]
+  },
+  {
+    "id": "lg07-es",
+    "topic": "jwt",
+    "language": "es",
+    "statement": "¿Qué es un JWT y cómo se usa en la autenticación?",
+    "references": [
+      "Un JSON Web Token tiene tres partes: encabezado, carga útil con los claims y firma. El servidor lo emite cuando el usuario inicia sesión.",
+      "El cliente envía el token en el encabezado Authorization con el esquema Bearer. El servidor verifica la firma y la fecha de expiración sin guardar la sesión."
+    ],
+    "reference_answer": "Un JWT (JSON Web Token) es un token firmado que tiene tres partes: encabezado, carga útil con los claims y firma. El servidor lo emite al iniciar sesión y el cliente lo envía en el encabezado Authorization en cada petición; el servidor verifica la firma sin guardar sesión, y el token vence según su fecha de expiración.",
+    "key_terms": [
+      {"term": "token", "synonyms": []},
+      {"term": "firmado", "synonyms": ["firma", "firmar"]},
+      {"term": "encabezado", "synonyms": ["header"]},
+      {"term": "claims", "synonyms": ["carga útil", "payload"]},
+      {"term": "Authorization", "synonyms": ["Bearer"]},
+      {"term": "verifica", "synonyms": ["valida", "comprueba"]},
+      {"term": "guardar sesión", "synonyms": ["sin estado", "stateless"]},
+      {"term": "expiración", "synonyms": ["vence", "expira", "vencimiento"]}
+    ]
+  },
+  {
+    "id": "lg08-es",
+    "topic": "containers-vs-vms",
+    "language": "es",
+    "statement": "¿En qué se diferencia un contenedor de una máquina virtual?",
+    "references": [
+      "Un contenedor comparte el kernel del sistema operativo anfitrión y empaqueta solo la aplicación con sus dependencias: es liviano y arranca en segundos.",
+      "Una máquina virtual emula el hardware y corre un sistema operativo completo sobre un hipervisor. Ofrece más aislamiento, pero consume más recursos y arranca más lento."
+    ],
+    "reference_answer": "Un contenedor comparte el kernel del sistema operativo anfitrión y solo empaqueta la aplicación con sus dependencias, por eso es liviano, arranca en segundos y ocupa poca memoria. Una máquina virtual emula el hardware y corre un sistema operativo completo sobre un hipervisor, con más aislamiento pero más consumo de recursos y un arranque más lento.",
+    "key_terms": [
+      {"term": "kernel", "synonyms": ["núcleo"]},
+      {"term": "comparte", "synonyms": ["usa el mismo", "compartido"]},
+      {"term": "liviano", "synonyms": ["ligero", "livianos"]},
+      {"term": "hipervisor", "synonyms": ["hypervisor"]},
+      {"term": "sistema operativo completo", "synonyms": ["SO completo", "propio sistema operativo"]},
+      {"term": "aislamiento", "synonyms": ["aislada", "aislado"]},
+      {"term": "recursos", "synonyms": ["consumo", "memoria"]}
+    ]
+  },
+  {
+    "id": "lg09-en",
+    "topic": "stateless-rest",
+    "language": "en",
+    "statement": "What does it mean for a REST API to be stateless, and what does it enable?",
+    "references": [
+      "In a stateless API the server keeps no client session between requests. Each request carries everything needed to process it, such as the authentication token and its parameters.",
+      "Since no instance stores session data, any server behind the load balancer can answer any request. The service scales horizontally and recovers easily when an instance fails."
+    ],
+    "reference_answer": "It means the server does not keep the client's session between requests: every request carries everything needed to process it, such as the authentication token and the parameters. Because no instance holds session data, any server can answer any request, so the service scales horizontally behind a load balancer and recovers easily when an instance fails.",
+    "key_terms": [
+      {"term": "session", "synonyms": []},
+      {"term": "token", "synonyms": ["credentials"]},
+      {"term": "any server", "synonyms": ["any instance"]},
+      {"term": "scales horizontally", "synonyms": ["horizontal scaling", "scale out"]},
+      {"term": "load balancer", "synonyms": []},
+      {"term": "fails", "synonyms": ["failure", "crash"]}
+    ]
+  },
+  {
+    "id": "lg10-pt",
+    "topic": "git-branches",
+    "language": "pt",
+    "statement": "Para que servem as branches no Git e como funciona um merge?",
+    "references": [
+      "Uma branch é uma linha de desenvolvimento independente que aponta para um commit. Permite trabalhar em uma funcionalidade ou correção sem afetar a branch principal.",
+      "O merge junta o histórico de duas branches. Sem mudanças concorrentes faz um fast-forward; com elas cria um commit de merge e pode gerar conflitos que precisam ser resolvidos manualmente."
+    ],
+    "reference_answer": "Uma branch é uma linha de desenvolvimento independente que aponta para um commit; permite trabalhar em uma funcionalidade ou correção sem afetar a branch principal. O merge junta o histórico de duas branches: se não houver mudanças concorrentes faz um fast-forward, e se houver cria um commit de merge, podendo gerar conflitos que precisam ser resolvidos manualmente.",
+    "key_terms": [
+      {"term": "independente", "synonyms": ["isolada", "separada"]},
+      {"term": "commit", "synonyms": []},
+      {"term": "funcionalidade", "synonyms": ["feature", "correção"]},
+      {"term": "principal", "synonyms": ["main", "master"]},
+      {"term": "histórico", "synonyms": ["alterações", "mudanças"]},
+      {"term": "fast-forward", "synonyms": ["avança direto"]},
+      {"term": "conflitos", "synonyms": ["conflito"]},
+      {"term": "manualmente", "synonyms": ["à mão"]}
+    ]
+  }
+]

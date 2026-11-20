@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.openanswer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionCommand;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.List;
@@ -21,6 +22,7 @@ import java.util.UUID;
 // - aiCorrection: false para corregir solo sin IA, opcional (4.48.0).
 // - teacherContext: aclaración del docente, solo con IA, opcional (4.71.0).
 // - penalties: penalizaciones con nombre, descripción y peso, opcionales (4.80.0).
+// - keyTerms: términos del docente con sinónimos, opcionales (4.109.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,
@@ -32,7 +34,8 @@ public record OpenAnswerCorrectionRequest(
     @JsonProperty("criteria") List<Criterion> criteria,
     @JsonProperty("ai_correction") Boolean aiCorrection,
     @JsonProperty("teacher_context") String teacherContext,
-    @JsonProperty("penalties") List<Penalty> penalties) {
+    @JsonProperty("penalties") List<Penalty> penalties,
+    @JsonProperty("key_terms") List<KeyTerm> keyTerms) {
 
   /** Arma el pedido para el caso de uso.
    * @param courseCohortId cohorte de la ruta
@@ -50,7 +53,8 @@ public record OpenAnswerCorrectionRequest(
         criteria == null ? null : criteria.stream().map(Criterion::toDomain).toList(),
         aiCorrection,
         teacherContext,
-        penalties == null ? null : penalties.stream().map(Penalty::toDomain).toList());
+        penalties == null ? null : penalties.stream().map(Penalty::toDomain).toList(),
+        keyTerms == null ? null : keyTerms.stream().map(KeyTerm::toDomain).toList());
   }
 
   // Criterio de la rúbrica (registro 2026-10-31); lo valida el caso de uso.
@@ -86,6 +90,20 @@ public record OpenAnswerCorrectionRequest(
     static GradingPenalty toDomain(Penalty penalty) {
       return penalty == null ? null
           : new GradingPenalty(penalty.key(), penalty.name(), penalty.description(), penalty.weight());
+    }
+  }
+
+  // Término clave del docente (registro 2026-11-19); lo valida el caso de uso.
+  // Un elemento null llega como null para que el rechazo diga su posición.
+  /** @param term término como lo escribió el docente
+   * @param synonyms otras formas que cuentan como el término */
+  public record KeyTerm(
+      @JsonProperty("term") String term,
+      @JsonProperty("synonyms") List<String> synonyms) {
+
+    static TeacherKeyTerm toDomain(KeyTerm keyTerm) {
+      return keyTerm == null || keyTerm.term() == null ? null
+          : new TeacherKeyTerm(keyTerm.term(), keyTerm.synonyms());
     }
   }
 

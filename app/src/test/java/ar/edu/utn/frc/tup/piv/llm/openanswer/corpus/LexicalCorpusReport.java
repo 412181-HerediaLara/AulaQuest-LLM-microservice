@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LightStemmer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermAnalyzer;
@@ -22,6 +23,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Mide el camino sin IA sobre el acervo léxico, con la misma cobertura de términos que producción, y lo compara
@@ -37,9 +39,23 @@ final class LexicalCorpusReport {
 
   /** Reglas de los términos clave de producción, las de {@code llm.open-answer.*}: con respuesta
    * modelo el material no suma y el enunciado no cuenta (registro 2026-11-06), salvo junto a otro
-   * término (registro 2026-11-16). {@code LexicalCorpusReportTest} controla que coincidan con
+   * término (registro 2026-11-16), y la respuesta modelo aporta todos sus términos, sin el tope de 15
+   * (registro 2026-11-19). {@code LexicalCorpusReportTest} controla que coincidan con
    * {@code application.yml}. */
-  static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true, true);
+  static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true, true, true);
+
+  /** Las reglas de antes del 2026-11-19, con el tope de 15 en la respuesta modelo, para comparar. */
+  static final KeyTermsRules CAPPED_RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true, true, false);
+
+  /** Si los umbrales bajan con el largo de la respuesta modelo, {@code llm.open-answer.coverage.length-adjusted}
+   * (registro 2026-11-19). */
+  static final boolean LENGTH_ADJUSTED = true;
+
+  /** Desde cuántos términos bajan los umbrales, {@code llm.open-answer.coverage.long-reference-terms}. */
+  static final int LONG_REFERENCE_TERMS = 15;
+
+  /** Lo menos que se exige de la aceptación, {@code llm.open-answer.coverage.min-length-factor}. */
+  static final double MIN_LENGTH_FACTOR = 0.6;
 
   /** Si se detecta el idioma, {@code llm.open-answer.language.detect}: encendido por defecto junto con el
    * stemmer propio (registro 2026-11-07, paso 3). */
@@ -170,6 +186,25 @@ final class LexicalCorpusReport {
    * @return la sugerencia */
   static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
       boolean detectLanguage, TermStemmer stemmer, boolean negation, boolean termWeights) {
+    return suggest(question, answer, scenario, rules, detectLanguage, stemmer, negation, termWeights,
+        LENGTH_ADJUSTED);
+  }
+
+  /** Igual, eligiendo si los umbrales bajan con el largo de la respuesta modelo (registro 2026-11-19).
+   * @param question pregunta
+   * @param answer respuesta del alumno
+   * @param scenario con o sin respuesta modelo
+   * @param rules reglas de los términos clave
+   * @param detectLanguage si se detecta el idioma
+   * @param stemmer raíz de cada término cuando se detecta el idioma
+   * @param negation si un término negado deja de contar
+   * @param termWeights si los términos pesan por su rareza
+   * @param lengthAdjusted si los umbrales bajan con el largo de la respuesta modelo
+   * @return la sugerencia */
+
+  static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
+      boolean detectLanguage, TermStemmer stemmer, boolean negation, boolean termWeights,
+      boolean lengthAdjusted) {
     String reference = scenario == Scenario.WITH_REFERENCE ? question.referenceAnswer() : null;
     TermAnalyzer questionTerms = TermAnalyzer.SPANISH;
     TermAnalyzer answerTerms = TermAnalyzer.SPANISH;
@@ -182,13 +217,37 @@ final class LexicalCorpusReport {
     // Como producción, el enunciado condicional va con el stemmer.
     KeyTermsRules active = detectLanguage && stemmer != TermStemmer.IDENTITY ? rules
         : new KeyTermsRules(rules.maxFragmentTerms(), rules.materialTermsWithReference(),
-            rules.statementTermsFirst(), rules.excludeStatementTerms());
+            rules.statementTermsFirst(), rules.excludeStatementTerms(), false, rules.unlimitedReferenceTerms());
     List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), active,
         questionTerms);
+    Set<String> conditional = KeyTerms.statementTermsOf(terms, question.statement(), active, questionTerms);
     CoverageRules coverage = CoverageRules.of(negation, termWeights, reference, question.references(), terms,
-        questionTerms).withStatementTerms(KeyTerms.statementTermsOf(terms, question.statement(), active,
-            questionTerms));
-    CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE, answerTerms, coverage);
+        questionTerms).withStatementTerms(conditional);
+    // Como producción: con respuesta modelo, los umbrales bajan si tiene muchos términos.
+    CoverageTolerance tolerance = lengthAdjusted && reference != null
+        ? TOLERANCE.forTermCount(terms.size() - conditional.size(), LONG_REFERENCE_TERMS, MIN_LENGTH_FACTOR)
+        : TOLERANCE;
+    return levelOf(CoverageCorrector.correct(answer, terms, tolerance, answerTerms, coverage));
+  }
+
+  /** Lo que sugiere producción con los términos que dejó el docente (registro 2026-11-19): reemplazan a los
+   * automáticos, con sus sinónimos y los umbrales de la pregunta tal cual.
+   * @param question pregunta
+   * @param answer respuesta del alumno
+   * @param keyTerms términos del docente
+   * @return la sugerencia */
+  static Suggested suggestWithTeacherTerms(Question question, String answer, List<TeacherKeyTerm> keyTerms) {
+    TermLanguage language = LanguageDetector.forQuestion(question.statement(), question.referenceAnswer(),
+        question.references());
+    TermAnalyzer questionTerms = new TermAnalyzer(language, STEMMER);
+    TermAnalyzer answerTerms = new TermAnalyzer(LanguageDetector.forAnswer(answer, language), STEMMER);
+    KeyTerms.TeacherTerms teacher = KeyTerms.ofTeacher(keyTerms, questionTerms);
+    CoverageRules coverage = CoverageRules.of(NEGATION, false, question.referenceAnswer(), question.references(),
+        teacher.keys(), questionTerms).withAlternatives(teacher.alternatives());
+    return levelOf(CoverageCorrector.correct(answer, teacher.keys(), TOLERANCE, answerTerms, coverage));
+  }
+
+  private static Suggested levelOf(CorrectionVerdict verdict) {
     return switch (verdict.reason()) {
       case FULL_COVERAGE -> Suggested.CORRECT;
       case PARTIAL_COVERAGE -> Suggested.PARTIAL;
