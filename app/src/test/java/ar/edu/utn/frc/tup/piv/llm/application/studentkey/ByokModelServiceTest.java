@@ -150,4 +150,42 @@ class ByokModelServiceTest {
         });
     verify(port, never()).replace(any(), any(), any(), any());
   }
+
+  @Test
+  void aNewAcceptanceWithoutAnyFunctionIsRejectedBecauseItWouldBeLost() {
+    UUID fresh = UUID.randomUUID();
+    when(port.list(ORG)).thenReturn(List.of(model(fresh, "api-foo-bar-com", "https://api.foo-bar.com/v1")));
+
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(fresh, false, false, null, true, null)), ADMIN))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(failure.httpStatus()).isEqualTo(422);
+          assertThat(failure.errors()).extracting(error -> error.get("field")).contains("models");
+          assertThat(failure.errors().get(0).get("params").toString()).contains(fresh.toString());
+        });
+    verify(port, never()).replace(any(), any(), any(), any());
+  }
+
+  @Test
+  void turningOffAnAlreadyAcceptedModelOrAnUnacceptedOneStillGoesThrough() {
+    UUID fresh = UUID.randomUUID();
+    when(port.list(ORG)).thenReturn(List.of(model(fresh, "api-foo-bar-com", "https://api.foo-bar.com/v1"),
+        new ByokModel(GROQ, "api-groq-com", "llama", "llama", false, true,
+            new Origin("openai-compatible", "https://api.groq.com/openai/v1", "Groq"),
+            new Policy(RetentionClass.OWNER_VISIBLE_POSSIBLE, true, UUID.randomUUID(), NOW, null))));
+
+    service.replace(List.of(new Mark(GROQ, false, false, null, true, null),
+        new Mark(fresh, false, false, null, false, null)), ADMIN);
+
+    verify(port).replace(eq(ORG), any(), eq(ADMIN), eq(NOW));
+  }
+
+  @Test
+  void acceptingTogetherWithTheCodeAgentIsAccepted() {
+    UUID fresh = UUID.randomUUID();
+    when(port.list(ORG)).thenReturn(List.of(model(fresh, "api-foo-bar-com", "https://api.foo-bar.com/v1")));
+
+    service.replace(List.of(new Mark(fresh, false, true, null, true, null)), ADMIN);
+
+    verify(port).replace(eq(ORG), any(), eq(ADMIN), eq(NOW));
+  }
 }

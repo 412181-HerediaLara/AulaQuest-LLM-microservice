@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyLiveMode;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
@@ -715,9 +716,15 @@ class AssistantStepServiceTest {
   }
 
   private AssistantStepService gated(FunctionGate gate, TutorIntentClassifier intent, StudentKeyRouting routing) {
+    return gated(gate, intent, routing, null);
+  }
+
+  private AssistantStepService gated(FunctionGate gate, TutorIntentClassifier intent, StudentKeyRouting routing,
+      StudentKeyLiveMode liveMode) {
     return new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
-        new AssistantStepService.Gates(intent, null, inFlight, routing, gate), sharedSettings(), organizations,
+        new AssistantStepService.Gates(intent, null, inFlight, routing, gate, liveMode), sharedSettings(),
+        organizations,
         Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
   }
 
@@ -793,6 +800,29 @@ class AssistantStepServiceTest {
     gated(gate, classifier, routing).step(capped(Assistance.ASSISTED, "hola", null, false), actor);
 
     verify(routing).offersStudentKey(any());
+    verify(registry).tryConsume(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void aFrozenStudentOnlyStepSeesTheLiveModeInEveryDownstreamDecision() {
+    modelSays(answer("ok"));
+    var gate = mock(FunctionGate.class);
+    doThrow(FunctionGateException.teacherKeyOnly("code_agent")).when(gate).require(
+        argThat(request -> request != null && request.source() == FunctionGate.Source.SYSTEM));
+    var routing = mock(StudentKeyRouting.class);
+    var liveMode = mock(StudentKeyLiveMode.class);
+    when(liveMode.effective(any(), any(), eq("STUDENT_ONLY"))).thenReturn("STUDENT_THEN_SYSTEM");
+    when(routing.choose(any())).thenReturn(StudentKeyRouting.CredentialChoice.system());
+    var context = new AssistantStepService.AttemptContext(UUID.randomUUID(), student, UUID.randomUUID(), "PRACTICE",
+        "java", "turn-1", "STUDENT_ONLY", null);
+    var step = new AssistantStepService.Command(UUID.randomUUID(), Assistance.ASSISTED,
+        List.of(ChatMessage.user("hola")), List.of(), null, context, "es");
+
+    gated(gate, classifier, routing, liveMode).step(step, actor);
+
+    // No longer StudentOnly: the teacher route answers before the student's key is even asked.
+    verify(routing, never()).offersStudentKey(any());
+    verify(routing).choose(argThat(request -> "STUDENT_THEN_SYSTEM".equals(request.studentKeyMode())));
     verify(registry).tryConsume(any(), any(), any(), anyInt());
   }
 

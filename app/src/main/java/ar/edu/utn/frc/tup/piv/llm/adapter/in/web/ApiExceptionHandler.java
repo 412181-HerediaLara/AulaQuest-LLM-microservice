@@ -1173,6 +1173,9 @@ public final class ApiExceptionHandler {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
       problem.getProperties().remove(PROP_ERROR);
     }
+    // Sin detail ni params: solo qué código se devolvió y dónde.
+    logger.info("event=problem_response code={} status={} method={} path={}", problem.getProperties().get("code"),
+        problem.getStatus(), request.getMethod(), request.getRequestURI());
     return problem;
   }
 

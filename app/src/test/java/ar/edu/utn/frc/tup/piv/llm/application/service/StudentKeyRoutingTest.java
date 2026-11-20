@@ -301,6 +301,95 @@ class StudentKeyRoutingTest {
     verify(keys, never()).list(any(), any());
   }
 
+  // Tests: the frozen mode relaxes live (T1.1 to T1.6)
+
+  private static final String SYSTEM_ONLY = "SYSTEM_ONLY";
+
+  private StudentKeyLiveMode liveMode() {
+    return new StudentKeyLiveMode(policies);
+  }
+
+  // The step as the service sends it: the frozen mode goes through the live one first.
+  private ChoiceRequest live(String frozen, String turn) {
+    return practice(liveMode().effective(ORGANIZATION, COURSE, frozen), turn);
+  }
+
+  @Test
+  void aFrozenStudentOnlyAttemptWithoutKeyFallsToTheSystemWhenTheCourseNowAllowsIt() {
+    policy(THEN, pin("openai", CODE_AGENT));
+
+    CredentialChoice choice = routing.choose(live(ONLY, "turn-1"));
+
+    assertThat(choice.scope()).isEqualTo(Scope.SYSTEM);
+    assertThat(choice.routingReason()).isEqualTo("STUDENT_FALLBACK");
+  }
+
+  @Test
+  void aFrozenFallbackAttemptIsNotHardenedWhenTheCourseNowRequiresTheKey() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+
+    CredentialChoice choice = routing.choose(live(THEN, "turn-1"));
+
+    assertThat(choice.routingReason()).isEqualTo("STUDENT_FALLBACK");
+  }
+
+  @Test
+  void aFrozenSystemOnlyAttemptNeverStartsUsingTheStudentKey() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+
+    CredentialChoice choice = routing.choose(live(SYSTEM_ONLY, "turn-1"));
+
+    assertThat(choice.student()).isFalse();
+    assertThat(choice.routingReason()).isEqualTo("ORG");
+    verify(keys, never()).list(any(), any());
+  }
+
+  @Test
+  void aFrozenStudentOnlyAttemptOnAStudentOnlyCourseStillFailsWithoutKey() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+
+    assertThatThrownBy(() -> routing.choose(live(ONLY, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_REQUIRED"));
+  }
+
+  // Characterization: the same answer with and without the live mode.
+  @Test
+  void whenTheCourseDoesNotOfferTheFallbackTheLiveModeChangesNothing() {
+    policy(SYSTEM_ONLY, pin("openai", CODE_AGENT));
+    assertThat(liveMode().effective(ORGANIZATION, COURSE, ONLY)).isEqualTo(ONLY);
+    assertThat(routing.choose(live(ONLY, "turn-1")).routingReason()).isEqualTo("ORG");
+    assertThat(routing.choose(practice(ONLY, "turn-2")).routingReason()).isEqualTo("ORG");
+
+    when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
+    assertThat(liveMode().effective(ORGANIZATION, COURSE, ONLY)).isEqualTo(ONLY);
+    assertThat(routing.choose(live(ONLY, "turn-3")).routingReason()).isEqualTo("ORG");
+    assertThat(routing.choose(practice(ONLY, "turn-4")).routingReason()).isEqualTo("ORG");
+  }
+
+  @Test
+  void whenTheOrganizationSwitchIsOffTheLiveModeChangesNothingToo() {
+    when(settings.studentKeysOn(ORGANIZATION)).thenReturn(false);
+    policy(THEN, pin("openai", CODE_AGENT));
+
+    assertThat(routing.choose(live(ONLY, "turn-1")).routingReason()).isEqualTo("ORG");
+    assertThat(routing.choose(practice(ONLY, "turn-2")).routingReason()).isEqualTo("ORG");
+  }
+
+  @Test
+  void aTurnAlreadyStartedKeepsItsDecisionAndTheNextOneAppliesTheRelaxedMode() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    CredentialChoice first = routing.choose(live(ONLY, "turn-1"));
+    assertThat(first.student()).isTrue();
+
+    policy(THEN, pin("openai", CODE_AGENT));
+    assertThat(routing.choose(live(ONLY, "turn-1")).credentialId()).isEqualTo(primary.credential);
+
+    store.clear();
+    assertThat(routing.choose(live(ONLY, "turn-2")).routingReason()).isEqualTo("STUDENT_FALLBACK");
+  }
+
   // Tests: the chain of the turn (AC-69, AC-70)
 
   @Test

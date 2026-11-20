@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.110.0
+  version: 4.111.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.111.0 (CAMBIA)
+
+    Sin rutas ni campos nuevos. (1) `PUT /admin/byok-models` responde 422 `VALIDATION_ERROR` (`errors[0].field` `models`, `errors[0].code` `VALIDATION_INVALID_VALUE`, `errors[0].params.deployment_id`) cuando una marca trae `accepted_for_assisted_levels: true` sin ninguna función encendida y ese modelo no estaba aceptado: la aceptación de la retención se guarda junto con la habilitación y una aceptación sola se perdería; no se escribe nada. Apagar un modelo ya aceptado sigue respondiendo 200 y pierde su aceptación; una marca apagada sin aceptación se descarta como antes. (2) `PUT /courses/{courseId}/student-key-policy` conserva, en su posición, los modelos que el curso ya tenía fijados (mismo proveedor, función y despliegue) aunque la organización haya dejado de habilitarlos o ya no estén disponibles; vuelven con `valid: false` y la key de ese proveedor se saltea en ejecución. Un modelo nuevo no habilitado sigue respondiendo 422, y el que el docente no manda se borra. (3) El modo de práctica del curso puede aflojar en vivo un intento congelado en `STUDENT_ONLY`: si hoy es `STUDENT_THEN_SYSTEM`, el turno siguiente se trata como `STUDENT_THEN_SYSTEM`; nunca se endurece ni se cobra a la key de un alumno congelado en `SYSTEM_ONLY` (detalle en `assistant-steps.md`). Sin migración.
 
     ## Cambios de la 4.110.0 (aditivo)
 
@@ -3324,7 +3328,9 @@ paths:
         en la lista o si `assessment_mode` es otro que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa
         función responde 422 con campo `models` y `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva
         `function` (`code_agent`; ausente equivale a `code_agent`) y `function: tutor` responde 422 con campo `models`
-        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Un docente de solo
+        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Un modelo ya fijado en el curso que la
+        organización dejó de habilitar o que ya no está disponible se conserva si el docente lo vuelve a mandar
+        (respuesta con `valid: false`); solo los modelos nuevos pasan por esas validaciones. Un docente de solo
         lectura no puede cambiarla.
       operationId: putCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
@@ -3408,7 +3414,7 @@ paths:
       responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the BYOK marks of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Una marca con `accepted_for_assisted_levels: true` y ninguna función encendida de un modelo que no estaba aceptado responde 422 `VALIDATION_ERROR` (`errors[0].field` `models`, `errors[0].code` `VALIDATION_INVALID_VALUE`, `errors[0].params.deployment_id`): la aceptación se guarda junto con la habilitación, así que aceptar la retención se envía con `code_agent_enabled: true`; apagar un modelo ya aceptado sigue siendo 200 y pierde la aceptación. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
       operationId: putByokModels
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}

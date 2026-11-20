@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyLiveMode;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -30,9 +31,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +46,8 @@ import org.springframework.stereotype.Service;
  * filter of the level. The registry keeps hashes and sizes only. */
 @Service
 public class AssistantStepService {
+  /** Log. */
+  private static final Logger LOG = LoggerFactory.getLogger(AssistantStepService.class);
   /** Operation name for idempotency. */
   static final String OPERATION = "assistant.step";
   /** Prefix of the public step id. */
@@ -96,6 +102,8 @@ public class AssistantStepService {
   private final FunctionGate functionGate;
   /** Choice of the student's own key, may be {@code null}. */
   private final StudentKeyRouting studentKeys;
+  /** Live mode of the student's key, may be {@code null}. */
+  private final StudentKeyLiveMode liveMode;
   /** Time the classifier may take for the assistant, apart from the course tutor's. */
   private Duration classifierTimeout = DEFAULT_CLASSIFIER_TIMEOUT;
 
@@ -113,18 +121,30 @@ public class AssistantStepService {
   public record Ports(AssistantRegistryPort registry, VerificationIdempotencyPort idempotency,
       ObjectMapper mapper) { }
 
-  /** Gates a step passes through.
-   * @param classifier intent classifier
+  /** @param classifier intent classifier
    * @param individual individual budget, may be {@code null}
    * @param inFlight running steps
    * @param studentKeys choice of the student's own key, may be {@code null}
-   * @param functionGate admission of the function, may be {@code null} */
+   * @param functionGate admission of the function, may be {@code null}
+   * @param liveMode live mode of the student's key, may be {@code null} */
   @Component
   public record Gates(TutorIntentClassifier classifier, IndividualBudgetInvocation individual,
-      AssistantInFlight inFlight, StudentKeyRouting studentKeys, FunctionGate functionGate) {
+      AssistantInFlight inFlight, StudentKeyRouting studentKeys, FunctionGate functionGate,
+      StudentKeyLiveMode liveMode) {
     /** Canonical constructor Spring wires. */
     @org.springframework.beans.factory.annotation.Autowired
     public Gates { }
+
+    /** Gates without the live mode.
+     * @param classifierParam intent classifier
+     * @param individualParam individual budget, may be {@code null}
+     * @param inFlightParam running steps
+     * @param studentKeysParam choice of the student's own key, may be {@code null}
+     * @param functionGateParam admission of the function, may be {@code null} */
+    public Gates(TutorIntentClassifier classifierParam, IndividualBudgetInvocation individualParam,
+        AssistantInFlight inFlightParam, StudentKeyRouting studentKeysParam, FunctionGate functionGateParam) {
+      this(classifierParam, individualParam, inFlightParam, studentKeysParam, functionGateParam, null);
+    }
 
     /** Gates without the function gate.
      * @param classifierParam intent classifier
@@ -133,7 +153,7 @@ public class AssistantStepService {
      * @param studentKeysParam choice of the student's own key, may be {@code null} */
     public Gates(TutorIntentClassifier classifierParam, IndividualBudgetInvocation individualParam,
         AssistantInFlight inFlightParam, StudentKeyRouting studentKeysParam) {
-      this(classifierParam, individualParam, inFlightParam, studentKeysParam, null);
+      this(classifierParam, individualParam, inFlightParam, studentKeysParam, null, null);
     }
 
     /** Gates without the student's own key: every step uses the system key.
@@ -162,6 +182,7 @@ public class AssistantStepService {
     this.classifier = gatesParam.classifier();
     this.functionGate = gatesParam.functionGate();
     this.studentKeys = gatesParam.studentKeys();
+    this.liveMode = gatesParam.liveMode();
     this.organizations = organizationsParam;
     this.ledger = new AssistantStepLedger(portsParam.registry(), settingsParam, clockParam);
     this.runner = new AssistantStepRunner(modelsParam, settingsParam, gatesParam, ledger);
@@ -189,6 +210,12 @@ public class AssistantStepService {
   // - tokenCap: token cap of the level in this attempt, {@code null} for none
   public record AttemptContext(UUID attemptId, UUID studentId, UUID courseId, String attemptMode,
       String programmingLanguage, String turnId, String studentKeyMode, Long tokenCap) {
+    // Same context under another student-key mode.
+    AttemptContext withStudentKeyMode(String mode) {
+      return new AttemptContext(attemptId, studentId, courseId, attemptMode, programmingLanguage, turnId, mode,
+          tokenCap);
+    }
+
     // Context without a token cap.
     AttemptContext(UUID attemptIdParam, UUID studentIdParam, UUID courseIdParam, String attemptModeParam,
         String programmingLanguageParam, String turnIdParam, String studentKeyModeParam) {
@@ -318,13 +345,15 @@ public class AssistantStepService {
 
   /** Validates the request, checks its key and counts the quota, before any
    * byte of a stream goes out, so these failures are plain HTTP answers.
-   * @param command request
+   * @param original request as the client sent it
    * @param actor authenticated caller
    * @return the admitted step */
-  public Admission admit(Command command, CallerIdentity actor) {
-    AssistantRequests.validate(command, settings);
-    String fingerprint = AssistantRequests.fingerprint(command);
+  public Admission admit(Command original, CallerIdentity actor) {
+    AssistantRequests.validate(original, settings);
+    String fingerprint = AssistantRequests.fingerprint(original);
     UUID organization = organizations.organizationId().orElse(null);
+    // Every later decision of the step sees the course's current mode.
+    Command command = withLiveMode(original, organization);
     var replay = idempotency.replay(OPERATION, actor, command.idempotencyKey(), fingerprint);
     if (replay.isPresent()) {
       return admission(command, actor, fingerprint, organization, null, parse(replay.get()), true);
@@ -361,6 +390,21 @@ public class AssistantStepService {
       idempotency.release(OPERATION, actor, command.idempotencyKey());
       throw failure;
     }
+  }
+
+  private Command withLiveMode(Command command, UUID organization) {
+    var context = command.context();
+    if (liveMode == null) {
+      return command;
+    }
+    String mode = liveMode.effective(organization, context.courseId(), context.studentKeyMode());
+    if (Objects.equals(mode, context.studentKeyMode())) {
+      return command;
+    }
+    LOG.info("event=student_key_mode_relaxed frozen={} live={} course={} attempt={}", context.studentKeyMode(), mode,
+        context.courseId(), context.attemptId());
+    return new Command(command.idempotencyKey(), command.assistance(), command.messages(), command.tools(),
+        command.expectedSolution(), context.withStudentKeyMode(mode), command.responseLanguage());
   }
 
   // The function must answer for this level. The key is not known yet, so the
