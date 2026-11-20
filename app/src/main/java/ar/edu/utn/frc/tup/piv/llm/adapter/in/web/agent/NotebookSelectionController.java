@@ -77,7 +77,8 @@ public class NotebookSelectionController {
     return SelectionView.of(saved);
   }
 
-  // Lo que no es default ni una id es una conversación que no existe.
+  // default (obsoleto) es la conversación más reciente; lo que no es default ni
+  // una id es una conversación que no existe.
   private static UUID conversation(String value) {
     if (DEFAULT_CONVERSATION.equals(value)) {
       return null;

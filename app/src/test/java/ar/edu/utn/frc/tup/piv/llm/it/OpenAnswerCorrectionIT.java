@@ -128,7 +128,7 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
         .andExpect(jsonPath("$.coverage").doesNotExist());
   }
 
-  // Registro 2026-11-19 (4.109.0): sin material, la pregunta igual se corrige con los términos que dejó el
+  // Registro 2026-11-19 (4.110.0): sin material, la pregunta igual se corrige con los términos que dejó el
   // docente, con sus sinónimos.
   @Test
   void withoutMaterialTheTeacherTermsStillCorrectTheAnswer() throws Exception {

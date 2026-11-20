@@ -6,7 +6,7 @@ Fecha del registro: 2026-11-19. Épica G03 "Corrector de preguntas abiertas teó
 > **Propuesto el 2026-11-19, pendiente de la revisión del PR.** El camino sin IA ya no topa en 15 los términos de
 > la respuesta modelo y, con más de 15, baja la aceptación según el largo. El pedido de corrección acepta los
 > términos que deja el docente al corregir (`key_terms`, con sinónimos). `corrector_version` pasa de
-> `open-answer-no-ai-v6` a `open-answer-no-ai-v7`, y suma `-teacher` cuando corrige con los términos del docente. OpenAPI 4.109.0 (aditivo). Sin migración.
+> `open-answer-no-ai-v6` a `open-answer-no-ai-v7`, y suma `-teacher` cuando corrige con los términos del docente. OpenAPI 4.110.0 (aditivo). Sin migración.
 
 ## Decisión anterior
 
@@ -79,4 +79,4 @@ el mismo; con 12 o 10 términos de largo, el examen aprobó incorrectas (`le-018
 - Servicio: `OpenAnswerCorrectionService`, `CorrectionCommandValidator`, `ReferenceMaterialService`,
   `OpenAnswerKeyTermsProperties`, `OpenAnswerCoverageProperties`.
 - Búsqueda: `OpenAnswerMaterialSearchPort`, `RagStatementMaterialSearch`, `RagActiveDocumentQueryPort`.
-- Contrato: `docs/contracts/llm-service.openapi.yaml` 4.109.0; `application.yml`.
+- Contrato: `docs/contracts/llm-service.openapi.yaml` 4.110.0; `application.yml`.

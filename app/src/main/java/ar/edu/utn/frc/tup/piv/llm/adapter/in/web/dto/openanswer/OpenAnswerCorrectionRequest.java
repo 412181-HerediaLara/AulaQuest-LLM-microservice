@@ -22,7 +22,7 @@ import java.util.UUID;
 // - aiCorrection: false para corregir solo sin IA, opcional (4.48.0).
 // - teacherContext: aclaración del docente, solo con IA, opcional (4.71.0).
 // - penalties: penalizaciones con nombre, descripción y peso, opcionales (4.80.0).
-// - keyTerms: términos del docente con sinónimos, opcionales (4.109.0).
+// - keyTerms: términos del docente con sinónimos, opcionales (4.110.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,

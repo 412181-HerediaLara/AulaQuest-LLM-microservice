@@ -153,7 +153,7 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"));
   }
 
-  // 4.109.0: los términos del docente (con sinónimos) reemplazan a los automáticos. Sin material, la pregunta
+  // 4.110.0: los términos del docente (con sinónimos) reemplazan a los automáticos. Sin material, la pregunta
   // igual se corrige con los términos del docente.
   @Test
   void teacherTermsTravelToTheCorrection() throws Exception {
