@@ -160,14 +160,60 @@ class TargetScorePlanTest {
   }
 
   @Test
-  void aScoreMapsToItsLevelAndItsAnchorScore() {
-    assertThat(TargetScorePlan.levelOfScore(0)).isEqualTo("LOW");
-    assertThat(TargetScorePlan.levelOfScore(39)).isEqualTo("LOW");
-    assertThat(TargetScorePlan.levelOfScore(40)).isEqualTo("MEDIUM");
-    assertThat(TargetScorePlan.levelOfScore(70)).isEqualTo("MEDIUM");
-    assertThat(TargetScorePlan.levelOfScore(71)).isEqualTo("HIGH");
-    assertThat(TargetScorePlan.anchorScoreOf(15)).isEqualTo(25);
-    assertThat(TargetScorePlan.anchorScoreOf(65)).isEqualTo(60);
-    assertThat(TargetScorePlan.anchorScoreOf(95)).isEqualTo(90);
+  void withTheDefaultAnchorsTheLevelIsTheNearestAnchorAndATieGoesToTheLowerOne() {
+    var anchors = TargetScorePlan.DEFAULT_ANCHORS;
+
+    assertThat(anchors).containsExactly(25, 60, 90);
+    assertThat(TargetScorePlan.levelOfScore(0, anchors)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(40, anchors)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(42, anchors)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(43, anchors)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(70, anchors)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(75, anchors)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(76, anchors)).isEqualTo("HIGH");
+    assertThat(TargetScorePlan.levelOfScore(100, anchors)).isEqualTo("HIGH");
+    assertThat(TargetScorePlan.anchorScoreOf(15, anchors)).isEqualTo(25);
+    assertThat(TargetScorePlan.anchorScoreOf(65, anchors)).isEqualTo(60);
+    assertThat(TargetScorePlan.anchorScoreOf(95, anchors)).isEqualTo(90);
+  }
+
+  @Test
+  void withTheTeachersAnchorsTheCutsMoveWithThem() {
+    var anchors = List.of(20, 60, 90);
+
+    assertThat(TargetScorePlan.levelOfScore(40, anchors)).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOfScore(41, anchors)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(72, anchors)).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOfScore(76, anchors)).isEqualTo("HIGH");
+    assertThat(TargetScorePlan.anchorScoreOf(40, anchors)).isEqualTo(20);
+    assertThat(TargetScorePlan.anchorScoreOf(72, anchors)).isEqualTo(60);
+    // Anclas bajas: el 25 por defecto ya no es el nivel bajo.
+    assertThat(TargetScorePlan.levelOfScore(25, List.of(5, 30, 90))).isEqualTo("MEDIUM");
+  }
+
+  @Test
+  void anchorsThatAreNotThreeAreRejected() {
+    assertThatThrownBy(() -> TargetScorePlan.levelOfScore(50, List.of(25, 60)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.anchorScoreOf(50, List.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.planLevels(KEYS, 3, 1L, Map.of("claridad", List.of(1, 2))))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theLevelPlanTargetsTheTeachersAnchorScoresAndDefaultsTheDimensionsWithoutAnchors() {
+    var plan = TargetScorePlan.planLevels(KEYS, 6, 5L, Map.of("autonomia", List.of(20, 60, 90),
+        "claridad", List.of(10, 50, 95)));
+
+    assertThat(plan).hasSize(6);
+    assertThat(plan.stream().map(vector -> vector.get("autonomia"))).containsExactlyInAnyOrder(20, 20, 60, 60, 90, 90);
+    assertThat(plan.stream().map(vector -> vector.get("claridad"))).containsExactlyInAnyOrder(10, 10, 50, 50, 95, 95);
+    assertThat(plan.stream().map(vector -> vector.get("progresion"))).containsExactlyInAnyOrder(25, 25, 60, 60, 90, 90);
+  }
+
+  @Test
+  void theLevelPlanWithoutAnchorsIsTheSameAsWithTheDefaultOnes() {
+    assertThat(TargetScorePlan.planLevels(KEYS, 6, 5L)).isEqualTo(TargetScorePlan.planLevels(KEYS, 6, 5L, Map.of()));
   }
 }

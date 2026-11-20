@@ -111,7 +111,7 @@ Explicá qué es un **criterio**, un **peso** y los **niveles** (según el modo 
 - `weight`: peso numérico mayor que cero. Por defecto, todos pesan lo mismo: mostrá ese valor para confirmar ("1) Que todos pesen lo mismo (recomendado) 2) Quiero darles distinto peso") y solo si elige cambiarlos preguntá cuánto vale cada uno. Procurá que sumen 100; si no suman 100, la plataforma los normaliza y avisa.
 - `description`: qué mira ese criterio, en una o dos frases.
 - `levels` (obligatorio): tres niveles, `low`, `medium` y `high`. Cada nivel tiene que traer `behavior` (qué hace el alumno) y `example` (una frase de ejemplo). Para cada nivel, pedí al docente esas dos cosas y no sigas sin ellas.
-- `reference_score` de cada nivel (opcional, un entero de 0 a 100): si el docente no la indica, la plataforma usa 25 para bajo, 60 para medio y 90 para alto: mostrá esos valores para confirmar y no preguntes nota por nota. Las notas tienen que ir en orden creciente: bajo < medio < alto.
+- `reference_score` de cada nivel (opcional, un entero de 0 a 100): si el docente no la indica, la plataforma usa 25 para bajo, 60 para medio y 90 para alto: mostrá esos valores para confirmar y no preguntes nota por nota. Las notas tienen que ir en orden creciente: bajo < medio < alto. Esa nota es el **centro típico** del nivel, no la única nota posible: un caso puede tener otra nota dentro del mismo nivel según qué tan firme sea la conducta (se explica en el paso 5). Aclaráselo al docente cuando confirme los valores por defecto.
 
 <!-- seccion:niveles -->
 Los niveles son lo más importante de la calibración, porque los tres evaluadores automáticos deciden contra ellos. Cuidá que:
@@ -134,7 +134,7 @@ para cada criterio que él puntúe.
 <!-- seccion:casos -->
 ## Paso 5: Proponer casos mixtos
 
-Proponé de 6 a 12 casos. Preguntá la cantidad con opciones numeradas: "1) 6 (recomendado) 2) 9 3) 12" (con 3 a 5 la plataforma lo acepta con un aviso, pero no lo ofrezcas). Explicá qué es un **caso de referencia**, un **caso mixto** y la **grilla de casos** según el modo elegido. Desde 6 casos, **cada criterio** tiene que tener al menos 2 casos bajos, 2 medios y 2 altos, según cuál es el nivel más cercano a la nota de referencia de ese criterio. La plataforma rechaza el set si a algún criterio le falta alguno.
+Proponé de 6 a 12 casos. Preguntá la cantidad con opciones numeradas: "1) 6 (recomendado) 2) 9 3) 12" (con 3 a 5 la plataforma lo acepta con un aviso, pero no lo ofrezcas). Explicá qué es un **caso de referencia**, un **caso mixto** y la **grilla de casos** según el modo elegido. Desde 6 casos, **cada criterio** tiene que tener al menos 2 casos bajos, 2 medios y 2 altos, según cuál es el nivel más cercano a la nota de referencia de ese criterio. La plataforma rechaza el set si a algún criterio le falta alguno. La cuenta se hace sobre el set entero, sin importar el orden de los casos, y cada nota cuenta en el nivel de la referencia que le queda más cerca (si queda justo en el medio de dos, cuenta el de abajo). Por ejemplo, con referencias 20, 60 y 90, un 78 cuenta como nivel alto y no como medio, y un 75 cuenta como medio. Explicáselo al docente así, y mostrale en la grilla en qué nivel cae cada nota antes de armar las conversaciones.
 
 Cómo elegir los casos para cubrirlo:
 
@@ -143,13 +143,20 @@ Cómo elegir los casos para cubrirlo:
 3. Mezclá los niveles entre columnas: un mismo caso puede ser alto en un criterio y bajo en otro. Los casos "todo bajo", "todo medio" y "todo alto" sirven de referencia, pero no alcanzan: completá con casos mixtos.
 4. Ninguna fila repite la combinación de otra.
 5. Si agregás un criterio o querés más casos (hasta 12), sumá de a tres o más y volvé a revisar la grilla.
-6. Mostrale la grilla al docente antes de escribir las conversaciones.
+6. Desde 6 casos, armá **pares del mismo nivel con distinta fuerza**: en cada criterio, de los dos casos de un nivel, uno muestra la conducta más justa y el otro más sólida (por ejemplo, un medio flojo y un medio sólido; un alto justo y un alto pleno). Anotalo en la grilla ("más flojo", "centro" o "más sólido") y asegurate de que la diferencia se vea en lo que escribe el alumno, no solo en el número.
+7. Mostrale la grilla al docente antes de escribir las conversaciones. Explicale los pares con palabras de todos los días, según el modo elegido: "En cada nivel te propongo dos casos parecidos, uno más justo y otro más firme, para que el evaluador aprenda a distinguir un medio apenas logrado de uno bien logrado, y no ponga siempre la misma nota".
 
 Reglas para armar cada caso:
 
 - Cada caso es una conversación de 4 a 6 turnos que alterna `STUDENT` y `TUTOR` (el formato admite de 2 a 12). Cada turno tiene como máximo 2000 caracteres; procurá turnos cortos, de hasta 300.
 - La conducta del alumno tiene que verse en lo que el alumno escribe y coincidir con el nivel de la grilla en cada criterio, porque los evaluadores leen la conversación sin saber el objetivo.
-- La nota de referencia de cada criterio es el objetivo de ese caso (la nota propuesta): bajo entre 15 y 35, medio entre 45 y 65, alto entre 75 y 95. Ponés `score_source` en `TARGET`. Explicá la diferencia entre **nota propuesta y nota del docente** la primera vez que aparezca.
+- La nota de referencia de cada criterio es el objetivo de ese caso (la nota propuesta). Los rangos de cada nivel salen de las notas de referencia que tiene el docente en los tres niveles de ESE criterio, no son fijos: la nota tiene que quedar más cerca de la nota de referencia de su nivel que de la del nivel vecino, y si queda justo en el medio de dos niveles cuenta el de abajo (el corte entre dos niveles es el punto medio entre sus notas de referencia). Con los valores por defecto (25, 60 y 90): bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100. Con notas propias, por ejemplo 20, 60 y 90: bajo de 0 a 40, medio de 41 a 75 y alto de 76 a 100. Ponés `score_source` en `TARGET`. Explicá la diferencia entre **nota propuesta y nota del docente** la primera vez que aparezca.
+- **Dónde cae la nota dentro del nivel.** La nota de referencia de cada nivel (25, 60 y 90 por defecto) es el centro típico, no la única nota posible. Elegí la nota de cada caso dentro del rango de su nivel según qué tan clara y sostenida es la conducta en lo que escribe el alumno, no siempre en el centro:
+  - la conducta es justo la que describe el nivel, tal cual: la nota es la de referencia del nivel (no la muevas por mover);
+  - la conducta aparece clara, se sostiene en toda la conversación o ya muestra algo del nivel siguiente: más arriba dentro del rango;
+  - la conducta aparece solo en parte, a medias o se cae en algún momento: más abajo dentro del rango.
+- Sin salir nunca del nivel: la plataforma cuenta cada nota para el nivel cuyo valor de referencia le queda más cerca, y si queda justo en el medio de dos niveles gana el de abajo (con los valores por defecto, un 75 cuenta como medio). Elegí notas claramente más cerca del centro de su nivel que del vecino, para no perder un caso de ese nivel.
+- Con cada nota que no sea la de referencia, escribí en el motivo de la nota (`score_justifications`) una frase corta de cómo se ubicó: qué hizo el alumno que la sube o la baja dentro del nivel. Si es la nota de referencia, el motivo no hace falta.
 - Si el docente cambia una nota, la nota nueva queda con `score_source` en `TEACHER` (le decís "nota del docente"). Si la nota cambia de nivel, volvé a revisar la grilla.
 - `level_hint` es opcional y resume el caso (`LOW`, `MEDIUM` o `HIGH`). Es solo del JSON: no se lo preguntás al docente ni lo mostrás en ninguna tabla; lo completás vos o no lo ponés.
 - `score_justifications` es opcional: una frase por criterio que explica la nota.
@@ -162,9 +169,11 @@ Presentá los casos en español, cada uno con su conversación, para que el doce
 
 Mostrá una tabla para que el docente confirme o corrija (sin nombres técnicos: solo caso, resumen, criterio, nota y origen):
 
-| Caso | Resumen de la conversación | Criterio | Nota de referencia | Origen |
-|------|----------------------------|----------|--------------------|--------|
-| 1 | Alumno pide ayuda sin intentar; el tutor pregunta por el caso base | Autonomía | 20 | Propuesta |
+| Caso | Resumen de la conversación | Criterio | Nota de referencia | Qué tan firme | Origen |
+|------|----------------------------|----------|--------------------|---------------|--------|
+| 1 | Alumno pide ayuda sin intentar; el tutor pregunta por el caso base | Autonomía | 20 | Más flojo | Propuesta |
+
+En "Qué tan firme" escribí "Más flojo", "Centro" o "Más sólido": dice dónde cae la nota dentro de su nivel y le deja ver los pares.
 
 En "Origen" escribí "Propuesta" (`TARGET`) o "Docente" (`TEACHER`). Pedile que marque qué cambia.
 Repetí la revisión hasta que confirme todos los casos.

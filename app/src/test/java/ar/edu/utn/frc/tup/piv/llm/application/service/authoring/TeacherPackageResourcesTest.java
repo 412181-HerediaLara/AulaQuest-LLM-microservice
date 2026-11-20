@@ -2,12 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationLevels;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -113,6 +118,52 @@ class TeacherPackageResourcesTest {
   }
 
   @Test
+  void theGuideTellsHowToPlaceTheScoreInsideTheLevelWithoutForcingItAwayFromTheCenter() {
+    String guide = TeacherPackageResources.skill();
+
+    assertThat(guide).contains("centro típico", "no la única nota posible", "clara y sostenida",
+        "no la muevas por mover", "más arriba dentro del rango", "más abajo dentro del rango",
+        "un 75 cuenta como medio", "cómo se ubicó");
+  }
+
+  @Test
+  void theGuideAsksForPairsOfTheSameLevelWithDifferentStrengthAndExplainsThemInPlainWords() {
+    String guide = TeacherPackageResources.skill();
+
+    assertThat(guide).contains("pares del mismo nivel con distinta fuerza", "un medio flojo y un medio sólido",
+        "Qué tan firme", "para que el evaluador aprenda a distinguir");
+  }
+
+  @Test
+  void theCaseGeneratorPromptTiesTheStrengthOfTheConversationToTheScoreInsideTheLevel() {
+    String prompt = new String(TeacherPackageResources.bytes("golden-cases-prompt.md"), StandardCharsets.UTF_8);
+
+    assertThat(prompt).contains("centro típico", "no por el número");
+  }
+
+  @Test
+  void theSkillExampleShowsPairsOfDifferentStrengthInsideEachLevelWithoutLeavingTheLevel() {
+    JsonNode example = exampleFromSkill();
+    for (JsonNode dimension : example.get("dimensions")) {
+      String key = dimension.get("key").asText();
+      List<Integer> anchors = List.of(dimension.at("/levels/low/reference_score").asInt(),
+          dimension.at("/levels/medium/reference_score").asInt(), dimension.at("/levels/high/reference_score").asInt());
+      List<Set<Integer>> byLevel = List.of(new HashSet<>(), new HashSet<>(), new HashSet<>());
+      List<Integer> perLevelCount = new ArrayList<>(List.of(0, 0, 0));
+      for (JsonNode golden : example.get("golden_cases")) {
+        int score = golden.at("/reference_scores/" + key).asInt();
+        int level = CalibrationLevels.levelOf(score, anchors);
+        byLevel.get(level).add(score);
+        perLevelCount.set(level, perLevelCount.get(level) + 1);
+      }
+      for (int level = 0; level < byLevel.size(); level++) {
+        assertThat(byLevel.get(level)).as(key + " nivel " + level + ": dos casos con notas distintas")
+            .hasSize(perLevelCount.get(level)).hasSizeGreaterThanOrEqualTo(2);
+      }
+    }
+  }
+
+  @Test
   void theErrorGuideNamesTheCodesTheValidatorEmits() {
     String guide = new String(TeacherPackageResources.bytes("reference/errores-frecuentes.md"),
         StandardCharsets.UTF_8);
@@ -208,6 +259,42 @@ class TeacherPackageResourcesTest {
   private static final class GlossaryText {
     String spanish() {
       return new TeacherGlossary(MAPPER).markdown();
+    }
+  }
+
+  private static final List<String> FIXED_RANGES = List.of("15 y 35", "45 y 65", "75 y 95", "15 a 35", "45 a 65",
+      "75 a 95", "15-35", "45-65", "75-95");
+
+  @Test
+  void theSkillAndTheGuideDoNotGiveFixedRangesForTheLevels() {
+    String promptFile = testResource("/teacher-package/golden-cases-prompt.md");
+
+    for (String fixed : FIXED_RANGES) {
+      assertThat(TeacherGuide.full()).as("guía: " + fixed).doesNotContain(fixed);
+      assertThat(TeacherPackageResources.skill()).as("skill: " + fixed).doesNotContain(fixed);
+      assertThat(promptFile).as("prompt de casos: " + fixed).doesNotContain(fixed);
+    }
+  }
+
+  @Test
+  void theGuideDerivesTheRangesFromTheTeachersAnchorsWithTheDefaultTableAndAnExample() {
+    String guide = TeacherGuide.full();
+
+    assertThat(guide).contains("más cerca de la nota de referencia de su nivel que de la del nivel vecino")
+        .contains("cuenta el de abajo")
+        .contains("bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100")
+        .contains("20, 60 y 90: bajo de 0 a 40, medio de 41 a 75 y alto de 76 a 100");
+    assertThat(testResource("/teacher-package/golden-cases-prompt.md"))
+        .contains("bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100");
+  }
+
+  @Test
+  void theRangesThatTheGuideSaysAreTheOnesTheNearestAnchorRuleGives() {
+    for (int score = 0; score <= 100; score++) {
+      int defaults = CalibrationLevels.levelOf(score, List.of(25, 60, 90));
+      assertThat(defaults).as("25/60/90 en " + score).isEqualTo(score <= 42 ? 0 : score <= 75 ? 1 : 2);
+      int own = CalibrationLevels.levelOf(score, List.of(20, 60, 90));
+      assertThat(own).as("20/60/90 en " + score).isEqualTo(score <= 40 ? 0 : score <= 75 ? 1 : 2);
     }
   }
 }

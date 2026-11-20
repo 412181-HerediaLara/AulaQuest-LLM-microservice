@@ -145,7 +145,7 @@ public final class GoldenCaseDrafter {
    */
   public Drafted draft(String data, Map<String, Integer> requested, List<String> keys, Scoring scoring) {
     boolean levels = targetMode == TargetMode.LEVELS;
-    Map<String, Integer> target = levels ? LevelTargets.anchorsOf(requested, keys) : requested;
+    Map<String, Integer> target = levels ? LevelTargets.anchorsOf(requested, keys, scoring.dimensions()) : requested;
     String base = levels ? LevelTargets.text(json, data, target, scoring.dimensions())
         : data + "OBJETIVO: " + json.write(target) + "\n";
     Attempt best = attempt(target, keys, scoring, base);

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationLevels;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -7,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -26,14 +28,13 @@ public final class TargetScorePlan {
   private static final int LOW_MEAN = 40;
   /** Promedio desde el cual el caso cuenta como alto. */
   private static final int HIGH_MEAN = 70;
-  /** Notas de las anclas de nivel, de bajo a alto, como las fija el código. */
-  private static final int[] LEVEL_SCORES = {25, 60, 90};
+  /** Notas de referencia por defecto de las anclas, de bajo a alto: las que rigen
+   * cuando la dimensión no trae las suyas. */
+  public static final List<Integer> DEFAULT_ANCHORS = List.of(25, 60, 90);
+  /** Cantidad de anclas de una dimensión. */
+  private static final int ANCHOR_COUNT = 3;
   /** Nombres de los niveles, de bajo a alto. */
   private static final List<String> LEVEL_NAMES = List.of("LOW", "MEDIUM", "HIGH");
-  /** Un puntaje menor que este cuenta como nivel bajo. */
-  private static final int LEVEL_LOW_BELOW = 40;
-  /** Un puntaje hasta este valor inclusive cuenta como nivel medio; más es alto. */
-  private static final int LEVEL_MEDIUM_UP_TO = 70;
 
   private TargetScorePlan() {
   }
@@ -71,15 +72,28 @@ public final class TargetScorePlan {
    * @param seed semilla; la misma da los mismos vectores
    * @return {@code count} vectores con 25, 60 o 90 por clave */
   public static List<Map<String, Integer>> planLevels(List<String> keys, int count, long seed) {
+    return planLevels(keys, count, seed, Map.of());
+  }
+
+  // El objetivo de un nivel es la nota del ancla del docente, no 25, 60 o 90.
+  /** @param keys claves de la rúbrica, en orden; no vacías, sin repetir
+   * @param count cantidad de casos, al menos 1
+   * @param seed semilla; la misma da los mismos vectores
+   * @param anchorsByKey notas de las anclas por clave; sin clave, las por defecto
+   * @return {@code count} vectores con la nota del ancla de un nivel por clave
+   * @throws IllegalArgumentException si las anclas de una clave no son tres */
+  public static List<Map<String, Integer>> planLevels(List<String> keys, int count, long seed,
+      Map<String, List<Integer>> anchorsByKey) {
     requireKeys(keys);
     if (count <= 0) {
       throw new IllegalArgumentException("count must be at least 1");
     }
-    boolean distinct = BigInteger.valueOf(LEVEL_SCORES.length).pow(keys.size())
+    List<List<Integer>> anchors = keys.stream().map(key -> anchorsFor(anchorsByKey, key)).toList();
+    boolean distinct = BigInteger.valueOf(ANCHOR_COUNT).pow(keys.size())
         .compareTo(BigInteger.valueOf(count)) >= 0;
     Random random = new Random(seed);
     for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-      List<List<Integer>> vectors = levelVectors(keys.size(), count, random);
+      List<List<Integer>> vectors = levelVectors(anchors, count, random);
       if (!distinct || allDistinct(vectors)) {
         return vectors.stream().map(vector -> scoresOf(keys, vector)).toList();
       }
@@ -87,35 +101,50 @@ public final class TargetScorePlan {
     throw new IllegalStateException("No se pudo armar un vector objetivo distinto");
   }
 
-  private static List<List<Integer>> levelVectors(int keyCount, int count, Random random) {
-    List<List<Integer>> bandsByKey = new ArrayList<>(keyCount);
-    for (int key = 0; key < keyCount; key++) {
-      bandsByKey.add(balancedBands(count, random));
-    }
-    return IntStream.range(0, count).mapToObj(index -> levelVector(bandsByKey, index)).toList();
+  private static List<List<Integer>> levelVectors(List<List<Integer>> anchors, int count, Random random) {
+    List<List<Integer>> bandsByKey = anchors.stream().map(unused -> balancedBands(count, random)).toList();
+    return IntStream.range(0, count).mapToObj(index -> levelVector(bandsByKey, anchors, index)).toList();
   }
 
-  private static List<Integer> levelVector(List<List<Integer>> bandsByKey, int index) {
-    return bandsByKey.stream().map(bands -> LEVEL_SCORES[bands.get(index)]).toList();
+  private static List<Integer> levelVector(List<List<Integer>> bandsByKey, List<List<Integer>> anchors,
+      int index) {
+    return IntStream.range(0, bandsByKey.size())
+        .mapToObj(key -> anchors.get(key).get(bandsByKey.get(key).get(index))).toList();
+  }
+
+  private static List<Integer> anchorsFor(Map<String, List<Integer>> anchorsByKey, String key) {
+    List<Integer> anchors = anchorsByKey == null ? null : anchorsByKey.get(key);
+    return anchors == null ? DEFAULT_ANCHORS : requireAnchors(anchors);
+  }
+
+  private static List<Integer> requireAnchors(List<Integer> anchors) {
+    if (anchors.size() != ANCHOR_COUNT || anchors.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("anchors must be low, medium and high");
+    }
+    return anchors;
   }
 
   private static boolean allDistinct(List<List<Integer>> vectors) {
     return new HashSet<>(vectors).size() == vectors.size();
   }
 
+  // Un solo criterio de nivel en toda la plataforma: el ancla más cercana de la
+  // dimensión, y en un empate el nivel más bajo (CalibrationLevels).
   /** @param score puntaje de 0 a 100
-   * @return su nivel: LOW (menos de 40), MEDIUM (40 a 70) o HIGH (más de 70) */
-  public static String levelOfScore(int score) {
-    if (score < LEVEL_LOW_BELOW) {
-      return LEVEL_NAMES.get(0);
-    }
-    return LEVEL_NAMES.get(score <= LEVEL_MEDIUM_UP_TO ? 1 : 2);
+   * @param anchors notas de las anclas de la dimensión: bajo, medio y alto
+   * @return su nivel: LOW, MEDIUM o HIGH, el del ancla más cercana (en empate,
+   *     el más bajo)
+   * @throws IllegalArgumentException si las anclas no son tres */
+  public static String levelOfScore(int score, List<Integer> anchors) {
+    return LEVEL_NAMES.get(CalibrationLevels.levelOf(score, requireAnchors(anchors)));
   }
 
   /** @param score puntaje de 0 a 100
-   * @return la nota del ancla de su nivel: 25, 60 o 90 */
-  public static int anchorScoreOf(int score) {
-    return LEVEL_SCORES[LEVEL_NAMES.indexOf(levelOfScore(score))];
+   * @param anchors notas de las anclas de la dimensión: bajo, medio y alto
+   * @return la nota del ancla más cercana a ese puntaje
+   * @throws IllegalArgumentException si las anclas no son tres */
+  public static int anchorScoreOf(int score, List<Integer> anchors) {
+    return anchors.get(CalibrationLevels.levelOf(score, requireAnchors(anchors)));
   }
 
   private static Map<String, Integer> scoresOf(List<String> keys, List<Integer> vector) {

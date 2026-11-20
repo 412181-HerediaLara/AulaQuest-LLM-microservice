@@ -45,6 +45,22 @@ class TeacherGlossaryTest {
   }
 
   @Test
+  void theReferenceGradeIsTheTypicalCenterOfTheLevelAndNotTheOnlyPossibleGradeInEveryLanguage() {
+    for (JsonNode term : raw().get("terms")) {
+      if ("nota_de_referencia".equals(term.get("id").asText())) {
+        assertThat(term.at("/es/extended").asText()).contains("centro típico", "no la única nota posible");
+        assertThat(term.at("/en/extended").asText()).contains("typical center", "not the only possible grade");
+        assertThat(term.at("/pt/extended").asText()).contains("centro típico", "não a única nota possível");
+      }
+      if ("grilla_de_casos".equals(term.get("id").asText())) {
+        assertThat(term.at("/es/extended").asText()).contains("uno más justo y otro más sólido");
+        assertThat(term.at("/en/extended").asText()).contains("one more borderline and one more solid");
+        assertThat(term.at("/pt/extended").asText()).contains("um mais justo e outro mais sólido");
+      }
+    }
+  }
+
+  @Test
   void everyTermIsCompleteInTheThreeLanguages() {
     for (JsonNode term : raw().get("terms")) {
       for (String lang : TeacherGlossary.LANGUAGES) {
@@ -82,6 +98,18 @@ class TeacherGlossaryTest {
     assertThat(markdown).startsWith("# Glosario del docente");
     for (Term term : glossary.entries("es").orElseThrow().terms()) {
       assertThat(markdown).contains("## " + term.name(), "**Breve:** " + term.brief());
+    }
+  }
+
+  @Test
+  void theReferenceGradeTermDoesNotGiveFixedRangesInAnyLanguage() {
+    for (String lang : List.of("es", "en", "pt")) {
+      String all = glossary.entries(lang).orElseThrow().terms().stream().map(Term::extended)
+          .collect(java.util.stream.Collectors.joining("\n"));
+
+      String to = "en".equals(lang) ? " to " : " a ";
+      assertThat(all).as(lang).doesNotContain("15 a 35", "15 to 35", "45 a 65", "45 to 65", "75 a 95", "75 to 95")
+          .contains("0" + to + "42", "43" + to + "75", "76" + to + "100");
     }
   }
 }

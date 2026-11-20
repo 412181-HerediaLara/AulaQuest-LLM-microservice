@@ -26,6 +26,8 @@ public final class GoldenSetLevelCoverage {
   public static final int REQUIRED_PER_LEVEL = 2;
   /** Nombres de los niveles, del más bajo al más alto. */
   private static final List<String> NAMES = List.of("LOW", "MEDIUM", "HIGH");
+  /** Nombres de los niveles para el docente, en el mismo orden. */
+  private static final List<String> LEVEL_WORDS = List.of("bajo", "medio", "alto");
   /** Ruta del golden set en los errores y avisos. */
   private static final String PATH = "/golden_cases";
 
@@ -99,9 +101,24 @@ public final class GoldenSetLevelCoverage {
     String code = enforced(cases) ? CODE : INCOMPLETE;
     return missingByCriterion(scores, anchors).stream()
         .map(missing -> new BundleViolation(PATH, code,
-            "Faltan casos por nivel para el criterio " + missing.criterion(),
+            message(missing),
             Map.of("criterion", missing.criterion(), "missing", missing.missing())))
         .toList();
+  }
+
+  // Texto para el docente: criterio, casos que faltan por nivel y la regla.
+  private static String message(CriterionMissing missing) {
+    List<String> parts = new ArrayList<>();
+    for (int level = 0; level < NAMES.size(); level++) {
+      int count = missing.missing().getOrDefault(NAMES.get(level), 0);
+      if (count > 0) {
+        parts.add(count + " de nivel " + LEVEL_WORDS.get(level));
+      }
+    }
+    return "Al criterio " + missing.criterion() + " le faltan casos: " + String.join(", ", parts)
+        + ". Cada criterio necesita al menos " + REQUIRED_PER_LEVEL
+        + " casos de nivel bajo, " + REQUIRED_PER_LEVEL + " de nivel medio y " + REQUIRED_PER_LEVEL
+        + " de nivel alto; cada nota cuenta en el nivel de la referencia más cercana";
   }
 
   /** Estado de la cobertura de un golden set frente a su rúbrica. */

@@ -96,6 +96,18 @@ public final class CopilotPatchParser {
    * @return operaciones y violaciones
    */
   public static Parsed parse(JsonNode patch, Set<String> dimensionKeys) {
+    return parse(patch, dimensionKeys, Map.of());
+  }
+
+  /**
+   * Parsea el parche con las anclas del borrador.
+   * @param patch arreglo JSON de operaciones; puede ser null
+   * @param dimensionKeys claves de las dimensiones del borrador
+   * @param anchors notas de las anclas por clave, para los objetivos de los
+   * casos pedidos sin objetivos; sin clave, las por defecto
+   * @return operaciones y violaciones
+   */
+  public static Parsed parse(JsonNode patch, Set<String> dimensionKeys, Map<String, List<Integer>> anchors) {
     var ops = new ArrayList<CopilotPatchOp>();
     var violations = new ArrayList<CopilotPatchViolation>();
     if (patch == null || !patch.isArray()) {
@@ -109,7 +121,7 @@ public final class CopilotPatchParser {
       return new Parsed(ops, violations);
     }
     Set<String> known = dimensionKeys == null ? new HashSet<>() : new HashSet<>(dimensionKeys);
-    var reader = new Reader(violations);
+    var reader = new Reader(violations, anchors == null ? Map.of() : anchors);
     for (int i = 0; i < patch.size(); i++) {
       reader.begin(PATCH + "/" + i);
       CopilotPatchOp op = reader.op(patch.get(i), known);
@@ -137,6 +149,8 @@ public final class CopilotPatchParser {
   private static final class Reader {
     /** Lista compartida donde se acumulan las violaciones. */
     private final List<CopilotPatchViolation> violations;
+    /** Notas de las anclas del borrador por clave de dimensión. */
+    private final Map<String, List<Integer>> anchors;
     /** Ruta de la operación leída. */
     private String base;
     /** Cantidad de violaciones antes de leer la operación. */
@@ -150,9 +164,11 @@ public final class CopilotPatchParser {
     /** Lector de operaciones de casos. */
     private final CaseReader cases = new CaseReader(this);
 
-    /** @param sink lista donde se acumulan las violaciones */
-    Reader(List<CopilotPatchViolation> sink) {
+    /** @param sink lista donde se acumulan las violaciones
+     * @param draftAnchors notas de las anclas del borrador por clave */
+    Reader(List<CopilotPatchViolation> sink, Map<String, List<Integer>> draftAnchors) {
       this.violations = sink;
+      this.anchors = draftAnchors;
     }
 
     /** @param prefix ruta de la operación, por ejemplo /patch/0 */
@@ -529,7 +545,7 @@ public final class CopilotPatchParser {
       JsonNode cases = node.get("cases");
       if (cases == null && !known.isEmpty()) {
         var targets = TargetScorePlan.planLevels(known.stream().sorted().toList(),
-            GoldenSetProposalInput.DEFAULT_CASES, 0L);
+            GoldenSetProposalInput.DEFAULT_CASES, 0L, r.anchors);
         return new CopilotPatchOp.RequestCases(targets.stream()
             .map(CopilotPatchOp.CaseRequest::new).toList());
       }

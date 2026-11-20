@@ -20,16 +20,28 @@ final class LevelTargets {
   // En el orden de las claves de la rúbrica; las que no estén en ella van al final.
   /** @param requested puntaje pedido por clave
    * @param keys claves de la rúbrica, en orden
-   * @return la nota del ancla del nivel de cada puntaje */
-  static Map<String, Integer> anchorsOf(Map<String, Integer> requested, List<String> keys) {
+   * @param dimensions rúbrica con las anclas de cada dimensión
+   * @return la nota del ancla más cercana a cada puntaje, entre las anclas de
+   *     SU dimensión (las de referencia por defecto si la clave no está en la
+   *     rúbrica) */
+  static Map<String, Integer> anchorsOf(Map<String, Integer> requested, List<String> keys,
+      List<RubricDimensionSpec> dimensions) {
     Map<String, Integer> anchors = new LinkedHashMap<>();
     for (String key : keys) {
       if (requested.containsKey(key)) {
-        anchors.put(key, TargetScorePlan.anchorScoreOf(requested.get(key)));
+        anchors.put(key, TargetScorePlan.anchorScoreOf(requested.get(key), scoresOf(key, dimensions)));
       }
     }
-    requested.forEach((key, score) -> anchors.putIfAbsent(key, TargetScorePlan.anchorScoreOf(score)));
+    requested.forEach((key, score) -> anchors.putIfAbsent(key,
+        TargetScorePlan.anchorScoreOf(score, scoresOf(key, dimensions))));
     return anchors;
+  }
+
+  // Las notas de referencia (bajo, medio, alto) de las anclas de la dimensión.
+  private static List<Integer> scoresOf(String key, List<RubricDimensionSpec> dimensions) {
+    return dimensions.stream().filter(dimension -> dimension.key().equals(key)).findFirst()
+        .map(dimension -> dimension.anchors().scores())
+        .orElse(TargetScorePlan.DEFAULT_ANCHORS);
   }
 
   /** @param json serializador JSON
@@ -44,7 +56,7 @@ final class LevelTargets {
     Map<String, String> levels = new LinkedHashMap<>();
     List<Map<String, String>> behaviors = new ArrayList<>();
     target.forEach((key, score) -> {
-      String level = TargetScorePlan.levelOfScore(score);
+      String level = TargetScorePlan.levelOfScore(score, scoresOf(key, dimensions));
       levels.put(key, level);
       behaviors.add(behaviorOf(key, level, byKey));
     });

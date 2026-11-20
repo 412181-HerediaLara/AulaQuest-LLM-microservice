@@ -257,6 +257,41 @@ class CalibrationBundleDraftServiceTest {
     verify(courseRuns, org.mockito.Mockito.times(1)).activeCourseRun(COURSE);
   }
 
+  /** Un desafío que hereda la rúbrica también se mide con la cobertura de niveles, con las anclas del curso:
+   * antes :validate no la medía y el rechazo llegaba recién al crear. */
+  @Test
+  void aChallengeThatInheritsTheRubricIsMeasuredForLevelCoverageWithTheCourseAnchors() {
+    UUID run = UUID.randomUUID();
+    UUID rubric = UUID.randomUUID();
+    when(courseRuns.activeCourseRun(COURSE)).thenReturn(Optional.of(run));
+    when(runs.findTargets(COURSE, run)).thenReturn(Optional.of(
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets(rubric, UUID.randomUUID())));
+    var anchored = new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors(
+        anchor(20), anchor(60), anchor(90));
+    var dimensions = java.util.stream.Stream.of("razonamiento", "casos_borde", "estilo").map(key ->
+        new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput(key, key,
+            "criterio", anchored, java.math.BigDecimal.TEN)).toList();
+    when(packs.get(COURSE, rubric)).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService.PackVersion(rubric,
+            UUID.randomUUID(), 1, "Rúbrica del curso", "PUBLISHED", 1, dimensions));
+    ObjectNode file = inheriting();
+    var cases = (com.fasterxml.jackson.databind.node.ArrayNode) file.get("golden_cases");
+    cases.addAll(cases.deepCopy());
+
+    var result = service.validate(COURSE, file);
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.errors()).singleElement().satisfies(error -> {
+      assertThat(error.path()).isEqualTo("/golden_cases");
+      assertThat(error.code()).isEqualTo("LEVELS_MISSING");
+      assertThat(error.params()).containsEntry("criterion", "estilo");
+    });
+  }
+
+  private static ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor anchor(int score) {
+    return new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor("conducta", score, "ejemplo");
+  }
+
   // ---- B6: el docente elige en la plataforma qué calibra
 
   @Test
