@@ -28,7 +28,7 @@ class CopilotStyleGuideTest {
     var context = new CopilotContext(UUID.randomUUID(), List.of(), true, false, List.of(), List.of(), null,
         List.of(), false);
     return builder.build(new Input(stage, null, CopilotPatchFixtures.completeDraft(), meta, List.of(), context,
-        "hola", List.of(), false));
+        "hola", List.of(), false, false));
   }
 
   @Test
