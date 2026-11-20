@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.TeamCallSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.TeamPrompts;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.RepeatedScores;
@@ -36,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -87,8 +89,16 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
    * @param repeated notas del equipo por clave (las de A en las dimensiones en
    *     duda), con las repeticiones y el fingerprint de A; fallido si A no
    *     tuvo ninguna repetición válida
-   * @param outcomes resultado por dimensión, vacío si el caso falló */
-  record Resolved(RepeatedScores<String> repeated, List<TeamDimensionOutcome> outcomes) {
+   * @param outcomes resultado por dimensión, vacío si el caso falló
+   * @param prompts lo que leyeron A, B y el árbitro; nulo si no se registró */
+  record Resolved(RepeatedScores<String> repeated, List<TeamDimensionOutcome> outcomes, TeamPrompts prompts) {
+    /** Sin el registro de prompts.
+     * @param repeatedParam notas del equipo
+     * @param outcomesParam resultado por dimensión */
+    Resolved(RepeatedScores<String> repeatedParam, List<TeamDimensionOutcome> outcomesParam) {
+      this(repeatedParam, outcomesParam, null);
+    }
+
     /** @return si el equipo dejó alguna dimensión en duda: el caso es una duda */
     boolean doubtful() {
       return outcomes.stream().anyMatch(TeamDimensionOutcome::doubtful);
@@ -112,15 +122,17 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     CalibrationCaseEvaluator.TeamRepeated readingsA = evaluator.repeatTeamCase(slot, run, request.prompt(),
         text -> parse(text, lowered, turns));
     TeamEvaluation b = await(evaluationB);
+    AtomicReference<String> arbiterSha = new AtomicReference<>();
     if (readingsA.scores().failed()) {
-      return new Resolved(readingsA.scores(), List.of());
+      return new Resolved(readingsA.scores(), List.of(), promptsOf(request.prompt(), null));
     }
     TeamEvaluation a = aggregate(readingsA, lowered);
     List<TeamDimensionOutcome> outcomes = b == null ? unavailableB(a)
-        : CaseTeamResolver.resolve(a, b, arbitrate(run, team, request, a, b));
+        : CaseTeamResolver.resolve(a, b, arbitrate(run, team, request, new TeamEvaluation[] {a, b}, arbiterSha));
     Map<String, String> original = originalKeys(request.keys());
     List<TeamDimensionOutcome> restored = outcomes.stream().map(outcome -> restore(outcome, original)).toList();
-    return new Resolved(withTeamScores(readingsA.scores(), restored), restored);
+    return new Resolved(withTeamScores(readingsA.scores(), restored), restored,
+        promptsOf(request.prompt(), arbiterSha.get()));
   }
 
   private TeamEvaluation readB(EvaluationRun run, CalibrationTeam.Member member, String prompt,
@@ -174,13 +186,28 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
     return TeamEvaluation.of(verdicts);
   }
 
+  private static TeamPrompts promptsOf(String prompt, String arbiterSha256) {
+    return new TeamPrompts(sha256(prompt), prompt, arbiterSha256);
+  }
+
+  static String sha256(String text) {
+    try {
+      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+          .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException missing) {
+      throw new IllegalStateException(missing);
+    }
+  }
+
   private ArbitrationResult arbitrate(EvaluationRun run, CalibrationTeam team, Request request,
-      TeamEvaluation a, TeamEvaluation b) {
+      TeamEvaluation[] readings, AtomicReference<String> arbiterSha) {
+    TeamEvaluation a = readings[0];
+    TeamEvaluation b = readings[1];
     List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements =
         EvaluationArbiter.disagreements(a, b, request.rules());
     Map<String, ArbiterDecision> proposals = Map.of();
     if (EvaluationArbiter.needsModel(disagreements)) {
-      proposals = askArbiter(run, team, disagreements, request.guide());
+      proposals = askArbiter(run, team, disagreements, request.guide(), arbiterSha);
     }
     return EvaluationArbiter.decide(disagreements, proposals);
   }
@@ -188,11 +215,13 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
   // Una falla se reintenta una vez, como al corregir un intento. Un árbitro que
   // no responde no decide: las dimensiones quedan en duda.
   private Map<String, ArbiterDecision> askArbiter(EvaluationRun run, CalibrationTeam team,
-      List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements, BaseGuideContext guide) {
+      List<ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.Disagreement> disagreements, BaseGuideContext guide,
+      AtomicReference<String> arbiterSha) {
+    String prompt = ArbiterPrompt.systemPrompt(guide.section()) + "\n\n" + ArbiterPrompt.userPrompt(disagreements);
+    arbiterSha.set(sha256(prompt));
     for (int attempt = 0; attempt < TeamCallSettings.ARBITER_ATTEMPTS; attempt++) {
       try {
-        CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(),
-            ArbiterPrompt.systemPrompt(guide.section()) + "\n\n" + ArbiterPrompt.userPrompt(disagreements),
+        CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(), prompt,
             TeamCallSettings.ARBITER_FIRST_CALL + attempt, CalibrationInferencePolicy.TeamMember.ARBITER);
         return ArbiterPrompt.parse(reply.text());
       } catch (ProviderException | InvalidModelResponseException failure) {

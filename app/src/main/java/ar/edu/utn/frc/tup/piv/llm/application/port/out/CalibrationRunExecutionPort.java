@@ -97,6 +97,21 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
     // Los puertos sin evidencia del equipo la ignoran.
   }
 
+  /** Guarda como artefacto de la corrida lo que leyeron A, B y el árbitro en un caso.
+   * @param runId corrida
+   * @param caseId caso del Golden Set
+   * @param prompts hash de cada prompt y texto del de A/B
+   * @param firstCase si es el primer caso: su prompt queda como prompt efectivo de la corrida */
+  default void saveTeamPrompts(UUID runId, UUID caseId, TeamPrompts prompts, boolean firstCase) {
+    // Los puertos sin artefactos de reproducibilidad lo ignoran.
+  }
+
+  /** Lo que recibieron los miembros del equipo en un caso.
+   * @param abSha256 SHA-256 del prompt de A y de B
+   * @param abText texto completo del prompt de A y de B
+   * @param arbiterSha256 SHA-256 del prompt del árbitro, o nulo si no se lo consultó */
+  record TeamPrompts(String abSha256, String abText, String arbiterSha256) { }
+
   /** Persists scores, weights and the valid repetitions of a case.
    * @param runId run identifier
    * @param item case data

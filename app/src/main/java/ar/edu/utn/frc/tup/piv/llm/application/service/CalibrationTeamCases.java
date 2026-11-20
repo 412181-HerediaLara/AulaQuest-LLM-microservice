@@ -129,7 +129,8 @@ final class CalibrationTeamCases implements AutoCloseable {
     var resolved = evaluator.resolve(slot, run, team, new CalibrationTeamEvaluator.Request(item, inputs.keys(),
         prompt, List.copyOf(arbiterRules), guide));
     return new CalibrationTeamEvaluator.Resolved(resolved.repeated(),
-        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()));
+        CalibrationTeamReport.withReference(resolved.outcomes(), human, execution.scoring().anchorScores()),
+        resolved.prompts());
   }
 
   /** Lo que comparten A, B y el árbitro además de la rúbrica.
@@ -170,6 +171,18 @@ final class CalibrationTeamCases implements AutoCloseable {
     }
     runs.saveTeamEvidence(runId, item.id(), CalibrationTeamReport.evidence(json, outcomes));
     return outcomes.stream().anyMatch(TeamDimensionOutcome::doubtful);
+  }
+
+  // Deja con la corrida lo que leyeron A, B y el árbitro en el caso: el hash de
+  // cada prompt y el texto del de A/B, que el árbitro arma con los desacuerdos y
+  // por eso solo deja hash. El prompt del primer caso queda además como prompt
+  // efectivo de la corrida.
+  void savePrompts(UUID runId, CalibrationCase item, boolean firstCase,
+      CalibrationRunExecutionPort.TeamPrompts prompts) {
+    if (prompts == null) {
+      return;
+    }
+    runs.saveTeamPrompts(runId, item.id(), prompts, firstCase);
   }
 
   // Política de inferencia de la corrida y, si certifica un equipo, qué miembros

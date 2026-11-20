@@ -403,8 +403,17 @@ public class RealCalibrationExecutor {
   /** Un caso evaluado: sus notas y, con equipo, lo que leyó cada miembro.
    * @param repeated notas del caso, o el caso fallido
    * @param outcomes resultado del equipo por dimensión; vacío sin equipo
+   * @param prompts lo que leyó el equipo, o nulo sin equipo
    * @param <K> tipo de la clave de dimensión */
-  private record CaseResult<K>(RepeatedScores<K> repeated, List<TeamDimensionOutcome> outcomes) {
+  private record CaseResult<K>(RepeatedScores<K> repeated, List<TeamDimensionOutcome> outcomes,
+      CalibrationRunExecutionPort.TeamPrompts prompts) {
+    /** Sin el registro de prompts del equipo.
+     * @param repeatedParam notas del caso
+     * @param outcomesParam resultado del equipo por dimensión */
+    CaseResult(RepeatedScores<K> repeatedParam, List<TeamDimensionOutcome> outcomesParam) {
+      this(repeatedParam, outcomesParam, null);
+    }
+
     /** @return el caso como evaluado sin el paquete, para medir el efecto */
     CalibrationEffectMeasurer.Without withoutPackage() {
       return CalibrationEffectMeasurer.Without.of(repeated, outcomes);
@@ -462,6 +471,7 @@ public class RealCalibrationExecutor {
       for (var item : cases) {
         CaseSlot slot = slotOf(runId, completed + 1, total);
         CaseResult<Dimension> result = results.await(completed);
+        teams.savePrompts(runId, item, completed == 0, result.prompts());
         RepeatedScores<Dimension> repeated = result.repeated();
         if (repeated.failed()) {
           failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
@@ -537,7 +547,7 @@ public class RealCalibrationExecutor {
       RepeatedScores<String> repeated = resolved.repeated();
       return new CaseResult<>(repeated.failed() ? RepeatedScores.<Dimension>failed(repeated.failure())
           : new RepeatedScores<>(dimensionScores(repeated.median()), repeated.fingerprint(), null,
-              repeated.repetitions()), resolved.outcomes());
+              repeated.repetitions()), resolved.outcomes(), resolved.prompts());
     }
     String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt(),
         profile.skills(), profile.effective(), promptPackage, profile.guide());
@@ -580,6 +590,7 @@ public class RealCalibrationExecutor {
       for (var item : cases) {
         CaseSlot slot = slotOf(runId, completed + 1, total);
         CaseResult<String> result = results.await(completed);
+        teams.savePrompts(runId, item, completed == 0, result.prompts());
         RepeatedScores<String> repeated = result.repeated();
         if (repeated.failed()) {
           failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
@@ -644,7 +655,7 @@ public class RealCalibrationExecutor {
       var resolved = teams.resolve(slot, run, item, new CalibrationTeamCases.ProfileInputs(profile.skills(),
           profile.effective(), execution.content().dimensionKeys(), profile.guide()), team, item.dynamicHumanScores(),
           promptPackage);
-      return new CaseResult<>(resolved.repeated(), resolved.outcomes());
+      return new CaseResult<>(resolved.repeated(), resolved.outcomes(), resolved.prompts());
     }
     String prompt = prompts.promptModular(execution.content().rubric(), item, profile.skills(),
         execution.content().userPrompt(), profile.effective(), promptPackage, profile.guide());

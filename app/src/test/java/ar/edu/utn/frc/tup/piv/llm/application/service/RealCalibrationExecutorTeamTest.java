@@ -274,6 +274,39 @@ class RealCalibrationExecutorTeamTest {
   }
 
   @Test
+  void eachCaseSavesTheHashOfWhatABAndTheArbiterReadAndTheTextOfTheABPrompt() throws Exception {
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+    CalibrationCase item = caseOf("case-dispute", 60);
+
+    run(List.of(item));
+
+    var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
+    verify(runs).saveTeamPrompts(eq(runId), eq(item.id()), saved.capture(), eq(true));
+    var prompts = saved.getValue();
+    assertThat(promptsOfA).isNotEmpty().allMatch(prompts.abText()::equals);
+    assertThat(promptsOfB).allMatch(prompts.abText()::equals);
+    assertThat(prompts.abSha256()).isEqualTo(CalibrationTeamEvaluator.sha256(prompts.abText())).hasSize(64);
+    assertThat(prompts.arbiterSha256()).isEqualTo(CalibrationTeamEvaluator.sha256(promptsOfArbiter.get(0)));
+  }
+
+  @Test
+  void aCaseResolvedWithoutTheArbiterSavesNoArbiterHash() throws Exception {
+    completeTeam();
+    script.a.put("case-agree", team("high:90", Map.of()));
+    script.b.put("case-agree", team("high:85", Map.of()));
+
+    run(List.of(caseOf("case-agree", 90)));
+
+    var saved = ArgumentCaptor.forClass(CalibrationRunExecutionPort.TeamPrompts.class);
+    verify(runs).saveTeamPrompts(eq(runId), any(), saved.capture(), eq(true));
+    assertThat(saved.getValue().arbiterSha256()).isNull();
+    assertThat(promptsOfArbiter).isEmpty();
+  }
+
+  @Test
   void aDisagreementIsDecidedByTheArbiterAndTheChosenSideScoresAgainstTheReference() throws Exception {
     completeTeam();
     script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
