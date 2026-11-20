@@ -5,9 +5,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseEvaluatorNoticeRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
+import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -22,6 +29,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,9 +38,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** Requisito de la decisión 8: nunca puede pasar que hay una calibración vigente y el evaluador no la usa.
  * Con una calibración ACTIVA y aprobada en un curso, un intento cerrado se evalúa con el equipo y el perfil
- * de ESA calibración (los deployments certificados de A, B y el árbitro, el perfil y las reglas congeladas) y
- * guarda su {@code calibration_run_id}. Falla si el evaluador usa el modelo global, el fake o la rúbrica
- * institucional. */
+ * de ESA calibración (los deployments certificados de A, B y el árbitro, el perfil, las pautas del docente y
+ * las reglas congeladas) y guarda su {@code calibration_run_id}. La asignación de la organización es solo el
+ * default de los cursos sin calibrar: acá es OTRO modelo (el "decoy"), distinto del certificado, y nunca
+ * puede responder en un curso calibrado ni antes ni después de que el administrador la cambie. Falla si el
+ * evaluador usa el modelo global, el fake o la rúbrica institucional. */
 // El contexto propio (con el espía) se cierra al terminar: sus consumidores de Kafka no deben seguir
 // compitiendo por los eventos de los demás ITs.
 @org.springframework.test.annotation.DirtiesContext(
@@ -48,7 +59,16 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
   private static final EvaluationProfile CERTIFIED =
       new EvaluationProfile("low", 3333, Duration.ofSeconds(45), true, 9000L, StagedScoringRule.defaults());
 
+  private static final String PAUTAS = "# Pautas del docente\n\nD1. Contar qué está haciendo cuenta como buen contexto.\n"
+      + "D2. Describir el problema concreto cuenta como buen contexto.\nD3. Proponer un plan cuenta como buen contexto.";
+  private static final String[] TEAM_FUNCTIONS = {"evaluator", "evaluator_b", "evaluator_arbiter"};
+
   @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private CalibrationActivationService activation;
+  @Autowired private CalibrationSkillProfileSnapshotService profileSnapshots;
+  @Autowired private SkillManagementUseCase skills;
+  @Autowired private CourseEvaluatorNoticeRepository notices;
+  @Autowired private CalibrationScoreCorrectionPort corrections;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationSkillsVersions calibrationVersions;
   @MockitoSpyBean private ModelInvocationService models;
 
@@ -104,6 +124,157 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
     assertThat(served.get("EVALUATOR")).containsOnly(VALID);
     assertThat(served.get("EVALUATOR_B")).containsOnly(PLAIN);
     assertThat(served.values().stream().flatMap(List::stream)).doesNotContain(GLOBAL);
+
+    // El despliegue con que se llamó a cada miembro es el certificado, no el asignado a la función.
+    assertThat(deploymentsSeenBy(ModelFunction.EVALUATOR)).containsOnly(scenario.deploymentA());
+    assertThat(deploymentsSeenBy(ModelFunction.EVALUATOR_B)).containsOnly(scenario.deploymentB());
+
+    // Lo publicado dice qué modelo evaluó: el certificado de A, no el global.
+    var published = jdbc.queryForMap("select provider, model_version_id from llm.published_evaluations"
+        + " where attempt_id = ?", scenario.attempt());
+    assertThat(published.get("model_version_id")).isEqualTo(VALID);
+    assertThat(published.get("provider")).isEqualTo("fake");
+    assertThat((String) published.get("model_version_id")).isNotEqualTo(GLOBAL);
+
+    // Las pautas del docente congeladas con la calibración están en el prompt de A y de B.
+    assertThat(promptsOfA.getAllValues()).allSatisfy(prompts -> assertThat(prompts.system()).contains("D1.", "D2.", "D3."));
+    assertThat(promptsOfB.getAllValues()).allSatisfy(prompts -> assertThat(prompts.system()).contains("D1.", "D2.", "D3."));
+  }
+
+  @Test
+  void activatingTheCalibrationPinsItsCertifiedTeamAndOnlyALaterChangeOfTheGlobalOffersAnotherModel() {
+    UUID admin = UUID.randomUUID();
+    var scenario = calibratedCourse(VALID, PLAIN);
+
+    // (1) Fijado al activar: A, B y el árbitro certificados quedan como los modelos del curso.
+    assertThat(pinnedTeam(scenario.course())).containsOnly(
+        org.assertj.core.api.Assertions.entry("evaluator", scenario.deploymentA()),
+        org.assertj.core.api.Assertions.entry("evaluator_b", scenario.deploymentB()),
+        org.assertj.core.api.Assertions.entry("evaluator_arbiter", scenario.deploymentArbiter()));
+    assertThat(jdbc.queryForList("select distinct activation_state from llm.course_function_model_config"
+        + " where course_cohort_id = ?", String.class, scenario.course())).containsExactly("ACTIVE");
+    // (3) El curso se calibró con el modelo que tiene: no hay nada que ofrecerle.
+    assertThat(notices.pending(scenario.course())).isEmpty();
+
+    // El administrador cambia el global DESPUÉS de esa calibración: recién ahí propone otro modelo.
+    UUID newGlobal = deployment(GLOBAL);
+    setGlobal("evaluator", newGlobal);
+    notices.pinAndNotify(decoy, newGlobal, admin);
+    var notice = notices.pending(scenario.course()).orElseThrow();
+    assertThat(notice.kept().id()).isEqualTo(scenario.deploymentA());
+    assertThat(notice.kept().modelId()).isEqualTo(VALID);
+    assertThat(notice.offered().id()).isEqualTo(newGlobal);
+
+    // (4) Cambiar el global no cambió el modelo del curso calibrado: sigue evaluando con el certificado.
+    assertThat(pinnedTeam(scenario.course())).containsEntry("evaluator", scenario.deploymentA());
+    evaluate(scenario);
+    var served = modelsByFunction(scenario);
+    assertThat(served.get("EVALUATOR")).containsOnly(VALID);
+    assertThat(served.get("EVALUATOR_B")).containsOnly(PLAIN);
+    assertThat(jdbc.queryForObject("select model_version_id from llm.published_evaluations where attempt_id = ?",
+        String.class, scenario.attempt())).isEqualTo(VALID);
+  }
+
+  @Test
+  void evenIfTheAssignmentOfTheCourseIsLaterChangedTheActiveCalibrationKeepsEvaluatingWithItsCertifiedTeam() {
+    var scenario = calibratedCourse(VALID, PLAIN);
+    jdbc.update("update llm.course_function_model_config set model_deployment_id = ? where course_cohort_id = ?",
+        decoy, scenario.course());
+
+    evaluate(scenario);
+
+    var served = modelsByFunction(scenario);
+    assertThat(served.get("EVALUATOR")).containsOnly(VALID);
+    assertThat(served.get("EVALUATOR_B")).containsOnly(PLAIN);
+    assertThat(served.values().stream().flatMap(List::stream)).doesNotContain(GLOBAL);
+    assertThat(jdbc.queryForObject("select model_version_id from llm.published_evaluations where attempt_id = ?",
+        String.class, scenario.attempt())).isEqualTo(VALID);
+  }
+
+  @Test
+  void aCourseWhoseGlobalChangedBeforeItsCalibrationGetsNoNoticeForTheModelItCalibrated() {
+    var scenario = calibratedCourse(VALID, PLAIN);
+
+    // El global ya coincide con el certificado: cambiarlo a ese mismo modelo no ofrece nada.
+    notices.pinAndNotify(decoy, scenario.deploymentA(), UUID.randomUUID());
+
+    assertThat(notices.pending(scenario.course())).isEmpty();
+  }
+
+  @Test
+  void theCertifiedArbiterAnswersTheDisagreementsAndNeverTheGlobalOne() {
+    var scenario = calibratedCourse(VALID, PLAIN, "fake-evaluator-invalid");
+    // B discrepa de nivel con A en alguna dimensión (A no puede ser alto en una y bajo en la otra).
+    var seenByB = new java.util.concurrent.CopyOnWriteArrayList<UUID>();
+    doAnswer(call -> {
+      seenByB.add(((ProfileSettings) call.getArgument(2)).deploymentId());
+      return new ModelInvocationResult("{\"schemaVersion\":\"team-1.0\",\"dimensions\":["
+          + "{\"unitId\":\"design\",\"level\":\"high\",\"score\":95,\"citation\":{\"turn\":0,\"text\":\"x\"}},"
+          + "{\"unitId\":\"tests\",\"level\":\"low\",\"score\":20,\"citation\":{\"turn\":0,\"text\":\"x\"}}]}",
+          "fake", PLAIN);
+    }).when(models).invokeWithSettings(eq(ModelFunction.EVALUATOR_B), any(Prompts.class), any(ProfileSettings.class),
+        any(Duration.class), anyList());
+
+    evaluate(scenario);
+
+    assertThat(seenByB).isNotEmpty().containsOnly(scenario.deploymentB());
+    assertThat(deploymentsSeenBy(ModelFunction.EVALUATOR_ARBITER)).isNotEmpty().containsOnly(scenario.deploymentArbiter());
+    org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+        "select count(*) from llm.ai_call_log where course_cohort_id = ? and function_key = 'EVALUATOR_ARBITER'",
+        Integer.class, scenario.course()) > 0);
+    assertThat(jdbc.queryForList("select model from llm.ai_call_log where course_cohort_id = ?"
+        + " and function_key = 'EVALUATOR_ARBITER'", String.class, scenario.course()))
+        .isNotEmpty().containsOnly("fake-evaluator-invalid");
+  }
+
+  @Test
+  void aDerivedRunInheritsTheSkillsTheRulesAndTheGuideOfItsOriginalSoTheAttemptSeesThem() {
+    var original = calibratedCourse(VALID, PLAIN);
+    freezeGuide(original.run(), FROZEN_GUIDE);
+    UUID derived = corrections.createDerivedRun(new CalibrationScoreCorrectionPort.DerivedRunRequest(
+        original.course(), original.run(), goldenOf(original.run()), null, UUID.randomUUID(), TEACHER));
+    jdbc.update("update llm.calibration_runs set state = 'PASSED', finished_at = now(), inference_policy ="
+        + " (select inference_policy from llm.calibration_runs where id = ?) where id = ?", original.run(), derived);
+    jdbc.update("update llm.active_calibrations set calibration_run_id = ? where course_id = ?", derived, original.course());
+
+    assertThat(jdbc.queryForList("select skill_key from llm.calibration_skill_snapshots where calibration_run_id = ?",
+        String.class, derived)).hasSize(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.calibration_teacher_rule_sets where calibration_run_id = ?",
+        Integer.class, derived)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.calibration_base_guides where calibration_run_id = ?",
+        Integer.class, derived)).isEqualTo(1);
+
+    evaluate(original);
+
+    var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    assertThat(promptsOfA.getAllValues()).allSatisfy(prompts ->
+        assertThat(prompts.system()).contains("D1.", "D2.", "D3.", FROZEN_RULE, FROZEN_GUIDE));
+    assertThat(jdbc.queryForObject("select calibration_run_id from llm.published_evaluations where attempt_id = ?",
+        UUID.class, original.attempt())).isEqualTo(derived);
+  }
+
+  @Test
+  void aDerivedRunCreatedBeforeItInheritedItsSkillsStillShowsThePautasFrozenInItsProfile() {
+    var original = calibratedCourse(VALID, PLAIN);
+    // Una derivada anterior al arreglo: apunta al perfil con las skills pero no tiene sus filas.
+    UUID legacy = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
+        + " model_deployment_id, state, reason, created_by_user_id, finished_at, inference_policy, profile_snapshot_id,"
+        + " parent_run_id) select ?, course_id, rubric_version_id, golden_set_version_id, model_deployment_id, 'PASSED',"
+        + " reason, created_by_user_id, now(), inference_policy, profile_snapshot_id, id from llm.calibration_runs"
+        + " where id = ?", legacy, original.run());
+    jdbc.update("update llm.active_calibrations set calibration_run_id = ? where course_id = ?", legacy, original.course());
+    assertThat(jdbc.queryForObject("select count(*) from llm.calibration_skill_snapshots where calibration_run_id = ?",
+        Integer.class, legacy)).isZero();
+
+    evaluate(original);
+
+    var promptsOfA = ArgumentCaptor.forClass(Prompts.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(ModelFunction.EVALUATOR), promptsOfA.capture(),
+        any(ProfileSettings.class), any(Duration.class), anyList());
+    assertThat(promptsOfA.getAllValues()).allSatisfy(prompts -> assertThat(prompts.system()).contains("D1.", "D2.", "D3."));
   }
 
   @Test
@@ -206,29 +377,91 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
             java.util.stream.Collectors.toList())));
   }
 
+  private UUID decoy;
+  private final Map<String, UUID> savedGlobals = new java.util.HashMap<>();
+
+  // La asignación de la organización es OTRO modelo que el certificado: si el evaluador la usara, se vería.
+  @BeforeEach
+  void organizationAssignsAnotherModelToEveryTeamFunction() {
+    decoy = deployment(GLOBAL);
+    for (String function : TEAM_FUNCTIONS) {
+      var current = jdbc.queryForList("select model_deployment_id from llm.function_model_config"
+          + " where organization_id = ? and function = ?", UUID.class, TestOrganization.ID, function);
+      savedGlobals.put(function, current.isEmpty() ? null : current.get(0));
+      setGlobal(function, decoy);
+    }
+  }
+
+  @AfterEach
+  void restoreTheOrganizationAssignment() {
+    savedGlobals.forEach((function, deployment) -> {
+      if (deployment == null) {
+        jdbc.update("delete from llm.function_model_config where organization_id = ? and function = ?",
+            TestOrganization.ID, function);
+      } else {
+        setGlobal(function, deployment);
+      }
+    });
+    savedGlobals.clear();
+  }
+
+  private void setGlobal(String function, UUID deployment) {
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled)"
+        + " values (?, ?, ?, true) on conflict (organization_id, function) do update set"
+        + " model_deployment_id = excluded.model_deployment_id, enabled = true", TestOrganization.ID, function,
+        deployment);
+  }
+
+  private Map<String, UUID> pinnedTeam(UUID course) {
+    Map<String, UUID> team = new java.util.HashMap<>();
+    jdbc.queryForList("select function, model_deployment_id from llm.course_function_model_config"
+        + " where course_cohort_id = ?", course).forEach(row ->
+        team.put((String) row.get("function"), (UUID) row.get("model_deployment_id")));
+    return team;
+  }
+
+  private List<UUID> deploymentsSeenBy(ModelFunction function) {
+    var settings = ArgumentCaptor.forClass(ProfileSettings.class);
+    verify(models, atLeastOnce()).invokeWithSettings(eq(function), any(Prompts.class), settings.capture(),
+        any(Duration.class), anyList());
+    return settings.getAllValues().stream().map(ProfileSettings::deploymentId).toList();
+  }
+
+  private UUID goldenOf(UUID run) {
+    return jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?", UUID.class, run);
+  }
+
   private Scenario calibratedCourse(String modelA, String modelB) {
+    return calibratedCourse(modelA, modelB, VALID);
+  }
+
+  // La calibración se activa por el camino real: al activarse fija a su equipo en el curso.
+  private Scenario calibratedCourse(String modelA, String modelB, String modelArbiter) {
     UUID course = UUID.randomUUID();
     ownCourse(course);
     UUID rubric = publishedRubric(course);
     UUID deploymentA = deployment(modelA);
     UUID deploymentB = deployment(modelB);
-    UUID deploymentArbiter = deployment(VALID);
+    UUID deploymentArbiter = deployment(modelArbiter);
     UUID run = UUID.randomUUID();
+    UUID golden = goldenSetVersion(course);
     Map<String, Object> policy = Map.of("profile", CERTIFIED.toAuditMap(), "seed", CERTIFIED.seedBase(),
-        "team", Map.of("members", Map.of(
-            "EVALUATOR_B", member(deploymentB, modelB),
-            "ARBITER", member(deploymentArbiter, VALID))));
+        "team", Map.of("complete", true, "members", Map.of(
+            "b", member(deploymentB, modelB),
+            "arbiter", member(deploymentArbiter, modelArbiter))));
     jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
         + " model_deployment_id, state, reason, created_by_user_id, finished_at, inference_policy)"
         + " values (?, ?, ?, ?, ?, 'PASSED', 'MANUAL', ?, now(), cast(? as jsonb))",
-        run, course, rubric, goldenSetVersion(course), deploymentA, TEACHER, toJson(policy));
-    jdbc.update("insert into llm.active_calibrations (course_id, calibration_run_id, activated_by_user_id)"
-        + " values (?, ?, ?)", course, run, TEACHER);
-    // El curso corrige con los modelos que la calibración certificó: A, B y el árbitro.
-    assign(course, "evaluator", deploymentA);
-    assign(course, "evaluator_b", deploymentB);
-    assign(course, "evaluator_arbiter", deploymentArbiter);
+        run, course, rubric, golden, deploymentA, TEACHER, toJson(policy));
+    // Las pautas del docente que vieron A y B al calibrar: la foto de la corrida y su perfil.
+    var pautas = skills.create(new SkillManagementUseCase.CreateCommand(
+        "pautas-" + UUID.randomUUID().toString().substring(0, 8), "Pautas del docente", "pautas", "PRIVATE", PAUTAS,
+        TEACHER, course));
+    UUID profile = profileSnapshots.capture(new CalibrationSkillProfileSnapshotService.CaptureCommand(run, course,
+        null, deploymentA, rubric, golden, List.of(pautas.skillVersionId()), "req-" + run, "trace"));
+    jdbc.update("update llm.calibration_runs set profile_snapshot_id = ? where id = ?", profile, run);
     freezeRules(course, run);
+    assertThat(activation.activateIfCurrent(course, run)).isTrue();
     return new Scenario(course, run, rubric, deploymentA, deploymentB, deploymentArbiter, UUID.randomUUID());
   }
 
@@ -242,12 +475,6 @@ class ActiveCalibrationGovernsEvaluationIT extends AbstractIntegrationIT {
     } catch (com.fasterxml.jackson.core.JsonProcessingException failure) {
       throw new IllegalStateException(failure);
     }
-  }
-
-  private void assign(UUID course, String function, UUID deployment) {
-    jdbc.update("insert into llm.course_function_model_config (course_cohort_id, function, model_deployment_id,"
-        + " activation_state, updated_by_user_id) values (?, ?, ?, 'ACTIVE', ?)", course, function, deployment,
-        TEACHER);
   }
 
   private UUID deployment(String modelId) {
