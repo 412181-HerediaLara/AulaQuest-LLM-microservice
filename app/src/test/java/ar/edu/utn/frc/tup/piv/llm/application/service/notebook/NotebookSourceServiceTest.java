@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
@@ -47,10 +46,9 @@ class NotebookSourceServiceTest {
     service = new NotebookSourceService(port, NotebookSourceServiceTest::publicOnly,
         org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
         new NotebookFileGate(NotebookCourseSettingsFixtures.service(courseSettings, new NotebookCourseBounds(
-        new NotebookCoursePolicy(new NotebookFileLimits(1000, 5), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
+        new NotebookCoursePolicy(new NotebookFileLimits(1000, 5, 2), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
         new NotebookFileLimits(5000, 50),
-        java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)), true), port,
-        new NotebookSettings(true, true, 2, 1000)));
+        java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)), true), port));
     when(courseSettings.find(any())).thenReturn(Optional.empty());
     when(port.findByHash(any(), any(), anyString())).thenReturn(Optional.empty());
     when(port.insert(any())).thenAnswer(call -> saved(call.getArgument(0)));
@@ -135,7 +133,7 @@ class NotebookSourceServiceTest {
           assertThat(e.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_FILE_TOO_LARGE);
           assertThat(e.params()).containsEntry("maxFileBytes", 2000L);
         });
-    assertThat(service.fileLimits(COURSE)).isEqualTo(new NotebookFileLimits(2000, 5));
+    assertThat(service.fileLimits(COURSE)).isEqualTo(new NotebookFileLimits(2000, 5, 2));
   }
 
   @Test
@@ -162,12 +160,12 @@ class NotebookSourceServiceTest {
     assertThat(service.addFile(COURSE, ACTOR, "treinta.pdf", new byte[] {1}).state())
         .isEqualTo(NotebookSourceState.QUEUED);
     assertThat(service.addLink(COURSE, ACTOR, "https://example.org/pilas").kind()).isEqualTo(NotebookSourceKind.LINK);
-    assertThat(service.maxLinksAndNotes()).isEqualTo(2);
+    assertThat(service.fileLimits(COURSE).maxLinksAndNotes()).isEqualTo(2);
   }
 
   @Test
   void linksAndNotesHaveTheirOwnLimitApartFromTheFiles() {
-    // Global de links y notas: 2. Tiene 1 archivo y 2 links: el tercer link no entra.
+    // Tope de links y notas del curso: 2. Tiene 1 archivo y 2 links: el tercer link no entra.
     when(port.count(COURSE, STUDENT)).thenReturn(3);
     when(port.countByKind(COURSE, STUDENT, NotebookSourceKind.FILE)).thenReturn(1);
 

@@ -26,16 +26,22 @@ public class NotebookInstitutionSettingsService {
   static final String MAX_FILES = "files.max_files";
   /** Campo del tamaño de cada archivo. */
   static final String MAX_FILE_MB = "files.max_file_mb";
+  /** Campo de los links y notas por alumno. */
+  static final String MAX_LINKS_AND_NOTES = "files.max_links_and_notes";
   /** Campo del techo de archivos del docente. */
   static final String TEACHER_MAX_FILES = "teacher_limits.max_files";
   /** Campo del techo de tamaño del docente. */
   static final String TEACHER_MAX_FILE_MB = "teacher_limits.max_file_mb";
+  /** Campo del techo de links y notas del docente. */
+  static final String TEACHER_MAX_LINKS = "teacher_limits.max_links_and_notes";
   /** Prefijo del techo de preguntas del docente. */
   static final String TEACHER_QUESTIONS = "teacher_limits.questions.";
   /** Tope técnico de preguntas por período. */
   static final int MAX_QUESTIONS = 100_000;
   /** Tope técnico de archivos por alumno. */
   static final int MAX_FILES_TECHNICAL = 500;
+  /** Tope técnico de links y notas por alumno. */
+  static final int MAX_LINKS_TECHNICAL = 500;
 
   /** Lo guardado por organización. */
   private final NotebookInstitutionSettingsPort settings;
@@ -66,6 +72,7 @@ public class NotebookInstitutionSettingsService {
     long technicalBytes = defaults.technicalFileBytes();
     requireAtMost(teacher.files().maxFiles(), MAX_FILES_TECHNICAL, TEACHER_MAX_FILES, MAX_FILES_TECHNICAL);
     requireAtMost(teacher.files().maxFileBytes(), technicalBytes, TEACHER_MAX_FILE_MB, mb(technicalBytes));
+    requireAtMost(teacher.files().maxLinksAndNotes(), MAX_LINKS_TECHNICAL, TEACHER_MAX_LINKS, MAX_LINKS_TECHNICAL);
     for (var ceiling : teacher.questions().entrySet()) {
       requireAtMost(ceiling.getValue(), MAX_QUESTIONS, TEACHER_QUESTIONS + ceiling.getKey().name()
           .toLowerCase(Locale.ROOT), MAX_QUESTIONS);
@@ -76,6 +83,8 @@ public class NotebookInstitutionSettingsService {
     requireAtMost(change.files().maxFiles(), teacher.files().maxFiles(), MAX_FILES, teacher.files().maxFiles());
     requireAtMost(change.files().maxFileBytes(), teacher.files().maxFileBytes(), MAX_FILE_MB,
         teacher.files().maxFileMb());
+    requireAtMost(change.files().maxLinksAndNotes(), teacher.files().maxLinksAndNotes(), MAX_LINKS_AND_NOTES,
+        teacher.files().maxLinksAndNotes());
     var bounds = new NotebookInstitutionPolicy.Bounds(teacher.files(), teacher.questions(),
         defaults.interactionDefaults(rule, teacher.questions()));
     var policy = new NotebookInstitutionPolicy(change.switches(), new NotebookCoursePolicy(change.files(), rule),
@@ -86,7 +95,7 @@ public class NotebookInstitutionSettingsService {
   private InstitutionSettings viewOf(UUID organizationId, Stored stored) {
     var current = stored == null ? defaults.fallback() : stored.policy();
     return new InstitutionSettings(current, stored, defaults.fallback(),
-        new Technical(defaults.technicalFileBytes(), MAX_FILES_TECHNICAL, MAX_QUESTIONS),
+        new Technical(defaults.technicalFileBytes(), MAX_FILES_TECHNICAL, MAX_QUESTIONS, MAX_LINKS_TECHNICAL),
         settings.customizedCourses(organizationId));
   }
 
@@ -120,8 +129,9 @@ public class NotebookInstitutionSettingsService {
 
   /** @param maxFileBytes tamaño más alto por el multipart
    * @param maxFiles archivos más altos
-   * @param maxQuestions preguntas por período más altas */
-  public record Technical(long maxFileBytes, int maxFiles, int maxQuestions) { }
+   * @param maxQuestions preguntas por período más altas
+   * @param maxLinksAndNotes links y notas más altos */
+  public record Technical(long maxFileBytes, int maxFiles, int maxQuestions, int maxLinksAndNotes) { }
 
   /** @param current lo que rige en la organización
    * @param stored lo guardado, o {@code null} si rigen los valores del servicio

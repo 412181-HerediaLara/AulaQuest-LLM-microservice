@@ -30,6 +30,18 @@ class NotebookFileLimitsTest {
   }
 
   @Test
+  void linksAndNotesHaveTheirOwnDefaultOverrideAndCeiling() {
+    assertThat(DEFAULTS.maxLinksAndNotes()).isEqualTo(NotebookFileLimits.DEFAULT_LINKS_AND_NOTES);
+    assertThat(DEFAULTS.overriddenBy(new Overrides(null, null, 4)))
+        .isEqualTo(new NotebookFileLimits(20 * NotebookFileLimits.BYTES_PER_MB, 10, 4));
+    assertThat(DEFAULTS.admits(new Overrides(null, null, 10))).isTrue();
+    assertThat(DEFAULTS.admits(new Overrides(null, null, 11))).isFalse();
+    assertThat(DEFAULTS.withMaxFileBytes(1)).isEqualTo(new NotebookFileLimits(1, 10, 10));
+    assertThatThrownBy(() -> new NotebookFileLimits(1, 1, 0)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new Overrides(null, null, 0)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void theSizeIsShownInWholeMegabytes() {
     assertThat(DEFAULTS.maxFileMb()).isEqualTo(20);
     assertThat(new NotebookFileLimits(NotebookFileLimits.BYTES_PER_MB + 1, 1).maxFileMb()).isEqualTo(1);

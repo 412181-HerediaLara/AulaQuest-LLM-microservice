@@ -52,6 +52,7 @@ public record NotebookInstitutionPolicy(Switches switches, NotebookCoursePolicy 
     public boolean admits(NotebookCoursePolicy policy) {
       var files = policy.files();
       return files.maxFiles() <= fileCeiling.maxFiles() && files.maxFileBytes() <= fileCeiling.maxFileBytes()
+          && files.maxLinksAndNotes() <= fileCeiling.maxLinksAndNotes()
           && policy.interactions().limit() <= interactionCeilings.get(policy.interactions().period());
     }
 

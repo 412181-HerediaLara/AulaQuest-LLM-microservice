@@ -68,14 +68,9 @@ public class NotebookSourceService {
   }
 
   /** @param courseCohortId curso
-   * @return los topes de archivos que rigen para sus alumnos */
+   * @return los topes de archivos y de links y notas que rigen para sus alumnos */
   public NotebookFileLimits fileLimits(UUID courseCohortId) {
     return files.limits(courseCohortId);
-  }
-
-  /** @return links y notas propios que puede tener; los archivos van aparte */
-  public int maxLinksAndNotes() {
-    return files.maxLinksAndNotes();
   }
 
   /** @param courseCohortId curso

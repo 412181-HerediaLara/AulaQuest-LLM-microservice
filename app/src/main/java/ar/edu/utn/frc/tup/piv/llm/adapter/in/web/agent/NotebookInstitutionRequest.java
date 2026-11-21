@@ -41,6 +41,8 @@ final class NotebookInstitutionRequest {
   static final String MAX_FILES = "max_files";
   /** Campo del tamaño de cada archivo. */
   static final String MAX_FILE_MB = "max_file_mb";
+  /** Campo de la cantidad de links y notas. */
+  static final String MAX_LINKS_AND_NOTES = "max_links_and_notes";
   /** Separador de los nombres de campo anidados. */
   private static final String DOT = ".";
   /** Última hora del día. */
@@ -67,7 +69,7 @@ final class NotebookInstitutionRequest {
     var reset = reset(questions, period);
     var files = files(request.get(FILES_FIELD), FILES_FIELD);
     JsonNode teacher = request.get(TEACHER_LIMITS);
-    object(teacher, TEACHER_LIMITS, Set.of(QUESTIONS, MAX_FILES, MAX_FILE_MB));
+    object(teacher, TEACHER_LIMITS, Set.of(QUESTIONS, MAX_FILES, MAX_FILE_MB, MAX_LINKS_AND_NOTES));
     var teacherFiles = files(teacher, TEACHER_LIMITS);
     return new Change(switches, rule, reset, files,
         new TeacherLimits(teacherFiles, ceilings(teacher.get(QUESTIONS))));
@@ -94,11 +96,12 @@ final class NotebookInstitutionRequest {
 
   private static NotebookFileLimits files(JsonNode block, String name) {
     if (FILES_FIELD.equals(name)) {
-      object(block, name, Set.of(MAX_FILES, MAX_FILE_MB));
+      object(block, name, Set.of(MAX_FILES, MAX_FILE_MB, MAX_LINKS_AND_NOTES));
     }
     int maxFiles = positive(block, name, MAX_FILES);
     long mb = range(block, name + DOT + MAX_FILE_MB, MAX_FILE_MB, 1, MAX_MB);
-    return new NotebookFileLimits(mb * NotebookFileLimits.BYTES_PER_MB, maxFiles);
+    int maxLinksAndNotes = positive(block, name, MAX_LINKS_AND_NOTES);
+    return new NotebookFileLimits(mb * NotebookFileLimits.BYTES_PER_MB, maxFiles, maxLinksAndNotes);
   }
 
   private static Map<InteractionPeriod, Integer> ceilings(JsonNode block) {

@@ -8,14 +8,26 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import java.util.Map;
 
-/** Cambio parcial: un campo que no vino se conserva; en null, vuelve al default.
- * @param maxFileMb tope por archivo, en MB
+// Cambio parcial: un campo que no vino se conserva; en null, vuelve al default.
+/** @param maxFileMb tope por archivo, en MB
  * @param maxFiles cantidad de archivos
  * @param interactionLimit interacciones por período
  * @param interactionPeriod cada cuánto se restablecen
- * @param extras reinicio e interruptores */
+ * @param extras reinicio e interruptores
+ * @param maxLinksAndNotes cantidad de links, videos y notas */
 public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFiles, Field<Integer> interactionLimit,
-    Field<InteractionPeriod> interactionPeriod, Extras extras) {
+    Field<InteractionPeriod> interactionPeriod, Extras extras, Field<Integer> maxLinksAndNotes) {
+
+  /** Sin el tope de links y notas: lo fijado se conserva.
+   * @param mbParam tope por archivo, en MB
+   * @param filesParam cantidad de archivos
+   * @param limitParam interacciones por período
+   * @param periodParam cada cuánto se restablecen
+   * @param extrasParam reinicio e interruptores */
+  public NotebookSettingsPatch(Field<Long> mbParam, Field<Integer> filesParam, Field<Integer> limitParam,
+      Field<InteractionPeriod> periodParam, Extras extrasParam) {
+    this(mbParam, filesParam, limitParam, periodParam, extrasParam, Field.absent());
+  }
 
   /** @param mbParam tope por archivo, en MB
    * @param filesParam cantidad de archivos
@@ -23,13 +35,13 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
    * @param periodParam cada cuánto se restablecen */
   public NotebookSettingsPatch(Field<Long> mbParam, Field<Integer> filesParam, Field<Integer> limitParam,
       Field<InteractionPeriod> periodParam) {
-    this(mbParam, filesParam, limitParam, periodParam, Extras.NONE);
+    this(mbParam, filesParam, limitParam, periodParam, Extras.NONE, Field.absent());
   }
 
   /** @param stored lo fijado hasta ahora, o {@code null}
    * @return el cambio completo, con lo que no vino tomado de lo fijado */
   Change mergedWith(NotebookCoursePolicy.Overrides stored) {
-    var files = stored == null ? new NotebookFileLimits.Overrides(null, null) : stored.files();
+    var files = stored == null ? new NotebookFileLimits.Overrides(null, null, null) : stored.files();
     var interactions = stored == null ? null : stored.interactions();
     var kept = stored == null ? NotebookCourseExtras.NONE : stored.extras();
     Long bytes = maxFileMb.present() ? bytesOf(maxFileMb.value()) : files.maxFileBytes();
@@ -42,7 +54,8 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
         extras.resetHour().or(kept.resetHour()), extras.resetMinute().or(kept.resetMinute()),
         extras.notebookEnabled().or(kept.notebookEnabled()), extras.studentKeyEnabled().or(kept.studentKeyEnabled()));
     return new Change(bytes, maxFiles.or(files.maxFiles()), interactionLimit.or(storedLimit),
-        interactionPeriod.or(interactions == null ? null : interactions.period()), mergedExtras);
+        interactionPeriod.or(interactions == null ? null : interactions.period()), mergedExtras,
+        maxLinksAndNotes.or(files.maxLinksAndNotes()));
   }
 
   // Un valor que desborda al pasarlo a bytes es fuera de rango, nunca un tope

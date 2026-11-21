@@ -13,8 +13,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Lo que rige si el docente no fija nada y lo más alto que puede fijar: los
- * topes de archivos y, por cada período, un límite de interacciones por
- * defecto y un techo. */
+ * topes de archivos y de links y notas y, por cada período, un límite de
+ * interacciones por defecto y un techo. El techo de links y notas es el de
+ * archivos, nunca debajo de su default (llm.agent.notebook.max-own-sources). */
 @Component
 public class NotebookCourseBounds {
   /** Separador de período y valor en la propiedad. */
@@ -43,8 +44,10 @@ public class NotebookCourseBounds {
           + "WEEKLY=200,MONTHLY=800}") String defaultsParam,
       @Value("${llm.agent.notebook.interaction-limit-ceilings:DAILY=200,WEEKLY=1000,MONTHLY=3000}")
       String ceilingsParam) {
-    this(new NotebookFileLimits(notebookParam.maxFileBytes(), maxFilesParam),
-        new NotebookFileLimits(bytesCeilingParam, filesCeilingParam), parse(defaultsParam), parse(ceilingsParam));
+    this(new NotebookFileLimits(notebookParam.maxFileBytes(), maxFilesParam, notebookParam.maxOwnSources()),
+        new NotebookFileLimits(bytesCeilingParam, filesCeilingParam,
+            Math.max(filesCeilingParam, notebookParam.maxOwnSources())),
+        parse(defaultsParam), parse(ceilingsParam));
   }
 
   /** @param defaultFilesParam topes de archivos sin nada fijado
