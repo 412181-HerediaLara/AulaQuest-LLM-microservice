@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.116.0
+  version: 4.117.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.117.0 (origen de créditos en el historial docente)
+
+    `ProfessorCreditMovement` suma el campo opcional y anulable `source` con los mismos valores que el historial del alumno: INITIAL, PROFESSOR, ADMIN o MARKET. No expone datos de auditoría adicionales ni cambia el cálculo del saldo.
 
     ## Cambios de la 4.116.0 (CAMBIA: el asistente sin cuota diaria de pasos)
 
@@ -9193,6 +9197,9 @@ components:
           "type": "object"
           "additionalProperties":
             "type": "string"
+    CreditMovementSource:
+      oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
+      description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
     ProfessorCreditMovement:
       "type": "object"
       "additionalProperties": false
@@ -9240,6 +9247,8 @@ components:
               "format": "uuid"
             -
               "type": "null"
+        "source":
+          $ref: "#/components/schemas/CreditMovementSource"
     ProfessorCreditHistory:
       "type": "object"
       "additionalProperties": false
@@ -9659,8 +9668,7 @@ components:
           maxLength: 32
           description: "Dominio funcional de IA persistido por la operación que originó el movimiento (lista cerrada del servicio, en snake_case: tutor, agent, assistant, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó). null cuando el movimiento no proviene de una operación de IA (asignación, recarga, apertura histórica consolidada). No es la dimensión, la fuente ni el kind."
         source:
-          oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
-          description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
+          $ref: "#/components/schemas/CreditMovementSource"
     StudentCreditHistory:
       type: "object"
       additionalProperties: false
