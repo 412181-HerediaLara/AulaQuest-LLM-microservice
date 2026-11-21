@@ -192,6 +192,7 @@ public class ByokProviderService {
    * @throws ResourceNotFoundException 404 si no es de ese alcance */
   @Transactional
   public void removeProvider(UUID organization, UUID courseOrNull, UUID id) {
+    providers.lockOrganization(organization);
     if (courseOrNull == null) {
       settings.requireUnlocked(organization);
     }

@@ -284,7 +284,9 @@ class ByokProviderServiceTest {
     service.removeProvider(ORG, null, ofOrganization.id());
     service.removeProvider(ORG, COURSE, ofCourse.id());
 
-    verify(models).removeProviderModels(ORG, ofOrganization.id());
+    var order = org.mockito.Mockito.inOrder(providers, models);
+    order.verify(providers, org.mockito.Mockito.times(5)).lockOrganization(ORG);
+    order.verify(models).removeProviderModels(ORG, ofOrganization.id());
     verify(providers).remove(ORG, ofOrganization.id(), NOW);
     verify(models).removeProviderModels(ORG, ofCourse.id());
     verify(providers).remove(ORG, ofCourse.id(), NOW);
