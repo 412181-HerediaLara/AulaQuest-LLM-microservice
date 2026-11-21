@@ -188,11 +188,6 @@ class HelpDomainTest {
     var e3 = new HelpPdfValidationException("pdf invalido");
     assertThat(e3.getMessage()).isEqualTo("pdf invalido");
 
-    var e4 = new HelpPdfExtractionException("sin texto");
-    assertThat(e4.getMessage()).isEqualTo("sin texto");
-    var e4b = new HelpPdfExtractionException("sin texto", new RuntimeException());
-    assertThat(e4b.getCause()).isNotNull();
-
     var e5 = new HelpAudienceForbiddenException("sin permiso");
     assertThat(e5.getMessage()).isEqualTo("sin permiso");
   }

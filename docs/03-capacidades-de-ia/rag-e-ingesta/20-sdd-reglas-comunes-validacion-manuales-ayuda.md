@@ -182,7 +182,7 @@ Así:
 | Componente | Cambio |
 |---|---|
 | `domain/help/HelpAudienceTitle` | Un solo patrón y un solo método público (`declaredIn`). Se elimina el comentario «la regla del PDF no cambia». |
-| `application/service/help/HelpManualRules` (nueva) | Contiene los mensajes de R2, la portada de R1 (`coverOf(List<String> lines)`: corta en la primera línea de área o funcionalidad, con los patrones `AREA` y `HelpManualWalker.FEATURE`) y la selección de R3. Recibe apariciones neutras: `Occurrence(número, título, apartados, ubicación, avisos)`, donde la ubicación es una línea o una página y la clase solo la usa para el texto del reporte. Devuelve las ganadoras y las entradas del reporte. No depende del formato. |
+| `application/service/help/HelpManualRules` (nueva) | Contiene los mensajes de R2, la portada de R1 (`coverOf(List<String> lines)`: corta en la primera línea de área o funcionalidad, con un solo patrón, `BODY_START`) y la selección de R3. Recibe apariciones neutras: `Occurrence(número, título, apartados, línea, página, origen)`, donde la línea (Markdown) o la página (PDF) solo se usan para el texto del reporte. Devuelve una decisión por aparición (`Verdict`): publicada, omitida con su entrada del reporte, o mención ignorada. Los avisos de ruta los agrega cada lector al publicar. No depende del formato. |
 | `HelpMarkdownManualReader` | `Run.close` deja de decidir: acumula apariciones. Al terminar el recorrido llama a `HelpManualRules` y recién entonces publica las ganadoras (`publish` y `attach` de pasos). `coverAudience` usa `coverOf`. |
 | `HelpManualParser` | Desaparecen `rejectDuplicates` y el filtro silencioso de funcionalidades vacías. Convierte los borradores del walker en apariciones, llama a `HelpManualRules` y devuelve `HelpParsedManual` (funcionalidades y reporte). |
 | `HelpManualWalker.embeddedRoute` | Una ruta inválida agrega un aviso `ROUTE_INVALID` al borrador y la funcionalidad sigue sin ruta, en lugar de lanzar `HelpPdfExtractionException`. |
@@ -232,7 +232,7 @@ pueden volver a divergir.
 ## 7. Pruebas
 
 Unitarias:
-- `HelpAudienceTitleTest`: los dos títulos en el método único; dos audiencias, ningún título, tildes, mayúsculas
+- `HelpAudienceTitleTest` y `HelpAudienceTitleMarkdownTest`: los dos títulos en el método único; dos audiencias, ningún título, tildes, mayúsculas
   y saltos de línea; «MANUAL DE USO DE PLATAFORMA PARA DOCENTES» → `PROFESSOR`.
 - `HelpManualRulesTest`:
   - portada que corta en la primera área o funcionalidad;
@@ -246,7 +246,7 @@ Unitarias:
   - entrada de índice con el título partido que arrastra el apartado 5 → se publica la funcionalidad real y la
     del índice queda como `SKIPPED FEATURE_NUMBER_DUPLICATED` con las dos páginas;
   - el índice de 14 §2 sigue sin generar entradas.
-- `HelpManualWalkerTest`: ruta inválida → `WARNING`, funcionalidad publicada sin ruta.
+- `HelpManualParserTest`: ruta inválida o insegura → `WARNING` con la página de la línea de la ruta, funcionalidad publicada sin ruta.
 - **Paridad:** un mismo manual de prueba, en PDF y en `manual.md`, produce las mismas funcionalidades publicadas,
   las mismas entradas (código y número), el mismo rechazo con el mismo mensaje y el mismo código HTTP. Debe
   cubrir: portada válida, portada de otra audiencia, duplicado, vacío y ninguna funcionalidad.
@@ -280,8 +280,8 @@ Gate: `git diff --check`, `./mvnw clean compile`, `./mvnw verify` (Checkstyle, P
 3. **Validación del contenido contra la audiencia:** la portada puede coincidir con la audiencia elegida
    aunque el contenido sea de otro rol. Se analizó por separado (rutas por audiencia y similitud de
    embeddings).
-4. **`HelpPdfExtractionException` sin uso en la ingesta de manuales:** con R3 y R4 ningún camino de `help` la
-   lanza. Se conservan la clase y su manejador (`422`) para no ampliar el alcance; se puede retirar en un PR aparte.
+4. **`HelpPdfExtractionException`:** con R3 y R4 ningún camino de `help` la lanza, así que la clase y su
+   manejador (`422 unprocessable_file`) se retiran en este mismo cambio.
 
 
 ## 9. Decisiones (preguntas abiertas resueltas, 2026-11-21)
@@ -301,4 +301,4 @@ PDF o ZIP, tanto al subir la primera versión como al actualizarla (actualizar e
 | D4 | ¿Leer el título en toda la página 1 genera falsos «dos audiencias»? | No. La portada termina en la primera área o funcionalidad y solo cuentan las coincidencias con el patrón del título. | R1 |
 | D5 | ¿Cómo se comparte la regla de omisión sin acoplarla al formato? | `HelpManualRules` recibe apariciones neutras (número, título, apartados, ubicación) y decide después de leer todo el manual. Cada lector publica las ganadoras. | §4 |
 
-No quedan preguntas abiertas de diseño. Falta el OK del contrato (§6) para implementar.
+No quedan preguntas abiertas de diseño. El contrato (§6) se aprobó antes de implementar.
