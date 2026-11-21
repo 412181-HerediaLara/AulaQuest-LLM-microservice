@@ -256,6 +256,17 @@ class ByokProviderServiceTest {
   }
 
   @Test
+  void providerRemovalLocksBeforeRemovingModels() {
+    var target = provider(null, GROQ_ID, GROQ_URL);
+    when(providers.find(ORG, target.id())).thenReturn(Optional.of(target));
+
+    service.removeProvider(ORG, null, target.id());
+
+    var order = org.mockito.Mockito.inOrder(providers, models);
+    order.verify(providers).lockOrganization(ORG);
+    order.verify(models).removeProviderModels(ORG, target.id());
+  }
+  @Test
   void aTeacherAddsModelsToAnOrganizationProvider() {
     when(settings.teachersCanAdd(ORG)).thenReturn(true);
     var target = provider(null, GROQ_ID, GROQ_URL);
@@ -284,9 +295,8 @@ class ByokProviderServiceTest {
     service.removeProvider(ORG, null, ofOrganization.id());
     service.removeProvider(ORG, COURSE, ofCourse.id());
 
-    var order = org.mockito.Mockito.inOrder(providers, models);
-    order.verify(providers, org.mockito.Mockito.times(5)).lockOrganization(ORG);
-    order.verify(models).removeProviderModels(ORG, ofOrganization.id());
+    verify(providers, org.mockito.Mockito.times(5)).lockOrganization(ORG);
+    verify(models).removeProviderModels(ORG, ofOrganization.id());
     verify(providers).remove(ORG, ofOrganization.id(), NOW);
     verify(models).removeProviderModels(ORG, ofCourse.id());
     verify(providers).remove(ORG, ofCourse.id(), NOW);
