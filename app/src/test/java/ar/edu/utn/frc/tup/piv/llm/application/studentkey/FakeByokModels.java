@@ -76,6 +76,11 @@ public final class FakeByokModels implements ByokModelPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean isProviderCatalogModel(UUID organizationId, UUID deploymentId) {
+    return true;
+  }
+  /** {@inheritDoc} */
+  @Override
   public boolean catalogModelExists(UUID organizationId, String modelId) {
     return false;
   }

@@ -196,6 +196,13 @@ public class ByokModelRepository implements ByokModelPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean isProviderCatalogModel(UUID organizationId, UUID deploymentId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments"
+        + " where organization_id=? and id=? and credential_id is null and byok_provider_id is not null)",
+        Boolean.class, organizationId, deploymentId));
+  }
+  /** {@inheritDoc} */
+  @Override
   public boolean catalogModelExists(UUID organizationId, String modelId) {
     Integer found = jdbc.queryForObject(
         "select count(*) from llm.model_deployments where provider_key=? and credential_id is null"

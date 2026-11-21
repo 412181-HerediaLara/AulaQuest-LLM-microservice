@@ -179,6 +179,19 @@ class StudentKeyCatalogTest {
   }
 
   @Test
+  void credentialModelCannotUseTheCatalogException() {
+    var models = mock(ByokModelPort.class);
+    var credential = new FakeByokModels().with("api-groq-com", "openai-compatible", GROQ, RetentionClass.UNKNOWN)
+        .list(ORG).getFirst();
+    when(models.list(ORG)).thenReturn(List.of(credential));
+    var providers = mock(ByokProviderPort.class);
+    when(providers.existsActive(ORG, "api-groq-com")).thenReturn(true);
+    var catalog = new StudentKeyCatalog("openai", "byok-v1", models, false, StudentKeySettingsFixtures.allOn());
+    catalog.configureCatalog(providers);
+
+    assertThat(catalog.admitted(ORG)).isEmpty();
+  }
+  @Test
   void theProvidersOfTheCoursesOfTheStudentAreAddedToThoseOfTheOrganization() {
     var course = UUID.randomUUID();
     var models = mock(ByokModelPort.class);

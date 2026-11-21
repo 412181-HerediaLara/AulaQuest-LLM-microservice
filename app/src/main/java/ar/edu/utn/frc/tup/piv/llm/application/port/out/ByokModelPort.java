@@ -53,6 +53,11 @@ public interface ByokModelPort {
    * @return si ya hay un modelo de Codex habilitado con ese identificador */
   boolean catalogModelExists(UUID organizationId, String modelId);
 
+  /** @param organizationId organización
+   * @param deploymentId despliegue
+   * @return si pertenece al catálogo de proveedores */
+  boolean isProviderCatalogModel(UUID organizationId, UUID deploymentId);
+
   /** Da de baja un modelo de catálogo (Codex o de proveedor del catálogo, de
    * organización o de curso). Si alguna referencia lo impide, lo deja
    * deshabilitado en vez de borrarlo.

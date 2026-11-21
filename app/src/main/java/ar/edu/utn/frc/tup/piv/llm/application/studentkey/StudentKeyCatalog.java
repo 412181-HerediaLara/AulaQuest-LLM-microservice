@@ -149,7 +149,8 @@ public class StudentKeyCatalog {
     courses.forEach(course -> all.addAll(models.listCourse(organization, course)));
     all.stream().filter(ByokModel::marked)
         .filter(model -> settings.providerOn(organization, model.provider()))
-        .filter(model -> allowed(organization, model.provider()))
+        .filter(model -> allowed(model.provider()) || models.isProviderCatalogModel(organization, model.deploymentId())
+            && allowed(organization, model.provider()))
         .filter(model -> model.origin().baseUrl() == null
             || StudentEndpointRules.acceptable(model.origin().baseUrl(), insecure))
         .forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));
