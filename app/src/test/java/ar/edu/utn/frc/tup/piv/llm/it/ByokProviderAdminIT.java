@@ -135,6 +135,16 @@ class ByokProviderAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void openAiCustomPathIsPreservedForTheModel() throws Exception {
+    String url = "https://api.openai.com/custom/v1";
+    call(post(PROVIDERS).content("{\"label\":\"OpenAI custom\",\"base_url\":\"" + url + "\"}"), 201);
+    JsonNode created = call(post(CATALOG).content("{\"provider\":\"openai\",\"model_id\":\"gpt-custom\"}"), 201);
+    var repository = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ByokModelRepository(jdbc);
+    assertThat(repository.list(TestOrganization.ID)).filteredOn(item -> item.deploymentId().toString()
+        .equals(created.get("deployment_id").asText())).singleElement()
+        .satisfies(item -> assertThat(item.origin().baseUrl()).isEqualTo(url));
+  }
+  @Test
   void officialOpenAiNeedsNoAcceptance() throws Exception {
     call(post(PROVIDERS).content("{\"known_id\":\"openai\"}"), 201);
 

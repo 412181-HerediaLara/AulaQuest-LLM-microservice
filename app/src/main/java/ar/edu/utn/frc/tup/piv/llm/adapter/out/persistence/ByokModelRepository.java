@@ -28,8 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class ByokModelRepository implements ByokModelPort {
   /** Proveedor del catálogo de Codex. */
   private static final String CODEX = ByokProviderId.CHATGPT_CODEX;
-  /** URL base fija con la que se guarda la key de OpenAI de un alumno. */
-  private static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
   /** Estado SQL de una violación de clave foránea. */
   private static final String FOREIGN_KEY_VIOLATION = "23503";
   /** Columna del despliegue. */
@@ -290,14 +288,14 @@ public class ByokModelRepository implements ByokModelPort {
             acceptedAt == null ? null : acceptedAt.toInstant(), rs.getString("probe_mode")));
   }
 
-  // La URL con la que se guarda la key del alumno: la fija de OpenAI, o la del
+  // La URL con la que se guarda la key del alumno: la del
   // despliegue sin barra final. Gemini y Anthropic no tienen URL configurable.
   private static String baseUrlOf(String providerKey, String configured) {
     if (!ByokProviderId.OPENAI_COMPATIBLE.equals(providerKey) || configured == null || configured.isBlank()) {
       return null;
     }
     String trimmed = configured.trim().replaceFirst("/+$", "");
-    return RetentionClass.OPENAI_HOST.equals(ByokProviderId.host(trimmed)) ? OPENAI_BASE_URL : trimmed;
+    return trimmed;
   }
 
   // Quién aceptó un modelo y cuándo.
