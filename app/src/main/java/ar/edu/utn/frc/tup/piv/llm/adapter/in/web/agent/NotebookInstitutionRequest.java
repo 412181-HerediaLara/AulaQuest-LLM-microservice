@@ -82,7 +82,10 @@ final class NotebookInstitutionRequest {
     int minute = (int) range(questions, prefix + RESET_MINUTE, RESET_MINUTE, 0, MAX_MINUTE);
     JsonNode day = questions.get(RESET_DAY);
     if (period == InteractionPeriod.DAILY) {
-      if (day != null && !day.isNull()) {
+      if (day == null) {
+        throw required(prefix + RESET_DAY, "es obligatorio (null con DAILY)");
+      }
+      if (!day.isNull()) {
         throw outOfRange(prefix + RESET_DAY, "tiene que ser null si se reinicia cada día", Map.of());
       }
       return new NotebookResetTime(null, hour, minute);

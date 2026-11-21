@@ -181,6 +181,16 @@ class NotebookInstitutionSettingsControllerTest {
   }
 
   @Test
+  void aMissingDayInADailyResetIsRequired() throws Exception {
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY
+            .replace("\"WEEKLY\",\"limit\":200,\"reset_day\":1,", "\"DAILY\",\"limit\":40,")))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("questions.reset_day"))
+        .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_REQUIRED"));
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
   void aDayInADailyResetIs422() throws Exception {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON)
             .content(BODY.replace("\"WEEKLY\",\"limit\":200", "\"DAILY\",\"limit\":40")))
