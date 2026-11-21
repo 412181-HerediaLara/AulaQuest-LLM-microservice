@@ -1,6 +1,6 @@
 # Cuaderno: tope de links y notas configurable
 
-Fecha: 2026-11-21. Cambio de contrato (`llm-service.openapi.yaml` 4.115.0, aditivo). Migración V305 (aprobada por Lucas el 2026-11-21).
+Fecha: 2026-11-21. Cambio de contrato (`llm-service.openapi.yaml` 4.118.0, aditivo). Migración V305 (aprobada por Lucas el 2026-11-21).
 
 - **Brecha.** El alumno tiene dos topes separados (desde la 4.107.0): archivos contra lo que fija el curso, y links, videos y notas contra un valor fijo del servicio (`llm.agent.notebook.max-own-sources`, 10). Ni el ADMIN ni el docente podían cambiar el segundo.
 - **Regla vigente.** El tope de links y notas se configura igual que la cantidad de archivos:

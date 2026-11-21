@@ -77,7 +77,6 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     for (UUID learner : List.of(student, otherStudent)) {
-      jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", learner);
       jdbc.update("delete from llm.assistant_step where turn_id in (select id from llm.assistant_turn"
           + " where learner_id = ?)", learner);
       jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", learner);
@@ -228,9 +227,9 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
     return PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))).size();
   }
 
-  private int dailySteps(UUID learner) {
-    Integer steps = jdbc.queryForObject("select coalesce(sum(steps), 0) from llm.assistant_usage_daily"
-        + " where learner_id = ?", Integer.class, learner);
+  private int recordedSteps(UUID learner) {
+    Integer steps = jdbc.queryForObject("select count(*) from llm.assistant_step s join llm.assistant_turn t on t.id = s.turn_id"
+        + " where t.learner_id = ?", Integer.class, learner);
     return steps == null ? 0 : steps;
   }
 
@@ -242,13 +241,13 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
     assertThat(first.path("usage").path("prompt_tokens").asInt()).isEqualTo(100);
     assertThat(first.path("usage").path("classifier_prompt_tokens").asInt()).isEqualTo(100);
     int callsBefore = providerCalls();
-    assertThat(dailySteps(student)).isEqualTo(1);
+    assertThat(recordedSteps(student)).isEqualTo(1);
 
     String second = body(attempt, student, Assistance.ASSISTED, 240L, false, null);
     capReached(mvc.perform(call(second, key)).andReturn().getResponse(), 240, 240, "ASSISTED");
 
     assertThat(providerCalls()).isEqualTo(callsBefore);
-    assertThat(dailySteps(student)).as("the refused step spends no daily quota").isEqualTo(1);
+    assertThat(recordedSteps(student)).as("the refused step records nothing").isEqualTo(1);
     // The same Idempotency-Key is free again: with more room the retry runs.
     MockHttpServletResponse retry = mvc.perform(call(body(attempt, student, Assistance.ASSISTED, 1000L, false, null),
         key)).andReturn().getResponse();

@@ -83,7 +83,8 @@ public final class CourseCreditResponseMapper {
       return new CourseCreditResponses.Movement(row.student(), row.domain(),
           new CreditResponses.MovementIdentity(movement.id(), movement.kind(), movement.at()),
           CreditResponseMapper.monetaryPosting(movement),
-          new CreditResponses.MovementEvidence(movement.quality(), movement.late(), movement.origin().attempt()));
+          new CreditResponses.MovementEvidence(movement.quality(), movement.late(), movement.origin().attempt()),
+          CreditResponseMapper.movementSource(movement.origin().source()));
     }).toList();
     return new CourseCreditResponses.History(metadata(query.course(), result.asOf()), query.student(),
         query.view().name(), rows, COVERAGE, result.nextCursor());

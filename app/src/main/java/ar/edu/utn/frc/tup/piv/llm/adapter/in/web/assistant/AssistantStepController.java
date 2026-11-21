@@ -74,8 +74,8 @@ public class AssistantStepController {
     return AssistantStepDtos.StepResponse.from(service.step(command, actor));
   }
 
-  /** Same step as server-sent events. Validation, key and quota come first
-   * (HTTP 422, 409, 429); a later failure is an {@code error} event.
+  /** Same step as server-sent events. Validation, key and gates come first
+   * (HTTP 422, 409); a later failure is an {@code error} event.
    * @param body request
    * @param idempotencyKey id of the step
    * @param acceptLanguage language of fixed notices

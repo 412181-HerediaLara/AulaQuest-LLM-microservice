@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -19,8 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /** V225 and {@code JdbcAssistantRegistry} against the real PostgreSQL with every Flyway migration. */
 class AssistantRegistryIT extends AbstractIntegrationIT {
-  private static final LocalDate DAY = LocalDate.of(2026, 11, 9);
-
   @Autowired
   private AssistantRegistryPort registry;
 
@@ -29,24 +26,6 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
 
   private AssistantRegistryPort.TurnOwner owner(UUID attempt, UUID learner, Assistance level) {
     return new AssistantRegistryPort.TurnOwner(attempt, learner, UUID.randomUUID(), level);
-  }
-
-  @Test
-  void theDailyQuotaIsCountedAtomicallyPerLearnerAndLevelAndCanBeGivenBack() {
-    UUID learner = UUID.randomUUID();
-    for (int step = 0; step < 3; step++) {
-      assertThat(registry.tryConsume(learner, Assistance.ASSISTED, DAY, 3)).isTrue();
-    }
-    assertThat(registry.tryConsume(learner, Assistance.ASSISTED, DAY, 3)).isFalse();
-    assertThat(registry.tryConsume(learner, Assistance.AGENT, DAY, 3)).isTrue();
-    assertThat(registry.tryConsume(learner, Assistance.ASSISTED, DAY.plusDays(1), 3)).isTrue();
-
-    registry.release(learner, Assistance.ASSISTED, DAY);
-
-    assertThat(registry.tryConsume(learner, Assistance.ASSISTED, DAY, 3)).isTrue();
-    assertThat(jdbc.queryForObject("select steps from llm.assistant_usage_daily where learner_id = ?"
-        + " and assistance = 'ASSISTED' and usage_day = ? and organization_id = ?", Integer.class, learner, DAY,
-        TestOrganization.ID)).isEqualTo(3);
   }
 
   @Test

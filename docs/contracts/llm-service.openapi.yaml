@@ -1,14 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.115.0
+  version: 4.118.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.115.0 (cuaderno del alumno: tope de links y notas configurable)
+    ## Cambios de la 4.118.0 (cuaderno del alumno: tope de links y notas configurable)
 
     Aditiva. El tope de links, videos y notas propios por alumno deja de ser solo del servicio (`llm.agent.notebook.max-own-sources`, 10) y se configura como los archivos, con el mismo nombre que ya usa el alumno (`max_links_and_notes`). ADMIN: `GET`/`PUT /admin/notebook/settings` suman `files.max_links_and_notes` y `teacher_limits.max_links_and_notes` (obligatorios en el `PUT`; 422 si `files` pasa a `teacher_limits` o `teacher_limits` pasa a `technical.max_links_and_notes`, 500). Docente: `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman `max_links_and_notes` (lo que fijó, null = la organización; solo con la key del docente y sin techo) y lo mismo en `effective`, `defaults` y `ceilings`. `GET /courses/{courseId}/agent/notebook` informa en `limits.max_links_and_notes` el tope que rige en el curso y lo aplica al sumar un link o una nota (409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`). Migración V305 (columnas nuevas; una organización ya guardada queda en 10). El reinicio mensual (`reset_day`, ADMIN y curso) acepta del 1 al 31: en un mes más corto un 29, 30 o 31 cae en su último día; el 0 sigue siendo el último día. Migración V306 (solo amplía los CHECK de V303 y V304).
+
+    ## Cambios de la 4.117.0 (origen de créditos en el historial docente)
+
+    `ProfessorCreditMovement` suma el campo opcional y anulable `source` con los mismos valores que el historial del alumno: INITIAL, PROFESSOR, ADMIN o MARKET. No expone datos de auditoría adicionales ni cambia el cálculo del saldo.
+
+    ## Cambios de la 4.116.0 (CAMBIA: el asistente sin cuota diaria de pasos)
+
+    `POST /assistant/steps` ya no tiene tope de cantidad de pasos: ni por turno, ni por intento, ni por día. Se elimina la cuota diaria por alumno y nivel (`llm.assistant.daily-steps.*`, 150 `ASSISTED`, 300 `AGENT`, 60 `SOCRATIC_TUTOR`), así que la ruta ya no responde 429 `LLM_QUOTA_EXCEEDED` (ni en JSON ni antes de abrir el stream SSE). Siguen el tope de tokens por desafío (`attempt_context.token_cap`, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`), las tool calls por paso, los topes del pedido (`max-messages`, `max-request-chars`), `max-output-tokens` y el plazo del paso. Sin migración: la tabla `llm.assistant_usage_daily` queda en el esquema y ya no se escribe ni se lee.
 
     ## Cambios de la 4.114.0 (cuaderno del alumno: configuración de la organización y del curso)
 
@@ -3203,9 +3211,10 @@ paths:
       summary: One step of the levelled assistant (practical-challenge-service only)
       description: |
         Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Con `Accept: text/event-stream` el mismo pedido
-        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`; validación, clave y cuota se
-        resuelven antes de abrir el stream (422, 409 y 429 son respuestas HTTP), y un fallo posterior llega como
-        `event: error`. Detalle en `docs/contracts/assistant-steps.md`.
+        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`; validación, clave y compuertas se
+        resuelven antes de abrir el stream (422 y 409 son respuestas HTTP), y un fallo posterior llega como
+        `event: error`. La cantidad de pasos no tiene tope (ni por turno, ni por intento, ni por día). Detalle en
+        `docs/contracts/assistant-steps.md`.
       operationId: createAssistantStep
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -3228,7 +3237,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '409':
           description: |-
-            La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (`LLM_REQUEST_IN_PROGRESS`, sin cambios) y tres familias que se distinguen por `code`. Se resuelven en la admisión, antes de la cuota diaria y antes de abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos. Ninguna marca la key del alumno como fallida ni tiene respaldo.
+            La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (`LLM_REQUEST_IN_PROGRESS`, sin cambios) y tres familias que se distinguen por `code`. Se resuelven en la admisión, antes de abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos. Ninguna marca la key del alumno como fallida ni tiene respaldo.
             `LLM_ASSISTANT_TOKEN_CAP_REACHED`: el intento ya consumió el tope del nivel (`attempt_context.token_cap`); solo se evalúa cuando el paso empieza un turno. `LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY` y `LLM_FUNCTION_MODERATOR_UNAVAILABLE`: la compuerta de función. `LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE`: solo en `SOCRATIC_TUTOR`; el clasificador de intención no pudo correr por presupuesto, caída o timeout y el paso se corta antes de llamar al modelo (una respuesta ilegible o de baja confianza no corta; en `ASSISTED` y `AGENT` el paso sigue sin clasificar). El clasificador y el paso comparten un solo contador por nivel.
           content:
             application/problem+json:
@@ -3240,7 +3249,6 @@ paths:
                   - { $ref: '#/components/schemas/ClassifierUnavailableProblem' }
         '422': { description: 'Cuerpo inválido. Con la key del alumno (attempt_mode PRACTICE y student_key_mode STUDENT_THEN_SYSTEM o STUDENT_ONLY) y sin turn_id: campo attempt_context.turn_id, sin caer en silencio a la key del sistema. token_cap menor que 1: campo attempt_context.token_cap', content: { application/problem+json: { schema: { type: object } } } }
         '424': { description: 'La key propia del alumno no sirvió para este turno (LLM_STUDENT_KEY); reason, next_turn_source y skipped_keys son miembros de primer nivel', content: { application/problem+json: { schema: { $ref: '#/components/schemas/StudentKeyProblem' } } } }
-        '429': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /assistant/steps/{step_id}:
     delete:
@@ -8413,7 +8421,7 @@ components:
       properties:
         period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: Cada cuánto vuelven a cero las preguntas.}
         limit: {type: integer, minimum: 1, description: Preguntas por alumno en cada período.}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.115.0; en un mes más corto cae en su último día).'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.118.0; en un mes más corto cae en su último día).'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
         reset_minute: {type: integer, minimum: 0, maximum: 59}
     NotebookInstitutionFiles:
@@ -8423,7 +8431,7 @@ components:
       properties:
         max_files: {type: integer, minimum: 1, description: Archivos propios por alumno.}
         max_file_mb: {type: integer, minimum: 1, description: Tamaño máximo de cada archivo, en MB.}
-        max_links_and_notes: {type: integer, minimum: 1, description: "Links, videos y notas propios por alumno; los archivos cuentan aparte. Desde 4.115.0."}
+        max_links_and_notes: {type: integer, minimum: 1, description: "Links, videos y notas propios por alumno; los archivos cuentan aparte. Desde 4.118.0."}
     NotebookInstitutionTeacherLimits:
       type: object
       additionalProperties: false
@@ -8440,7 +8448,7 @@ components:
             monthly: {type: integer, minimum: 1}
         max_files: {type: integer, minimum: 1}
         max_file_mb: {type: integer, minimum: 1}
-        max_links_and_notes: {type: integer, minimum: 1, description: Desde 4.115.0.}
+        max_links_and_notes: {type: integer, minimum: 1, description: Desde 4.118.0.}
     NotebookInstitutionSettingsInput:
       type: object
       additionalProperties: false
@@ -8475,7 +8483,7 @@ components:
                 max_file_mb: {type: integer, description: Tamaño más alto por el multipart.}
                 max_files: {type: integer}
                 max_questions: {type: integer}
-                max_links_and_notes: {type: integer, description: Desde 4.115.0.}
+                max_links_and_notes: {type: integer, description: Desde 4.118.0.}
             customized_courses: {type: array, items: {type: string, format: uuid}, description: Cursos de la organización con valores propios del docente.}
             updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
             updated_by: {type: string, format: uuid, nullable: true, description: null sin fila.}
@@ -9183,6 +9191,9 @@ components:
           "type": "object"
           "additionalProperties":
             "type": "string"
+    CreditMovementSource:
+      oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
+      description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
     ProfessorCreditMovement:
       "type": "object"
       "additionalProperties": false
@@ -9230,6 +9241,8 @@ components:
               "format": "uuid"
             -
               "type": "null"
+        "source":
+          $ref: "#/components/schemas/CreditMovementSource"
     ProfessorCreditHistory:
       "type": "object"
       "additionalProperties": false
@@ -9649,8 +9662,7 @@ components:
           maxLength: 32
           description: "Dominio funcional de IA persistido por la operación que originó el movimiento (lista cerrada del servicio, en snake_case: tutor, agent, assistant, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó). null cuando el movimiento no proviene de una operación de IA (asignación, recarga, apertura histórica consolidada). No es la dimensión, la fuente ni el kind."
         source:
-          oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
-          description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
+          $ref: "#/components/schemas/CreditMovementSource"
     StudentCreditHistory:
       type: "object"
       additionalProperties: false
@@ -12416,10 +12428,10 @@ components:
       properties:
         max_file_mb: {type: integer, description: 'Biggest own file, in whole megabytes'}
         max_files: {type: integer, description: 'Own files a student can keep, of any type'}
-        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.115.0). Own links, videos and notes a student can keep; files count apart'}
+        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.118.0). Own links, videos and notes a student can keep; files count apart'}
         interaction_limit: {type: integer, description: 'Interactions per period'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
@@ -12430,11 +12442,11 @@ components:
       properties:
         max_file_mb: {type: integer, description: 'Biggest own file with nothing set, in megabytes'}
         max_files: {type: integer, description: 'Own files a student can keep with nothing set'}
-        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.115.0). Own links, videos and notes with nothing set'}
+        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.118.0). Own links, videos and notes with nothing set'}
         interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
         interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only, what the institution sets (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
@@ -12445,7 +12457,7 @@ components:
       properties:
         max_file_mb: {type: integer, description: 'Most the teacher can set per file, in megabytes (below the multipart limit)'}
         max_files: {type: integer, description: 'Most own files the teacher can allow'}
-        max_links_and_notes: {type: integer, description: 'Most own links, videos and notes the ADMIN sets, as a reference. Since 4.115.0'}
+        max_links_and_notes: {type: integer, description: 'Most own links, videos and notes the ADMIN sets, as a reference. Since 4.118.0'}
         interaction_limit: {type: integer, description: 'Most interactions the teacher can set for the period that rules now'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Most interactions per period: DAILY, WEEKLY and MONTHLY'}
     NotebookCourseSettingsInput:
@@ -12453,10 +12465,10 @@ components:
       properties:
         max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to upload_limit_mb (since 4.114.0 only with the teacher key); null = the organization'}
         max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
-        max_links_and_notes: {type: integer, nullable: true, minimum: 1, description: 'Top of own links, videos and notes (only with the teacher key, no ceiling); null = the organization. Since 4.115.0'}
+        max_links_and_notes: {type: integer, nullable: true, minimum: 1, description: 'Top of own links, videos and notes (only with the teacher key, no ceiling); null = the organization. Since 4.118.0'}
         interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
         reset_hour: {type: integer, nullable: true, minimum: 0, maximum: 23, description: 'Hour of the reset, Córdoba (America/Argentina/Cordoba); null = the institution. Since 4.114.0'}
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}
@@ -12467,7 +12479,7 @@ components:
       properties:
         max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
         max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
-        max_links_and_notes: {type: integer, nullable: true, description: 'What the teacher set; null = the organization. Since 4.115.0'}
+        max_links_and_notes: {type: integer, nullable: true, description: 'What the teacher set; null = the organization. Since 4.118.0'}
         interaction_limit: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'What the teacher set; null when the default rules'}
         effective: {$ref: '#/components/schemas/NotebookFileTops'}

@@ -88,8 +88,8 @@ saltearon al decidir el turno (`provider` y `reason`: `provider_not_admitted`, `
 
 Errores (ProblemDetail): 401 (servicio o scope), 403 (delegado inválido o sin rol `MS`), 409
 `LLM_REQUEST_IN_PROGRESS` si la clave sigue en curso o ya corresponde a un paso completado o cancelado, 422
-(cuerpo; `messages` debe terminar en un `user` no vacío o en un `tool`, sin contar las notas `system`), 429
-`Cuota diaria` con `Retry-After`, 503 `SERVICE_UNAVAILABLE` si la cadena de modelos falla, 424 `LLM_STUDENT_KEY` si
+(cuerpo; `messages` debe terminar en un `user` no vacío o en un `tool`, sin contar las notas `system`), 503
+`SERVICE_UNAVAILABLE` si la cadena de modelos falla, 424 `LLM_STUDENT_KEY` si
 la key propia del alumno no sirve (ver «Key propia del alumno»). Con la key del alumno y sin `turn_id`, 422 con campo
 `attempt_context.turn_id`: nunca cae a la key del sistema en silencio. Además del 409 de idempotencia, otras tres familias
 de 409 que se distinguen por `code` (ver «Tope de tokens por desafío», «Compuerta de función» y «Clasificador de
@@ -124,8 +124,8 @@ Precedencia si ocurren varias: `SOLUTION_HIDDEN` > `TRIMMED` > `NONE`. En SSE vi
 Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_id}`, para poder cancelar),
 `text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`, `intent_label` si lo hay, `guard_action`).
 
-- La validación, la clave de idempotencia y la cuota se resuelven **antes** de abrir el stream: 422, 409 y 429
-  (con `Retry-After`) son respuestas HTTP normales, sin eventos.
+- La validación, la clave de idempotencia y las compuertas se resuelven **antes** de abrir el stream: 422 y 409 son
+  respuestas HTTP normales, sin eventos.
 - El paso se registra para poder cancelarlo antes del evento `step`; un `DELETE` desde ese momento lo detiene.
 - El texto llega en vivo desde el proveedor, filtrado por partes (`AssistantStreamGuard`):
   - la prosa sale de a una línea completa; en `ASSISTED` y `SOCRATIC_TUTOR` una línea con forma de código se
@@ -159,8 +159,7 @@ Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_
 Cancela un paso en curso en esta réplica (interrumpe la llamada al proveedor). 204 si había un paso en curso de la
 organización; 404 si no (también si es de otra organización); 401/403 sin servicio, scope o rol `MS`. El paso
 cancelado devuelve `finish_reason: cancelled` y queda registrado como `CANCELLED` con lo que el alumno ya recibió:
-el texto emitido, las huellas de sus bloques de código, las tool calls enviadas y el uso conocido. Si no llegó a
-entregar nada, el paso se devuelve a la cuota diaria.
+el texto emitido, las huellas de sus bloques de código, las tool calls enviadas y el uso conocido.
 
 ## Topes por nivel
 
@@ -180,8 +179,7 @@ Cada paso lee los topes de su `assistance`. `ASSISTED` y `AGENT` tienen los suyo
 
 Precedencia: la variable del nivel (`LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS`), si no la compartida
 (`LLM_ASSISTANT_MAX_OUTPUT_TOKENS`), si no el valor de la tabla. Un despliegue que ya fijaba la compartida
-conserva su valor en los dos niveles; uno sin variables toma los nuevos valores. Las cuotas diarias
-(`daily-steps.*`) ya eran por nivel y no cambian. El wire JSON no cambia: un pedido que pasa el tope de su nivel
+conserva su valor en los dos niveles; uno sin variables toma los nuevos valores. El wire JSON no cambia: un pedido que pasa el tope de su nivel
 responde 422: si pasa `max-messages`, `VALIDATION_TOO_LONG` sobre `messages` con `max` y `count`; si pasa
 `max-request-chars`, `VALIDATION_INVALID_VALUE` sobre `messages` con `max_chars` y `chars`; un `messages` vacío o que no
 termina en un turno responde `VALIDATION_INVALID_VALUE` con `max`.
@@ -190,7 +188,7 @@ termina en un turno responde `VALIDATION_INVALID_VALUE` con `max`.
 
 El asistente usa la key propia del alumno **solo** en intentos de práctica de cursos cuya política lo habilita
 (`/courses/{id}/student-key-policy`). Todo lo demás es igual: prompt, tools, filtro de salida, clasificador (con la key
-del sistema), topes por paso y cuotas diarias de pasos. **Sin política, todo igual que hoy**: no hay flag; la
+del sistema) y topes por paso. **Sin política, todo igual que hoy**: no hay flag; la
 activación es por datos y la respuesta solo suma los campos aditivos.
 
 La key del alumno se usa únicamente si se cumplen **todas** estas condiciones:
@@ -309,8 +307,8 @@ filtro de salida. En `ASSISTED` y `AGENT` el paso sigue sin clasificar (etiqueta
 0). No marca la key del alumno como fallida y no tiene respaldo.
 
 **Orden de la admisión.** Validación → idempotencia → compuerta de función → tope (si el paso empieza turno) → filtro de
-entrada → cuota diaria → clasificador. Todo ocurre antes de abrir el stream: tope, compuerta y clasificador llegan como
-respuesta HTTP normal, nunca como evento SSE. Un fallo posterior a la cuota la devuelve y libera la clave de idempotencia.
+entrada → clasificador. Todo ocurre antes de abrir el stream: tope, compuerta y clasificador llegan como
+respuesta HTTP normal, nunca como evento SSE. Un fallo de la admisión libera la clave de idempotencia.
 
 ## Caché de prompt del proveedor
 
@@ -334,8 +332,10 @@ solo cuando el proveedor lo informa.
 - Filtro de salida por nivel (`AssistanceGuard`): `ASSISTED`/`AGENT` dejan pasar bloques con tope
   `llm.assistant.max-block-lines`; `expected_solution` se detecta siempre. `asks_solution` no corta en
   `ASSISTED`/`AGENT`; la etiqueta se devuelve siempre.
-- Cuota persistente por alumno, nivel y día (`assistant_usage_daily`): `llm.assistant.daily-steps.*`. Las
-  propiedades `llm.assistant.*` y sus valores por defecto están en `application.yml` y en `.env.example`.
+- Sin tope de cantidad de pasos: ni por turno, ni por intento, ni por día. El gasto lo acotan el tope de tokens por
+  desafío (`token_cap`) y los topes por paso. La tabla `assistant_usage_daily` (cuota diaria eliminada) ya no se
+  escribe ni se lee; queda en el esquema sin migración destructiva. Las propiedades `llm.assistant.*` y sus valores
+  por defecto están en `application.yml` y en `.env.example`.
 - La intención se clasifica una vez por turno del alumno; los pasos que solo traen resultados de tools no
   vuelven a llamar al clasificador.
 - Un paso fallido se registra como `FAILED` con `finish_reason: error`.

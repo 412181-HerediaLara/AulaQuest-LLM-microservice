@@ -27,9 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -41,7 +39,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 
 /** {@code POST /assistant/steps}: one step of the levelled assistant. It
- * reuses the tutor pipeline (idempotency, input guard, quota, classifier,
+ * reuses the tutor pipeline (idempotency, input guard, classifier,
  * budget, the TUTOR chain under the {@code assistant} domain) and the output
  * filter of the level. The registry keeps hashes and sizes only. */
 @Service
@@ -88,7 +86,7 @@ public class AssistantStepService {
   private final AssistantInFlight inFlight;
   /** organizations. */
   private final OrganizationScopeContext organizations;
-  /** Quota and registry of the steps. */
+  /** Registry of the steps. */
   private final AssistantStepLedger ledger;
   /** Runs an admitted step. */
   private final AssistantStepRunner runner;
@@ -114,7 +112,7 @@ public class AssistantStepService {
   }
 
   /** Storage the step relies on.
-   * @param registry quota and step registry
+   * @param registry step registry
    * @param idempotency idempotency store
    * @param mapper JSON mapper for the stored answer */
   @Component
@@ -170,10 +168,9 @@ public class AssistantStepService {
    * @param portsParam storage
    * @param gatesParam classifier, budget and running steps
    * @param settingsParam limits
-   * @param organizationsParam organization of the caller
-   * @param clockParam clock */
+   * @param organizationsParam organization of the caller */
   public AssistantStepService(ModelInvocationService modelsParam, Ports portsParam, Gates gatesParam,
-      AssistantSettings settingsParam, OrganizationScopeContext organizationsParam, Clock clockParam) {
+      AssistantSettings settingsParam, OrganizationScopeContext organizationsParam) {
     this.idempotency = portsParam.idempotency();
     this.mapper = portsParam.mapper();
     this.settings = settingsParam;
@@ -184,7 +181,7 @@ public class AssistantStepService {
     this.studentKeys = gatesParam.studentKeys();
     this.liveMode = gatesParam.liveMode();
     this.organizations = organizationsParam;
-    this.ledger = new AssistantStepLedger(portsParam.registry(), settingsParam, clockParam);
+    this.ledger = new AssistantStepLedger(portsParam.registry());
     this.runner = new AssistantStepRunner(modelsParam, settingsParam, gatesParam, ledger);
   }
 
@@ -305,14 +302,14 @@ public class AssistantStepService {
     void toolCall(ToolCall call);
   }
 
-  // A request that passed validation, idempotency and the quota, which
+  // A request that passed validation and idempotency, which
   // stream(Admission, Events) runs: request, caller, hash of the request,
-  // internal step id, organization of the caller, quota day (null when not
-  // counted), answer known without the model (replay or refusal, else null),
+  // internal step id, organization of the caller, answer known without the
+  // model (replay or refusal, else null),
   // whether that answer is a replay (not stored again), whether the client
   // went away and what the classifier said when the step began a turn.
   public record Admission(Command command, CallerIdentity actor, String fingerprint, UUID stepUuid,
-      UUID organization, LocalDate day, Result ready, boolean replayed, AtomicBoolean abandoned,
+      UUID organization, Result ready, boolean replayed, AtomicBoolean abandoned,
       TutorIntentClassifier.Classification classification) {
     /** @return the public id of the step */
     public String stepId() {
@@ -321,8 +318,8 @@ public class AssistantStepService {
   }
 
   private static Admission admission(Command command, CallerIdentity actor, String fingerprint,
-      UUID organization, LocalDate day, Result ready, boolean replayed) {
-    return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, day, ready, replayed,
+      UUID organization, Result ready, boolean replayed) {
+    return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, ready, replayed,
         new AtomicBoolean(), UNCLASSIFIED);
   }
 
@@ -343,7 +340,7 @@ public class AssistantStepService {
     return execute(admit(command, actor), onStarted, null);
   }
 
-  /** Validates the request, checks its key and counts the quota, before any
+  /** Validates the request and checks its key and the gates, before any
    * byte of a stream goes out, so these failures are plain HTTP answers.
    * @param original request as the client sent it
    * @param actor authenticated caller
@@ -356,9 +353,8 @@ public class AssistantStepService {
     Command command = withLiveMode(original, organization);
     var replay = idempotency.replay(OPERATION, actor, command.idempotencyKey(), fingerprint);
     if (replay.isPresent()) {
-      return admission(command, actor, fingerprint, organization, null, parse(replay.get()), true);
+      return admission(command, actor, fingerprint, organization, parse(replay.get()), true);
     }
-    LocalDate day = null;
     try {
       requireFunction(command, organization);
       boolean startsTurn = ledger.startsNewTurn(command);
@@ -371,22 +367,16 @@ public class AssistantStepService {
       if (evasion) {
         Result refusal = AssistantResults.refused(null, InputGuard.safeRedirect(command.responseLanguage()),
             IntentLabels.OTHER);
-        return admission(command, actor, fingerprint, organization, null, refusal, false);
+        return admission(command, actor, fingerprint, organization, refusal, false);
       }
-      LocalDate today = ledger.today();
-      ledger.consume(command, today);
-      day = today;
       var classification = startsTurn ? classify(command, lastUser) : UNCLASSIFIED;
       if (classifierCuts(command, classification)) {
         recordCutStep(command, fingerprint, classification);
         throw new ClassifierUnavailableException();
       }
-      return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, day, null, false,
+      return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, null, false,
           new AtomicBoolean(), classification);
     } catch (RuntimeException failure) {
-      if (day != null) {
-        ledger.giveBack(command, day);
-      }
       idempotency.release(OPERATION, actor, command.idempotencyKey());
       throw failure;
     }
@@ -431,7 +421,7 @@ public class AssistantStepService {
 
   // The teacher key (or the organization fallback) must be able to serve, or
   // the student must have a key of their own: otherwise the step is refused
-  // here, before it spends quota or the classifier.
+  // here, before it spends the classifier.
   private void requireTeacherOrStudentKey(Command command, UUID organization, FunctionGateException rejected) {
     var context = command.context();
     // STUDENT_ONLY never moves to the teacher: the student key is asked first and
