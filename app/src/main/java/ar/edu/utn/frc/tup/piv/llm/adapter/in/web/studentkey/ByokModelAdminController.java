@@ -12,6 +12,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.Catal
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Mark;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokModelService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService.NewModel;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,10 +37,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class ByokModelAdminController {
   /** Casos de uso de las marcas y del catálogo. */
   private final ByokModelService service;
+  /** Alta de modelos de proveedores del catálogo. */
+  private final ByokProviderService providers;
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param serviceParam casos de uso de las marcas y del catálogo */
-  public ByokModelAdminController(ByokModelService serviceParam) {
+  /** @param serviceParam casos de uso de las marcas y del catálogo
+   * @param providersParam alta de modelos de proveedores del catálogo
+   * @param organizationsParam organización del pedido */
+  public ByokModelAdminController(ByokModelService serviceParam, ByokProviderService providersParam,
+      OrganizationScopeContext organizationsParam) {
     this.service = serviceParam;
+    this.providers = providersParam;
+    this.organizations = organizationsParam;
   }
 
   /** @return los modelos del sistema de los proveedores del catálogo y sus dos marcas */
@@ -67,12 +80,17 @@ public class ByokModelAdminController {
   @PostMapping("/catalog")
   @ResponseStatus(HttpStatus.CREATED)
   public ByokModelItem createCatalogModel(@RequestBody CatalogModelRequest request) {
-    HumanPrincipalSupport.requireUser();
+    UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     if (request == null) {
       throw CatalogCodes.unprocessable("provider y model_id son obligatorios.", "provider",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
-    return ByokModelItem.from(service.addCatalogModel(request.provider(), request.modelId()));
+    boolean codex = request.provider() != null && ByokProviderId.CHATGPT_CODEX.equals(request.provider().trim());
+    if (codex) {
+      return ByokModelItem.from(service.addCatalogModel(request.provider(), request.modelId()));
+    }
+    var wanted = new NewModel(request.provider(), request.modelId(), Boolean.TRUE.equals(request.acceptRetention()));
+    return ByokModelItem.from(providers.addModel(organizations.requireOrganizationId(), null, wanted, actor));
   }
 
   /** @param deploymentId despliegue del catálogo a dar de baja */

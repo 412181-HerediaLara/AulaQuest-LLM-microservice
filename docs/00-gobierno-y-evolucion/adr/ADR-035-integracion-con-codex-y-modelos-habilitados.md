@@ -5,6 +5,7 @@ Fecha: 2026-11-14.
 Relacionados: ADR-027 (keys en Vault y configuración por curso), ADR-029 (key personal del docente),
 ADR-032 (modo por función y caída a la organización), ADR-033 (asistente por niveles y código del alumno al
 proveedor), ADR-034 (BYOK del alumno en el asistente).
+Modificada parcialmente por ADR-036 (catálogo BYOK sin credencial de la organización).
 
 ## Contexto
 

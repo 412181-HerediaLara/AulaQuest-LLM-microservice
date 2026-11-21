@@ -543,9 +543,12 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
 
   @Test
   void aModelTheAdminDisabledIsNeverCalledAndTheKeyIsSkipped() throws Exception {
+    // Otro modelo marcado mantiene admitido a OpenAI: lo que el ADMIN quita es solo el modelo fijado.
+    UUID otherOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", openaiCode);
 
     JsonNode answer = ask("turn-1", THEN, 200);
+    ByokCatalogSeed.withdraw(jdbc, otherOpenAi);
 
     assertThat(answer.get("model").asText()).isEqualTo("gemini-model");
     assertThat(answer.get("skipped_keys").get(0).get("reason").asText()).isEqualTo("no_model_for_function");

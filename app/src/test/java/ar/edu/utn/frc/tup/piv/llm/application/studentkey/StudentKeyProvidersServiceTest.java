@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.ByokModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Origin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Policy;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort.CatalogProvider;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.List;
 import java.util.UUID;
@@ -22,13 +24,14 @@ class StudentKeyProvidersServiceTest {
   private final ByokModelService models = mock(ByokModelService.class);
   private final StudentKeyCatalog catalog = mock(StudentKeyCatalog.class);
   private final StudentKeySettingsService settings = StudentKeySettingsFixtures.allOn();
+  private final ByokProviderPort catalogProviders = mock(ByokProviderPort.class);
   private StudentKeyProvidersService service;
 
   @BeforeEach
   void wire() {
     var organizations = mock(OrganizationScopeContext.class);
     when(organizations.requireOrganizationId()).thenReturn(ORG);
-    service = new StudentKeyProvidersService(models, catalog, settings, organizations);
+    service = new StudentKeyProvidersService(models, catalog, settings, organizations, catalogProviders);
   }
 
   private static ByokModel model(String provider, boolean codeAgentEnabled) {
@@ -69,5 +72,19 @@ class StudentKeyProvidersServiceTest {
     when(models.list()).thenReturn(List.of(model("openai", true)));
 
     assertThatThrownBy(() -> service.set("gemini", false, ADMIN)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void aProviderOnlyOfACourseIsListedAndCanBeSwitchedOff() {
+    when(catalog.allowed(StudentKeyCatalog.CHATGPT_CODEX)).thenReturn(false);
+    when(models.list()).thenReturn(List.of());
+    when(catalogProviders.listAllActive(ORG)).thenReturn(List.of(new CatalogProvider(UUID.randomUUID(), ORG,
+        UUID.randomUUID(), "llm-example-org", "Docente", "https://llm.example.org/v1", null, ADMIN,
+        java.time.Instant.EPOCH)));
+    when(settings.providerOn(ORG, "llm-example-org")).thenReturn(true);
+
+    assertThat(service.list()).containsExactly(
+        new StudentKeyProvidersService.ProviderState("llm-example-org", "Docente", true, 0, 0));
+    assertThat(service.set("llm-example-org", false, ADMIN).enabled()).isFalse();
   }
 }

@@ -56,8 +56,8 @@ class CourseStudentKeyModelsServiceTest {
   @BeforeEach
   void wire() {
     when(organizations.requireOrganizationId()).thenReturn(ORGANIZATION);
-    when(catalog.admittedIds(ORGANIZATION)).thenReturn(List.of(OPENAI));
-    when(catalog.find(ORGANIZATION, OPENAI)).thenReturn(Optional.of(provider()));
+    when(catalog.admittedIds(ORGANIZATION, List.of(COURSE))).thenReturn(List.of(OPENAI));
+    when(catalog.find(ORGANIZATION, OPENAI, List.of(COURSE))).thenReturn(Optional.of(provider()));
     when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
     when(gate.inspect(any())).thenReturn(new FunctionGate.Decision(FunctionGate.Reason.ALLOWED));
     when(policies.availableModels(ORGANIZATION, COURSE, List.of(OPENAI))).thenReturn(List.of(

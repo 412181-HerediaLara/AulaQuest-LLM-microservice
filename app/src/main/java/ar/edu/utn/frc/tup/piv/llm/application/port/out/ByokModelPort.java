@@ -17,8 +17,9 @@ public interface ByokModelPort {
 
   /** @param organizationId organización del ADMIN
    * @return los modelos de chat del sistema con credencial activa de la
-   *     organización (de cualquier adaptador admitido), con sus marcas; los
-   *     despliegues sin proveedor derivable no aparecen */
+   *     organización (de cualquier adaptador admitido) y los del catálogo sin
+   *     credencial, con sus marcas; los de curso no aparecen y los despliegues
+   *     sin proveedor derivable tampoco */
   List<ByokModel> list(UUID organizationId);
 
   /** Reemplaza las marcas de la organización en una transacción. Conserva
@@ -43,7 +44,8 @@ public interface ByokModelPort {
 
   /** @param organizationId organización del ADMIN
    * @param deploymentId despliegue del catálogo
-   * @return el modelo de Codex de la organización, si existe y está habilitado */
+   * @return el modelo de catálogo de la organización (Codex o proveedor del
+   *     catálogo, sin los de curso), si existe y está habilitado */
   Optional<ByokModel> catalogModel(UUID organizationId, UUID deploymentId);
 
   /** @param organizationId organización del ADMIN
@@ -51,12 +53,60 @@ public interface ByokModelPort {
    * @return si ya hay un modelo de Codex habilitado con ese identificador */
   boolean catalogModelExists(UUID organizationId, String modelId);
 
-  /** Da de baja un modelo de Codex. Si alguna referencia lo impide, lo deja
+  /** @param organizationId organización
+   * @param deploymentId despliegue
+   * @return si pertenece al catálogo de proveedores */
+  boolean isProviderCatalogModel(UUID organizationId, UUID deploymentId);
+
+  /** Da de baja un modelo de catálogo (Codex o de proveedor del catálogo, de
+   * organización o de curso). Si alguna referencia lo impide, lo deja
    * deshabilitado en vez de borrarlo.
    * @param organizationId organización del ADMIN
    * @param deploymentId despliegue del catálogo
    * @return si existía y quedó fuera del catálogo */
   boolean removeCatalogModel(UUID organizationId, UUID deploymentId);
+
+  /** Da de alta un modelo de un proveedor del catálogo, sin credencial.
+   * @param organizationId organización
+   * @param byokProviderId proveedor vigente del catálogo
+   * @param courseOrNull curso del PROFESOR, o {@code null} si lo carga el ADMIN
+   * @param modelId modelo del proveedor
+   * @return el modelo creado, sin marcas */
+  ByokModel addProviderModel(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId);
+
+  /** @param organizationId organización
+   * @param courseId curso
+   * @return los modelos de catálogo cargados por ese curso, con sus marcas */
+  List<ByokModel> listCourse(UUID organizationId, UUID courseId);
+
+  // Marca un modelo de catálogo para Ask y Agent en el mismo alta.
+  /** @param organizationId organización
+   * @param deploymentId despliegue de catálogo
+   * @param retention retención declarada
+   * @param accepted si quien lo carga acepta la retención
+   * @param actor quien lo carga
+   * @param at instante */
+  void markCatalogModel(UUID organizationId, UUID deploymentId, RetentionClass retention, boolean accepted,
+      UUID actor, Instant at);
+
+  /** @param organizationId organización
+   * @param byokProviderId proveedor del catálogo
+   * @param courseOrNull curso, o {@code null} para los de la organización
+   * @param modelId modelo del proveedor
+   * @return si ya hay un modelo habilitado igual en ese proveedor y alcance */
+  boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId);
+
+  /** @param organizationId organización
+   * @param courseOrNull curso, o {@code null} para los modelos de organización
+   * @return cuántos modelos de catálogo hay habilitados en ese alcance */
+  int countCatalogModels(UUID organizationId, UUID courseOrNull);
+
+  /** Da de baja todos los modelos de un proveedor, de organización y de cursos,
+   * con la misma regla que {@link #removeCatalogModel}.
+   * @param organizationId organización
+   * @param byokProviderId proveedor del catálogo
+   * @return cuántos modelos dio de baja */
+  int removeProviderModels(UUID organizationId, UUID byokProviderId);
 
   // Un modelo del sistema con las marcas del ADMIN.
   // - deploymentId: despliegue del sistema

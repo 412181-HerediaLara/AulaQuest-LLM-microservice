@@ -105,22 +105,30 @@ public class StudentKeyCourseViewService {
    * @return la vista de los cursos de la organización donde es alumno activo;
    *     el resto se omite */
   public View view(UUID student, List<UUID> courseIds, CallerIdentity caller) {
+    UUID organization = organizations.requireOrganizationId();
+    List<CourseView> courses = new ArrayList<>();
+    for (UUID course : activeCourses(student, courseIds, caller)) {
+      courses.add(courseOf(organization, student, course));
+    }
+    Set<String> offered = new TreeSet<>();
+    courses.forEach(course -> offered.addAll(course.admittedProviders()));
+    return new View(List.copyOf(offered), courses);
+  }
+
+  /** @param student alumno
+   * @param courseIds cursos que el front dice que son suyos
+   * @param caller identidad del pedido
+   * @return los de la organización donde es alumno activo; el resto se omite
+   * @throws RuntimeException 422 si hay más de {@link #MAX_COURSES} */
+  public List<UUID> activeCourses(UUID student, List<UUID> courseIds, CallerIdentity caller) {
     List<UUID> wanted = List.copyOf(new LinkedHashSet<>(courseIds));
     if (wanted.size() > MAX_COURSES) {
       throw CatalogCodes.unprocessable("Se pueden consultar hasta " + MAX_COURSES + " cursos por pedido.", FIELD,
           CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("max", MAX_COURSES));
     }
     UUID organization = organizations.requireOrganizationId();
-    List<CourseView> courses = new ArrayList<>();
-    for (UUID course : wanted) {
-      if (owners.find(course).filter(organization::equals).isPresent()
-          && memberships.membership(course, student, caller).isActiveStudent()) {
-        courses.add(courseOf(organization, student, course));
-      }
-    }
-    Set<String> offered = new TreeSet<>();
-    courses.forEach(course -> offered.addAll(course.admittedProviders()));
-    return new View(List.copyOf(offered), courses);
+    return wanted.stream().filter(course -> owners.find(course).filter(organization::equals).isPresent()
+        && memberships.membership(course, student, caller).isActiveStudent()).toList();
   }
 
   private CourseView courseOf(UUID organization, UUID student, UUID course) {
@@ -133,7 +141,7 @@ public class StudentKeyCourseViewService {
     String mode = byok ? configured : SYSTEM_ONLY;
     Set<String> admitted = new TreeSet<>();
     if (byok) {
-      Set<String> operative = Set.copyOf(catalog.admittedIds(organization));
+      Set<String> operative = Set.copyOf(catalog.admittedIds(organization, List.of(course)));
       policy.ifPresent(found -> found.pins().stream().map(FunctionPin::provider)
           .filter(operative::contains).forEach(admitted::add));
     }

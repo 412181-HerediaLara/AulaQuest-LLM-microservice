@@ -74,12 +74,34 @@ class ByokMigrationUpgradeIT {
     head.migrate();
 
     assertThat(head.info().pending()).isEmpty();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("301");
-    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("304");
+    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301,302,303,304");
     head.validate();
     assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
   }
 
+  @Test
+  void v302PreservesExistingDeploymentsAndSettings() {
+    flyway("301").migrate();
+    UUID credential = credential("GLOBAL", null, ORGANIZATION, "Existing");
+    UUID deployment = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+        + " model_version, capabilities, evaluator_state) values (?, ?, 'fake', '1', 'existing', 'v1',"
+        + " '{}'::jsonb, 'CANDIDATE')", deployment, credential);
+    jdbc.update("insert into llm.student_key_settings (organization_id, enabled, updated_by, updated_at)"
+        + " values (?, true, ?, '2026-01-01T00:00:00Z')", ORGANIZATION, actor);
+    var beforeDeployment = jdbc.queryForMap("select * from llm.model_deployments where id=?", deployment);
+    var beforeSettings = jdbc.queryForMap("select * from llm.student_key_settings where organization_id=?", ORGANIZATION);
+
+    flyway(null).migrate();
+
+    var afterDeployment = jdbc.queryForMap("select * from llm.model_deployments where id=?", deployment);
+    var afterSettings = jdbc.queryForMap("select * from llm.student_key_settings where organization_id=?", ORGANIZATION);
+    assertThat(afterDeployment).containsAllEntriesOf(beforeDeployment)
+        .containsEntry("byok_provider_id", null).containsEntry("byok_course_cohort_id", null);
+    assertThat(afterSettings).containsAllEntriesOf(beforeSettings).containsEntry("teachers_can_add", false);
+  }
   @Test
   void aStudentCredentialRequiresAnOrganization() {
     flyway(null).migrate();
