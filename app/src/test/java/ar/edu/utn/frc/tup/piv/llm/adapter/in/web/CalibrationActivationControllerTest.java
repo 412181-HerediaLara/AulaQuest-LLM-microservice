@@ -92,7 +92,7 @@ class CalibrationActivationControllerTest {
     when(status.activeCalibration(courseId)).thenReturn(java.util.Optional.of(
         new ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration(courseId, runId, java.time.OffsetDateTime.now())));
 
-    controller.activate(courseId, runId, new CalibrationActivationController.ActivationInput("tok", Set.of()));
+    controller.activate(courseId, runId, new CalibrationActivationController.ActivationInput("tok", Set.of()), null);
 
     verify(courses).requireCourseMutation(courseId, actor);
   }
@@ -115,8 +115,8 @@ class CalibrationActivationControllerTest {
         new ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration(courseId, runId, java.time.OffsetDateTime.now())));
     var input = new CalibrationActivationController.ActivationInput("tok", Set.of());
 
-    var first = controller.activate(courseId, runId, input);
-    var second = controller.activate(courseId, runId, input);
+    var first = controller.activate(courseId, runId, input, null);
+    var second = controller.activate(courseId, runId, input, null);
 
     assertThat(first.getBody().calibrationRunId()).isEqualTo(runId);
     assertThat(second.getBody().calibrationRunId()).isEqualTo(runId);
@@ -143,7 +143,7 @@ class CalibrationActivationControllerTest {
         .when(courses).requireCourseMutation(courseId, actor);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-        controller.activate(courseId, runId, new CalibrationActivationController.ActivationInput("tok", Set.of())))
+        controller.activate(courseId, runId, new CalibrationActivationController.ActivationInput("tok", Set.of()), null))
         .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
         .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
   }

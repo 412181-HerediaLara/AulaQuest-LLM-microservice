@@ -388,6 +388,12 @@ public class CalibrationDraftService {
   public CalibrationDraftRun startRun(
       UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor, UUID deploymentId) {
     CalibrationDraft draft = authorization.requireDraftMutation(courseId, draftId, actor);
+    // Un reintento de un borrador ya consumido devuelve la corrida que creó.
+    // Buscarla después de exigir "editable" daba un 409.
+    var existing = runDispatcher.find(courseId, draftId);
+    if (existing.isPresent()) {
+      return existing.get();
+    }
     requireEditable(draft);
     ResourceSelection selection = drafts.findResourceSelection(draftId)
         .orElseThrow(CalibrationDraftService::draftIncomplete);
@@ -410,10 +416,6 @@ public class CalibrationDraftService {
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable(
           "IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey", CatalogCodes.VALIDATION_REQUIRED, Map.of());
-    }
-    var existing = runDispatcher.find(courseId, draftId);
-    if (existing.isPresent()) {
-      return existing.get();
     }
     if (launches != null) {
       launches.publishDraftVersions(courseId, selection.rubricVersionId(), selection.goldenSetVersionId(), actor);

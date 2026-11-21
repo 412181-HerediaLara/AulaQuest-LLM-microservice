@@ -601,7 +601,7 @@ class AdminControllersCoverageTest {
 
     var response =
         controller.activate(
-            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())));
+            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())), null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().calibrationRunId()).isEqualTo(runId);
@@ -625,7 +625,7 @@ class AdminControllersCoverageTest {
                 controller.activate(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
-                    new ActivationInput("tok-abc", Set.of())))
+                    new ActivationInput("tok-abc", Set.of()), null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No se pudo recuperar la calibración activada");
   }
