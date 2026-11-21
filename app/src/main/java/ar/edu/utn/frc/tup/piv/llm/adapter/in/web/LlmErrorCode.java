@@ -151,6 +151,8 @@ public enum LlmErrorCode {
   LLM_STUDENT_KEY_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
   /** Las keys de alumnos están bloqueadas porque el Agente de código está en OFF. */
   STUDENT_KEYS_LOCKED_BY_CODE_AGENT(HttpStatus.CONFLICT),
+  /** La organización no deja que el profesor agregue al catálogo. */
+  BYOK_CATALOG_TEACHERS_OFF(HttpStatus.FORBIDDEN),
 
   /** Ese modelo ya existe. */
   LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),

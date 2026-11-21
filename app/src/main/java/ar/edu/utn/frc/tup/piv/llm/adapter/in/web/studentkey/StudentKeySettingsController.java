@@ -53,7 +53,8 @@ public class StudentKeySettingsController {
   @GetMapping("/settings")
   public SettingsView get() {
     HumanPrincipalSupport.requireUser();
-    return SettingsView.from(settings.current(organizations.requireOrganizationId()));
+    UUID organization = organizations.requireOrganizationId();
+    return SettingsView.from(settings.current(organization), settings.teachersCanAdd(organization));
   }
 
   /** @param request estado pedido
@@ -67,7 +68,12 @@ public class StudentKeySettingsController {
       throw CatalogCodes.unprocessable("Falta " + ENABLED, ENABLED, CatalogCodes.VALIDATION_INVALID_VALUE,
           Map.of());
     }
-    return SettingsView.from(settings.switchTo(organizations.requireOrganizationId(), request.enabled(), actor));
+    UUID organization = organizations.requireOrganizationId();
+    var state = settings.switchTo(organization, request.enabled(), actor);
+    if (request.teachersCanAdd() != null && !state.locked()) {
+      settings.setTeachersCanAdd(organization, request.teachersCanAdd(), actor);
+    }
+    return SettingsView.from(state, settings.teachersCanAdd(organization));
   }
 
   /** @return los proveedores con su estado y su interruptor */
@@ -101,10 +107,10 @@ public class StudentKeySettingsController {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record SettingsView(boolean enabled, boolean locked, @JsonProperty("locked_reason") String lockedReason,
       @JsonProperty("disabled_reason") String disabledReason, @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by") UUID updatedBy) {
-    static SettingsView from(State state) {
+      @JsonProperty("updated_by") UUID updatedBy, @JsonProperty("teachers_can_add") boolean teachersCanAdd) {
+    static SettingsView from(State state, boolean teachersCanAdd) {
       return new SettingsView(state.enabled(), state.locked(), state.lockedReason(), state.disabledReason(),
-          state.updatedAt(), state.updatedBy());
+          state.updatedAt(), state.updatedBy(), teachersCanAdd);
     }
   }
 
@@ -113,10 +119,18 @@ public class StudentKeySettingsController {
     /** Estado pedido; obligatorio. */
     @JsonProperty(ENABLED)
     private Boolean requested;
+    /** Si los profesores pueden agregar al catálogo; ausente, sin cambios. */
+    @JsonProperty("teachers_can_add")
+    private Boolean teachers;
 
     /** @return el estado pedido, o {@code null} si no vino */
     Boolean enabled() {
       return requested;
+    }
+
+    /** @return si los profesores pueden agregar, o {@code null} si no vino */
+    Boolean teachersCanAdd() {
+      return teachers;
     }
   }
 

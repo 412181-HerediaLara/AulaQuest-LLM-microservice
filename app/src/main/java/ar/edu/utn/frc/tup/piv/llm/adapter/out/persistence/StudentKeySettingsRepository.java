@@ -44,6 +44,22 @@ public class StudentKeySettingsRepository implements StudentKeySettingsPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean teachersCanAdd(UUID organizationId) {
+    return jdbc.queryForList("select teachers_can_add from llm.student_key_settings where organization_id=?",
+        Boolean.class, organizationId).stream().anyMatch(Boolean.TRUE::equals);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveTeachersCanAdd(UUID organizationId, boolean allowed, UUID actor, Instant at) {
+    // Sin fila previa, enabled=false equivale a no tener fila.
+    jdbc.update("insert into llm.student_key_settings(organization_id,enabled,teachers_can_add,updated_by,"
+        + "updated_at) values (?,false,?,?,?) on conflict (organization_id) do update set"
+        + " teachers_can_add=excluded.teachers_can_add", organizationId, allowed, actor, Timestamp.from(at));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Map<String, Boolean> providers(UUID organizationId) {
     Map<String, Boolean> enabled = new HashMap<>();
     jdbc.query("select provider,enabled from llm.student_key_provider_setting where organization_id=?",

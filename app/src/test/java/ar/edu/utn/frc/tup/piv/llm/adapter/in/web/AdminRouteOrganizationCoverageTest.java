@@ -72,7 +72,9 @@ class AdminRouteOrganizationCoverageTest {
       entry("CourseBudgetController", "PolicyOrganizationIsolationIT"),
       entry("FunctionModeController", "FunctionModeAdminIT"),
       entry("ByokModelAdminController", "ByokModelAdminIT"),
+      entry("ByokProviderAdminController", "ByokProviderAdminIT"),
       entry("StudentKeySettingsController", "StudentKeySwitchesIT"),
+      entry("NotebookInstitutionSettingsController", "NotebookInstitutionSettingsIT"),
       entry("PracticalGraderModelsController", "PracticalGraderModelsAdminIT"),
       entry("CoursePracticalGraderBudgetController", "CoursePracticalGraderBudgetIT"));
 

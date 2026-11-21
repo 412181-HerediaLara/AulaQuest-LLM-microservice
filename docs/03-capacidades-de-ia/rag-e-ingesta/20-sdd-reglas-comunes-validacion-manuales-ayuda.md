@@ -1,7 +1,7 @@
 # SDD — Reglas de validación comunes para manuales de ayuda PDF y Markdown
 
 > **Estado:** IMPLEMENTADO en la rama `fix/reglas-comunes-validacion-manuales-ayuda`; contrato aprobado (§6,
-> OpenAPI 4.113.0), pendiente de revisión del PR.
+> OpenAPI 4.115.0), pendiente de revisión del PR.
 > **Fecha:** 2026-11-21 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`12-sdd-rag-manuales-ayuda.md`](12-sdd-rag-manuales-ayuda.md),
 > [`14-sdd-robustez-parser-manuales-ayuda.md`](14-sdd-robustez-parser-manuales-ayuda.md) y
@@ -213,7 +213,7 @@ pueden volver a divergir.
 ## 6. Contrato (requiere OK)
 
 - **OpenAPI `llm-service.openapi.yaml`:** sin cambios de esquema. Se actualizan dos descripciones, versión menor
-  4.112.0 → 4.113.0:
+  4.114.0 → 4.115.0 (develop ya publicó la 4.113.0 y la 4.114.0):
   - `POST /help/manuals`: los dos formatos se validan completos en el pedido (portada, estructura, PDF legible).
     Un manual que no cumple responde `400` (ya documentado) y no se registra. `FAILED` queda solo para la
     indexación en segundo plano.
