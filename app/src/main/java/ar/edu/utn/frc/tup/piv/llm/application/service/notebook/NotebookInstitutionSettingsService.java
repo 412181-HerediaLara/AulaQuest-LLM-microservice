@@ -16,7 +16,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /** Lo que fija el ADMIN del cuaderno para su organización: los valores que
- * rigen en los cursos y los techos de los docentes, siempre debajo de los topes técnicos del servicio. */
+ * rigen en los cursos y los techos de los docentes, siempre debajo de los
+ * topes técnicos del servicio. */
 @Service
 public class NotebookInstitutionSettingsService {
   /** Campo de las preguntas por período. */
