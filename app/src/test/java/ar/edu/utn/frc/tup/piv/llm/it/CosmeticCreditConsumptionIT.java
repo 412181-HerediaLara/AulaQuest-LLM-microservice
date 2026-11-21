@@ -281,8 +281,13 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
     assertThat(rows.path(ITEMS).toString()).contains(student.toString(), classmate.toString());
     var own = response(human(get(route + "/history").param(STUDENT_ID, student.toString()), TEACHER, "PROFESSOR"));
     assertThat(own.path(ITEMS).size()).isEqualTo(7);
-    assertThat(own.path(ITEMS).get(0).path("source").isNull()).isTrue();
-    assertThat(own.path(ITEMS).get(6).path("source").asText()).isEqualTo("PROFESSOR");
+    assertThat(own.path(ITEMS)).anySatisfy(row -> {
+      assertThat(row.path("kind").asText()).isEqualTo("CONSUMPTION");
+      assertThat(row.path("source").isNull()).isTrue();
+    }).anySatisfy(row -> {
+      assertThat(row.path("kind").asText()).isEqualTo("ALLOCATION");
+      assertThat(row.path("source").asText()).isEqualTo("PROFESSOR");
+    });
     var cohort = response(human(get(route + "/history").param("limit", "1"), TEACHER, "PROFESSOR"));
     assertThat(cohort.path(ITEMS).get(0).path(STUDENT_ID).asText()).isEqualTo(classmate.toString());
     var next = response(human(get(route + "/history").param("limit", "1").param("cursor",

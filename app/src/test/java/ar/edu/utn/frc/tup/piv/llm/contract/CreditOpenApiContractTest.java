@@ -50,6 +50,27 @@ class CreditOpenApiContractTest {
   }
 
   @Test
+  void teacherMovementSourcePublished4115HasTheSameOptionalTypeAsStudentHistory() throws Exception {
+    JsonNode document = JSON.valueToTree(new Yaml().load(Files.readString(root().resolve(CONTRACT))));
+    var info = document.path("info");
+    assertThat(info.path("version").asText()).isEqualTo("4.115.0");
+    assertThat(info.path("description").asText()).contains("## Cambios de la 4.115.0");
+    var schemas = document.path("components").path("schemas");
+    var source = schemas.path("CreditMovementSource");
+    assertThat(source.isObject()).isTrue();
+    assertThat(source.path("oneOf")).hasSize(2);
+    assertThat(source.path("oneOf").path(0)).isEqualTo(JSON.valueToTree(
+        Map.of("type", "string", "enum", List.of("INITIAL", "PROFESSOR", "ADMIN", "MARKET"))));
+    assertThat(source.path("oneOf").path(1)).isEqualTo(JSON.valueToTree(Map.of("type", "null")));
+    for (String movement : List.of("ProfessorCreditMovement", "StudentCreditMovement")) {
+      var schema = schemas.path(movement);
+      assertThat(schema.path("properties").path("source").path("$ref").asText())
+          .isEqualTo("#/components/schemas/CreditMovementSource");
+      assertThat(schema.path("required")).extracting(JsonNode::asText).doesNotContain("source");
+    }
+  }
+
+  @Test
   void creditWriteRoutesDeclareDistinctMethodsAndNoUsdFields() throws Exception {
     JsonNode document = JSON.valueToTree(new Yaml().load(Files.readString(root().resolve(CONTRACT))));
     var paths = document.path("paths");

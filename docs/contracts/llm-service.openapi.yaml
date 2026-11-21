@@ -9181,8 +9181,8 @@ components:
           "additionalProperties":
             "type": "string"
     CreditMovementSource:
-    oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
-    description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
+      oneOf: [{"type":"string","enum":["INITIAL","PROFESSOR","ADMIN","MARKET"]},{"type":"null"}]
+      description: "Aditivo. Origen de una entrada de créditos: INITIAL (asignación inicial automática), PROFESSOR (asignación o recarga del docente), ADMIN (asignación o recarga del administrador) o MARKET (compra o retiro en Mercado). null en usos, reservas y asientos que no son entradas."
     ProfessorCreditMovement:
       "type": "object"
       "additionalProperties": false

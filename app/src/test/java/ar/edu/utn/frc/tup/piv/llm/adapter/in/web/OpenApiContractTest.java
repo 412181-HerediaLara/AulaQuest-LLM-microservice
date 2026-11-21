@@ -190,7 +190,6 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.115.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -281,7 +280,6 @@ class OpenApiContractTest {
     String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
         description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.115.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
@@ -320,7 +318,7 @@ class OpenApiContractTest {
     }
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.115.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -330,7 +328,6 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.115.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
