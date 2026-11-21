@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -14,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC registry of assistant quotas, turns, steps and tool calls, scoped to
+/** JDBC registry of assistant turns, steps and tool calls, scoped to
  * the caller's organization. */
 @Repository
 public class JdbcAssistantRegistry implements AssistantRegistryPort {
@@ -43,26 +42,6 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
   private UUID organization() {
     return organizations.organizationId()
         .orElseThrow(() -> new IllegalStateException("The assistant registry needs an organization"));
-  }
-
-  /** Counts one step against the daily cap, atomically. */
-  @Override
-  @Transactional
-  public boolean tryConsume(UUID learnerId, Assistance assistance, LocalDate day, int cap) {
-    UUID organization = organization();
-    jdbc.update("INSERT INTO llm.assistant_usage_daily (organization_id, learner_id, assistance, usage_day, steps)"
-        + " VALUES (?, ?, ?, ?, 0) ON CONFLICT DO NOTHING", organization, learnerId, assistance.name(), day);
-    return jdbc.update("UPDATE llm.assistant_usage_daily SET steps = steps + 1 WHERE organization_id = ?"
-        + " AND learner_id = ? AND assistance = ? AND usage_day = ? AND steps < ?",
-        organization, learnerId, assistance.name(), day, cap) == 1;
-  }
-
-  /** Gives back a counted step that gave nothing. */
-  @Override
-  public void release(UUID learnerId, Assistance assistance, LocalDate day) {
-    jdbc.update("UPDATE llm.assistant_usage_daily SET steps = steps - 1 WHERE organization_id = ?"
-        + " AND learner_id = ? AND assistance = ? AND usage_day = ? AND steps > 0",
-        organization(), learnerId, assistance.name(), day);
   }
 
   /** Adds up the tokens of the steps of the attempt and level, classifier included. */

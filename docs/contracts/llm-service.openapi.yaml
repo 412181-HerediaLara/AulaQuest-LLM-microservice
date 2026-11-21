@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.115.0
+  version: 4.116.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.116.0 (CAMBIA: el asistente sin cuota diaria de pasos)
+
+    `POST /assistant/steps` ya no tiene tope de cantidad de pasos: ni por turno, ni por intento, ni por día. Se elimina la cuota diaria por alumno y nivel (`llm.assistant.daily-steps.*`, 150 `ASSISTED`, 300 `AGENT`, 60 `SOCRATIC_TUTOR`), así que la ruta ya no responde 429 `LLM_QUOTA_EXCEEDED` (ni en JSON ni antes de abrir el stream SSE). Siguen el tope de tokens por desafío (`attempt_context.token_cap`, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`), las tool calls por paso, los topes del pedido (`max-messages`, `max-request-chars`), `max-output-tokens` y el plazo del paso. Sin migración: la tabla `llm.assistant_usage_daily` queda en el esquema y ya no se escribe ni se lee.
 
     ## Cambios de la 4.115.0 (CAMBIA: mismas reglas para manuales PDF y Markdown)
 
@@ -3203,9 +3207,10 @@ paths:
       summary: One step of the levelled assistant (practical-challenge-service only)
       description: |
         Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Con `Accept: text/event-stream` el mismo pedido
-        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`; validación, clave y cuota se
-        resuelven antes de abrir el stream (422, 409 y 429 son respuestas HTTP), y un fallo posterior llega como
-        `event: error`. Detalle en `docs/contracts/assistant-steps.md`.
+        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`; validación, clave y compuertas se
+        resuelven antes de abrir el stream (422 y 409 son respuestas HTTP), y un fallo posterior llega como
+        `event: error`. La cantidad de pasos no tiene tope (ni por turno, ni por intento, ni por día). Detalle en
+        `docs/contracts/assistant-steps.md`.
       operationId: createAssistantStep
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -3228,7 +3233,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '409':
           description: |-
-            La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (`LLM_REQUEST_IN_PROGRESS`, sin cambios) y tres familias que se distinguen por `code`. Se resuelven en la admisión, antes de la cuota diaria y antes de abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos. Ninguna marca la key del alumno como fallida ni tiene respaldo.
+            La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (`LLM_REQUEST_IN_PROGRESS`, sin cambios) y tres familias que se distinguen por `code`. Se resuelven en la admisión, antes de abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos. Ninguna marca la key del alumno como fallida ni tiene respaldo.
             `LLM_ASSISTANT_TOKEN_CAP_REACHED`: el intento ya consumió el tope del nivel (`attempt_context.token_cap`); solo se evalúa cuando el paso empieza un turno. `LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY` y `LLM_FUNCTION_MODERATOR_UNAVAILABLE`: la compuerta de función. `LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE`: solo en `SOCRATIC_TUTOR`; el clasificador de intención no pudo correr por presupuesto, caída o timeout y el paso se corta antes de llamar al modelo (una respuesta ilegible o de baja confianza no corta; en `ASSISTED` y `AGENT` el paso sigue sin clasificar). El clasificador y el paso comparten un solo contador por nivel.
           content:
             application/problem+json:
@@ -3240,7 +3245,6 @@ paths:
                   - { $ref: '#/components/schemas/ClassifierUnavailableProblem' }
         '422': { description: 'Cuerpo inválido. Con la key del alumno (attempt_mode PRACTICE y student_key_mode STUDENT_THEN_SYSTEM o STUDENT_ONLY) y sin turn_id: campo attempt_context.turn_id, sin caer en silencio a la key del sistema. token_cap menor que 1: campo attempt_context.token_cap', content: { application/problem+json: { schema: { type: object } } } }
         '424': { description: 'La key propia del alumno no sirvió para este turno (LLM_STUDENT_KEY); reason, next_turn_source y skipped_keys son miembros de primer nivel', content: { application/problem+json: { schema: { $ref: '#/components/schemas/StudentKeyProblem' } } } }
-        '429': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /assistant/steps/{step_id}:
     delete:

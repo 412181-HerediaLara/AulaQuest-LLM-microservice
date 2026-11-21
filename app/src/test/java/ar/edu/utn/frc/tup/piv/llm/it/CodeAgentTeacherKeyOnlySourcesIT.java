@@ -82,7 +82,6 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     jdbc.update("delete from llm.function_availability_policy");
-    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.assistant_step where turn_id in (select id from llm.assistant_turn"
         + " where learner_id = ?)", student);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
@@ -308,8 +307,8 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
         "LLM_FUNCTION_MODERATOR_UNAVAILABLE");
 
     assertThat(calls(STUDENT_SECRET)).isZero();
-    assertThat(jdbc.queryForObject("select coalesce(sum(steps),0) from llm.assistant_usage_daily"
-        + " where learner_id = ?", Long.class, student)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.assistant_step s join llm.assistant_turn t"
+        + " on t.id = s.turn_id where t.learner_id = ?", Long.class, student)).isZero();
     assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))
         .withRequestBody(WireMock.containing("mod-model")))).isEmpty();
   }
@@ -399,9 +398,9 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     assertThat(calls(STUDENT_SECRET)).isZero();
     assertThat(calls(TEACHER_SECRET)).isZero();
     assertThat(calls(SYSTEM_SECRET)).isZero();
-    // El corte es de admisión: no gastó cuota del día ni llamó al moderador.
-    assertThat(jdbc.queryForObject("select coalesce(sum(steps),0) from llm.assistant_usage_daily"
-        + " where learner_id = ?", Long.class, student)).isZero();
+    // The cut happens at admission: no step was recorded and the moderator was not called.
+    assertThat(jdbc.queryForObject("select count(*) from llm.assistant_step s join llm.assistant_turn t"
+        + " on t.id = s.turn_id where t.learner_id = ?", Long.class, student)).isZero();
     assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))
         .withRequestBody(WireMock.containing("mod-model")))).isEmpty();
   }
