@@ -131,7 +131,7 @@ class NotebookCourseSettingsServiceTest {
     assertRefused(teacherKey, new Change(null, null, null, null, extrasWithDay(3)), "reset_day");
     assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.WEEKLY, extrasWithDay(9)), "reset_day");
     assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.DAILY, extrasWithDay(2)), "reset_day");
-    assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.MONTHLY, extrasWithDay(29)), "reset_day");
+    assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.MONTHLY, extrasWithDay(32)), "reset_day");
   }
 
   @Test

@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 4.115.0 (cuaderno del alumno: tope de links y notas configurable)
 
-    Aditiva. El tope de links, videos y notas propios por alumno deja de ser solo del servicio (`llm.agent.notebook.max-own-sources`, 10) y se configura como los archivos, con el mismo nombre que ya usa el alumno (`max_links_and_notes`). ADMIN: `GET`/`PUT /admin/notebook/settings` suman `files.max_links_and_notes` y `teacher_limits.max_links_and_notes` (obligatorios en el `PUT`; 422 si `files` pasa a `teacher_limits` o `teacher_limits` pasa a `technical.max_links_and_notes`, 500). Docente: `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman `max_links_and_notes` (lo que fijó, null = la organización; solo con la key del docente y sin techo) y lo mismo en `effective`, `defaults` y `ceilings`. `GET /courses/{courseId}/agent/notebook` informa en `limits.max_links_and_notes` el tope que rige en el curso y lo aplica al sumar un link o una nota (409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`). Migración V305 (columnas nuevas; una organización ya guardada queda en 10).
+    Aditiva. El tope de links, videos y notas propios por alumno deja de ser solo del servicio (`llm.agent.notebook.max-own-sources`, 10) y se configura como los archivos, con el mismo nombre que ya usa el alumno (`max_links_and_notes`). ADMIN: `GET`/`PUT /admin/notebook/settings` suman `files.max_links_and_notes` y `teacher_limits.max_links_and_notes` (obligatorios en el `PUT`; 422 si `files` pasa a `teacher_limits` o `teacher_limits` pasa a `technical.max_links_and_notes`, 500). Docente: `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman `max_links_and_notes` (lo que fijó, null = la organización; solo con la key del docente y sin techo) y lo mismo en `effective`, `defaults` y `ceilings`. `GET /courses/{courseId}/agent/notebook` informa en `limits.max_links_and_notes` el tope que rige en el curso y lo aplica al sumar un link o una nota (409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`). Migración V305 (columnas nuevas; una organización ya guardada queda en 10). El reinicio mensual (`reset_day`, ADMIN y curso) acepta del 1 al 31: en un mes más corto un 29, 30 o 31 cae en su último día; el 0 sigue siendo el último día. Migración V306 (solo amplía los CHECK de V303 y V304).
 
     ## Cambios de la 4.114.0 (cuaderno del alumno: configuración de la organización y del curso)
 
@@ -3441,7 +3441,7 @@ paths:
       responses: {'200': {description: The settings of the organization, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the notebook settings of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 28 con `MONTHLY` (0 = último día del mes). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 31 con `MONTHLY` (0 = último día del mes; en un mes más corto un 29, 30 o 31 cae en su último día). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
       operationId: putNotebookInstitutionSettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}}}}
@@ -8413,7 +8413,7 @@ components:
       properties:
         period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: Cada cuánto vuelven a cero las preguntas.}
         limit: {type: integer, minimum: 1, description: Preguntas por alumno en cada período.}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 28 o 0 = último día con MONTHLY.'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.115.0; en un mes más corto cae en su último día).'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
         reset_minute: {type: integer, minimum: 0, maximum: 59}
     NotebookInstitutionFiles:
@@ -12419,7 +12419,7 @@ components:
         max_links_and_notes: {type: integer, description: 'Course settings only (since 4.115.0). Own links, videos and notes a student can keep; files count apart'}
         interaction_limit: {type: integer, description: 'Interactions per period'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
@@ -12434,7 +12434,7 @@ components:
         interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
         interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only, what the institution sets (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
@@ -12456,7 +12456,7 @@ components:
         max_links_and_notes: {type: integer, nullable: true, minimum: 1, description: 'Top of own links, videos and notes (only with the teacher key, no ceiling); null = the organization. Since 4.115.0'}
         interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.115.0; a shorter month falls on its last day) or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
         reset_hour: {type: integer, nullable: true, minimum: 0, maximum: 23, description: 'Hour of the reset, Córdoba (America/Argentina/Cordoba); null = the institution. Since 4.114.0'}
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}

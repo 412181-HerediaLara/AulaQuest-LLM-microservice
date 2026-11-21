@@ -47,6 +47,22 @@ class NotebookResetTimeTest {
   }
 
   @Test
+  void aDayAMonthDoesNotHaveFallsOnItsLastDay() {
+    var thirtyFirst = new NotebookResetTime(31, 8, 0);
+
+    // Abril tiene 30: el 31 cae el 30; febrero de 2027 tiene 28.
+    assertThat(thirtyFirst.periodStart(InteractionPeriod.MONTHLY, at("2027-04-30T09:00")))
+        .isEqualTo(at("2027-04-30T08:00"));
+    assertThat(thirtyFirst.nextReset(InteractionPeriod.MONTHLY, at("2027-04-30T09:00")))
+        .isEqualTo(at("2027-05-31T08:00"));
+    assertThat(thirtyFirst.nextReset(InteractionPeriod.MONTHLY, at("2027-02-10T09:00")))
+        .isEqualTo(at("2027-02-28T08:00"));
+    assertThat(thirtyFirst.periodStart(InteractionPeriod.MONTHLY, at("2027-03-15T09:00")))
+        .isEqualTo(at("2027-02-28T08:00"));
+    assertThat(new NotebookResetTime(30, 0, 0).fits(InteractionPeriod.MONTHLY)).isTrue();
+  }
+
+  @Test
   void monthlyOnTheChosenDayAndOnTheLastDay() {
     var tenth = new NotebookResetTime(10, 0, 0);
     var last = new NotebookResetTime(NotebookResetTime.LAST_DAY, 23, 0);
@@ -90,7 +106,7 @@ class NotebookResetTimeTest {
     assertThatThrownBy(() -> new NotebookResetTime(null, -1, 0)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new NotebookResetTime(null, 0, 60)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new NotebookResetTime(null, 0, -1)).isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new NotebookResetTime(29, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new NotebookResetTime(32, 0, 0)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new NotebookResetTime(-1, 0, 0)).isInstanceOf(IllegalArgumentException.class);
   }
 }

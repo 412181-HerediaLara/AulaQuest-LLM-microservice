@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.115.0 |
 | 2026-11-21 | [cuaderno-tope-links-y-notas](2026-11-21-cuaderno-tope-links-y-notas.md) | El tope de links, videos y notas por alumno deja de ser fijo del servicio: lo fija el ADMIN con su techo y el docente con su key, como la cantidad de archivos. Migración V305, OpenAPI 4.115.0 |
 | 2026-11-21 | [catalogo-byok-sin-credencial](2026-11-21-catalogo-byok-sin-credencial.md) | El ADMIN (y el profesor de cada curso, con `teachers_can_add`, apagado por defecto) carga proveedores compatibles con OpenAI y sus modelos sin credencial de la organización; lo del ADMIN queda marcado para el Agente de código, lo del profesor solo en su curso; `course_ids` opcional en `/me/assistant-key`; mismo host es mismo proveedor. Migración V302, OpenAPI 4.113.0 (aditivo), ADR-036 |
 | 2026-11-20 | [modo-en-vivo-aceptacion-byok-y-modelos-desmarcados](2026-11-20-modo-en-vivo-aceptacion-byok-y-modelos-desmarcados.md) | El modo de práctica del curso afloja en vivo un intento congelado en `STUDENT_ONLY`; aceptar la retención BYOK habilita el modelo y los modelos fijados que la organización deshabilita se conservan con `valid: false`; sin migración |

@@ -112,7 +112,7 @@ public class NotebookCourseSettingsController {
     }
   }
 
-  /** @param resetDay día del reinicio (semana 1..7, mes 1..28 o 0 = último)
+  /** @param resetDay día del reinicio (semana 1..7, mes 1..31 o 0 = último)
    * @param resetHour hora del reinicio, de Córdoba
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible

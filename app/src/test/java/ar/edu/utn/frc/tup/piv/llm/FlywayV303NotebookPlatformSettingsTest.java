@@ -49,7 +49,9 @@ class FlywayV303NotebookPlatformSettingsTest {
       UUID admin = UUID.randomUUID();
       assertRejected("día en un reinicio diario", () -> row(jdbc, "DAILY", 1, 0, admin));
       assertRejected("día 8 de la semana", () -> row(jdbc, "WEEKLY", 8, 0, admin));
-      assertRejected("día 29 del mes", () -> row(jdbc, "MONTHLY", 29, 0, admin));
+      // V306: del 1 al 31; el 32 no existe en ningún mes.
+      assertRejected("día 32 del mes", () -> row(jdbc, "MONTHLY", 32, 0, admin));
+      row(jdbc, "MONTHLY", 31, 0, admin);
       assertRejected("hora 24", () -> row(jdbc, "MONTHLY", 0, 24, admin));
       assertRejected("techo de tamaño sobre el multipart", () -> jdbc.update(INSERT, UUID.randomUUID(), "DAILY",
           null, 0, MB, 5, 26 * MB, admin));

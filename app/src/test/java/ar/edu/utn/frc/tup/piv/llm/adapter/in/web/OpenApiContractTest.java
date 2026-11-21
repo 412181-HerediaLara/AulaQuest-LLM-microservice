@@ -424,7 +424,8 @@ class OpenApiContractTest {
         .get("NotebookCourseSettingsInput")).get("properties");
     Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
 
-    assertThat(description).contains("## Cambios de la 4.115.0").contains("V305").contains("max_links_and_notes");
+    assertThat(description).contains("## Cambios de la 4.115.0").contains("V305").contains("max_links_and_notes")
+        .contains("V306");
     assertThat((List<String>) files.get("required")).contains("max_links_and_notes");
     assertThat((List<String>) teacher.get("required")).contains("max_links_and_notes");
     assertThat(input).containsKey("max_links_and_notes");

@@ -66,7 +66,7 @@ public class NotebookInstitutionSettingsController {
 
   /** @param period cada cuánto vuelven a cero
    * @param limit preguntas por período
-   * @param resetDay semana 1 a 7 (lunes 1); mes 1 a 28 o 0 = último; día null
+   * @param resetDay semana 1 a 7 (lunes 1); mes 1 a 31 o 0 = último; día null
    * @param resetHour hora del reinicio
    * @param resetMinute minutos del reinicio */
   @JsonInclude(JsonInclude.Include.ALWAYS)
