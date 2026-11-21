@@ -115,7 +115,7 @@ class JdbcNotebookInstitutionSettingsTest {
     var saved = settings.save(ORG, policy, ADMIN);
 
     verify(jdbc).query(contains("on conflict (organization_id) do update"), any(RowMapper.class), eq(ORG),
-        eq(false), eq(true), eq("MONTHLY"), eq(0), eq(23), eq(45), eq(500), eq(5), eq(10 * MB), eq(50L), eq(100),
+        eq(false), eq(true), eq("MONTHLY"), eq(0), eq(23), eq(45), eq(500), eq(5), eq(10 * MB), eq(100),
         eq(400), eq(1500), eq(20), eq(24 * MB), eq(ADMIN));
     assertThat(saved.policy()).isEqualTo(policy);
   }
