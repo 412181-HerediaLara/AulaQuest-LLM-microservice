@@ -162,6 +162,17 @@ class ByokProviderAdminIT extends AbstractIntegrationIT {
         .equals(created.get("deployment_id").asText())).singleElement()
         .satisfies(item -> assertThat(item.origin().baseUrl()).isEqualTo(url));
   }
+
+  @Test
+  void openAiWithOnlyTheHostKeepsItsApiPath() throws Exception {
+    call(post(PROVIDERS).content("{\"label\":\"OpenAI host\",\"base_url\":\"https://api.openai.com/\"}"), 201);
+    JsonNode created = call(post(CATALOG).content("{\"provider\":\"openai\",\"model_id\":\"gpt-host\"}"), 201);
+    var repository = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ByokModelRepository(jdbc);
+    assertThat(repository.list(TestOrganization.ID)).filteredOn(item -> item.deploymentId().toString()
+        .equals(created.get("deployment_id").asText())).singleElement()
+        .satisfies(item -> assertThat(item.origin().baseUrl()).isEqualTo("https://api.openai.com/v1"));
+  }
+
   @Test
   void officialOpenAiNeedsNoAcceptance() throws Exception {
     call(post(PROVIDERS).content("{\"known_id\":\"openai\"}"), 201);
