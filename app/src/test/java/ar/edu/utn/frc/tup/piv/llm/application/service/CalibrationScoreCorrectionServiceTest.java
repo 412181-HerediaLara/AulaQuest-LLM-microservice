@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -206,6 +207,85 @@ class CalibrationScoreCorrectionServiceTest {
 
     verifyNoInteractions(goldenSets);
     verify(corrections, never()).repointOpenDrafts(any(), any(), any());
+  }
+
+  @Test
+  void batchCreatesOneDerivedRunAndOneGoldenCloneForAllCases() {
+    UUID next = UUID.randomUUID();
+    UUID derived = UUID.randomUUID();
+    UUID secondCase = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.cases(golden)).thenReturn(List.of(
+        caseRef(caseId, 1, Map.of("A", 50, "B", 60)), caseRef(secondCase, 2, Map.of("A", 50, "B", 60))));
+    when(corrections.cases(next)).thenReturn(List.of(
+        caseRef(UUID.randomUUID(), 1, Map.of("A", 50, "B", 60)),
+        caseRef(UUID.randomUUID(), 2, Map.of("A", 50, "B", 60))));
+    when(goldenSets.createNextVersion(eq(courseId), eq(golden), eq(actor))).thenReturn(version(next));
+    when(corrections.createDerivedRun(derivedRequest(runId, next, null))).thenReturn(derived);
+    when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", next)));
+
+    var result = service.correctReferenceScoresBatch(courseId, runId,
+        List.of(new CalibrationScoreCorrectionService.CaseScores(caseId, Map.of("A", 30, "B", 60)),
+            new CalibrationScoreCorrectionService.CaseScores(secondCase, Map.of("A", 50, "B", 60))),
+        new CalibrationScoreCorrectionService.Submission(false, UUID.randomUUID(), actor));
+
+    assertEquals(derived, result.runId());
+    assertEquals(next, result.goldenSetVersionId());
+    verify(goldenSets, times(1)).createNextVersion(courseId, golden, actor);
+    verify(goldenSets, times(2)).updateCase(eq(courseId), eq(next), any(), any(), eq(actor));
+    verify(goldenSets, times(1)).publishCorrection(courseId, next, actor);
+    verify(corrections, times(1)).createDerivedRun(any());
+  }
+
+  @Test
+  void batchAsksConfirmationForEveryCaseOverTwentyPointsAndChangesNothing() {
+    UUID secondCase = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.cases(golden)).thenReturn(List.of(
+        caseRef(caseId, 1, Map.of("A", 50, "B", 60)), caseRef(secondCase, 2, Map.of("A", 50, "B", 60))));
+
+    var failure = assertThrows(ConfirmationRequiredException.class,
+        () -> service.correctReferenceScoresBatch(courseId, runId,
+            List.of(new CalibrationScoreCorrectionService.CaseScores(caseId, Map.of("A", 25, "B", 60)),
+                new CalibrationScoreCorrectionService.CaseScores(secondCase, Map.of("A", 90, "B", 60))),
+            new CalibrationScoreCorrectionService.Submission(false, UUID.randomUUID(), actor)));
+
+    assertEquals(2, failure.differences().size());
+    verifyNoInteractions(goldenSets);
+    verify(corrections, never()).createDerivedRun(any());
+  }
+
+  @Test
+  void batchRejectsRepeatedCaseEmptyBatchAndMissingCriteriaAsValidation() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    var submission = new CalibrationScoreCorrectionService.Submission(false, UUID.randomUUID(), actor);
+
+    var repeated = assertThrows(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
+        () -> service.correctReferenceScoresBatch(courseId, runId, List.of(
+            new CalibrationScoreCorrectionService.CaseScores(caseId, Map.of("A", 50, "B", 60)),
+            new CalibrationScoreCorrectionService.CaseScores(caseId, Map.of("A", 50, "B", 60))), submission));
+    var empty = assertThrows(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
+        () -> service.correctReferenceScoresBatch(courseId, runId, List.of(), submission));
+    var missing = assertThrows(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
+        () -> service.correctReferenceScoresBatch(courseId, runId, List.of(
+            new CalibrationScoreCorrectionService.CaseScores(caseId, Map.of("A", 50))), submission));
+
+    assertEquals("VALIDATION_ERROR", repeated.code());
+    assertEquals("VALIDATION_ERROR", empty.code());
+    assertEquals("VALIDATION_ERROR", missing.code());
+    verifyNoInteractions(goldenSets);
+    verify(corrections, never()).createDerivedRun(any());
+  }
+
+  @Test
+  void batchRejectsCaseThatIsNotPartOfTheRun() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+
+    assertThrows(ResourceNotFoundException.class,
+        () -> service.correctReferenceScoresBatch(courseId, runId, List.of(
+            new CalibrationScoreCorrectionService.CaseScores(UUID.randomUUID(), Map.of("A", 50, "B", 60))),
+            new CalibrationScoreCorrectionService.Submission(false, UUID.randomUUID(), actor)));
+    verify(corrections, never()).createDerivedRun(any());
   }
 
   private void stubFinishedRun(Map<String, Integer> reference) {

@@ -122,7 +122,7 @@ public class CalibrationScoreCorrectionService {
    * @param order posición del caso
    * @param scores notas nuevas por dimensión
    * @param sources procedencia por dimensión */
-  private record CaseChange(int order, Map<String, Integer> scores, Map<String, String> sources) { }
+  record CaseChange(int order, Map<String, Integer> scores, Map<String, String> sources) { }
 
   /** Datos comunes de un pedido de corrección.
    * @param confirm true si se confirmaron cambios mayores
@@ -158,6 +158,29 @@ public class CalibrationScoreCorrectionService {
     });
     return derive(courseId, source, List.of(new CaseChange(current.order(), referenceScores, sources)),
         null, idempotencyKey, actor);
+  }
+
+  /** Notas nuevas de un caso dentro de un lote de corrección.
+   * @param caseId caso del golden set de la corrida original
+   * @param referenceScores notas nuevas, una por criterio de ese caso */
+  public record CaseScores(UUID caseId, Map<String, Integer> referenceScores) { }
+
+  /** Corrige las notas de varios casos en un pedido: una derivada, un clon.
+   * @param courseId curso dueño
+   * @param runId corrida original terminada
+   * @param cases notas nuevas por caso, sin repetir y al menos uno
+   * @param submission confirmación, clave y docente
+   * @return la corrida derivada */
+  @Transactional
+  public Derived correctReferenceScoresBatch(UUID courseId, UUID runId, List<CaseScores> cases,
+      Submission submission) {
+    var source = terminalCourseRun(courseId, runId);
+    Map<UUID, CalibrationScoreCorrectionPort.CaseRef> parentCases = new LinkedHashMap<>();
+    corrections.cases(source.goldenSetVersionId()).forEach(item -> parentCases.put(item.id(), item));
+    List<ScoreDifference> differences = new ArrayList<>();
+    List<CaseChange> changes = ReferenceScoreBatch.plan(cases, parentCases, differences);
+    requireConfirmation(differences, submission.confirm());
+    return derive(courseId, source, changes, null, submission.idempotencyKey(), submission.actor());
   }
 
   /** Acepta las notas del modelo como referencia (0 llamadas).
@@ -300,7 +323,7 @@ public class CalibrationScoreCorrectionService {
         .orElseThrow(() -> new ResourceNotFoundException("El caso no pertenece a la calibración"));
   }
 
-  private static List<ScoreDifference> differences(CalibrationScoreCorrectionPort.CaseRef current,
+  static List<ScoreDifference> differences(CalibrationScoreCorrectionPort.CaseRef current,
       Map<String, Integer> proposed) {
     List<ScoreDifference> differences = new ArrayList<>();
     proposed.forEach((dimension, score) -> {

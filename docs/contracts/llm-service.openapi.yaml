@@ -1829,6 +1829,34 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {description: 'Corrida no terminada (`CALIBRATION_RUN_NOT_FINISHED`) o cambio mayor a 20 sin confirmar (`confirmation_required` con `differences`)', content: {application/problem+json: {schema: {type: object}}}}
         '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibrations/{runId}:correct-reference-scores:
+    post:
+      summary: Corregir las notas de referencia de varios casos en un solo pedido (lote, todo o nada)
+      description: >
+        Reemplaza el flujo por caso: la pantalla de corrección envía todas las notas editadas juntas. Crea UNA corrida
+        derivada (`parent_run_id` = la original, que no cambia) y UNA versión nueva del Golden Set (clon de la de la
+        corrida, con las notas corregidas, procedencia `TEACHER`, publicada sin expirar la calibración vigente). No
+        llama al modelo: las salidas guardadas se reutilizan. Solo corridas terminadas (`PASSED` o `FAILED`) del curso.
+        Cada caso debe traer todos sus criterios de nota, enteros de 0 a 100, sin casos repetidos y con al menos uno.
+        Si algún criterio de algún caso cambia más de 20 puntos y no viene `confirm: true`, responde 409 con
+        `confirmation_required` y `differences` de TODO el lote; no se crea nada.
+        Idempotencia: la `Idempotency-Key` identifica un intento del docente. Misma clave y mismo cuerpo responden lo
+        mismo (201) sin crear otra corrida. Misma clave con otro cuerpo responde 422 (`LLM_IDEMPOTENCY_KEY_REUSED`).
+        Mientras el primer pedido sigue en curso, la misma clave responde 409 (`LLM_REQUEST_IN_PROGRESS`). Un error de
+        negocio libera la clave: el reintento con el mismo cuerpo y la misma clave puede volver a intentarse.
+      operationId: correctCalibrationReferenceScoresBatch
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionBatchInput'}}}
+      responses:
+        '201': {description: 'Corrida derivada creada (o la ya creada con esa clave y ese cuerpo)', content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: 'Corrida no terminada (`CALIBRATION_RUN_NOT_FINISHED`), cambio mayor a 20 sin confirmar (`CALIBRATION_CONFIRMATION_REQUIRED` y `confirmation_required` con `differences` de todo el lote) o pedido en curso con la misma clave (`LLM_REQUEST_IN_PROGRESS`)', content: {application/problem+json: {schema: {type: object}}}}
+        '422': {description: 'La Idempotency-Key ya se usó con otro cuerpo (`LLM_IDEMPOTENCY_KEY_REUSED`)', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /courses/{courseId}/calibrations/{runId}/cases/{caseId}:accept-model-scores:
     post:
       summary: Aceptar las notas del modelo como referencia de un caso (sin llamadas al modelo)
@@ -10325,6 +10353,23 @@ components:
       properties:
         reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
         confirm: {type: boolean, default: false, description: 'Confirma cambios mayores a 20 puntos en alguna dimensión.'}
+    ScoreCorrectionBatchInput:
+      type: object
+      description: 'Notas corregidas de varios casos de una corrida terminada, aplicadas todas juntas (todo o nada).'
+      required: [cases]
+      properties:
+        cases:
+          type: array
+          minItems: 1
+          description: 'Un elemento por caso. Sin `case_id` repetido. Cada caso trae todos sus criterios de nota.'
+          items: {$ref: '#/components/schemas/ScoreCorrectionBatchCase'}
+        confirm: {type: boolean, default: false, description: 'Confirma cambios mayores a 20 puntos en alguna dimensión de cualquier caso del lote.'}
+    ScoreCorrectionBatchCase:
+      type: object
+      required: [case_id, reference_scores]
+      properties:
+        case_id: {type: string, format: uuid, description: 'Caso del golden set de la corrida original.'}
+        reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}, description: 'Nota nueva por criterio. Debe tener exactamente los criterios que ya tiene el caso.'}
     ScoreCorrectionConfirm:
       type: object
       properties:
