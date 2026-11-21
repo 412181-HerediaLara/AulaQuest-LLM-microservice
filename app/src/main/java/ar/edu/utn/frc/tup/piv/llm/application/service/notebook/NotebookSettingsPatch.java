@@ -3,30 +3,46 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import java.util.Map;
 
-/** Cambio parcial del docente: cada campo puede no venir (se conserva lo
- * fijado), venir en {@code null} (vuelve al default) o traer un valor.
+/** Cambio parcial: un campo que no vino se conserva; en null, vuelve al default.
  * @param maxFileMb tope por archivo, en MB
  * @param maxFiles cantidad de archivos
  * @param interactionLimit interacciones por período
- * @param interactionPeriod cada cuánto se restablecen */
+ * @param interactionPeriod cada cuánto se restablecen
+ * @param extras reinicio, interruptores y precio */
 public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFiles, Field<Integer> interactionLimit,
-    Field<InteractionPeriod> interactionPeriod) {
+    Field<InteractionPeriod> interactionPeriod, Extras extras) {
+
+  /** @param mbParam tope por archivo, en MB
+   * @param filesParam cantidad de archivos
+   * @param limitParam interacciones por período
+   * @param periodParam cada cuánto se restablecen */
+  public NotebookSettingsPatch(Field<Long> mbParam, Field<Integer> filesParam, Field<Integer> limitParam,
+      Field<InteractionPeriod> periodParam) {
+    this(mbParam, filesParam, limitParam, periodParam, Extras.NONE);
+  }
 
   /** @param stored lo fijado hasta ahora, o {@code null}
    * @return el cambio completo, con lo que no vino tomado de lo fijado */
   Change mergedWith(NotebookCoursePolicy.Overrides stored) {
     var files = stored == null ? new NotebookFileLimits.Overrides(null, null) : stored.files();
     var interactions = stored == null ? null : stored.interactions();
+    var kept = stored == null ? NotebookCourseExtras.NONE : stored.extras();
     Long bytes = maxFileMb.present() ? bytesOf(maxFileMb.value()) : files.maxFileBytes();
-    // Cambiar el período sin mandar límite toma el default del período nuevo:
-    // un límite pensado para otro período no se arrastra.
-    Integer storedLimit = interactions == null || interactionPeriod.present() ? null : interactions.limit();
+    // Cambiar el período sin mandar límite ni día toma los del período nuevo:
+    // un límite o un día pensado para otro período no se arrastra.
+    boolean periodChanges = interactionPeriod.present();
+    Integer storedLimit = interactions == null || periodChanges ? null : interactions.limit();
+    Integer storedDay = periodChanges ? null : kept.resetDay();
+    var mergedExtras = new NotebookCourseExtras(extras.resetDay().or(storedDay),
+        extras.resetMinuteOfDay().or(kept.resetMinuteOfDay()), extras.notebookEnabled().or(kept.notebookEnabled()),
+        extras.studentKeyEnabled().or(kept.studentKeyEnabled()), extras.price().or(kept.questionPriceCredits()));
     return new Change(bytes, maxFiles.or(files.maxFiles()), interactionLimit.or(storedLimit),
-        interactionPeriod.or(interactions == null ? null : interactions.period()));
+        interactionPeriod.or(interactions == null ? null : interactions.period()), mergedExtras);
   }
 
   // Un valor que desborda al pasarlo a bytes es fuera de rango, nunca un tope
@@ -41,6 +57,19 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
       throw CatalogCodes.unprocessable("El valor de max_file_mb está fuera de rango",
           NotebookCourseSettingsService.MAX_FILE_MB, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of(), overflow);
     }
+  }
+
+  /** Lo demás que puede venir en el pedido.
+   * @param resetDay día del reinicio
+   * @param resetMinuteOfDay minuto del día del reinicio
+   * @param notebookEnabled si el cuaderno está disponible
+   * @param studentKeyEnabled si el alumno puede usar su key
+   * @param price precio por pregunta con la key del docente */
+  public record Extras(Field<Integer> resetDay, Field<Integer> resetMinuteOfDay, Field<Boolean> notebookEnabled,
+      Field<Boolean> studentKeyEnabled, Field<Integer> price) {
+    /** Ninguno vino. */
+    public static final Extras NONE = new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
+        Field.absent());
   }
 
   /** Un campo del pedido.

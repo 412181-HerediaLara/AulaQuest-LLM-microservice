@@ -74,6 +74,21 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theScheduleSwitchesAndPriceRoundTripAndTheDayMustMatchThePeriod() {
+    var extras = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras(0, 510, false, false, 10);
+    var monthly = new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(null, InteractionPeriod.MONTHLY), extras);
+
+    repository.save(course, monthly, teacher);
+
+    assertThat(repository.find(course)).get().extracting(stored -> stored.overrides()).isEqualTo(monthly);
+    var daily = new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(null, InteractionPeriod.DAILY), extras);
+    assertThatThrownBy(() -> repository.save(course, daily, teacher))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+  }
+
+  @Test
   void theFileTopOfTheCourseStopsTheNextFile() {
     settings.update(course, new NotebookCourseSettingsService.Change(null, 1, null, null), teacher);
     var actor = CallerIdentity.ofUser(student, "req-it", null);

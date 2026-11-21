@@ -1,27 +1,34 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookStudentKeySwitch;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Interruptor provisorio hasta que llegue el del docente por curso, que hace
- * otra persona: el mismo valor para todos los cursos, apagado por defecto. Al
- * integrarlo, esta clase pasa a leer el interruptor real. */
+/** El interruptor de la key del alumno en el cuaderno: lo permite la
+ * institución y el docente no lo apagó en su curso. */
 @Component
 public class DefaultNotebookStudentKeySwitch implements NotebookStudentKeySwitch {
-  /** Valor para todos los cursos. */
-  private final boolean enabled;
+  /** Lo que fija la institución. */
+  private final NotebookInstitutionPolicyPort institutions;
+  /** Lo que fija el docente por curso. */
+  private final NotebookCourseSettingsPort courses;
 
-  /** @param enabledParam si el alumno puede usar su key en todos los cursos */
-  public DefaultNotebookStudentKeySwitch(
-      @Value("${llm.agent.notebook.student-key-default:false}") boolean enabledParam) {
-    this.enabled = enabledParam;
+  /** @param institutionsParam lo que fija la institución
+   * @param coursesParam lo que fija el docente por curso */
+  public DefaultNotebookStudentKeySwitch(NotebookInstitutionPolicyPort institutionsParam,
+      NotebookCourseSettingsPort coursesParam) {
+    this.institutions = institutionsParam;
+    this.courses = coursesParam;
   }
 
   /** {@inheritDoc} */
   @Override
   public boolean allows(UUID courseCohortId) {
-    return enabled;
+    // Sin el permiso de la institución no hace falta leer el curso.
+    return institutions.current().studentKeyAllowed() && courses.find(courseCohortId)
+        .map(stored -> stored.overrides().extras()).orElse(NotebookCourseExtras.NONE).studentKeyOn(true);
   }
 }

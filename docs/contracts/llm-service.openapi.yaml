@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.109.0
+  version: 4.110.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.110.0 (cuaderno del alumno: sección Cuaderno del docente)
+
+    Aditiva. `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman el día y la hora del reinicio de las preguntas (`reset_day`, `reset_time` HH:mm de Córdoba), `notebook_enabled` (el curso puede apagar el cuaderno, nunca prenderlo si la institución lo tiene apagado), `student_key_enabled` (true es 422 si la institución no lo permite) y `question_price_credits` (solo con la key del docente; 422 con la de la institución). Un `null` sigue a la institución. El `GET` suma `answers_with` (INSTITUTION o TEACHER: la key personal del uso agent), `ceilings_apply` y `upload_limit_mb`; `effective` y `defaults` suman los mismos campos. Con la key de la institución los valores se validan contra sus máximos y lo que rige nunca los pasa; con la key del docente no hay máximos salvo el techo de subida (`upload_limit_mb`). Cambiar el día o la hora del reinicio empieza a contar una ventana nueva. Migración V302 (columnas nuevas y nullables de `notebook_course_settings`).
 
     ## Cambios de la 4.109.0 (CAMBIA: cuaderno del alumno, fuentes propias y conversaciones)
 
@@ -12145,6 +12149,11 @@ components:
         max_files: {type: integer, description: 'Own files a student can keep, of any type'}
         interaction_limit: {type: integer, description: 'Interactions per period'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.110.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_time: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Course settings only (since 4.110.0). Time of the reset, HH:mm in Córdoba (America/Argentina/Cordoba)'}
+        notebook_enabled: {type: boolean, description: 'Course settings only (since 4.110.0). Whether the notebook is available'}
+        student_key_enabled: {type: boolean, description: 'Course settings only (since 4.110.0). Whether the student may answer with their own key'}
+        question_price_credits: {type: integer, minimum: 0, description: 'Course settings only (since 4.110.0). Credits per question'}
     NotebookDefaults:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
@@ -12154,6 +12163,11 @@ components:
         interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
         interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.110.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_time: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'Course settings only, what the institution sets (since 4.110.0); student_key_enabled is whether the institution allows it. Time of the reset, HH:mm in Córdoba (America/Argentina/Cordoba)'}
+        notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.110.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
+        student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.110.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
+        question_price_credits: {type: integer, minimum: 0, description: 'Course settings only, what the institution sets (since 4.110.0); student_key_enabled is whether the institution allows it. Credits per question'}
     NotebookCeilings:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_limits]
@@ -12169,9 +12183,14 @@ components:
         max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files, up to ceilings.max_files; null = the default'}
         interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period, up to ceilings.interaction_limit; null = the default'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day. Changing the period without it drops the stored day. Since 4.110.0'}
+        reset_time: {type: string, nullable: true, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: 'HH:mm in Córdoba; null = the institution time. Since 4.110.0'}
+        notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.110.0'}
+        student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.110.0'}
+        question_price_credits: {type: integer, nullable: true, minimum: 0, description: 'Credits per question while the course answers with the teacher key (0 = free); a 422 with the institution key. null = 0 with the teacher key. Since 4.110.0'}
     NotebookCourseSettings:
       type: object
-      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by]
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_time, notebook_enabled, student_key_enabled, question_price_credits, answers_with, ceilings_apply, upload_limit_mb]
       properties:
         max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
         max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
@@ -12182,6 +12201,14 @@ components:
         ceilings: {$ref: '#/components/schemas/NotebookCeilings'}
         updated_at: {type: string, format: date-time, nullable: true, description: 'Last change; null when nothing was set'}
         updated_by: {type: string, format: uuid, nullable: true, description: 'Teacher who set it; null when nothing was set'}
+        reset_day: {type: integer, nullable: true, description: 'What the teacher set; null = the institution. Since 4.110.0'}
+        reset_time: {type: string, nullable: true, description: 'What the teacher set, HH:mm; null = the institution. Since 4.110.0'}
+        notebook_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.110.0'}
+        student_key_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.110.0'}
+        question_price_credits: {type: integer, nullable: true, description: 'What the teacher set; it only rules with the teacher key. Since 4.110.0'}
+        answers_with: {type: string, enum: [INSTITUTION, TEACHER], description: 'Key the course agent answers with (the personal key of use agent). Since 4.110.0'}
+        ceilings_apply: {type: boolean, description: 'Whether ceilings bind: true with the institution key; with the teacher key they are only a reference. Since 4.110.0'}
+        upload_limit_mb: {type: integer, description: 'Technical limit per file (multipart), the only one with the teacher key. Since 4.110.0'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]

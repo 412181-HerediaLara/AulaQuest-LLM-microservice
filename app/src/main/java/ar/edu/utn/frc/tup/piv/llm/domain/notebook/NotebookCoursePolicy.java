@@ -17,6 +17,14 @@ public record NotebookCoursePolicy(NotebookFileLimits files, NotebookInteraction
 
   /** Lo que fija el docente; cada campo en {@code null} deja el default.
    * @param files topes de archivos
-   * @param interactions límite de interacciones */
-  public record Overrides(NotebookFileLimits.Overrides files, NotebookInteractionRule.Overrides interactions) { }
+   * @param interactions límite de interacciones
+   * @param extras reinicio, interruptores y precio */
+  public record Overrides(NotebookFileLimits.Overrides files, NotebookInteractionRule.Overrides interactions,
+      NotebookCourseExtras extras) {
+    /** @param filesParam topes de archivos
+     * @param interactionsParam límite de interacciones */
+    public Overrides(NotebookFileLimits.Overrides filesParam, NotebookInteractionRule.Overrides interactionsParam) {
+      this(filesParam, interactionsParam, NotebookCourseExtras.NONE);
+    }
+  }
 }

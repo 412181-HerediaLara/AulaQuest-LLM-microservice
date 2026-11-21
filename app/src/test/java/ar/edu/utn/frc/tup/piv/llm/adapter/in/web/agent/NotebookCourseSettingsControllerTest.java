@@ -58,7 +58,7 @@ class NotebookCourseSettingsControllerTest {
 
   @BeforeEach
   void setUp() {
-    var service = new NotebookCourseSettingsService(port, new NotebookCourseBounds(
+    var service = ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.service(port, new NotebookCourseBounds(
         new NotebookCoursePolicy(new NotebookFileLimits(20 * MB, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
         new NotebookFileLimits(24 * MB, 50),
         Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)));
@@ -188,5 +188,56 @@ class NotebookCourseSettingsControllerTest {
 
     mvc.perform(get(URL)).andExpect(status().isUnauthorized());
     verify(courses, never()).requireCourseManager(any(), any());
+  }
+  @Test
+  void theTeacherSeesWithWhichKeyItAnswersAndTheScheduleOfTheInstitution() throws Exception {
+    mvc.perform(get(URL)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.answers_with").value("INSTITUTION"))
+        .andExpect(jsonPath("$.ceilings_apply").value(true))
+        .andExpect(jsonPath("$.upload_limit_mb").value(25))
+        .andExpect(jsonPath("$.reset_day").isEmpty())
+        .andExpect(jsonPath("$.reset_time").isEmpty())
+        .andExpect(jsonPath("$.question_price_credits").isEmpty())
+        .andExpect(jsonPath("$.effective.reset_day").isEmpty())
+        .andExpect(jsonPath("$.effective.reset_time").value("00:00"))
+        .andExpect(jsonPath("$.effective.notebook_enabled").value(true))
+        .andExpect(jsonPath("$.effective.student_key_enabled").value(false))
+        .andExpect(jsonPath("$.effective.question_price_credits").value(0))
+        .andExpect(jsonPath("$.defaults.reset_time").value("00:00"))
+        .andExpect(jsonPath("$.defaults.student_key_enabled").value(false));
+  }
+
+  @Test
+  void theTeacherSetsTheDayAndTimeOfTheResetAndTheSwitches() throws Exception {
+    putJson("{\"interaction_period\":\"MONTHLY\",\"reset_day\":0,\"reset_time\":\"08:05\","
+        + "\"notebook_enabled\":false,\"student_key_enabled\":false}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reset_day").value(0))
+        .andExpect(jsonPath("$.reset_time").value("08:05"))
+        .andExpect(jsonPath("$.notebook_enabled").value(false))
+        .andExpect(jsonPath("$.effective.reset_day").value(0))
+        .andExpect(jsonPath("$.effective.reset_time").value("08:05"))
+        .andExpect(jsonPath("$.effective.notebook_enabled").value(false))
+        .andExpect(jsonPath("$.effective.student_key_enabled").value(false));
+  }
+
+  @Test
+  void aBadTimeSwitchOrPriceIsA422WithTheField() throws Exception {
+    putJson("{\"reset_time\":\"24:00\"}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"reset_time\":800}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"notebook_enabled\":\"yes\"}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"question_price_credits\":-1}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"question_price_credits\":10}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"student_key_enabled\":true}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"reset_day\":3}").andExpect(status().isUnprocessableEntity());
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void aNullTimeOrSwitchGoesBackToTheInstitution() throws Exception {
+    putJson("{\"reset_time\":null,\"notebook_enabled\":null,\"question_price_credits\":null}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reset_time").isEmpty())
+        .andExpect(jsonPath("$.notebook_enabled").isEmpty());
   }
 }

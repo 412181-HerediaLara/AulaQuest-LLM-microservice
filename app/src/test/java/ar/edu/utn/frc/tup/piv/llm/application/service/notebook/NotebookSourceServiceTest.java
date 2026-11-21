@@ -46,7 +46,7 @@ class NotebookSourceServiceTest {
   void setUp() {
     service = new NotebookSourceService(port, NotebookSourceServiceTest::publicOnly,
         org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
-        new NotebookFileGate(new NotebookCourseSettingsService(courseSettings, new NotebookCourseBounds(
+        new NotebookFileGate(NotebookCourseSettingsFixtures.service(courseSettings, new NotebookCourseBounds(
         new NotebookCoursePolicy(new NotebookFileLimits(1000, 5), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
         new NotebookFileLimits(5000, 50),
         java.util.Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000))), port,
