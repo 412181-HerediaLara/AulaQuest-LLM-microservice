@@ -81,12 +81,6 @@ final class AssistantResults {
         List.of());
   }
 
-  /** @param result answer of a step
-   * @return whether the student got any text or tool call */
-  static boolean delivered(Result result) {
-    return !result.content().isEmpty() || !result.toolCalls().isEmpty();
-  }
-
   /** @param stepId public step id, may be {@code null}
    * @param notice fixed text for the student
    * @param label intent label

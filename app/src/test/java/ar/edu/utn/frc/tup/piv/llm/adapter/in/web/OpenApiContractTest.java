@@ -190,7 +190,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.114.0");
+    assertThat(info.get("version")).isEqualTo("4.116.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -272,6 +272,22 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
+  // 4.116.0 removes the daily steps quota of the assistant: no 429 on the step route.
+  @Test
+  @SuppressWarnings("unchecked")
+  void theAssistantStepRouteHasNoDailyQuotaSince4116() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> step = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) doc.get("paths"))
+        .get("/assistant/steps")).get("post");
+    Map<String, Object> responses = (Map<String, Object>) step.get("responses");
+
+    assertThat(info.get("version")).isEqualTo("4.116.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.116.0");
+    assertThat(responses).doesNotContainKey("429").containsKeys("200", "409", "422", "424", "503");
+    assertThat(step.get("description").toString()).doesNotContain("429");
+  }
+
   // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")
@@ -281,7 +297,7 @@ class OpenApiContractTest {
     String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
         description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.114.0");
+    assertThat(info.get("version")).isEqualTo("4.116.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
@@ -320,7 +336,7 @@ class OpenApiContractTest {
     }
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.114.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.116.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -330,7 +346,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.114.0");
+    assertThat(info.get("version")).isEqualTo("4.116.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
