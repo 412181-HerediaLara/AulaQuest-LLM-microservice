@@ -21,8 +21,25 @@ final class NotebookSettingsChange {
   private static final String INTERACTION_LIMIT = "interaction_limit";
   /** Campo del período de las interacciones. */
   private static final String INTERACTION_PERIOD = "interaction_period";
+  /** Campo del día de reinicio. */
+  private static final String RESET_DAY = "reset_day";
+  /** Campo de la hora de reinicio. */
+  private static final String RESET_HOUR = "reset_hour";
+  /** Campo de los minutos de reinicio. */
+  private static final String RESET_MINUTE = "reset_minute";
+  /** Campo del cuaderno disponible. */
+  private static final String NOTEBOOK_ENABLED = "notebook_enabled";
+  /** Campo de la key del alumno. */
+  private static final String STUDENT_KEY_ENABLED = "student_key_enabled";
+  /** Campo del precio por pregunta: el mismo nombre que en la del ADMIN. */
+  private static final String PRICE = "price_credits";
+  /** Última hora del día. */
+  private static final int MAX_HOUR = 23;
+  /** Último minuto de la hora. */
+  private static final int MAX_MINUTE = 59;
   /** Campos que se aceptan. */
-  private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, INTERACTION_LIMIT, INTERACTION_PERIOD);
+  private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, INTERACTION_LIMIT, INTERACTION_PERIOD,
+      RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, PRICE);
 
   private NotebookSettingsChange() { }
 
@@ -37,8 +54,41 @@ final class NotebookSettingsChange {
         throw invalid(name, "no es un campo de la configuración del cuaderno");
       }
     });
+    var extras = new NotebookSettingsPatch.Extras(integer(request, RESET_DAY),
+        between(request, RESET_HOUR, MAX_HOUR), between(request, RESET_MINUTE, MAX_MINUTE),
+        bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED), priceField(request));
     return new NotebookSettingsPatch(number(request, MAX_FILE_MB), integer(request, MAX_FILES),
-        integer(request, INTERACTION_LIMIT), period(request));
+        integer(request, INTERACTION_LIMIT), period(request), extras);
+  }
+
+  private static Field<Integer> between(JsonNode request, String field, int max) {
+    Field<Integer> raw = integer(request, field);
+    if (raw.value() != null && (raw.value() < 0 || raw.value() > max)) {
+      throw invalid(field, "tiene que estar entre 0 y " + max + ", o null");
+    }
+    return raw;
+  }
+
+  private static Field<Boolean> bool(JsonNode request, String field) {
+    if (!request.has(field)) {
+      return Field.absent();
+    }
+    JsonNode value = request.get(field);
+    if (value.isNull()) {
+      return Field.of(null);
+    }
+    if (!value.isBoolean()) {
+      throw invalid(field, "tiene que ser true, false o null");
+    }
+    return Field.of(value.booleanValue());
+  }
+
+  private static Field<Long> priceField(JsonNode request) {
+    Field<Long> raw = number(request, PRICE);
+    if (raw.value() != null && raw.value() < 0) {
+      throw invalid(PRICE, "no puede ser negativo");
+    }
+    return raw;
   }
 
   private static Field<Long> number(JsonNode request, String field) {

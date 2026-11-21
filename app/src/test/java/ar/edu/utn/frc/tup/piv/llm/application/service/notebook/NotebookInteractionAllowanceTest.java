@@ -51,7 +51,7 @@ class NotebookInteractionAllowanceTest {
         new NotebookCoursePolicy(new NotebookFileLimits(10, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
         new NotebookFileLimits(20, 50),
         Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
-    allowance = new NotebookInteractionAllowance(new NotebookCourseSettingsService(settings, bounds), usage, CLOCK,
+    allowance = new NotebookInteractionAllowance(NotebookCourseSettingsFixtures.service(settings, bounds, true), usage, CLOCK,
         new NotebookInteractionAllowance.Window(CORDOBA, 300));
     when(settings.find(COURSE)).thenReturn(Optional.empty());
   }

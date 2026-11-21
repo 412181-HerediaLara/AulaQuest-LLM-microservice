@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -100,22 +101,51 @@ public class NotebookCourseSettingsController {
    * @param interactionLimit interacciones por período
    * @param interactionPeriod cada cuánto se restablecen */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record Values(@JsonProperty("max_file_mb") Long maxFileMb, @JsonProperty("max_files") Integer maxFiles,
+  public record Limits(@JsonProperty("max_file_mb") Long maxFileMb, @JsonProperty("max_files") Integer maxFiles,
       @JsonProperty("interaction_limit") Integer interactionLimit,
       @JsonProperty("interaction_period") String interactionPeriod) {
-    static Values of(NotebookCoursePolicy policy) {
-      return new Values(policy.files().maxFileMb(), policy.files().maxFiles(), policy.interactions().limit(),
+    static Limits of(NotebookCoursePolicy policy) {
+      return new Limits(policy.files().maxFileMb(), policy.files().maxFiles(), policy.interactions().limit(),
           policy.interactions().period().name());
     }
+  }
 
+  /** @param resetDay día del reinicio (semana 1..7, mes 1..28 o 0 = último)
+   * @param resetHour hora del reinicio, de Córdoba
+   * @param resetMinute minutos del reinicio
+   * @param notebookEnabled si el cuaderno está disponible
+   * @param studentKeyEnabled si el alumno puede usar su propia key
+   * @param priceCredits precio por pregunta */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record Extras(@JsonProperty("reset_day") Integer resetDay, @JsonProperty("reset_hour") Integer resetHour,
+      @JsonProperty("reset_minute") Integer resetMinute, @JsonProperty("notebook_enabled") Boolean notebookEnabled,
+      @JsonProperty("student_key_enabled") Boolean studentKeyEnabled,
+      @JsonProperty("price_credits") Long priceCredits) {
+    static Extras of(NotebookCourseSettingsService.Rules rules) {
+      var reset = rules.reset();
+      return new Extras(reset.day(), reset.hour(), reset.minute(), rules.notebookOn(), rules.studentKeyOn(),
+          rules.priceCredits());
+    }
+
+    static Extras ofStored(NotebookCourseExtras stored) {
+      return new Extras(stored.resetDay(), stored.resetHour(), stored.resetMinute(), stored.notebookEnabled(),
+          stored.studentKeyEnabled(), stored.priceCredits());
+    }
+  }
+
+  /** @param limits topes y límite de preguntas
+   * @param extras reinicio, interruptores y precio */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record Values(@JsonUnwrapped Limits limits, @JsonUnwrapped Extras extras) {
     static Values ofStored(NotebookCoursePolicy.Overrides stored) {
       if (stored == null) {
-        return new Values(null, null, null, null);
+        return new Values(new Limits(null, null, null, null), Extras.ofStored(NotebookCourseExtras.NONE));
       }
       Long bytes = stored.files().maxFileBytes();
       var period = stored.interactions().period();
-      return new Values(bytes == null ? null : bytes / NotebookFileLimits.BYTES_PER_MB, stored.files().maxFiles(),
-          stored.interactions().limit(), period == null ? null : period.name());
+      return new Values(new Limits(bytes == null ? null : bytes / NotebookFileLimits.BYTES_PER_MB,
+          stored.files().maxFiles(), stored.interactions().limit(), period == null ? null : period.name()),
+          Extras.ofStored(stored.extras()));
     }
   }
 
@@ -130,7 +160,8 @@ public class NotebookCourseSettingsController {
     static CeilingsView of(CourseSettings view) {
       var ceilings = view.ceilings();
       return new CeilingsView(ceilings.files().maxFileMb(), ceilings.files().maxFiles(),
-          ceilings.interactions().get(view.effective().interactions().period()), byName(ceilings.interactions()));
+          ceilings.interactions().get(view.effective().policy().interactions().period()),
+          byName(ceilings.interactions()));
     }
   }
 
@@ -140,29 +171,50 @@ public class NotebookCourseSettingsController {
     return byPeriod;
   }
 
-  /** @param values lo que rige sin nada fijado
+  /** @param values lo que rige sin nada fijado: lo de la institución
    * @param interactionLimits límite por defecto de cada período */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record DefaultsView(@JsonUnwrapped Values values,
       @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits) { }
 
-  /** @param configured lo fijado; un campo en null usa el default
-   * @param effective lo que rige para los alumnos
-   * @param defaults lo que rige sin nada fijado
-   * @param ceilings lo más alto que se puede fijar
-   * @param updatedAt último cambio, o null si nunca se fijó
+  /** @param updatedAt último cambio, o null si nunca se fijó
    * @param updatedBy quién lo fijó */
   @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record Audit(@JsonProperty("updated_at") OffsetDateTime updatedAt,
+      @JsonProperty("updated_by") UUID updatedBy) { }
+
+  /** @param answersWith INSTITUTION o TEACHER: con qué key responde el curso
+   * @param editable si el docente puede cambiarlo: solo con su propia key
+   * @param uploadLimitMb techo técnico de cada archivo, en MB */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record KeyMode(@JsonProperty("answers_with") String answersWith,
+      @JsonProperty("editable") boolean editable, @JsonProperty("upload_limit_mb") long uploadLimitMb) {
+    static KeyMode of(CourseSettings view) {
+      boolean teacher = view.effective().teacherKey();
+      return new KeyMode(teacher ? "TEACHER" : "INSTITUTION", teacher,
+          view.uploadLimitBytes() / NotebookFileLimits.BYTES_PER_MB);
+    }
+  }
+
+  /** @param configured lo fijado; un campo en null sigue a la institución
+   * @param effective lo que rige para los alumnos
+   * @param defaults lo de la institución
+   * @param ceilings lo más alto que se puede fijar con la key de la institución
+   * @param audit último cambio y quién lo hizo
+   * @param key con qué key responde y si rigen los máximos */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record SettingsView(@JsonUnwrapped Values configured, Values effective, DefaultsView defaults,
-      CeilingsView ceilings, @JsonProperty("updated_at") OffsetDateTime updatedAt,
-      @JsonProperty("updated_by") UUID updatedBy) {
+      CeilingsView ceilings, @JsonUnwrapped Audit audit, @JsonUnwrapped KeyMode key) {
     static SettingsView of(CourseSettings view) {
       var stored = view.stored();
+      var effective = view.effective();
       return new SettingsView(Values.ofStored(stored == null ? null : stored.overrides()),
-          Values.of(view.effective()),
-          new DefaultsView(Values.of(view.defaults()), byName(view.ceilings().interactionDefaults())),
+          new Values(Limits.of(effective.policy()), Extras.of(effective.rules())),
+          new DefaultsView(new Values(Limits.of(view.defaults()), Extras.of(view.institution())),
+              byName(view.ceilings().interactionDefaults())),
           CeilingsView.of(view),
-          stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy());
+          new Audit(stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy()),
+          KeyMode.of(view));
     }
   }
 }

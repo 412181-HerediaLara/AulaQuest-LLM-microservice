@@ -148,7 +148,10 @@ class NotebookInstitutionSettingsServiceTest {
     when(institution.forCourse(COURSE)).thenReturn(new NotebookInstitutionPolicy(policy.switches(),
         policy.defaults(), policy.reset(), policy.bounds(), 75));
 
-    var price = new NotebookQuestionPricing(institution).priceFor(COURSE);
+    var coursePort = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.class);
+    when(coursePort.find(COURSE)).thenReturn(java.util.Optional.empty());
+    var price = new NotebookQuestionPricing(NotebookCourseSettingsFixtures.service(coursePort, institution, false))
+        .priceFor(COURSE);
 
     assertThat(price.credits()).isEqualTo(75);
     assertThat(price.source()).isEqualTo(NotebookQuestionPricing.Source.INSTITUTION);

@@ -180,7 +180,7 @@ class OpenApiContractTest {
   // la 4.105.0 deja responder al agente de código con la key del alumno o del docente en TEACHER_KEY_ONLY;
   // la 4.106.0 exige que algo pueda atenderlo (key del alumno, del docente o respaldo) para admitirlo.
   // la 4.107.0 suma el cuaderno del alumno; la 4.108.0 suma los interruptores de las keys de alumnos y saca al tutor socrático de esas keys;
-  // la 4.109.0 deja ver las fuentes propias del cuaderno; la 4.110.0 suma la configuración del cuaderno de la organización.
+  // la 4.109.0 deja ver las fuentes propias del cuaderno; la 4.110.0 suma la configuración del cuaderno de la organización y la sección Cuaderno del docente.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -342,6 +342,23 @@ class OpenApiContractTest {
     assertThat((List<String>) input.get("required")).containsExactly("notebook_enabled", "student_key_enabled",
         "questions", "files", "price_credits", "teacher_limits");
     assertThat((List<String>) questions.get("required")).containsExactly("daily", "weekly", "monthly");
+  }
+
+  // La sección Cuaderno del docente (V302) publica la 4.110.0 junto con la de la organización: reinicio, interruptores, precio y key.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookCourseSectionPublished4110WithTheScheduleSwitchesPriceAndKey() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> input = (Map<String, Object>) ((Map<String, Object>) schemas()
+        .get("NotebookCourseSettingsInput")).get("properties");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.110.0").contains("V302");
+    assertThat(input).containsKeys("reset_day", "reset_hour", "reset_minute", "notebook_enabled",
+        "student_key_enabled", "price_credits");
+    assertThat((List<String>) settings.get("required")).contains("answers_with", "editable",
+        "upload_limit_mb", "reset_hour", "reset_minute");
   }
 
   // Topes de archivos del cuaderno por curso (V293) publican la 4.107.0.

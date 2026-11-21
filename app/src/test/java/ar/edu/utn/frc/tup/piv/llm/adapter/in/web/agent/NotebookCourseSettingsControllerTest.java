@@ -56,17 +56,10 @@ class NotebookCourseSettingsControllerTest {
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private MockMvc mvc;
 
+  // Con la key del docente: es la única con la que el docente cambia algo.
   @BeforeEach
   void setUp() {
-    var service = new NotebookCourseSettingsService(port, new NotebookCourseBounds(
-        new NotebookCoursePolicy(new NotebookFileLimits(20 * MB, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
-        new NotebookFileLimits(24 * MB, 50),
-        Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)));
-    mvc = MockMvcBuilders.standaloneSetup(
-            new NotebookCourseSettingsController(service, mock(GoldenSetAuthorization.class), courses))
-        .setControllerAdvice(new ApiExceptionHandler())
-        .addPlaceholderValue("app.api.private-path", "/api/llm")
-        .build();
+    mvc = mvcAnswering(true);
     var teacher = CallerIdentity.ofUser(TEACHER, "req-1", null);
     when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(teacher);
     when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(teacher);
@@ -81,6 +74,21 @@ class NotebookCourseSettingsControllerTest {
   @AfterEach
   void clearSecurity() {
     SecurityContextHolder.clearContext();
+  }
+
+  private MockMvc mvcAnswering(boolean teacherKey) {
+    var bounds = new NotebookCourseBounds(
+        new NotebookCoursePolicy(new NotebookFileLimits(20 * MB, 10), new NotebookInteractionRule(40, InteractionPeriod.DAILY)),
+        new NotebookFileLimits(24 * MB, 50),
+        Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
+    var service = ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.service(port,
+        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.institution(bounds, false, 0),
+        teacherKey);
+    return MockMvcBuilders.standaloneSetup(
+            new NotebookCourseSettingsController(service, mock(GoldenSetAuthorization.class), courses))
+        .setControllerAdvice(new ApiExceptionHandler())
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .build();
   }
 
   private org.springframework.test.web.servlet.ResultActions putJson(String body) throws Exception {
@@ -149,11 +157,10 @@ class NotebookCourseSettingsControllerTest {
   }
 
   @Test
-  void aTopOverTheCeilingOfItsPeriodIsA422AndNothingIsSaved() throws Exception {
-    putJson("{\"max_file_mb\":25}").andExpect(status().isUnprocessableEntity())
+  void aTopOverTheUploadLimitOrABadValueIsA422AndNothingIsSaved() throws Exception {
+    putJson("{\"max_file_mb\":26}").andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     putJson("{\"max_files\":0}").andExpect(status().isUnprocessableEntity());
-    putJson("{\"interaction_limit\":201}").andExpect(status().isUnprocessableEntity());
     putJson("{\"interaction_period\":\"YEARLY\"}").andExpect(status().isUnprocessableEntity());
     putJson("{\"max_files\":\"diez\"}").andExpect(status().isUnprocessableEntity());
     putJson("[1]").andExpect(status().isUnprocessableEntity());
@@ -188,5 +195,76 @@ class NotebookCourseSettingsControllerTest {
 
     mvc.perform(get(URL)).andExpect(status().isUnauthorized());
     verify(courses, never()).requireCourseManager(any(), any());
+  }
+  @Test
+  void theTeacherSeesWithWhichKeyItAnswersAndTheScheduleOfTheInstitution() throws Exception {
+    mvc.perform(get(URL)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.answers_with").value("TEACHER"))
+        .andExpect(jsonPath("$.editable").value(true))
+        .andExpect(jsonPath("$.upload_limit_mb").value(25))
+        .andExpect(jsonPath("$.reset_day").isEmpty())
+        .andExpect(jsonPath("$.reset_hour").isEmpty())
+        .andExpect(jsonPath("$.price_credits").isEmpty())
+        .andExpect(jsonPath("$.effective.reset_day").isEmpty())
+        .andExpect(jsonPath("$.effective.reset_hour").value(0))
+        .andExpect(jsonPath("$.effective.reset_minute").value(0))
+        .andExpect(jsonPath("$.effective.notebook_enabled").value(true))
+        .andExpect(jsonPath("$.effective.student_key_enabled").value(false))
+        .andExpect(jsonPath("$.effective.price_credits").value(0))
+        .andExpect(jsonPath("$.defaults.reset_hour").value(0))
+        .andExpect(jsonPath("$.defaults.student_key_enabled").value(false));
+  }
+
+  @Test
+  void withTheInstitutionKeyTheTeacherOnlySeesItAndEveryPutIsA422() throws Exception {
+    var institution = mvcAnswering(false);
+
+    institution.perform(get(URL)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.answers_with").value("INSTITUTION"))
+        .andExpect(jsonPath("$.editable").value(false))
+        .andExpect(jsonPath("$.effective.interaction_limit").value(40));
+    institution.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"max_files\":3}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("answers_with"));
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void theTeacherSetsTheDayAndTimeOfTheResetAndTheSwitches() throws Exception {
+    putJson("{\"interaction_period\":\"MONTHLY\",\"reset_day\":0,\"reset_hour\":8,\"reset_minute\":5,"
+        + "\"notebook_enabled\":false,\"student_key_enabled\":false,\"price_credits\":10}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reset_day").value(0))
+        .andExpect(jsonPath("$.reset_hour").value(8))
+        .andExpect(jsonPath("$.reset_minute").value(5))
+        .andExpect(jsonPath("$.notebook_enabled").value(false))
+        .andExpect(jsonPath("$.price_credits").value(10))
+        .andExpect(jsonPath("$.effective.reset_day").value(0))
+        .andExpect(jsonPath("$.effective.reset_hour").value(8))
+        .andExpect(jsonPath("$.effective.reset_minute").value(5))
+        .andExpect(jsonPath("$.effective.notebook_enabled").value(false))
+        .andExpect(jsonPath("$.effective.student_key_enabled").value(false))
+        .andExpect(jsonPath("$.effective.price_credits").value(10));
+  }
+
+  @Test
+  void aBadTimeSwitchOrPriceIsA422WithTheField() throws Exception {
+    putJson("{\"reset_hour\":24}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("reset_hour"));
+    putJson("{\"reset_minute\":60}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"reset_minute\":\"cinco\"}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"notebook_enabled\":\"yes\"}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"price_credits\":-1}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"student_key_enabled\":true}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"reset_day\":3}").andExpect(status().isUnprocessableEntity());
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void aNullTimeOrSwitchGoesBackToTheInstitution() throws Exception {
+    putJson("{\"reset_hour\":null,\"notebook_enabled\":null,\"price_credits\":null}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reset_hour").isEmpty())
+        .andExpect(jsonPath("$.notebook_enabled").isEmpty());
   }
 }
