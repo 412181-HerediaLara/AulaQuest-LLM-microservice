@@ -139,8 +139,9 @@ public class ByokProviderService {
         .filter(found -> found.provider().equals(id)).toList();
     sameId.forEach(found -> ByokProviderRules.requireSameUrl(Optional.of(found), url));
     requireSameUrlAsCredentialModels(organization, id, url);
-    Optional<CatalogProvider> reused = sameId.stream()
-        .filter(found -> found.courseCohortId() == null || found.courseCohortId().equals(courseOrNull)).findFirst();
+    // La de la organización manda sobre la del curso, sin importar el orden.
+    Optional<CatalogProvider> reused = sameId.stream().filter(found -> found.courseCohortId() == null).findFirst()
+        .or(() -> sameId.stream().filter(found -> found.courseCohortId().equals(courseOrNull)).findFirst());
     if (reused.isPresent()) {
       return reused.get();
     }

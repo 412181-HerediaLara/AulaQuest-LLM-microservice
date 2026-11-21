@@ -135,6 +135,18 @@ class CourseByokCatalogIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theOrganizationProviderWinsOverTheCourseOneWithTheSameUrl() throws Exception {
+    JsonNode ofCourse = addGroq(course, 201);
+    var ofOrganization = providers.createProvider(TestOrganization.ID, null, new ProviderDraft("groq", null, null), TEACHER);
+
+    JsonNode again = addGroq(course, 200);
+
+    assertThat(again.get("id").asText()).isEqualTo(ofOrganization.id().toString())
+        .isNotEqualTo(ofCourse.get("id").asText());
+    assertThat(again.get("scope").asText()).isEqualTo("ORGANIZATION");
+  }
+
+  @Test
   void aModelOfAProviderOutsideTheCatalogOrTheLimitsAreUnprocessable() throws Exception {
     addModel(course, "api-nowhere-example-com", "m", 422);
     for (int i = 0; i < 10; i++) {

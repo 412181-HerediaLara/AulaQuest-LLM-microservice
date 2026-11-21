@@ -136,6 +136,18 @@ class ByokProviderServiceTest {
   }
 
   @Test
+  void theOrganizationProviderWinsOverTheCourseOneWithTheSameUrlWhateverTheListOrder() {
+    var ofCourse = new CatalogProvider(UUID.randomUUID(), ORG, COURSE, GROQ_ID, "A", GROQ_URL, null, ACTOR, NOW);
+    var ofOrganization = new CatalogProvider(UUID.randomUUID(), ORG, null, GROQ_ID, "Z", GROQ_URL, null, ACTOR, NOW);
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    when(providers.listAllActive(ORG)).thenReturn(List.of(ofCourse, ofOrganization));
+
+    assertThat(service.createProvider(ORG, COURSE, new ProviderDraft("groq", null, null), ACTOR))
+        .isSameAs(ofOrganization);
+    verify(providers, never()).create(any(), any(), any(), any());
+  }
+
+  @Test
   void everyCatalogWriteTakesTheOrganizationLockBeforeChecking() {
     service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR);
     var target = provider(null, GROQ_ID, GROQ_URL);
