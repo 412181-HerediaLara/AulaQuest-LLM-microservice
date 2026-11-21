@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
 
-/** Valores del docente; null toma lo institucional.
- * @param resetDay dia de reinicio
+/** @param resetDay dia de reinicio; null toma lo institucional
  * @param resetHour hora, 0 a 23
  * @param resetMinute minuto, 0 a 59
  * @param notebookEnabled disponibilidad
