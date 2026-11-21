@@ -121,16 +121,97 @@ class CalibrationDraftReviewServiceTest {
     verify(calibrations).update(DRAFT, 4, "{}", null, ACTOR);
   }
 
+  /** Rúbrica de tres criterios, para probar el reparto del resto del redondeo. */
+  private static PackVersion threeCriteriaPack() {
+    return new PackVersion(RUBRIC, UUID.randomUUID(), 1, "Rúbrica", "DRAFT", 3, List.of(
+        new DimensionCustomInput("autonomia", "Autonomía", "Pide ayuda", anchors(), new BigDecimal("60")),
+        new DimensionCustomInput("claridad", "Claridad", "Explica", anchors(), new BigDecimal("20")),
+        new DimensionCustomInput("ritmo", "Ritmo", "Avanza", anchors(), new BigDecimal("20"))));
+  }
+
+  private static JsonNode threeDimensions(String first, String second, String third) {
+    return node("[{'key':'autonomia','name':'Autonomía','description':'Pide ayuda','weight':" + first + "," + LEVELS
+        + "},{'key':'claridad','name':'Claridad','description':'Explica','weight':" + second + "," + LEVELS
+        + "},{'key':'ritmo','name':'Ritmo','description':'Avanza','weight':" + third + "," + LEVELS + "}]");
+  }
+
+  /** Los pesos que no suman 100 se normalizan igual que en la importación y se guardan así. */
   @Test
-  void weightsThatDoNotAddUpTo100AreRejectedAtTheDimensionsField() {
+  void weightsThatDoNotAddUpTo100AreNormalizedAndTheSavedRubricSumsExactly100() {
     stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
 
-    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(70, 40), ACTOR))
+    var saved = service.saveRubric(ref(4), dimensions(70, 40), ACTOR);
+
+    ArgumentCaptor<CourseRubricPackService.PackInput> input = ArgumentCaptor.forClass(CourseRubricPackService.PackInput.class);
+    verify(packs).update(eq(COURSE), eq(RUBRIC), eq(3L), input.capture(), eq(ACTOR));
+    assertThat(input.getValue().dimensions().get(0).weight()).isEqualByComparingTo("63.64");
+    assertThat(input.getValue().dimensions().get(1).weight()).isEqualByComparingTo("36.36");
+    assertThat(saved.warnings()).anySatisfy(w -> {
+      assertThat(w.path()).isEqualTo("/dimensions");
+      assertThat(w.code()).isEqualTo("WEIGHTS_NORMALIZED");
+      assertThat(w.message()).isEqualTo("Los pesos se ajustaron para sumar 100");
+    });
+  }
+
+  @Test
+  void aSplitThatIsExactlyCorrectSavesWithoutAWarning() {
+    stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
+
+    var saved = service.saveRubric(ref(4), dimensions(70, 30), ACTOR);
+
+    assertThat(saved.warnings()).isEmpty();
+  }
+
+  @Test
+  void onePointTwoPointTwoSplitsTo25And25And50() {
+    stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
+    when(packs.get(COURSE, RUBRIC)).thenReturn(threeCriteriaPack());
+
+    service.saveRubric(ref(4), threeDimensions("1", "1", "2"), ACTOR);
+
+    ArgumentCaptor<CourseRubricPackService.PackInput> input = ArgumentCaptor.forClass(CourseRubricPackService.PackInput.class);
+    verify(packs).update(eq(COURSE), eq(RUBRIC), eq(3L), input.capture(), eq(ACTOR));
+    assertThat(input.getValue().dimensions().stream().map(d -> d.weight().toPlainString()).toList())
+        .containsExactly("25.00", "25.00", "50.00");
+  }
+
+  @Test
+  void thirtyThirtyThirtyPutsTheRoundingRemainderOnTheLastCriterion() {
+    stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
+    when(packs.get(COURSE, RUBRIC)).thenReturn(threeCriteriaPack());
+
+    service.saveRubric(ref(4), threeDimensions("30", "30", "30"), ACTOR);
+
+    ArgumentCaptor<CourseRubricPackService.PackInput> input = ArgumentCaptor.forClass(CourseRubricPackService.PackInput.class);
+    verify(packs).update(eq(COURSE), eq(RUBRIC), eq(3L), input.capture(), eq(ACTOR));
+    assertThat(input.getValue().dimensions().stream().map(d -> d.weight().toPlainString()).toList())
+        .containsExactly("33.33", "33.33", "33.34");
+  }
+
+  @Test
+  void aZeroOrNegativeWeightIsRejectedAtItsField() {
+    stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
+
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(0, 40), ACTOR))
         .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> assertThat(e.violations())
             .anySatisfy(v -> {
-              assertThat(v.path()).isEqualTo("/dimensions");
-              assertThat(v.code()).isEqualTo("WEIGHTS_SUM_INVALID");
+              assertThat(v.path()).isEqualTo("/dimensions/0/weight");
+              assertThat(v.code()).isEqualTo("OUT_OF_RANGE");
             }));
+    assertThatThrownBy(() -> service.saveRubric(ref(4), dimensions(-5, 40), ACTOR))
+        .isInstanceOf(InvalidRubricBundleException.class);
+    verify(packs, never()).update(any(), any(), anyLong(), any(), any());
+  }
+
+  @Test
+  void aMissingOrNonNumericWeightIsStillAnErrorAndNothingIsNormalized() {
+    stubDraft(CalibrationDraftState.DRAFT, 4, "DRAFT");
+
+    assertThatThrownBy(() -> service.saveRubric(ref(4), node("[{'key':'autonomia','name':'A','description':'d',"
+        + "'weight':'treinta'," + LEVELS + "},{'key':'claridad','name':'C','description':'d','weight':40," + LEVELS
+        + "}]"), ACTOR))
+        .isInstanceOfSatisfying(InvalidRubricBundleException.class, e -> assertThat(e.violations())
+            .anySatisfy(v -> assertThat(v.path()).isEqualTo("/dimensions/0/weight")));
     verify(packs, never()).update(any(), any(), anyLong(), any(), any());
   }
 

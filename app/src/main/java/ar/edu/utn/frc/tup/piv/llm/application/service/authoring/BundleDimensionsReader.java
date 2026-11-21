@@ -166,26 +166,40 @@ final class BundleDimensionsReader {
    * @param dimensions dimensiones con los pesos tal como llegaron
    * @return las dimensiones con pesos que suman 100 */
   private static List<Dimension> normalized(BundleIssues issues, List<Dimension> dimensions) {
-    BigDecimal sum = dimensions.stream().map(Dimension::weight).reduce(BigDecimal.ZERO, BigDecimal::add);
+    BigDecimal sum = sum(dimensions.stream().map(Dimension::weight).toList());
     if (sum.compareTo(ONE_HUNDRED) == 0) {
       return dimensions;
     }
     issues.warn(DIMENSIONS_PATH, WEIGHTS_NORMALIZED, "Los pesos suman " + sum.stripTrailingZeros().toPlainString()
         + " y se normalizaron a 100 (redondeo a 2 decimales; el ajuste queda en la última dimensión)");
-    List<BigDecimal> scaled = new ArrayList<>();
-    BigDecimal assigned = BigDecimal.ZERO;
-    for (int i = 0; i < dimensions.size() - 1; i++) {
-      BigDecimal weight = dimensions.get(i).weight().multiply(ONE_HUNDRED).divide(sum, WEIGHT_SCALE,
-          RoundingMode.HALF_UP);
-      scaled.add(weight);
-      assigned = assigned.add(weight);
-    }
-    scaled.add(ONE_HUNDRED.subtract(assigned));
+    List<BigDecimal> scaled = scaledTo100(dimensions.stream().map(Dimension::weight).toList());
     List<Dimension> out = new ArrayList<>();
     for (int i = 0; i < dimensions.size(); i++) {
       out.add(withWeight(issues, dimensions.get(i), scaled.get(i), i));
     }
     return out;
+  }
+
+  /** Cada peso pasa a su parte de 100 con dos decimales (HALF_UP); el resto del
+   * redondeo queda en el último, así la suma es exactamente 100. La usan la
+   * importación y la revisión del borrador.
+   * @param weights pesos tal como llegaron, todos mayores que 0
+   * @return los pesos escalados, en el mismo orden, con suma exacta 100 */
+  static List<BigDecimal> scaledTo100(List<BigDecimal> weights) {
+    BigDecimal sum = sum(weights);
+    List<BigDecimal> scaled = new ArrayList<>();
+    BigDecimal assigned = BigDecimal.ZERO;
+    for (int i = 0; i < weights.size() - 1; i++) {
+      BigDecimal weight = weights.get(i).multiply(ONE_HUNDRED).divide(sum, WEIGHT_SCALE, RoundingMode.HALF_UP);
+      scaled.add(weight);
+      assigned = assigned.add(weight);
+    }
+    scaled.add(ONE_HUNDRED.subtract(assigned));
+    return scaled;
+  }
+
+  private static BigDecimal sum(List<BigDecimal> weights) {
+    return weights.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static Dimension withWeight(BundleIssues issues, Dimension dimension, BigDecimal weight, int index) {

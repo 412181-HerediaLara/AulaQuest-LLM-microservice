@@ -35,10 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
  * Un guardado viejo o con el borrador ya calibrado responde 409. */
 @Service
 public class CalibrationDraftReviewService {
-  /** Los pesos de la rúbrica no suman 100. */
-  static final String WEIGHTS_SUM_INVALID = "WEIGHTS_SUM_INVALID";
   /** Se agregaron, quitaron o renombraron claves de criterio. */
   static final String KEYS_CHANGED = "KEYS_CHANGED";
+  /** Aviso del guardado; su código es WEIGHTS_NORMALIZED, como en la importación. */
+  static final String WEIGHTS_ADJUSTED_MESSAGE = "Los pesos se ajustaron para sumar 100";
+  /** Campo del peso de cada criterio en el JSON. */
+  private static final String WEIGHT = "weight";
   /** Tipo de recurso que se informa en el conflicto del borrador. */
   private static final String DRAFT_RESOURCE = "calibrationDraft";
   /** Tipo de recurso que se informa en el conflicto de la rúbrica. */
@@ -143,11 +145,10 @@ public class CalibrationDraftReviewService {
   }
 
   private static List<Dimension> readDimensions(BundleIssues issues, JsonNode dimensions, PackVersion rubric) {
+    JsonNode sent = dimensions;
     if (dimensions != null && dimensions.isArray()) {
-      BigDecimal sum = BigDecimal.ZERO;
       List<String> keys = new ArrayList<>();
       for (JsonNode item : dimensions) {
-        sum = item.path("weight").isNumber() ? sum.add(item.get("weight").decimalValue()) : sum;
         keys.add(item.path("key").asText(""));
       }
       List<String> current = rubric.dimensions().stream().map(DimensionCustomInput::key).toList();
@@ -155,12 +156,36 @@ public class CalibrationDraftReviewService {
         issues.error("/" + DIMENSIONS, KEYS_CHANGED,
             "Los criterios se editan, no se agregan ni se quitan: " + current);
       }
-      if (sum.compareTo(ONE_HUNDRED) != 0) {
-        issues.error("/" + DIMENSIONS, WEIGHTS_SUM_INVALID, "Los pesos tienen que sumar 100; suman "
-            + sum.stripTrailingZeros().toPlainString());
-      }
+      sent = normalizedWeights(issues, dimensions);
     }
-    return BundleDimensionsReader.read(issues, dimensions).valid();
+    return BundleDimensionsReader.read(issues, sent).valid();
+  }
+
+  /** Lleva los pesos a 100 con la normalización de la importación. Si alguno
+   * no es un número mayor que 0, no se toca: el lector responde ese error.
+   * @param issues avisos del guardado
+   * @param dimensions criterios tal como llegaron
+   * @return copia con los pesos en 100, o los mismos criterios */
+  private static JsonNode normalizedWeights(BundleIssues issues, JsonNode dimensions) {
+    List<BigDecimal> weights = new ArrayList<>();
+    for (JsonNode item : dimensions) {
+      JsonNode weight = item.path(WEIGHT);
+      if (!weight.isNumber() || weight.decimalValue().signum() <= 0) {
+        return dimensions;
+      }
+      weights.add(weight.decimalValue());
+    }
+    BigDecimal sum = weights.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    if (weights.isEmpty() || sum.compareTo(ONE_HUNDRED) == 0) {
+      return dimensions;
+    }
+    issues.warn("/" + DIMENSIONS, BundleDimensionsReader.WEIGHTS_NORMALIZED, WEIGHTS_ADJUSTED_MESSAGE);
+    List<BigDecimal> scaled = BundleDimensionsReader.scaledTo100(weights);
+    JsonNode adjusted = dimensions.deepCopy();
+    for (int i = 0; i < scaled.size(); i++) {
+      ((ObjectNode) adjusted.get(i)).put(WEIGHT, scaled.get(i));
+    }
+    return adjusted;
   }
 
   // El caso como lo lee el bundle: lo enviado más lo que no se edita.

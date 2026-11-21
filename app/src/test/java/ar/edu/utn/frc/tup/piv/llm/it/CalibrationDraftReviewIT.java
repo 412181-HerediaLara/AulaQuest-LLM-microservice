@@ -133,7 +133,7 @@ class CalibrationDraftReviewIT extends AbstractIntegrationIT {
     assertThat(pack.path("dimensions").get(0).path("weight").decimalValue().intValue()).isEqualTo(50);
   }
 
-  /** Pesos que no suman 100, un texto largo o una clave nueva: 422 con un error por campo y nada cambia. */
+  /** Un peso en 0, un texto largo o una clave nueva: 422 con un error por campo y nada cambia. */
   @Test
   void anInvalidRubricAnswers422WithOneErrorPerFieldAndChangesNothing() throws Exception {
     UUID course = UUID.randomUUID();
@@ -144,13 +144,13 @@ class CalibrationDraftReviewIT extends AbstractIntegrationIT {
 
     ObjectNode edit = rubricBody(before, course, rubric);
     ArrayNode dimensions = (ArrayNode) edit.get("dimensions");
-    ((ObjectNode) dimensions.get(0)).put("weight", 90);
+    ((ObjectNode) dimensions.get(0)).put("weight", 0);
     ((ObjectNode) dimensions.get(1)).put("description", "x".repeat(1001));
     ((ObjectNode) dimensions.get(2).get("levels").get("low")).put("example", "y".repeat(1001));
 
     var problem = body(save(course, draft, "rubric", edit).andExpect(status().isUnprocessableEntity()));
     String fields = problem.path("errors").toString();
-    assertThat(fields).contains("WEIGHTS_SUM_INVALID").contains("/dimensions/1/description")
+    assertThat(fields).contains("/dimensions/0/weight").contains("/dimensions/1/description")
         .contains("/dimensions/2/levels/low/example");
     assertThat(revisionOf(course, draft)).isEqualTo(before);
 
