@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAppRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -101,6 +100,7 @@ final class HelpManualWalker {
   }
 
   // Guarda la ruta embebida ("Ruta: /admin/x") y dice si la línea lo era.
+  // Una ruta inválida deja la funcionalidad sin ruta y queda como aviso.
   private static boolean embeddedRoute(HelpManualDraft draft, String text) {
     Matcher matcher = ROUTE.matcher(text);
     if (!matcher.matches()) {
@@ -108,12 +108,10 @@ final class HelpManualWalker {
     }
     String value = matcher.group(1).trim();
     try {
-      new HelpAppRoute(value);
+      draft.setRoute(new HelpAppRoute(value).value());
     } catch (HelpInvalidRouteException e) {
-      throw new HelpPdfExtractionException(
-          "Ruta inválida en la funcionalidad " + draft.number() + ": " + value, e);
+      draft.warnInvalidRoute(value);
     }
-    draft.setRoute(value);
     return true;
   }
 

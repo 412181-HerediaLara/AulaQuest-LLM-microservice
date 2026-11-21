@@ -1,12 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
-import java.util.HashMap;
-import java.util.HashSet;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,9 +11,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class HelpManualParser {
 
-  /** Largo máximo de un título dentro de un mensaje de error. */
-  private static final int MAX_TITLE_IN_MESSAGE = 80;
-
   /** Constructor sin estado. */
   HelpManualParser() {
     // Sin colaboradores: el armado de apartados es estático.
@@ -25,42 +18,30 @@ public class HelpManualParser {
 
   /**
    * Convierte las páginas extraídas en funcionalidades con sus apartados.
+   * Qué se publica lo deciden las reglas comunes ({@link HelpManualRules}).
    *
    * @param pages páginas del PDF
-   * @return funcionalidades en orden; vacío si no sigue la estructura
-   * @throws HelpPdfExtractionException si una clave se repite
+   * @return funcionalidades publicables y reporte
    */
-  public List<HelpParsedFeature> parse(List<HelpExtractedPage> pages) {
-    List<HelpParsedFeature> features = HelpManualWalker.walk(HelpManualPageLines.of(pages)).stream()
-        .map(HelpManualDraft::toFeature)
-        .filter(f -> !f.blocks().isEmpty()).toList();
-    rejectDuplicates(features);
-    return features;
-  }
-
-  private void rejectDuplicates(List<HelpParsedFeature> features) {
-    Map<String, HelpParsedFeature> seen = new HashMap<>();
-    Set<String> titles = new HashSet<>();
-    for (HelpParsedFeature feature : features) {
-      HelpParsedFeature first = seen.putIfAbsent(feature.featureNumber(), feature);
-      if (first != null) {
-        throw new HelpPdfExtractionException(duplicateMessage(first, feature));
-      }
-      if (!titles.add(HelpTitleKey.of(feature.featureTitle()))) {
-        throw new HelpPdfExtractionException("Título repetido en el manual: " + shorten(feature.featureTitle()));
+  public HelpParsedManual parse(List<HelpExtractedPage> pages) {
+    List<HelpManualDraft> drafts = HelpManualWalker.walk(HelpManualPageLines.of(pages));
+    List<HelpManualRules.Occurrence<HelpParsedFeature>> occurrences = new ArrayList<>(drafts.size());
+    for (HelpManualDraft draft : drafts) {
+      HelpParsedFeature feature = draft.toFeature();
+      occurrences.add(new HelpManualRules.Occurrence<>(feature.featureNumber(), feature.featureTitle(),
+          feature.blocks().size(), null, feature.pageNumber(), feature));
+    }
+    List<HelpParsedFeature> features = new ArrayList<>();
+    List<HelpPublishReport.Entry> entries = new ArrayList<>();
+    for (HelpManualRules.Verdict<HelpParsedFeature> verdict : HelpManualRules.select(occurrences)) {
+      if (verdict.published()) {
+        features.add(verdict.occurrence().source());
+        // Los avisos se piden al final, con el título ya completo.
+        entries.addAll(drafts.get(verdict.index()).warnings());
+      } else if (verdict.skipped() != null) {
+        entries.add(verdict.skipped());
       }
     }
-  }
-
-  // El mensaje se guarda como motivo del fallo (500 caracteres): títulos acotados.
-  private static String duplicateMessage(HelpParsedFeature first, HelpParsedFeature second) {
-    return "La funcionalidad " + second.featureNumber() + " aparece dos veces: «" + shorten(first.featureTitle())
-        + "» (página " + first.pageNumber() + ") y «" + shorten(second.featureTitle()) + "» (página "
-        + second.pageNumber() + "). Cada número debe ser único. Si el manual tiene índice, puede que sus líneas se"
-        + " lean como funcionalidades: revisá que ningún título quede cortado en dos líneas.";
-  }
-
-  private static String shorten(String title) {
-    return title.length() <= MAX_TITLE_IN_MESSAGE ? title : title.substring(0, MAX_TITLE_IN_MESSAGE) + "…";
+    return new HelpParsedManual(List.copyOf(features), List.of(), HelpManualRules.report(features.size(), 0, entries));
   }
 }

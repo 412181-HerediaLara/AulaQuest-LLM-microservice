@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -39,26 +38,22 @@ class HelpPdfExtractorTest {
   }
 
   @Test
-  void coverTextIsTheFirstPageOnly() throws IOException {
-    byte[] pdfBytes = createPdfWithPages("MANUAL DE AYUDA PARA GESTORES", "Segunda página.");
+  void extractPagesRejectsAPdfThatCannotBeRead() {
+    byte[] broken = "%PDF-1.4 roto".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
 
-    assertThat(extractor.coverText(pdfBytes)).contains("MANUAL DE AYUDA PARA GESTORES").doesNotContain("Segunda");
+    assertThatThrownBy(() -> extractor.extractPages(broken))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("No se pudo procesar")
+        .cause().isNotNull();
   }
 
   @Test
-  void coverTextRejectsAPdfThatCannotBeRead() {
-    byte[] broken = "%PDF-1.4 roto".getBytes();
+  void extractPagesRejectsAPdfWithoutPages() throws IOException {
+    byte[] empty = createPdfWithPages();
 
-    assertThatThrownBy(() -> extractor.coverText(broken))
+    assertThatThrownBy(() -> extractor.extractPages(empty))
         .isInstanceOf(HelpPdfValidationException.class)
-        .hasMessageContaining("No se pudo leer");
-  }
-
-  @Test
-  void coverTextTurnsAnUncheckedPdfboxFailureIntoAValidationError() {
-    assertThatThrownBy(() -> extractor.coverText(null))
-        .isInstanceOf(HelpPdfValidationException.class)
-        .hasMessageContaining("No se pudo leer");
+        .hasMessageContaining("no contiene páginas");
   }
 
   @Test
@@ -80,12 +75,13 @@ class HelpPdfExtractorTest {
   }
 
   @Test
-  void extractPagesThrowsExtractionExceptionWhenPdfHasNoExtractableText() throws IOException {
-    // PDF con páginas en blanco (sin texto digital, simula escaneo)
+  void extractPagesRejectsAPdfWithoutExtractableText() throws IOException {
+    // PDF con páginas en blanco (sin texto digital, simula escaneo): 400 en el pedido.
     byte[] emptyPdf = createBlankPdf();
 
     assertThatThrownBy(() -> extractor.extractPages(emptyPdf))
-        .isInstanceOf(HelpPdfExtractionException.class);
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("texto extraíble");
   }
 
   @Test

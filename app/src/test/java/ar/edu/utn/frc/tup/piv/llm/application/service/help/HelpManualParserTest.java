@@ -1,13 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HelpManualParserTest {
 
@@ -50,8 +51,12 @@ class HelpManualParserTest {
 
   private final HelpManualParser parser = new HelpManualParser();
 
+  private List<HelpParsedFeature> features(List<HelpExtractedPage> pages) {
+    return parser.parse(pages).features();
+  }
+
   private List<HelpParsedFeature> parse() {
-    return parser.parse(List.of(new HelpExtractedPage(1, PAGE_ONE), new HelpExtractedPage(2, PAGE_TWO)));
+    return features(List.of(new HelpExtractedPage(1, PAGE_ONE), new HelpExtractedPage(2, PAGE_TWO)));
   }
 
   @Test
@@ -104,7 +109,7 @@ class HelpManualParserTest {
 
   @Test
   void featureWithoutGroupHeadingGetsAGenericGroupTitle() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         7.1 Algo suelto
         3. Procedimiento Paso a Paso
         Hacé clic.
@@ -116,7 +121,7 @@ class HelpManualParserTest {
 
   @Test
   void aNumberedStepThatStartsWithABlockNameDoesNotCutTheProcedure() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         7.1 Buscar
         3. Procedimiento Paso a Paso
         1. Abrí la pantalla.
@@ -131,7 +136,7 @@ class HelpManualParserTest {
 
   @Test
   void aHeadingOutOfOrderOrWithAnotherNumberIsNotABlock() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         7.1 Buscar
         1. Lógica del Sistema
         Regla uno.
@@ -148,18 +153,24 @@ class HelpManualParserTest {
 
   @Test
   void textWithoutTheTemplateYieldsNothing() {
-    assertThat(parser.parse(List.of(new HelpExtractedPage(1, "Texto libre sin estructura.\nOtra línea.")))).isEmpty();
-    assertThat(parser.parse(List.of(new HelpExtractedPage(1, null)))).isEmpty();
-    assertThat(parser.parse(List.of())).isEmpty();
+    assertThat(features(List.of(new HelpExtractedPage(1, "Texto libre sin estructura.\nOtra línea.")))).isEmpty();
+    assertThat(features(List.of(new HelpExtractedPage(1, null)))).isEmpty();
+    assertThat(features(List.of())).isEmpty();
   }
 
   @Test
-  void featureWithoutAnyBlockIsDiscarded() {
-    assertThat(parser.parse(List.of(new HelpExtractedPage(1, "12.1 Título solo\n13.1 Otro título solo")))).isEmpty();
+  void featureWithoutAnyBlockIsSkippedAndReported() {
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1, "12.1 Título solo\n13.1 Otro título solo")));
+
+    assertThat(manual.features()).isEmpty();
+    assertThat(manual.report().skippedFeatures()).isEqualTo(2);
+    assertThat(manual.report().entries()).extracting(HelpPublishReport.Entry::code)
+        .containsOnly("FEATURE_WITHOUT_BLOCKS");
+    assertThat(manual.report().entries().get(0).message()).contains("(página 1)");
   }
 
   @Test
-  void duplicatedFeatureNumberIsRejected() {
+  void duplicatedFeatureNumberKeepsTheFirstWhenBothHaveTheSameBlocks() {
     var pages = List.of(new HelpExtractedPage(1, """
         12.2 Primera
         3. Procedimiento Paso a Paso
@@ -170,30 +181,83 @@ class HelpManualParserTest {
         Hacé otro clic.
         """));
 
-    assertThatThrownBy(() -> parser.parse(pages))
-        .isInstanceOf(HelpPdfExtractionException.class)
-        .hasMessageContaining("12.2")
-        .hasMessageContaining("«Primera» (página 1)")
-        .hasMessageContaining("«Repetida» (página 7)")
-        .hasMessageContaining("índice");
+    HelpParsedManual manual = parser.parse(pages);
+
+    assertThat(manual.features()).extracting(HelpParsedFeature::featureTitle).containsExactly("Primera");
+    HelpPublishReport.Entry entry = manual.report().entries().get(0);
+    assertThat(entry.severity()).isEqualTo("SKIPPED");
+    assertThat(entry.code()).isEqualTo("FEATURE_NUMBER_DUPLICATED");
+    assertThat(entry.featureTitle()).isEqualTo("Repetida");
+    assertThat(entry.line()).isNull();
+    assertThat(entry.message()).contains("12.2", "(página 7)", "de la página 1", "aparece primero", "índice");
+    assertThat(manual.report().publishedFeatures()).isEqualTo(1);
+    assertThat(manual.report().imageCount()).isZero();
   }
 
   @Test
-  void duplicatedFeatureMessageStaysWithinTheFailureReasonLimit() {
+  void aWrappedIndexEntryLosesAgainstTheRealFeatureWithMoreBlocks() {
+    // La última entrada del índice tiene el título partido: esquiva el filtro de
+    // índice y arrastra texto del cuerpo a su apartado 5 (caso 4.4 de Docentes).
+    String toc = """
+        4.3 Consultar calificaciones.............................. 3
+        4.4 Exportar las calificaciones del curso a una planilla
+        de cálculo................................................ 3
+        5. Errores Comunes, Límites y Reversibilidad.................. 3
+        Introducción al área de calificaciones.
+        """;
+    String body = """
+        4.4 Exportar las calificaciones del curso a una planilla de cálculo
+        1. Lógica del Sistema y Reglas de Negocio
+        Exporta las notas.
+        3. Procedimiento Paso a Paso
+        Tocá «Exportar».
+        5. Errores Comunes, Límites y Reversibilidad
+        Si falla, reintentá.
+        """;
+
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(2, toc), new HelpExtractedPage(9, body)));
+
+    assertThat(manual.features()).hasSize(1);
+    assertThat(manual.features().get(0).pageNumber()).isEqualTo(9);
+    assertThat(manual.features().get(0).blocks()).containsKey(HelpBlockType.PROCEDIMIENTO);
+    assertThat(manual.report().entries()).singleElement().satisfies(entry -> {
+      assertThat(entry.code()).isEqualTo("FEATURE_NUMBER_DUPLICATED");
+      assertThat(entry.message()).contains("(página 2)", "de la página 9", "más apartados");
+    });
+  }
+
+  @Test
+  void anEmptyMentionOfAPublishedNumberIsNotReported() {
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1, """
+        7.1 Buscar
+        7.2 Exportar
+        3. Procedimiento Paso a Paso
+        Tocá «Exportar».
+        7.1 Buscar
+        3. Procedimiento Paso a Paso
+        Escribí y tocá «Buscar».
+        """)));
+
+    assertThat(manual.features()).extracting(HelpParsedFeature::featureNumber).containsExactly("7.2", "7.1");
+    assertThat(manual.report().entries()).isEmpty();
+  }
+
+  @Test
+  void duplicatedFeatureMessageKeepsLongTitlesShort() {
     String longTitle = "T".repeat(300);
     var pages = List.of(new HelpExtractedPage(1, """
         12.2 %s
         3. Procedimiento Paso a Paso
         Hacé clic.
-        12.2 %s
+        12.3 %s
         3. Procedimiento Paso a Paso
         Hacé otro clic.
         """.formatted(longTitle, longTitle)));
 
-    assertThatThrownBy(() -> parser.parse(pages))
-        .isInstanceOf(HelpPdfExtractionException.class)
-        .satisfies(error -> org.assertj.core.api.Assertions.assertThat(error.getMessage().length())
-            .isLessThan(500));
+    HelpPublishReport.Entry entry = parser.parse(pages).report().entries().get(0);
+
+    assertThat(entry.code()).isEqualTo("FEATURE_TITLE_DUPLICATED");
+    assertThat(entry.message().length()).isLessThan(250);
   }
 
   private static final String TOC = """
@@ -220,7 +284,7 @@ class HelpManualParserTest {
 
   @Test
   void tableOfContentsIsIgnoredEvenWhenTheGroupTitleIsSplit() {
-    List<HelpParsedFeature> features = parser.parse(List.of(
+    List<HelpParsedFeature> features = features(List.of(
         new HelpExtractedPage(1, TOC), new HelpExtractedPage(2, BODY)));
 
     assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("13.1", "13.2");
@@ -231,7 +295,7 @@ class HelpManualParserTest {
 
   @Test
   void splitFeatureTitleIsJoinedButAParagraphIsNot() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, BODY)));
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, BODY)));
 
     assertThat(features.get(0).featureTitle())
         .isEqualTo("Activar tu acceso desde la invitación de tu institución: datos, foto y términos");
@@ -241,7 +305,7 @@ class HelpManualParserTest {
 
   @Test
   void textBeforeTheFirstHeadingEndingInPeriodIsNotPartOfTheTitle() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         5. Soporte
         5.1 Pedir ayuda
         Esta guía explica cómo pedir ayuda.
@@ -253,7 +317,7 @@ class HelpManualParserTest {
   }
 
   @Test
-  void aFeatureRepeatedInTheBodyIsStillRejectedWhenThereIsATableOfContents() {
+  void aFeatureRepeatedInTheBodyIsStillReportedWhenThereIsATableOfContents() {
     var pages = List.of(new HelpExtractedPage(1, TOC), new HelpExtractedPage(2, BODY),
         new HelpExtractedPage(3, """
             13.1 Activar otra vez
@@ -261,16 +325,19 @@ class HelpManualParserTest {
             Propósito y Concepto: Repetida.
             """));
 
-    assertThatThrownBy(() -> parser.parse(pages))
-        .isInstanceOf(HelpPdfExtractionException.class)
-        .hasMessageContaining("13.1")
-        .hasMessageContaining("(página 3)");
+    HelpParsedManual manual = parser.parse(pages);
+
+    assertThat(manual.features()).extracting(HelpParsedFeature::featureNumber).containsExactly("13.1", "13.2");
+    assertThat(manual.report().entries()).singleElement().satisfies(entry -> {
+      assertThat(entry.code()).isEqualTo("FEATURE_NUMBER_DUPLICATED");
+      assertThat(entry.message()).contains("13.1", "(página 3)", "de la página 2");
+    });
   }
 
   @Test
   void bulletsAndZeroWidthSpacesAreRemovedAndStepsAreNotNumberedTwice() {
     String zero = "\u200B";
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, String.join("\n",
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, String.join("\n",
         "3. Desafíos", "3.1 Encontrar un desafío", "1. Lógica del Sistema y Reglas de Negocio",
         "●" + zero + " Propósito y Concepto: Un desafío es una actividad.",
         "○" + zero + " Te falta completar un nodo previo.", "3. Procedimiento Paso a Paso",
@@ -284,7 +351,7 @@ class HelpManualParserTest {
 
   @Test
   void numberedListInsideAnotherBlockIsNotMistakenForAGroup() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         5. Soporte
         5.1 Pedir ayuda
         5. Errores Comunes, Límites y Reversibilidad
@@ -310,7 +377,7 @@ class HelpManualParserTest {
         new HelpExtractedPage(2, header + "\nPaso dos.\nPágina 2 de 3"),
         new HelpExtractedPage(3, header + "\nPaso tres.\nPágina 3 de 3"));
 
-    List<HelpParsedFeature> features = parser.parse(pages);
+    List<HelpParsedFeature> features = features(pages);
 
     assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO))
         .isEqualTo("1. Paso uno.\n2. Paso dos.\n3. Paso tres.");
@@ -323,7 +390,7 @@ class HelpManualParserTest {
         new HelpExtractedPage(2, "Tocá C.\nTocá repetida.\nTocá D."),
         new HelpExtractedPage(3, "Tocá E.\nTocá repetida.\nTocá F."));
 
-    assertThat(parser.parse(pages).get(0).blocks().get(HelpBlockType.PROCEDIMIENTO).lines()
+    assertThat(features(pages).get(0).blocks().get(HelpBlockType.PROCEDIMIENTO).lines()
         .filter(l -> l.contains("repetida")).count()).isEqualTo(3);
   }
 
@@ -337,7 +404,7 @@ class HelpManualParserTest {
         13. Cursos
         """;
 
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, text)));
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, text)));
 
     assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("12.1");
     assertThat(features.get(0).blocks().get(HelpBlockType.UBICACION)).contains("13. Cursos");
@@ -345,7 +412,7 @@ class HelpManualParserTest {
 
   @Test
   void rutaDePantallaSeAsociaALaFuncionalidadAbierta() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         12.1 Consultar el Resumen general
         ruta: /admin/resumen
         1. Lógica del Sistema y Reglas de Negocio
@@ -358,7 +425,7 @@ class HelpManualParserTest {
 
   @Test
   void rutaDePantallaAceptaMayusculasYEspacios() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         12.1 Consultar el Resumen general
         RUTA:   /admin/alerts
         1. Lógica del Sistema y Reglas de Negocio
@@ -371,7 +438,7 @@ class HelpManualParserTest {
 
   @Test
   void funcionSinRutaQuedaConRutaNula() {
-    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+    List<HelpParsedFeature> features = features(List.of(new HelpExtractedPage(1, """
         12.1 Consultar el Resumen general
         1. Lógica del Sistema y Reglas de Negocio
         Propósito y Concepto: X.
@@ -381,65 +448,71 @@ class HelpManualParserTest {
     assertThat(features.get(0).route()).isNull();
   }
 
-  @Test
-  void rutaInvalidaEsRechazada() {
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+  @ParameterizedTest
+  @ValueSource(strings = {"http://example.com/evil", "//host/path", "javascript:alert(1)", "/a/../b"})
+  void unsafeRoutesAreWarningsAndNeverStored(String route) {
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1, """
         12.1 Consultar el Resumen general
-        ruta: http://example.com/evil
+        ruta: %s
         1. Lógica del Sistema y Reglas de Negocio
         Propósito y Concepto: X.
-        """))))
-        .isInstanceOf(HelpPdfExtractionException.class);
+        """.formatted(route))));
+
+    assertThat(manual.features()).singleElement().satisfies(feature -> assertThat(feature.route()).isNull());
+    assertThat(manual.report().entries()).extracting(HelpPublishReport.Entry::code).containsExactly("ROUTE_INVALID");
   }
 
   @Test
-  void rutaConEsquemaHostOParentSegmentEsRechazada() {
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
-        12.1 Consultar el Resumen general
-        ruta: //host/path
-        1. Lógica del Sistema y Reglas de Negocio
-        Propósito y Concepto: X.
-        """))))
-        .isInstanceOf(HelpPdfExtractionException.class);
-
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
-        12.1 Consultar el Resumen general
-        ruta: javascript:alert(1)
-        1. Lógica del Sistema y Reglas de Negocio
-        Propósito y Concepto: X.
-        """))))
-        .isInstanceOf(HelpPdfExtractionException.class);
-
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
-        12.1 Consultar el Resumen general
-        ruta: /a/../b
-        1. Lógica del Sistema y Reglas de Negocio
-        Propósito y Concepto: X.
-        """))))
-        .isInstanceOf(HelpPdfExtractionException.class);
-  }
-
-  @Test
-  void rutaVocalizadaEsRechazada() {
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+  void anInvalidRouteIsAWarningAndTheFeatureIsPublishedWithoutRoute() {
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(3, """
         12.1 Consultar el Resumen general
         ruta:
         1. Lógica del Sistema y Reglas de Negocio
         Propósito y Concepto: X.
-        """))))
-        .isInstanceOf(HelpPdfExtractionException.class);
+        """)));
+
+    assertThat(manual.features()).singleElement().satisfies(feature -> assertThat(feature.route()).isNull());
+    assertThat(manual.report().warningCount()).isEqualTo(1);
+    assertThat(manual.report().entries()).singleElement().satisfies(entry -> {
+      assertThat(entry.severity()).isEqualTo("WARNING");
+      assertThat(entry.code()).isEqualTo("ROUTE_INVALID");
+      assertThat(entry.featureTitle()).isEqualTo("Consultar el Resumen general");
+      assertThat(entry.message()).contains("(página 3)");
+    });
   }
+
+  @Test
+  void theWarningOfASkippedFeatureIsNotReported() {
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar
+        1. Lógica del Sistema y Reglas de Negocio
+        Texto.
+        12.1 Consultar otra vez
+        ruta: sin-barra
+        1. Lógica del Sistema y Reglas de Negocio
+        Otro texto.
+        """)));
+
+    assertThat(manual.report().entries()).extracting(HelpPublishReport.Entry::code)
+        .containsExactly("FEATURE_NUMBER_DUPLICATED");
+  }
+
   @Test
   void contentEndingInSpacedNumbersIsNotAnIndexEntry() {
-    var features = parser.parse(List.of(new HelpExtractedPage(1,
+    var features = features(List.of(new HelpExtractedPage(1,
         "12.1 Acceder\n3. Procedimiento Paso a Paso\nIngresá el código  1234")));
     assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO)).contains("1234");
   }
 
   @Test
   void normalizedTitlesMustBeUniqueAcrossNumbers() {
-    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1,
-        "12.1 Configuración\n1. Lógica\nTexto.\n12.2 Configuracion\n1. Lógica\nOtro texto."))))
-        .isInstanceOf(HelpPdfExtractionException.class).hasMessageContaining("Título repetido");
+    HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1,
+        "12.1 Configuración\n1. Lógica\nTexto.\n12.2 Configuracion\n1. Lógica\nOtro texto.")));
+
+    assertThat(manual.features()).extracting(HelpParsedFeature::featureNumber).containsExactly("12.1");
+    assertThat(manual.report().entries()).singleElement().satisfies(entry -> {
+      assertThat(entry.code()).isEqualTo("FEATURE_TITLE_DUPLICATED");
+      assertThat(entry.featureNumber()).isEqualTo("12.2");
+    });
   }
 }

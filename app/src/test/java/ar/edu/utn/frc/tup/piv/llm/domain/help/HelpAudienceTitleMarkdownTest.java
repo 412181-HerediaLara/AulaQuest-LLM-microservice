@@ -4,40 +4,39 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
+/** La portada acepta las dos frases en PDF y en Markdown (SDD 20, R1). */
 class HelpAudienceTitleMarkdownTest {
 
   @Test
-  void acceptsTheUsePhraseOfTheMarkdownCover() {
-    assertThat(HelpAudienceTitle.declaredInCover("MANUAL DE USO DE PLATAFORMA PARA ESTUDIANTES"))
+  void acceptsTheUsePhraseInAnyFormat() {
+    assertThat(HelpAudienceTitle.declaredIn("MANUAL DE USO DE PLATAFORMA PARA ESTUDIANTES"))
         .contains(HelpAudience.STUDENT);
-    assertThat(HelpAudienceTitle.declaredInCover("Manual de uso de plataforma para los profesores"))
+    assertThat(HelpAudienceTitle.declaredIn("Manual de uso de plataforma para los profesores"))
+        .contains(HelpAudience.PROFESSOR);
+    assertThat(HelpAudienceTitle.declaredIn("MANUAL DE USO DE PLATAFORMA PARA DOCENTES"))
         .contains(HelpAudience.PROFESSOR);
   }
 
   @Test
-  void stillAcceptsTheHelpPhrase() {
-    assertThat(HelpAudienceTitle.declaredInCover("MANUAL DE AYUDA PARA GESTORES")).contains(HelpAudience.GESTOR);
-    assertThat(HelpAudienceTitle.declaredInCover("manual de ayuda para las administradoras")).isEmpty();
-    assertThat(HelpAudienceTitle.declaredInCover("Manual de ayuda para administradores")).contains(HelpAudience.ADMIN);
+  void toleratesAccentsCaseAndLineBreaks() {
+    assertThat(HelpAudienceTitle.declaredIn("Manual de uso de\nplataforma para\nlos GESTORES"))
+        .contains(HelpAudience.GESTOR);
+    assertThat(HelpAudienceTitle.declaredIn("MANUAL DE USO DE PLATAFORMA PARA ADMINISTRADORES"))
+        .contains(HelpAudience.ADMIN);
+    assertThat(HelpAudienceTitle.declaredIn("manual de ayuda para las administradoras")).isEmpty();
   }
 
   @Test
   void twoAudiencesOrNoneGiveEmpty() {
-    assertThat(HelpAudienceTitle.declaredInCover(
+    assertThat(HelpAudienceTitle.declaredIn(
         "MANUAL DE USO DE PLATAFORMA PARA ESTUDIANTES y MANUAL DE AYUDA PARA DOCENTES")).isEmpty();
-    assertThat(HelpAudienceTitle.declaredInCover("MANUAL TEST ALUMNO")).isEmpty();
-    assertThat(HelpAudienceTitle.declaredInCover(null)).isEmpty();
+    assertThat(HelpAudienceTitle.declaredIn("MANUAL TEST ALUMNO")).isEmpty();
+    assertThat(HelpAudienceTitle.declaredIn(null)).isEmpty();
   }
 
   @Test
-  void theSamePhraseTwiceIsOneAudience() {
-    assertThat(HelpAudienceTitle.declaredInCover(
+  void theSameAudienceWithBothPhrasesIsOneAudience() {
+    assertThat(HelpAudienceTitle.declaredIn(
         "MANUAL DE USO DE PLATAFORMA PARA ALUMNOS / MANUAL DE AYUDA PARA ESTUDIANTES")).contains(HelpAudience.STUDENT);
-  }
-
-  @Test
-  void thePdfRuleDoesNotChange() {
-    assertThat(HelpAudienceTitle.declaredIn("MANUAL DE USO DE PLATAFORMA PARA ESTUDIANTES")).isEmpty();
-    assertThat(HelpAudienceTitle.declaredIn("MANUAL DE AYUDA PARA ESTUDIANTES")).contains(HelpAudience.STUDENT);
   }
 }

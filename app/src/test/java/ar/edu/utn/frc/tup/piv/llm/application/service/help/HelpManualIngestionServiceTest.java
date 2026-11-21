@@ -27,7 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -60,7 +60,7 @@ class HelpManualIngestionServiceTest {
 
   private final UUID userId = UUID.randomUUID();
   private HelpMarkdownIngestion markdownIngestion;
-  private final List<HelpExtractedPage> pages = List.of(new HelpExtractedPage(1, "texto"));
+  private final List<HelpExtractedPage> pages = List.of(new HelpExtractedPage(1, "MANUAL DE AYUDA PARA ESTUDIANTES"));
 
   // Un PDF nunca entra al camino Markdown: si lo hiciera, el test falla acá y no con un NPE.
   @AfterEach
@@ -80,9 +80,8 @@ class HelpManualIngestionServiceTest {
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     when(manualRepository.nextVersion(any(), any())).thenReturn(1);
-    when(pdfExtractor.coverText(PDF)).thenReturn("MANUAL DE AYUDA PARA ESTUDIANTES");
     when(pdfExtractor.extractPages(PDF)).thenReturn(pages);
-    when(manualParser.parse(pages)).thenReturn(List.of(feature("1. Entrá a «Resumen».")));
+    when(manualParser.parse(pages)).thenReturn(parsed(feature("1. Entrá a «Resumen».")));
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenAnswer(call ->
         ((List<?>) call.getArgument(0)).stream()
             .map(text -> new EmbeddingResult(new float[] {1f, 0f}, "p", "m")).toList());
@@ -111,6 +110,16 @@ class HelpManualIngestionServiceTest {
         Map.of(HelpBlockType.PROCEDIMIENTO, procedure), null);
   }
 
+  private static HelpParsedManual parsed(HelpParsedFeature... features) {
+    return new HelpParsedManual(List.of(features), List.of(), HelpManualRules.report(features.length, 0, List.of()));
+  }
+
+  private HelpManual saved() {
+    ArgumentCaptor<HelpManual> saved = ArgumentCaptor.forClass(HelpManual.class);
+    verify(manualRepository).save(saved.capture());
+    return saved.getValue();
+  }
+
   private String failureReason() {
     ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
     verify(manualRepository).updateStatus(any(UUID.class), eq(HelpManualStatus.FAILED), reason.capture(), isNull());
@@ -132,7 +141,6 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void aCoverForAnotherAudienceIsRejectedBeforeRegisteringAnything() {
-    when(pdfExtractor.coverText(PDF)).thenReturn("MANUAL DE AYUDA PARA ESTUDIANTES");
     HelpManualTarget gestor = new HelpManualTarget(HelpAudience.GESTOR, HelpScope.PLATFORM, null);
 
     assertThatThrownBy(() -> ingestionService.submit(PDF, "manual.pdf", gestor, userId))
@@ -143,7 +151,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void aCoverWithoutARecognizableTitleIsRejected() {
-    when(pdfExtractor.coverText(PDF)).thenReturn("Sin título reconocible");
+    when(pdfExtractor.extractPages(PDF)).thenReturn(List.of(new HelpExtractedPage(1, "Sin título reconocible")));
 
     assertThatThrownBy(() -> ingestionService.submit(PDF, "manual.pdf", student(), userId))
         .isInstanceOf(HelpPdfValidationException.class).hasMessageContaining("MANUAL DE AYUDA PARA");
@@ -159,7 +167,9 @@ class HelpManualIngestionServiceTest {
 
     assertThat(accepted.status()).isEqualTo(HelpManualStatus.INDEXING);
     assertThat(queued.get()).isNotNull();
-    verify(pdfExtractor, never()).extractPages(any());
+    // La lectura del PDF ya ocurrió en el pedido; los embeddings esperan en la cola.
+    verify(pdfExtractor).extractPages(PDF);
+    verify(embeddingService, never()).embedBatch(anyList(), any(Duration.class));
     verify(chunkRepository, never()).saveAll(anyList());
   }
 
@@ -174,8 +184,9 @@ class HelpManualIngestionServiceTest {
     org.mockito.ArgumentCaptor<HelpManual> saved = org.mockito.ArgumentCaptor.forClass(HelpManual.class);
     verify(manualRepository).save(saved.capture());
     assertThat(saved.getValue().pdfBytes()).isEqualTo(PDF);
-    queued.get().run();
+    // El PDF se leyó una sola vez, en el pedido: la tarea encolada solo lleva las guías.
     verify(pdfExtractor).extractPages(PDF);
+    assertThat(queued.get()).isNotNull();
   }
 
   @Test
@@ -212,7 +223,7 @@ class HelpManualIngestionServiceTest {
         .isInstanceOf(HelpManualConflictException.class)
         .hasMessageContaining("indexándose");
     verify(manualRepository, never()).save(any(HelpManual.class));
-    verify(pdfExtractor, never()).coverText(any());
+    verify(pdfExtractor, never()).extractPages(any());
   }
 
   @Test
@@ -236,31 +247,41 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
-  void aManualWithoutTheExpectedStructureEndsFailedWithAnExplanation() {
-    when(manualParser.parse(pages)).thenReturn(List.of());
+  void aManualWithoutPublishableFeaturesIsRejectedBeforeRegisteringAnything() {
+    when(manualParser.parse(pages)).thenReturn(parsed());
+
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "manual.pdf", student(), userId))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("ninguna funcionalidad válida");
+    verify(manualRepository, never()).save(any(HelpManual.class));
+    verify(manualRepository, never()).updateStatus(any(), any(), any(), any());
+  }
+
+  @Test
+  void theReportAndThePageCountAreStoredWhenTheManualIsRegistered() {
+    HelpPublishReport.Entry skipped = new HelpPublishReport.Entry("SKIPPED", "FEATURE_NUMBER_DUPLICATED", "12.1",
+        "Repetida", "El número 12.1 está repetido (página 2)", null);
+    when(manualParser.parse(pages)).thenReturn(new HelpParsedManual(List.of(feature("1. Entrá.")), List.of(),
+        HelpManualRules.report(1, 0, List.of(skipped))));
 
     ingestionService.submit(PDF, "manual.pdf", student(), userId);
 
-    assertThat(failureReason()).contains("estructura esperada");
-    verify(manualRepository, never()).deleteSuperseded(any(), any(), any());
+    HelpManual registered = saved();
+    assertThat(registered.sourceFormat()).isEqualTo(HelpSourceFormat.PDF);
+    assertThat(registered.pageCount()).isEqualTo(1);
+    assertThat(registered.report().skippedFeatures()).isEqualTo(1);
+    assertThat(registered.report().imageCount()).isZero();
+    assertThat(registered.report().entries()).containsExactly(skipped);
   }
 
   @Test
-  void parserFailureEndsFailedWithItsMessage() {
-    when(manualParser.parse(pages)).thenThrow(new HelpPdfExtractionException("La funcionalidad 12.2 aparece dos veces"));
-
-    ingestionService.submit(PDF, "m.pdf", student(), userId);
-
-    assertThat(failureReason()).isEqualTo("La funcionalidad 12.2 aparece dos veces");
-  }
-
-  @Test
-  void anUnreadablePdfEndsFailed() {
+  void anUnreadablePdfIsRejectedBeforeRegisteringAnything() {
     when(pdfExtractor.extractPages(PDF)).thenThrow(new HelpPdfValidationException("No se pudo procesar el archivo PDF"));
 
-    ingestionService.submit(PDF, "m.pdf", student(), userId);
-
-    assertThat(failureReason()).contains("No se pudo procesar");
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "m.pdf", student(), userId))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("No se pudo procesar");
+    verify(manualRepository, never()).save(any(HelpManual.class));
   }
 
   @Test
@@ -328,7 +349,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void aVeryLongFailureReasonIsTruncatedToWhatTheColumnAccepts() {
-    when(manualParser.parse(pages)).thenThrow(new HelpPdfExtractionException("x".repeat(2000)));
+    doThrow(new HelpManualConflictException("x".repeat(2000))).when(chunkRepository).saveAll(anyList());
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
@@ -337,7 +358,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void anUnexpectedErrorWithoutMessageStillRecordsAReason() {
-    when(manualParser.parse(pages)).thenThrow(new IllegalStateException());
+    doThrow(new IllegalStateException()).when(chunkRepository).saveAll(anyList());
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
@@ -347,7 +368,7 @@ class HelpManualIngestionServiceTest {
   @Test
   void aLongBlockIsEmbeddedInSegmentsAndStoredWholeWithTheAveragedVector() {
     String longProcedure = "paso ".repeat(800);
-    when(manualParser.parse(pages)).thenReturn(List.of(feature(longProcedure)));
+    when(manualParser.parse(pages)).thenReturn(parsed(feature(longProcedure)));
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
       List<?> texts = (List<?>) call.getArgument(0);
       return java.util.stream.IntStream.range(0, texts.size())
@@ -372,7 +393,7 @@ class HelpManualIngestionServiceTest {
   void embeddingsAreRequestedInBatchesAndEachOneRecordsProgress() {
     embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L, 5000);
     ingestionService = serviceOn(mock(PlatformTransactionManager.class), Runnable::run);
-    when(manualParser.parse(pages)).thenReturn(List.of(
+    when(manualParser.parse(pages)).thenReturn(parsed(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Uno", 1, Map.of(
             HelpBlockType.LOGICA, "a", HelpBlockType.UBICACION, "b", HelpBlockType.PROCEDIMIENTO, "c",
             HelpBlockType.RESULTADO, "d", HelpBlockType.ERRORES, "e"), null)));
@@ -380,7 +401,8 @@ class HelpManualIngestionServiceTest {
     HelpManual accepted = ingestionService.submit(PDF, "m.pdf", student(), userId);
 
     verify(embeddingService, times(3)).embedBatch(anyList(), any(Duration.class));
-    verify(manualRepository, times(5)).touchProgress(eq(accepted.id()), any(Instant.class));
+    // Una al arrancar la tarea y una por lote: el PDF ya no se lee en segundo plano.
+    verify(manualRepository, times(4)).touchProgress(eq(accepted.id()), any(Instant.class));
   }
 
   @Test
@@ -410,7 +432,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void aJvmErrorIsNotSwallowedAndTheReaperDiscardsTheManual() {
-    when(manualParser.parse(pages)).thenThrow(new StackOverflowError());
+    when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenThrow(new StackOverflowError());
 
     assertThatThrownBy(() -> ingestionService.submit(PDF, "m.pdf", student(), userId))
         .isInstanceOf(StackOverflowError.class);
@@ -421,9 +443,9 @@ class HelpManualIngestionServiceTest {
   void theLogContextOfTheRequestTravelsToTheBackgroundThread() {
     org.slf4j.MDC.put("traceparent", "00-abc-def-01");
     java.util.concurrent.atomic.AtomicReference<String> seen = new java.util.concurrent.atomic.AtomicReference<>();
-    when(manualParser.parse(pages)).thenAnswer(call -> {
+    when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
       seen.set(org.slf4j.MDC.get("traceparent"));
-      return List.of(feature("1. Entrá."));
+      return List.of(new EmbeddingResult(new float[] {1f, 0f}, "p", "m"));
     });
     java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
     try {
@@ -442,7 +464,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void aFailureWithoutMessageStillRecordsAReason() {
-    when(manualParser.parse(pages)).thenThrow(new HelpPdfExtractionException(null));
+    doThrow(new HelpManualConflictException(null)).when(chunkRepository).saveAll(anyList());
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
@@ -471,7 +493,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void rutasDelPDFSeUpserteanAlActivarElManual() {
-    when(manualParser.parse(pages)).thenReturn(List.of(
+    when(manualParser.parse(pages)).thenReturn(parsed(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
             Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen"),
         new HelpParsedFeature(12, "Monitoreo", "12.2", "Configurar umbrales", 1,
@@ -491,7 +513,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void unManualDeOrganizacionNoEscribeEnLaTablaDeRutasDePlataforma() {
-    when(manualParser.parse(pages)).thenReturn(List.of(
+    when(manualParser.parse(pages)).thenReturn(parsed(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
             Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen")));
     HelpManualTarget organization = new HelpManualTarget(
@@ -505,7 +527,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void unaRutaYaGuardadaNoSePisaConLaDelPDF() {
-    when(manualParser.parse(pages)).thenReturn(List.of(
+    when(manualParser.parse(pages)).thenReturn(parsed(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
             Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen")));
 
@@ -518,7 +540,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void sinRutasEnElPDFNoSeEscribeNadaEnLaTablaDeRutas() {
-    when(manualParser.parse(pages)).thenReturn(List.of(
+    when(manualParser.parse(pages)).thenReturn(parsed(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
             Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), null)));
 

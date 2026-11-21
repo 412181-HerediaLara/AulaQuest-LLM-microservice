@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepos
 import ar.edu.utn.frc.tup.piv.llm.configuration.HelpIndexingConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
@@ -115,7 +114,7 @@ class HelpSmallClassesEdgeTest {
     }
 
     assertThatThrownBy(() -> new HelpPdfExtractor().extractPages(empty))
-        .isInstanceOf(HelpPdfExtractionException.class)
+        .isInstanceOf(HelpPdfValidationException.class)
         .hasMessageContaining("no contiene páginas");
   }
 

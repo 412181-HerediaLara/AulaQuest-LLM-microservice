@@ -20,7 +20,7 @@ class HelpBlockItemsTest {
   @BeforeAll
   static void parseTheRealManual() throws IOException {
     byte[] pdf = HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false);
-    features = new HelpManualParser().parse(new HelpPdfExtractor().extractPages(pdf)).stream()
+    features = new HelpManualParser().parse(new HelpPdfExtractor().extractPages(pdf)).features().stream()
         .collect(Collectors.toMap(HelpParsedFeature::featureNumber, f -> f));
   }
 
