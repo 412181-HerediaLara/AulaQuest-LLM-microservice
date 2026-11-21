@@ -1,5 +1,7 @@
 # Arnés de medición de calibración (WS-J)
 
+> **Evidencia histórica:** las mediciones y configuraciones de este documento corresponden a sus fechas y no certifican el equipo ni la configuración actuales. Para la evidencia reciente consultá los informes fechados de mediciones.
+
 Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. El screening real ya se corrió (ver «Resultados del screening»); la final de 100 corridas también se corrió (ver «Resultado de la final (2026-11-17)»).
 
 ## Qué mide
@@ -21,7 +23,7 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 ## Golden sets
 
 - 4 sets en `app/src/test/resources/harness/set-*.json`: `course-recursion` y `course-normalizacion` (curso), `challenge-busqueda-binaria` y `challenge-pila` (desafío). Salen de los bundles de ejemplo y de `agent-runs` (`app/src/test/resources/bundle/`).
-- **Cinco casos por set.** La decisión D5 pedía de 5 a 8, pero el producto limita el bundle y el golden set a 3–5 casos (`RubricBundle.MAX_CASES = 5`, `CourseGoldenSetService.MAX_CASES = 5`); 5 es el máximo posible sin tocar producción.
+- **Cinco casos por set en esta medición histórica.** El límite vigente del bundle es 12 (`RubricBundle.MAX_CASES`); no extrapolar a la configuración actual los límites que regían al medir.
 - **Anclas obligatorias (decisión del usuario).** Todas las dimensiones de todos los sets llevan los tres niveles (conducta, ejemplo y nota de referencia). No hay variante sin anclas; `harness.variant` rechaza `anclas=no`. `HarnessGoldenSetsTest` lo verifica.
 - Cada corrida crea el borrador con `POST /calibration-bundles` y lo lanza con `POST /calibration-drafts/{id}/runs`, el camino real del docente. Las corridas medidas rotan los sets (la corrida i usa el set `(i-1) mod 4`).
 - Sets de ruido puro (`harness.golden=noise`, por defecto): antes de medir una variante, para cada set el arnés hace **K=3 corridas de referencia** (`harness.referenceRuns`) con el mismo modelo y la misma variante. La nota de referencia de cada caso y dimensión es la **mediana** de esas corridas, con `score_source = MODEL_ACCEPTED` (`NoiseGoldenSetBuilder`). Esas corridas no cuentan en la medición, pero **sus llamadas cuentan en el tope**. Se guardan en el checkpoint (`references`) y al reanudar no se recalculan. Miden falso negativo por ruido, no sesgo.

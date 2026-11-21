@@ -1,5 +1,7 @@
 # Índice global
 
+**Entrada actual:** [Cómo funcionan la calibración y la evaluación](03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md) · [Estado y pendientes](estado-y-pendientes.md).
+
 Este índice es el mapa de navegación completo. No resume ni duplica los documentos enlazados: cada
 enlace lleva al archivo o al índice de la carpeta donde vive el contenido completo.
 
