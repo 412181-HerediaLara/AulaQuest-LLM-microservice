@@ -102,13 +102,15 @@ public final class CourseCreditResponses {
    * @param domain campo contractual
    * @param identity campo contractual
    * @param posting campo contractual
-   * @param evidence campo contractual */
+   * @param evidence campo contractual
+   * @param source origen público de la entrada de créditos */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Movement(@JsonProperty("student_id") UUID studentId,
       @JsonProperty("domain") String domain,
       @JsonUnwrapped CreditResponses.MovementIdentity identity,
       @JsonUnwrapped CreditResponses.AdminPosting posting,
-      @JsonUnwrapped CreditResponses.MovementEvidence evidence) { }
+      @JsonUnwrapped CreditResponses.MovementEvidence evidence,
+      @JsonProperty("source") String source) { }
 
   /** @param metadata campo contractual
    * @param studentId campo contractual

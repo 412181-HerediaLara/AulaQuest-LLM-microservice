@@ -256,6 +256,9 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
     var history = response(human(get(OWN + "/history").param(COURSE_ID, course.toString()).param("limit", "1"),
         student, "STUDENT"));
     assertThat(history.path(ITEMS).get(0).path("source").asText()).isEqualTo("MARKET");
+    var teacher = response(human(get("/api/llm/courses/" + course + "/ai-consumption/credits/history")
+        .param(STUDENT_ID, student.toString()).param("limit", "1"), TEACHER, "PROFESSOR"));
+    assertThat(teacher.path(ITEMS).get(0).path("source")).isEqualTo(history.path(ITEMS).get(0).path("source"));
     assertThat(history.path(ITEMS).get(0).path("posted_delta").path(CREDITS).asText()).isEqualTo("5000");
     var mine = response(human(get(OWN).param(COURSE_ID, course.toString()), student, "STUDENT"));
     assertThat(credits(mine.path(BALANCE), "available")).isEqualTo("9000");
@@ -278,6 +281,13 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
     assertThat(rows.path(ITEMS).toString()).contains(student.toString(), classmate.toString());
     var own = response(human(get(route + "/history").param(STUDENT_ID, student.toString()), TEACHER, "PROFESSOR"));
     assertThat(own.path(ITEMS).size()).isEqualTo(7);
+    assertThat(own.path(ITEMS)).anySatisfy(row -> {
+      assertThat(row.path("kind").asText()).isEqualTo("CONSUMPTION");
+      assertThat(row.path("source").isNull()).isTrue();
+    }).anySatisfy(row -> {
+      assertThat(row.path("kind").asText()).isEqualTo("ALLOCATION");
+      assertThat(row.path("source").asText()).isEqualTo("PROFESSOR");
+    });
     var cohort = response(human(get(route + "/history").param("limit", "1"), TEACHER, "PROFESSOR"));
     assertThat(cohort.path(ITEMS).get(0).path(STUDENT_ID).asText()).isEqualTo(classmate.toString());
     var next = response(human(get(route + "/history").param("limit", "1").param("cursor",
