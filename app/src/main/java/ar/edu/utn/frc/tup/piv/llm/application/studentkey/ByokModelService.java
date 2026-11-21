@@ -77,6 +77,18 @@ public class ByokModelService {
     if (!CODEX.equals(wanted)) {
       throw invalid("El catálogo solo da de alta modelos de Codex.", "provider");
     }
+    String model = requireModelId(modelId);
+    UUID organization = organizations.requireOrganizationId();
+    if (models.catalogModelExists(organization, model)) {
+      throw conflict("Ya hay un modelo con ese identificador en la organización.");
+    }
+    return models.addCatalogModel(organization, model);
+  }
+
+  /** @param modelId identificador recibido
+   * @return el identificador sin espacios
+   * @throws CodedException 422 si falta, es largo o tiene caracteres no admitidos */
+  static String requireModelId(String modelId) {
     String model = modelId == null ? "" : modelId.trim();
     if (model.isEmpty()) {
       throw CatalogCodes.unprocessable("model_id es obligatorio.", "model_id", CatalogCodes.VALIDATION_REQUIRED,
@@ -90,11 +102,7 @@ public class ByokModelService {
       throw CatalogCodes.unprocessable("model_id solo admite letras, números y los signos . _ : -.", "model_id",
           CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
     }
-    UUID organization = organizations.requireOrganizationId();
-    if (models.catalogModelExists(organization, model)) {
-      throw conflict("Ya hay un modelo con ese identificador en la organización.");
-    }
-    return models.addCatalogModel(organization, model);
+    return model;
   }
 
   /** Da de baja un modelo de Codex del catálogo.
@@ -183,7 +191,7 @@ public class ByokModelService {
   }
 
   private List<ByokModel> allowed(UUID organization) {
-    return models.list(organization).stream().filter(model -> catalog.allowed(model.provider())).toList();
+    return models.list(organization).stream().filter(model -> catalog.allowed(organization, model.provider())).toList();
   }
 
   private static void requireProbeMode(String probeMode) {

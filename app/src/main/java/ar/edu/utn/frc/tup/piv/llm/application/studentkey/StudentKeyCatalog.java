@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.ByokModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +68,8 @@ public class StudentKeyCatalog {
   /** Interruptores de la organización y de cada proveedor. */
   private final StudentKeySettingsService settings;
 
+  /** Proveedores del catálogo sin credencial; sin él (tests) no hay catálogo. */
+  private ByokProviderPort catalogProviders;
   /** URL de inferencia de Codex. */
   private String codexBaseUrl = CHATGPT_CODEX_BASE_URL;
   /** Origen declarado para Codex. */
@@ -91,6 +95,12 @@ public class StudentKeyCatalog {
     this.settings = settingsParam;
   }
 
+  /** @param catalogProvidersParam proveedores del catálogo sin credencial */
+  @Autowired
+  public void configureCatalog(ByokProviderPort catalogProvidersParam) {
+    this.catalogProviders = catalogProvidersParam;
+  }
+
   /** Configuración de la cuenta de ChatGPT, que fija el servidor.
    * @param baseUrl URL de inferencia de Codex
    * @param originator origen declarado para Codex */
@@ -110,17 +120,36 @@ public class StudentKeyCatalog {
     return allowlist.contains(providerId);
   }
 
+  /** Un proveedor del catálogo (cualquier alcance) queda admitido aunque no esté
+   * en la lista del servidor; esa lista solo limita a los de credenciales.
+   * @param organization organización
+   * @param providerId identificador público de un proveedor
+   * @return si la configuración o el catálogo de la organización lo permiten */
+  public boolean allowed(UUID organization, String providerId) {
+    return allowed(providerId) || catalogProviders != null && catalogProviders.existsActive(organization, providerId);
+  }
+
   /** @param organization organización del alumno
    * @return los proveedores con al menos un modelo habilitado por el ADMIN y
    *     permitidos por la configuración, ordenados por identificador */
   public List<StudentKeyProvider> admitted(UUID organization) {
+    return admitted(organization, List.of());
+  }
+
+  /** @param organization organización del alumno
+   * @param courses cursos cuyos proveedores de catálogo se suman
+   * @return los de {@link #admitted(UUID)} más los proveedores con modelos
+   *     marcados cargados por esos cursos */
+  public List<StudentKeyProvider> admitted(UUID organization, Collection<UUID> courses) {
     if (!settings.studentKeysOn(organization)) {
       return List.of();
     }
     Map<String, List<ByokModel>> byProvider = new LinkedHashMap<>();
-    models.list(organization).stream().filter(ByokModel::marked)
+    List<ByokModel> all = new ArrayList<>(models.list(organization));
+    courses.forEach(course -> all.addAll(models.listCourse(organization, course)));
+    all.stream().filter(ByokModel::marked)
         .filter(model -> settings.providerOn(organization, model.provider()))
-        .filter(model -> allowed(model.provider()))
+        .filter(model -> allowed(organization, model.provider()))
         .filter(model -> model.origin().baseUrl() == null
             || StudentEndpointRules.acceptable(model.origin().baseUrl(), insecure))
         .forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));
@@ -149,8 +178,16 @@ public class StudentKeyCatalog {
    * @param id identificador público del proveedor
    * @return el proveedor, si está admitido en esa organización */
   public Optional<StudentKeyProvider> find(UUID organization, String id) {
+    return find(organization, id, List.of());
+  }
+
+  /** @param organization organización del alumno
+   * @param id identificador público del proveedor
+   * @param courses cursos cuyos proveedores de catálogo también cuentan
+   * @return el proveedor, si está admitido */
+  public Optional<StudentKeyProvider> find(UUID organization, String id, Collection<UUID> courses) {
     String wanted = id == null ? "" : id.trim().toLowerCase(Locale.ROOT);
-    return admitted(organization).stream().filter(provider -> provider.id().equals(wanted)).findFirst();
+    return admitted(organization, courses).stream().filter(provider -> provider.id().equals(wanted)).findFirst();
   }
 
   /** @param organization organización del alumno
@@ -158,13 +195,29 @@ public class StudentKeyCatalog {
    * @return el proveedor admitido
    * @throws ResourceNotFoundException si no está admitido (404) */
   public StudentKeyProvider require(UUID organization, String id) {
-    return find(organization, id).orElseThrow(() -> new ResourceNotFoundException("El proveedor no está disponible"));
+    return require(organization, id, List.of());
+  }
+
+  /** @param organization organización del alumno
+   * @param id identificador público del proveedor
+   * @param courses cursos cuyos proveedores de catálogo también cuentan
+   * @return el proveedor admitido
+   * @throws ResourceNotFoundException si no está admitido (404) */
+  public StudentKeyProvider require(UUID organization, String id, Collection<UUID> courses) {
+    return find(organization, id, courses).orElseThrow(() -> new ResourceNotFoundException("El proveedor no está disponible"));
   }
 
   /** @param organization organización del alumno
    * @return los identificadores de los proveedores admitidos */
   public List<String> admittedIds(UUID organization) {
-    return admitted(organization).stream().map(StudentKeyProvider::id).toList();
+    return admittedIds(organization, List.of());
+  }
+
+  /** @param organization organización del alumno
+   * @param courses cursos cuyos proveedores de catálogo también cuentan
+   * @return los identificadores de los proveedores admitidos */
+  public List<String> admittedIds(UUID organization, Collection<UUID> courses) {
+    return admitted(organization, courses).stream().map(StudentKeyProvider::id).toList();
   }
 
   // La cuenta de ChatGPT no tiene key: la URL y el origen los fija el servidor.

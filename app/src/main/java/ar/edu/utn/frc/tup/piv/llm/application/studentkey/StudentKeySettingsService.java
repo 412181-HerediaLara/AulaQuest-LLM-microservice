@@ -109,6 +109,21 @@ public class StudentKeySettingsService {
     settings.saveProvider(organization, provider, enabled, actor, clock.instant());
   }
 
+  /** @param organization organización
+   * @return si los profesores pueden agregar proveedores y modelos; sin fila, no */
+  public boolean teachersCanAdd(UUID organization) {
+    return settings.teachersCanAdd(organization);
+  }
+
+  /** @param organization organización
+   * @param allowed si los profesores pueden agregar
+   * @param actor ADMIN que lo cambia
+   * @throws CodedException 409 si el Agente de código está en {@code OFF} */
+  public void setTeachersCanAdd(UUID organization, boolean allowed, UUID actor) {
+    requireUnlocked(organization);
+    settings.saveTeachersCanAdd(organization, allowed, actor, clock.instant());
+  }
+
   private boolean locked(UUID organization) {
     FunctionMode mode = modes.find(organization, ModelFunction.CODE_AGENT)
         .map(FunctionModePort.Entry::mode).orElse(FunctionMode.ORGANIZATION);
