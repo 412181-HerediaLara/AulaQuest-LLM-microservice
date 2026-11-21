@@ -1,0 +1,162 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService.ProviderDraft;
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.HashMap;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Catálogo BYOK del curso: lo que el profesor carga vale solo para su curso y solo con el
+ * interruptor de la organización encendido, de punta a punta contra Postgres. */
+@Transactional
+class CourseByokCatalogIT extends AbstractIntegrationIT {
+  @Autowired private ByokProviderService providers;
+  @Autowired private ByokModelPort models;
+  @MockitoBean private CourseRosterPort roster;
+
+  private final UUID professor = UUID.randomUUID();
+  private final UUID course = UUID.randomUUID();
+  private final UUID otherCourse = UUID.randomUUID();
+
+  @BeforeEach
+  void seed() {
+    ownCourse(course);
+    ownCourse(otherCourse);
+    when(roster.rolesOf(any(), any())).thenAnswer(call -> new HashMap<>());
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
+    teachersCanAdd(true);
+  }
+
+  private void teachersCanAdd(boolean on) {
+    jdbc.update("update llm.student_key_settings set teachers_can_add = ? where organization_id = ?", on,
+        TestOrganization.ID);
+  }
+
+  private String uri(UUID target, String path) {
+    return "/api/llm/courses/" + target + "/student-key-catalog" + path;
+  }
+
+  private JsonNode call(UUID target, MockHttpServletRequestBuilder request, int status) throws Exception {
+    IntegrationIdentityStubState.reset();
+    CURSOS_DEL_DOCENTE.add(target);
+    CURSOS_CON_PROFESSOR.add(target);
+    var built = GatewayHeaders.humanAs(professor, "PROFESSOR").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString()).contentType(MediaType.APPLICATION_JSON);
+    var response = mvc.perform(built).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+    String content = response.getContentAsString();
+    return content.isEmpty() ? json.nullNode() : json.readTree(content);
+  }
+
+  private JsonNode addGroq(UUID target, int status) throws Exception {
+    return call(target, post(uri(target, "/providers")).content("{\"known_id\":\"groq\"}"), status);
+  }
+
+  private JsonNode addModel(UUID target, String provider, String model, int status) throws Exception {
+    return call(target, post(uri(target, "/models")).content("{\"provider\":\"" + provider + "\",\"model_id\":\""
+        + model + "\",\"accept_retention\":true}"), status);
+  }
+
+  @Test
+  void withTheSwitchOffTheTeacherCannotAddButCanRemoveWhatIsAlreadyThere() throws Exception {
+    JsonNode provider = addGroq(course, 201);
+    JsonNode model = addModel(course, provider.get("provider").asText(), "llama-3", 201);
+    teachersCanAdd(false);
+
+    assertThat(addGroq(course, 403).toString()).contains("BYOK_CATALOG_TEACHERS_OFF");
+    assertThat(addModel(course, provider.get("provider").asText(), "llama-4", 403).toString())
+        .contains("BYOK_CATALOG_TEACHERS_OFF");
+    assertThat(call(course, get(uri(course, "")), 200).get("teachers_can_add").asBoolean()).isFalse();
+    call(course, delete(uri(course, "/models/" + model.get("deployment_id").asText())), 204);
+    call(course, delete(uri(course, "/providers/" + provider.get("id").asText())), 204);
+  }
+
+  @Test
+  void theCoursesCatalogIsSeenOnlyByThatCourse() throws Exception {
+    JsonNode provider = addGroq(course, 201);
+    JsonNode model = addModel(course, provider.get("provider").asText(), "llama-3", 201);
+
+    JsonNode view = call(course, get(uri(course, "")), 200);
+    assertThat(view.get("known")).isNotEmpty();
+    assertThat(view.get("providers").get(0).get("scope").asText()).isEqualTo("COURSE");
+    assertThat(view.get("providers").get(0).get("removable").asBoolean()).isTrue();
+    assertThat(view.get("models").get(0).get("deployment_id").asText()).isEqualTo(model.get("deployment_id").asText());
+
+    JsonNode policy = call(course, get("/api/llm/courses/" + course + "/student-key-policy"), 200);
+    assertThat(policy.get("available_models").toString()).contains(model.get("deployment_id").asText());
+    JsonNode other = call(otherCourse, get("/api/llm/courses/" + otherCourse + "/student-key-policy"), 200);
+    assertThat(other.get("available_models").toString()).doesNotContain(model.get("deployment_id").asText());
+    assertThat(call(otherCourse, get(uri(otherCourse, "")), 200).get("models")).isEmpty();
+    assertThat(models.list(TestOrganization.ID)).noneMatch(item -> item.deploymentId().toString()
+        .equals(model.get("deployment_id").asText()));
+  }
+
+  @Test
+  void anotherCoursesProviderOrModelIsNotFound() throws Exception {
+    JsonNode provider = addGroq(course, 201);
+    JsonNode model = addModel(course, provider.get("provider").asText(), "llama-3", 201);
+
+    call(otherCourse, delete(uri(otherCourse, "/providers/" + provider.get("id").asText())), 404);
+    call(otherCourse, delete(uri(otherCourse, "/models/" + model.get("deployment_id").asText())), 404);
+    call(course, delete(uri(course, "/models/" + UUID.randomUUID())), 404);
+  }
+
+  @Test
+  void anOrganizationProviderWithTheSameUrlIsReusedAndCannotBeRemovedByTheCourse() throws Exception {
+    var existing = providers.createProvider(TestOrganization.ID, null, new ProviderDraft("groq", null, null), TEACHER);
+
+    JsonNode reused = addGroq(course, 200);
+
+    assertThat(reused.get("id").asText()).isEqualTo(existing.id().toString());
+    assertThat(reused.get("scope").asText()).isEqualTo("ORGANIZATION");
+    call(course, delete(uri(course, "/providers/" + existing.id())), 404);
+    addModel(course, existing.provider(), "llama-3", 201);
+  }
+
+  @Test
+  void aModelOfAProviderOutsideTheCatalogOrTheLimitsAreUnprocessable() throws Exception {
+    addModel(course, "api-nowhere-example-com", "m", 422);
+    for (int i = 0; i < 10; i++) {
+      call(course, post(uri(course, "/providers")).content("{\"label\":\"P" + i + "\",\"base_url\":\"https://p" + i
+          + ".example.com/v1\"}"), 201);
+    }
+    JsonNode over = call(course, post(uri(course, "/providers"))
+        .content("{\"label\":\"P11\",\"base_url\":\"https://p11.example.com/v1\"}"), 422);
+    assertThat(over.toString()).contains("\"max\":10");
+  }
+
+  @Test
+  void removingAPinnedModelKeepsThePinMarkedInvalid() throws Exception {
+    JsonNode provider = addGroq(course, 201);
+    String name = provider.get("provider").asText();
+    String deployment = addModel(course, name, "llama-3", 201).get("deployment_id").asText();
+    String policy = "/api/llm/courses/" + course + "/student-key-policy";
+    call(course, put(policy).content("{\"practice_mode\":\"STUDENT_ONLY\",\"models\":[{\"provider\":\"" + name
+        + "\",\"function\":\"code_agent\",\"deployment_id\":\"" + deployment + "\"}]}"), 200);
+
+    call(course, delete(uri(course, "/models/" + deployment)), 204);
+
+    JsonNode after = call(course, get(policy), 200);
+    assertThat(after.get("models")).hasSize(1);
+    assertThat(after.get("models").get(0).get("valid").asBoolean()).isFalse();
+  }
+}

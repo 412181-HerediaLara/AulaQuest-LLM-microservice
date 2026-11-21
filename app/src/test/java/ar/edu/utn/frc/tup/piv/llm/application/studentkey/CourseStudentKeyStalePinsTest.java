@@ -56,8 +56,8 @@ class CourseStudentKeyStalePinsTest {
   @BeforeEach
   void wire() {
     when(organizations.requireOrganizationId()).thenReturn(ORGANIZATION);
-    when(catalog.admittedIds(ORGANIZATION)).thenReturn(List.of(OPENAI));
-    when(catalog.find(ORGANIZATION, OPENAI)).thenReturn(Optional.of(new StudentKeyProvider(OPENAI, "OpenAI",
+    when(catalog.admittedIds(ORGANIZATION, List.of(COURSE))).thenReturn(List.of(OPENAI));
+    when(catalog.find(ORGANIZATION, OPENAI, List.of(COURSE))).thenReturn(Optional.of(new StudentKeyProvider(OPENAI, "OpenAI",
         "openai-compatible", Map.of(), "sk-", 20, 256, List.of("api.openai.com"), RetentionClass.FORCED_NO_STORE,
         "MODELS", null)));
     when(gate.inspect(any())).thenReturn(new FunctionGate.Decision(FunctionGate.Reason.ALLOWED));
