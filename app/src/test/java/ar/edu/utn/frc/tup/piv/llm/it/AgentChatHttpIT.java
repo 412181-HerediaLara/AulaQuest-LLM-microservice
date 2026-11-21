@@ -55,6 +55,8 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired InteractionUsagePort usage;
   @Autowired NotebookCourseSettingsService courseSettings;
   @Autowired GatewayBudget budget;
+  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+  ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy keys;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
@@ -203,6 +205,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   @Test
   void aStudentWithoutInteractionsLeftGetsA429WithRetryAfterAndWhenTheyReset() throws Exception {
     // El docente fija una interacción por día; la base guarda la que ya usó.
+    org.mockito.Mockito.doReturn(true).when(keys).personalFirst(course);
     courseSettings.update(course, new NotebookCourseSettingsService.Change(null, null, 1, null), UUID.randomUUID());
     usage.consume(new InteractionUsagePort.Slot(course, student, "DAILY",
         java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Cordoba")), InteractionUsagePort.Lane.COURSE), 1);
