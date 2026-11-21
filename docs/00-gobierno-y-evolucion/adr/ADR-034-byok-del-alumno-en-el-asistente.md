@@ -44,7 +44,8 @@ quedan idénticos.
    siguientes la usan tal cual aunque cambien la política o el estado de la key. Si la key del turno desapareció, el
    paso responde `STUDENT_KEY_REQUIRED` (o `STUDENT_KEY_CHANGED` si se rotó o borró entre dos pasos): nunca se pasa al
    sistema a mitad de un turno. Si la key falla no hay respaldo dentro del turno; el turno siguiente vuelve a decidir
-   (`STUDENT_THEN_SYSTEM` cae al sistema, `STUDENT_ONLY` repite el error con la razón de la key).
+   (`STUDENT_THEN_SYSTEM` cae al sistema, `STUDENT_ONLY` repite el error con la razón de la key). El modo congelado
+   se afloja en vivo según el curso: ver decisión 28.
 6. **El curso fija el modelo.** Por cada proveedor la política fija un despliegue del sistema; la llamada del
    alumno usa el `model_id` de ese despliegue (con su perfil y topes) y la credencial del alumno. El ADMIN marca qué
    modelos son aptos para el tutor y para el agente de código (`/admin/byok-models`) y la política solo fija modelos
@@ -151,3 +152,55 @@ Checklist manual para habilitar proveedores y modelos (Gemini, AC-59, AC-L5): [b
 
 Consecuencia de contrato: OpenAPI 4.82.0 (aditivo; `provider` pasa de enum a patrón y `practice_mode` de las vistas pasa
 a ser el modo que rige) y migración V270.
+
+## Actualización 2026-11-19: interruptores y tutor fuera
+
+21. **Interruptor de la organización.** El ADMIN prende o apaga las keys de alumnos de su organización
+    (`GET`/`PUT /admin/student-keys/settings`). Sin fila está apagado y, apagado, ningún alumno usa su key: todo curso
+    rige como `SYSTEM_ONLY` y nunca se corta con 424 por este motivo. Las keys ya guardadas no se borran; apagar es
+    reversible sin perder nada.
+22. **Se prende con el Agente de código en cualquier modo menos `OFF`.** Con el Agente de código apagado, la primera
+    lectura del interruptor que ve ese `OFF` vigente lo apaga de verdad (`disabled_reason = CODE_AGENT_OFF`) y lo deja
+    bloqueado (`locked`) mientras el agente siga apagado. Un `OFF` programado y todavía no vencido no bloquea. Cuando el
+    agente vuelve, el interruptor sigue apagado hasta que un ADMIN lo prenda: volver el agente no lo prende solo. Un
+    `GET` no crea fila cuando la organización nunca lo configuró.
+23. **Bloqueado no se toca.** Mientras está bloqueado, prender el interruptor, cambiar el interruptor de un proveedor,
+    reemplazar las marcas de modelos y dar de alta o de baja un modelo del catálogo responden 409
+    `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código. Apagar el interruptor
+    responde 200 sin cambios.
+24. **Interruptor por proveedor.** Cada organización decide qué proveedores ofrece a sus alumnos
+    (`GET /admin/student-keys/providers` y `PUT /admin/student-keys/providers/{provider}`); sin fila, habilitado. Un
+    proveedor deshabilitado no se ofrece aunque tenga modelos marcados; las marcas no se tocan. El ADMIN ve todos los
+    proveedores que admite la regla del servidor, incluido `chatgpt-codex` aunque no tenga modelos. La regla de servidor
+    (`llm.student-keys.admitted-providers`) sigue siendo el límite duro.
+25. **El tutor socrático no usa keys de alumnos.** La migración V295 borra sus marcas y sus modelos de curso; el ADMIN
+    ya no puede marcarlos (`tutor_enabled: true` responde 422) ni el docente fijarlos (`function: tutor` responde 422),
+    ambos con `errors[].code = BYOK_TUTOR_NOT_ALLOWED`. El turno `SOCRATIC_TUTOR` sale siempre por la cadena del
+    sistema (docente u organización), aunque el curso esté en `STUDENT_ONLY`, y su `byok_applicable` es siempre falso.
+    `tutor_enabled` queda en la respuesta, siempre en `false`, por compatibilidad.
+26. **El curso ve el estado de la organización.** La política del curso suma `organization_enabled` y
+    `organization_locked_reason` para que el docente vea por qué no se ofrece la key del alumno. Con la organización
+    apagada, `admitted_providers` y `available_models` vienen vacíos, `effective[].byok_applicable` es falso en los tres
+    niveles y el modo que rige es `SYSTEM_ONLY` aunque lo guardado siga siendo `STUDENT_THEN_SYSTEM` o `STUDENT_ONLY`.
+27. **El alumno ve el aviso.** `GET /me/assistant-key` suma `student_keys_enabled`. Con la organización apagada,
+    `GET /me/assistant-key/courses` devuelve `practice_mode: SYSTEM_ONLY`, `byok_available: false` y
+    `admitted_providers: []`, y `configured_practice_mode` sigue mostrando lo que guardó el docente.
+28. **El modo se afloja en vivo (solo de `STUDENT_ONLY` a `STUDENT_THEN_SYSTEM`).** 2026-11-20. El modo que Prácticos
+    congela al abrir el intento (decisión 5) dejaba a un alumno sin key cortado aunque el profesor ya hubiera pasado el
+    curso a `STUDENT_THEN_SYSTEM`. Desde el turno siguiente, un intento congelado en `STUDENT_ONLY` se trata como
+    `STUDENT_THEN_SYSTEM` si el curso hoy está en ese modo. Nunca se endurece (congelado `STUDENT_THEN_SYSTEM` con
+    curso hoy `STUDENT_ONLY` se mantiene) ni se empieza a cobrar a la key de un alumno congelado en `SYSTEM_ONLY`.
+    Curso en `SYSTEM_ONLY`, sin política o con la organización apagada: sin cambios. Un turno con credencial ya fijada
+    conserva su decisión. Prácticos no cambia.
+29. **Los modelos fijados que la organización deshabilita se conservan en el curso.** 2026-11-20. Guardar la política
+    del curso rechazaba todo el pedido si traía un modelo ya fijado que el ADMIN había dejado de marcar, y el docente no
+    lo veía para quitarlo. Ahora un modelo que el curso ya tenía fijado (mismo proveedor, función y despliegue) se
+    conserva en su posición y vuelve con `valid: false`; la cadena lo saltea. Un modelo nuevo no habilitado sigue
+    respondiendo 422, y el que el docente no manda se borra. Además, `PUT /admin/byok-models` responde 422 si una marca
+    trae la aceptación de la retención sin función habilitada y el modelo no estaba aceptado: la aceptación se guarda
+    junto con la habilitación; apagar un modelo pierde su aceptación.
+
+Consecuencia de contrato de las decisiones 28 y 29 (2026-11-20): OpenAPI 4.111.0 (CAMBIA), sin migración.
+
+Consecuencia de contrato: OpenAPI 4.108.0 (CAMBIA) y migración V295. Los textos nuevos que llegan a una persona no
+mencionan la sigla BYOK.

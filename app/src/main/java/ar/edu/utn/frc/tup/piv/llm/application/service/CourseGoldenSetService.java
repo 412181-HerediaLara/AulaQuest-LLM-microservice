@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetCasePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
@@ -60,6 +61,8 @@ public class CourseGoldenSetService {
   private final CalibrationExpirationService expirations;
   /** Base copiable y borrado de casos, por el puerto de aplicación. */
   private final CourseGoldenSetMaintenancePort maintenance;
+  /** Conteo y alta de casos borrador, por el puerto de aplicación. */
+  private final CourseGoldenSetCasePort cases;
   /** Auditoría por el puerto de aplicación; puede ser {@code null} en tests. */
   private final AuditRecordPort auditRecords;
   /** Cobertura de niveles de las altas y publicaciones; nula en tests. */
@@ -78,6 +81,7 @@ public class CourseGoldenSetService {
     this.audit = auditParam;
     this.expirations = expirationsParam;
     this.maintenance = goldenSetsParam;
+    this.cases = goldenSetsParam;
     this.auditRecords = auditParam;
   }
 
@@ -213,7 +217,7 @@ public class CourseGoldenSetService {
   private GoldenSetCaseSummary add(
       UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor, boolean measureCoverage) {
     ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
-    if (goldenSets.countCases(versionId) >= MAX_CASES) {
+    if (cases.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
     if (measureCoverage && coverage != null) {
@@ -234,13 +238,13 @@ public class CourseGoldenSetService {
             input.rehearsalScores(),
             input.rehearsalTeam());
     GoldenSetCaseSummary created =
-        goldenSets
+        cases
             .addDraftCase(courseId, versionId, sanitized)
             .orElseThrow(
                 () ->
                     notDraft("El caso sólo puede crearse en un Golden Set borrador del curso"));
-    if (audit != null && actor != null) {
-      audit.record(
+    if (auditRecords != null && actor != null) {
+      auditRecords.record(
           "golden_set.case_added",
           "golden-set-case",
           created.id(),

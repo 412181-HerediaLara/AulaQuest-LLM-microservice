@@ -115,6 +115,14 @@ class LexicalCorpusReportTest {
     assertThat(Boolean.parseBoolean(defaultOf(coverage, "negation"))).isEqualTo(LexicalCorpusReport.NEGATION);
     assertThat(Boolean.parseBoolean(defaultOf(coverage, "term-weights")))
         .isEqualTo(LexicalCorpusReport.TERM_WEIGHTS);
+    assertThat(Boolean.parseBoolean(defaultOf(keyTerms, "unlimited-reference-terms")))
+        .isEqualTo(rules.unlimitedReferenceTerms());
+    assertThat(Boolean.parseBoolean(defaultOf(coverage, "length-adjusted")))
+        .isEqualTo(LexicalCorpusReport.LENGTH_ADJUSTED);
+    assertThat(Integer.parseInt(defaultOf(coverage, "long-reference-terms")))
+        .isEqualTo(LexicalCorpusReport.LONG_REFERENCE_TERMS);
+    assertThat(Double.parseDouble(defaultOf(coverage, "min-length-factor")))
+        .isEqualTo(LexicalCorpusReport.MIN_LENGTH_FACTOR);
   }
 
   // La negación y el peso (registro 2026-11-08) se pueden encender por separado o juntos: en ninguna

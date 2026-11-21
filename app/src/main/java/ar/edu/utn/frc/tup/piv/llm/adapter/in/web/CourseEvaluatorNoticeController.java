@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Notice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorNoticeService;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -72,21 +73,32 @@ public class CourseEvaluatorNoticeController {
   /** @param decision KEEP o SWITCH */
   public record DecisionRequest(String decision) { }
 
-  /** @param keptDeploymentId modelo con el que quedó el curso
+  /** @param keptDeploymentId modelo que quedó el curso
    * @param keptModel su nombre en el proveedor
    * @param offeredDeploymentId evaluador global nuevo
    * @param offeredModel su nombre en el proveedor
-   * @param createdAt cuándo cambió el global */
+   * @param createdAt cuándo cambió el global
+   * @param certification equipo certificado y opción de cambio (4.120.0) */
   public record NoticeResponse(
       @JsonProperty("kept_deployment_id") UUID keptDeploymentId,
       @JsonProperty("kept_model") String keptModel,
       @JsonProperty("offered_deployment_id") UUID offeredDeploymentId,
       @JsonProperty("offered_model") String offeredModel,
-      @JsonProperty("created_at") Instant createdAt) {
+      @JsonProperty("created_at") Instant createdAt,
+      @JsonUnwrapped Certification certification) {
+
+    /** Campos aditivos de 4.120.0, aplanados en la raíz del JSON.
+     * @param certifiedTeam el curso se corrige con equipo certificado
+     * @param switchAllowed falso con equipo certificado */
+    public record Certification(
+        @JsonProperty("certified_team") boolean certifiedTeam,
+        @JsonProperty("switch_allowed") boolean switchAllowed) {
+    }
 
     static NoticeResponse from(Notice notice) {
       return new NoticeResponse(notice.kept().id(), notice.kept().modelId(), notice.offered().id(),
-          notice.offered().modelId(), notice.createdAt());
+          notice.offered().modelId(), notice.createdAt(),
+          new Certification(notice.certifiedTeam(), notice.switchAllowed()));
     }
   }
 }

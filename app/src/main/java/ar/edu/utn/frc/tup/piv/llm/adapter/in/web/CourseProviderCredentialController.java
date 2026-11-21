@@ -151,7 +151,7 @@ public class CourseProviderCredentialController {
     var saved = credentials.create(new ProviderCredentialService.NewCredentialCommand(
         request.providerKey(), request.displayName(),
         request.configuration() == null ? Map.of() : request.configuration(),
-        request.secrets() == null ? Map.of() : request.secrets(), courseId), actor.delegatedUserId());
+        request.secrets() == null ? Map.of() : request.secrets(), courseId), actor);
     return new CredentialSummaryResponse(saved.id(), saved.providerKey(), saved.displayName(), saved.configuration(),
         saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of(), null);
   }
@@ -198,7 +198,7 @@ public class CourseProviderCredentialController {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     var view = admin.update(courseId, id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
-        actor.delegatedUserId());
+        actor);
     return card(view, admin.models(id), admin.usages(id), null);
   }
 
@@ -214,7 +214,7 @@ public class CourseProviderCredentialController {
   public CredentialSummaryResponse rotate(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
-    var view = admin.rotate(courseId, id, request.secrets(), actor.delegatedUserId());
+    var view = admin.rotate(courseId, id, request.secrets(), actor);
     return card(view, admin.models(id), admin.usages(id), null);
   }
 
@@ -226,8 +226,7 @@ public class CourseProviderCredentialController {
       serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID courseId, @PathVariable UUID id) {
-    courses.requireCourseAiAdmin(courseId, authorization::require);
-    admin.remove(courseId, id);
+    admin.remove(courseId, id, courses.requireCourseAiAdmin(courseId, authorization::require));
   }
 
   /** @param courseId curso

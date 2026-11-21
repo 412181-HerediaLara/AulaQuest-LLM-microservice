@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionLimits;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -53,20 +54,25 @@ public class AgentChatController {
   private final CourseAiGuard guard;
   /** {@code llm.agent.chat.enabled}. */
   private final boolean enabled;
+  /** Conversaciones: la burbuja escribe en la más reciente del alumno. */
+  private final NotebookConversationService conversations;
 
   /** @param chatParam chat del agente
    * @param studentsParam autorización del alumno
    * @param enablementParam agente habilitado por curso
    * @param guardParam IA del curso
-   * @param enabledParam si el chat está prendido */
+   * @param enabledParam si el chat está prendido
+   * @param conversationsParam conversaciones del alumno */
   public AgentChatController(AgentChatService chatParam, ActiveStudentAuthorization studentsParam,
       AgentEnablementService enablementParam, CourseAiGuard guardParam,
-      @Value("${llm.agent.chat.enabled:true}") boolean enabledParam) {
+      @Value("${llm.agent.chat.enabled:true}") boolean enabledParam,
+      NotebookConversationService conversationsParam) {
     this.chat = chatParam;
     this.students = studentsParam;
     this.enablement = enablementParam;
     this.guard = guardParam;
     this.enabled = enabledParam;
+    this.conversations = conversationsParam;
   }
 
   /** @param courseId curso
@@ -80,8 +86,12 @@ public class AgentChatController {
   public ChatView get(@PathVariable UUID courseId) {
     CallerIdentity student = student(courseId);
     boolean available = available(courseId);
-    return new ChatView(available, chat.remainingQuestions(student.delegatedUserId()),
-        chat.history(courseId, student, null).stream().map(MessageView::of).toList());
+    // Si el agente no responde, abrir la burbuja no crea una conversación.
+    List<MessageView> messages = available
+        ? chat.history(courseId, student, conversations.resolve(courseId, student, null)).stream()
+            .map(MessageView::of).toList()
+        : List.of();
+    return new ChatView(available, chat.remainingQuestions(courseId, student.delegatedUserId()), messages);
   }
 
   /** @param courseId curso
@@ -110,7 +120,9 @@ public class AgentChatController {
       @Valid @RequestBody Question request) {
     CallerIdentity student = student(courseId);
     requireAvailable(courseId);
-    var turn = chat.ask(courseId, student, request.text(), request.documentIds(), idempotencyKey);
+    var ask = new AgentChatService.Ask(request.text(), request.documentIds(), List.of(), false,
+        conversations.resolve(courseId, student, null));
+    var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new TurnView(MessageView.of(turn.question()), MessageView.of(turn.reply()));
   }
 
@@ -180,10 +192,11 @@ public class AgentChatController {
   }
 
   /** @param available si el agente responde en el curso
-   * @param remainingQuestions preguntas que le quedan hoy al alumno
+   * @param remainingQuestions interacciones que le quedan, o null con su key
    * @param messages últimos mensajes, del más viejo al más nuevo */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
   public record ChatView(boolean available,
-      @JsonProperty("remaining_questions") int remainingQuestions, List<MessageView> messages) { }
+      @JsonProperty("remaining_questions") Integer remainingQuestions, List<MessageView> messages) { }
 
   /** @param question pregunta del alumno
    * @param reply respuesta del agente */

@@ -282,7 +282,7 @@ public class ProviderCredentialController {
                 request.configuration() == null ? Map.of() : request.configuration(),
                 request.secrets() == null ? Map.of() : request.secrets(),
                 null),
-            actor.delegatedUserId());
+            actor);
     return new CredentialSummaryResponse(
         saved.id(),
         saved.providerKey(),
@@ -307,8 +307,7 @@ public class ProviderCredentialController {
       serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
-    authorize();
-    adminService.remove(null, id);
+    adminService.remove(null, id, authorize());
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
@@ -577,9 +576,9 @@ public class ProviderCredentialController {
       serviceScopes = {BACK_OFFICE_SCOPE})
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
-    authorize();
+    CallerIdentity actor = authorize();
     requireOwnDeployment(id);
-    repository.archiveCandidate(id);
+    adminService.archiveEvaluatorCandidate(id, actor.delegatedUserId());
   }
 
   /** Selecciona un modelo candidato como objetivo de la próxima calibración.

@@ -47,6 +47,7 @@ class CourseStudentKeyRosterIT extends AbstractIntegrationIT {
   void seed() {
     ownCourse(course);
     ByokCatalogSeed.openAiAndGemini(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     padron.clear();
     when(roster.rolesOf(any(), any())).thenAnswer(call -> new HashMap<>(padron));
     inCourse = student("openai", false);

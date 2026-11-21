@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCo
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Decision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import java.math.BigDecimal;
@@ -124,7 +125,8 @@ public class FunctionPolicyContext {
     try {
       result = RoutingReasonScope.with(RoutingReason.ORG_FALLBACK, call);
       spend.settle(cap.key(), reserved, cost.apply(result));
-    } catch (ModelTimeoutException | InferenceOutcomeUnknownException unsure) {
+    } catch (ModelTimeoutException | InferenceOutcomeUnknownException | InvalidModelResponseException unsure) {
+      // Una respuesta que no pasó la validación igual la facturó el proveedor.
       spend.settle(cap.key(), reserved, reserved);
       throw unsure;
     } catch (RuntimeException failure) {
@@ -225,13 +227,19 @@ public class FunctionPolicyContext {
    * @param function función cuya política manda
    * @return excepción activa, política de organización o default */
   public FunctionAvailabilityPolicy policy(UUID organization, UUID course, ModelFunction function) {
+    return selectedPolicy(organization, course, function).policy();
+  }
+
+  record SelectedPolicy(FunctionAvailabilityPolicy policy, boolean course) { }
+
+  final SelectedPolicy selectedPolicy(UUID organization, UUID course, ModelFunction function) {
     if (organization != null && course != null) {
       var coursePolicy = policies.findCourseAt(organization, course, function, now());
       if (coursePolicy.isPresent()) {
-        return coursePolicy.get();
+        return new SelectedPolicy(coursePolicy.get(), true);
       }
     }
-    return policy(organization, function);
+    return new SelectedPolicy(policy(organization, function), false);
   }
 
   /** @param deploymentId despliegue

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +27,8 @@ import java.util.UUID;
 //   ella si viene en blanco o con la IA apagada.
 // - penalties: penalizaciones de la pregunta, opcionales (2026-11-12). Sin
 //   ellas (null o vacía), el JSON del fingerprint queda igual que antes.
+// - keyTerms: términos del docente con sus sinónimos (2026-11-19); reemplazan
+//   a los automáticos. Sin ellos, el fingerprint queda igual que antes.
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
@@ -38,7 +41,8 @@ public record OpenAnswerCorrectionCommand(
     List<GradingCriterion> criteria,
     @JsonInclude(JsonInclude.Include.NON_NULL) Boolean aiCorrection,
     @JsonInclude(JsonInclude.Include.NON_EMPTY) String teacherContext,
-    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<GradingPenalty> penalties) {
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<GradingPenalty> penalties,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<TeacherKeyTerm> keyTerms) {
 
   /** @return true salvo que el docente haya apagado la IA en la pregunta */
   public boolean aiRequested() {

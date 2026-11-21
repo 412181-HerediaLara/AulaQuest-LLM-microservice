@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.InteractionLimitReachedException;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyRateLimitException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired;
@@ -1131,6 +1132,19 @@ public final class ApiExceptionHandler {
         .body(ProblemDetailsFactory.coded(exception, request));
   }
 
+  /** Límite de interacciones del cuaderno: 429 con Retry-After.
+   * @param exception límite alcanzado
+   * @param request petición HTTP en curso
+   * @return problema 429 con cuándo se restablece */
+  @ExceptionHandler(InteractionLimitReachedException.class)
+  ResponseEntity<ProblemDetail> interactionLimitReached(
+      InteractionLimitReachedException exception, HttpServletRequest request) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfter()))
+        .body(ProblemDetailsFactory.coded(exception, request));
+  }
+
   /** Falla con código del catálogo: el estado sale del código o del override.
    * Un código desconocido nunca expone su mensaje y responde 500.
    * @param exception falla codificada.
@@ -1169,6 +1183,9 @@ public final class ApiExceptionHandler {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
       problem.getProperties().remove(PROP_ERROR);
     }
+    // Sin detail ni params: solo qué código se devolvió y dónde.
+    logger.info("event=problem_response code={} status={} method={} path={}", problem.getProperties().get("code"),
+        problem.getStatus(), request.getMethod(), request.getRequestURI());
     return problem;
   }
 

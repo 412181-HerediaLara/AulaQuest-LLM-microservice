@@ -1,0 +1,36 @@
+{
+  "note" : "Lo que logra hoy el camino sin IA sobre el acervo de respuestas modelo largas, en cada variante. Se regenera con LongAnswerCorpusReportTest (target/open-answer-long-baseline.json) solo cuando un cambio mejora o cuando cambia el set, y se explica en el PR.",
+  "entries" : [ {
+    "set" : "long",
+    "scenario" : "before",
+    "total" : 70,
+    "agreed" : 41,
+    "false_correct" : 0,
+    "false_incorrect" : 5,
+    "no_support" : 0
+  }, {
+    "set" : "long",
+    "scenario" : "unlimited",
+    "total" : 70,
+    "agreed" : 40,
+    "false_correct" : 0,
+    "false_incorrect" : 7,
+    "no_support" : 0
+  }, {
+    "set" : "long",
+    "scenario" : "now",
+    "total" : 70,
+    "agreed" : 45,
+    "false_correct" : 0,
+    "false_incorrect" : 7,
+    "no_support" : 0
+  }, {
+    "set" : "long",
+    "scenario" : "teacher",
+    "total" : 70,
+    "agreed" : 58,
+    "false_correct" : 1,
+    "false_incorrect" : 0,
+    "no_support" : 0
+  } ]
+}

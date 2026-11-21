@@ -197,6 +197,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
     systemChain();
     catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     studentKey("ACTIVE", null);
     policy("STUDENT_THEN_SYSTEM");
     chat(SYSTEM_SECRET, 200, "Pensá en recorrer la lista y acumular.");
@@ -272,17 +273,10 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,"
         + "model_id,deployment_id,position) values (?,?,'openai','code_agent','pinned-model',?,0)",
         TestOrganization.ID, course, pinnedDeployment);
-    jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,"
-        + "model_id,deployment_id,position) values (?,?,'openai','tutor','tutor-model',?,0)",
-        TestOrganization.ID, course, tutorDeployment);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
         + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
         + " values (?,?,false,true,?,now(),true,?,now()) on conflict do nothing",
         TestOrganization.ID, pinnedDeployment, TEACHER, TEACHER);
-    jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
-        + " values (?,?,true,false,?,now(),true,?,now()) on conflict do nothing",
-        TestOrganization.ID, tutorDeployment, TEACHER, TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {
@@ -426,22 +420,29 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theSocraticTutorUsesTheStudentKeyWithTheModelPinnedForTheTutorAndAskAndAgentTheOneForTheCodeAgent()
+  void theSocraticTutorStaysOnTheSystemKeyAndAskAndAgentUseTheCodeAgentModel()
       throws Exception {
     healthyClassifier();
     JsonNode socratic = step(body("SOCRATIC_TUTOR", "PRACTICE", "turn-1", "STUDENT_ONLY"), 200);
     JsonNode ask = step(body("ASSISTED", "PRACTICE", "turn-2", "STUDENT_ONLY"), 200);
     JsonNode agent = step(body("AGENT", "PRACTICE", "turn-3", "STUDENT_ONLY"), 200);
 
-    assertThat(socratic.get("credential_scope").asText()).isEqualTo("STUDENT");
-    assertThat(socratic.get("model").asText()).isEqualTo("tutor-model");
+    assertThat(socratic.get("credential_scope").asText()).isEqualTo("SYSTEM");
+    assertThat(socratic.get("model").asText()).isEqualTo("sys-model");
+    assertThat(ask.get("credential_scope").asText()).isEqualTo("STUDENT");
     assertThat(ask.get("model").asText()).isEqualTo("pinned-model");
+    assertThat(agent.get("credential_scope").asText()).isEqualTo("STUDENT");
     assertThat(agent.get("model").asText()).isEqualTo("pinned-model");
-    // The only calls that leave with the platform key are the classifier's, one per turn (it is the
-    // platform's, ROUTING_ORG); no answer of the model is paid with it.
-    assertThat(calls(SYSTEM_SECRET)).hasSize(3).allSatisfy(sent ->
-        assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isEqualTo(CLASSIFIER_MODEL));
-    assertThat(calls(STUDENT_SECRET)).hasSize(3).allSatisfy(sent ->
+    // The platform key pays the classifier of each turn (three) and the tutor's answer; the student
+    // key pays Ask and Agent only, never the classifier.
+    List<String> systemModels = new java.util.ArrayList<>();
+    for (LoggedRequest sent : calls(SYSTEM_SECRET)) {
+      systemModels.add(json.readTree(sent.getBodyAsString()).get("model").asText());
+    }
+    assertThat(systemModels).hasSize(4);
+    assertThat(systemModels).filteredOn(CLASSIFIER_MODEL::equals).hasSize(3);
+    assertThat(systemModels).containsOnlyOnce("sys-model");
+    assertThat(calls(STUDENT_SECRET)).hasSize(2).allSatisfy(sent ->
         assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isNotEqualTo(CLASSIFIER_MODEL));
     assertThat(turnRows()).isEqualTo(3);
   }
@@ -588,6 +589,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(keyRow().get("status")).isEqualTo("FAILING");
     assertThat(keyRow().get("last_failure_reason")).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(practice("turn-2").get("credential_scope").asText()).isEqualTo("SYSTEM");
+    policy("STUDENT_ONLY");
     JsonNode strict = step(body("ASSISTED", "PRACTICE", "turn-3", "STUDENT_ONLY"), 424);
     assertThat(strict.get("reason").asText()).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(strict.get("next_turn_source").asText()).isEqualTo("NONE");
@@ -596,6 +598,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aKeyWithoutQuotaIs424NeverTooManyRequestsAndIsMarkedFailing() throws Exception {
     providerFails(429);
+    policy("STUDENT_ONLY");
 
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
@@ -620,6 +623,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aStudentOnlyCourseWithoutAKeyAsksForIt() throws Exception {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+    policy("STUDENT_ONLY");
 
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
@@ -643,6 +647,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aKeyRotatedBetweenTwoStepsOfTheTurnFailsWithChangedAndNeverSwitchesToTheSystem() throws Exception {
     practice("turn-1");
+    policy("STUDENT_ONLY");
     jdbc.update("update llm.student_assistant_key set secret_version = secret_version + 1 where student_id = ?",
         student);
 

@@ -494,6 +494,12 @@ public class EvaluationOutcomeRecorder {
    * @param entry fila diferida que acaba de agotarse */
   public void recordRetryExhausted(DeferredRetryEntry entry) {
     DeferredRetryAttempt attempt = entry.attempt();
+    // ERROR y no WARN: el intento queda sin puntaje de uso de IA para siempre
+    // (Practical y el Motor lo cierran neutro). Del 14 al 18/11 hubo 16 así sin
+    // que nadie lo viera; el motivo de cada diferimiento ya quedó en su WARN.
+    LOG.error("Intento {} agotó los reintentos de la evaluación del uso de IA [reintentos={}, curso={},"
+            + " incidente={}]: queda sin puntaje", attempt.attemptId(), entry.retryCount(),
+        attempt.courseCohortId(), attempt.incidentId());
     events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),

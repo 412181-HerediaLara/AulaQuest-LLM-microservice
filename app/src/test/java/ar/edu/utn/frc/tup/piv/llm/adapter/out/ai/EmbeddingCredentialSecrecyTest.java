@@ -107,7 +107,7 @@ class EmbeddingCredentialSecrecyTest {
 
   private EmbeddingInvocationService serviceWith(Credential credential) {
     var repository = mock(ProviderCredentialRepository.class);
-    when(repository.forId(deploymentId))
+    when(repository.runtimeDeployment(deploymentId))
         .thenReturn(
             Optional.of(
                 new Deployment(

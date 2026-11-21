@@ -41,7 +41,7 @@ public final class FunctionUnavailableException extends CodedException {
       params.put("dependency", decision.dependency().name());
     }
     retry(params, decision.retryAfter());
-    return new FunctionUnavailableException(reason, codeOf(reason), detailOf(reason), params);
+    return new FunctionUnavailableException(reason, codeOf(reason), detailOf(decision), params);
   }
 
   /** La key del docente falló en la llamada y no hay respaldo.
@@ -77,6 +77,13 @@ public final class FunctionUnavailableException extends CodedException {
       case DEPENDENCY -> CatalogCodes.LLM_FUNCTION_DEPENDENCY_UNAVAILABLE;
       case NOT_ASSIGNED -> throw new IllegalArgumentException("Sin modelo asignado no es un corte de política");
     };
+  }
+
+  private static String detailOf(Decision decision) {
+    if (decision.reason() == Reason.FUNCTION_OFF && decision.outcome().detail().coursePolicy()) {
+      return "La función está apagada para este curso";
+    }
+    return detailOf(decision.reason());
   }
 
   private static String detailOf(Reason reason) {

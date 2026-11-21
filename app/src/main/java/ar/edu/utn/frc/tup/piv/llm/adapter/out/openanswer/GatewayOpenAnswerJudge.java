@@ -295,16 +295,25 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     var config = organization.organizationConfig().orElseThrow();
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return policyRouting.organization(decision,
-        () -> run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+    // El respaldo se liquida con el costo real de la respuesta (auditoría
+    // 2026-11-19, K1): con cero el tope del respaldo nunca se consumía.
+    var reply = policyRouting.organization(decision,
+        () -> invoke(ModelFunction.OPEN_ANSWER_GRADER, deployment,
             deployments.credentialOf(deployment.id()).orElse(null), question, deadline),
-        evaluation -> BigDecimal.ZERO);
+        policyRouting::costOf);
+    return question.parser().apply(reply.text(), deployment.modelId());
   }
 
   // credentialId es la key con la que sale la llamada (la del docente o la del
   // modelo asignado).
   private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
       Ask question, OperationDeadline deadline) {
+    return question.parser().apply(invoke(function, deployment, credentialId, question, deadline).text(),
+        deployment.modelId());
+  }
+
+  private ModelInvocationResult invoke(ModelFunction function, ModelDeploymentSummary deployment,
+      UUID credentialId, Ask question, OperationDeadline deadline) {
     String modelId = deployment.modelId();
     String systemPrompt = question.systemPrompt();
     String userPrompt = question.userPrompt();
@@ -347,7 +356,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
             ModelTimeoutException::new,
             true),
         AiCallScope.current());
-    return question.parser().apply(executor.run(spec, deadline).text(), modelId);
+    return executor.run(spec, deadline);
   }
 
   /** D6 del registro 2026-10-23 y ADR-027: el modelo propio del corrector

@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderAdminFact;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAdminAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPackAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPublicationAuditPort;
@@ -27,7 +29,9 @@ import org.springframework.stereotype.Repository;
 public class AuditRepository
     implements CalibrationAuditPort, RubricPackAuditPort, AuditLoggingPort, ProviderFundsAuditPort,
         AuditRecordPort, RubricPublicationAuditPort, UserConsumptionAuditPort, ShadowRunAuditPort,
-        TutorInteractionAuditPort, RagChatAuditPort {
+        TutorInteractionAuditPort, RagChatAuditPort, ProviderAdminAuditPort {
+  /** Tipo de recurso de las operaciones sobre credenciales de proveedor. */
+  private static final String PROVIDER_CREDENTIAL = "provider-credential";
   /** Initial capacity for scoped SQL predicate construction. */
   private static final int INITIAL_WHERE_BUFFER_CAPACITY = 64;
 
@@ -95,6 +99,22 @@ public class AuditRepository
         evidence.occurredAt() == null ? null : Timestamp.from(evidence.occurredAt()));
   }
 
+  // A diferencia de record, fija el id, la fecha del hecho y la organización de
+  // la credencial: el evento que se publica sale de esta misma fila.
+  /** {@inheritDoc} */
+  @Override
+  public void append(ProviderAdminFact fact) {
+    CallerIdentity actor = fact.actor();
+    jdbc.update(
+        "insert into llm.audit_events (id, action, actor_service, actor_user_id, resource_type,"
+            + " resource_id, request_id, traceparent, details, occurred_at, course_id, organization_id)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)",
+        fact.id(), fact.action().auditAction(), actor.serviceId(), actor.delegatedUserId(), PROVIDER_CREDENTIAL,
+        fact.credential().id(), actor.requestId(), actor.traceparent(), json(fact.auditDetails()),
+        Timestamp.from(fact.occurredAt()), fact.credential().courseCohortId(),
+        fact.credential().organizationId());
+  }
+
   /** Reads one course-scoped page with optional time and action filters. */
   @Override
   public CalibrationAuditPort.AuditPage findByCourse(
@@ -102,7 +122,7 @@ public class AuditRepository
     return find("resource_type = 'CALIBRATION' and course_id = ?", query, courseId);
   }
 
-  private String json(Map<String, String> safeDetails) {
+  private String json(Map<String, ?> safeDetails) {
     try {
       return JSON_MAPPER.writeValueAsString(safeDetails);
     } catch (JsonProcessingException exception) {

@@ -72,7 +72,7 @@ class AgentChatServiceTest {
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
     when(chats.save(any(), any(), any(), any())).thenAnswer(call -> saved(call.getArgument(3)));
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L);
+        new AgentChatService.Limits(new QuotaRegistryAllowance(quota), budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L);
   }
 
   private static AgentChatPort.Turn saved(AgentChatPort.NewTurn turn) {
@@ -133,7 +133,7 @@ class AgentChatServiceTest {
         .contains("Unidad: \"Unidad 1: Estructuras\"")
         .contains("Una pila es LIFO.");
     verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
   }
 
   @Test
@@ -207,7 +207,7 @@ class AgentChatServiceTest {
         .thenThrow(new IllegalStateException("model unavailable"));
     assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "hola", null, null))
         .isInstanceOf(IllegalStateException.class);
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
 
   @Test
@@ -219,7 +219,7 @@ class AgentChatServiceTest {
         .hasMessageContaining("límite de preguntas de hoy");
 
     verify(materials, never()).of(any(), any(), any());
-    assertThat(service.remainingQuestions(STUDENT)).isZero();
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isZero();
   }
 
   @Test
@@ -232,7 +232,7 @@ class AgentChatServiceTest {
     assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "pregunta rara", null, null))
         .isInstanceOf(CodedException.class).hasMessage("No puedo responder eso.");
 
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     verify(chats, never()).save(any(), any(), any());
   }
 
@@ -250,7 +250,7 @@ class AgentChatServiceTest {
   void theConfiguredAgentModelIsUsedAndANullResultCountsAsEmpty() {
     scope(Set.of());
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy),
+        new AgentChatService.Limits(new QuotaRegistryAllowance(quota), budget, guardrail, new AgentMentionMetrics(), CLOCK, policy),
         1000L);
     when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(null);
@@ -398,7 +398,7 @@ class AgentChatServiceTest {
     verify(ragContext, never()).contextFor(any(), anyString(), any());
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(chats, never()).save(any(), any(), any());
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
 
   @Test
@@ -449,7 +449,7 @@ class AgentChatServiceTest {
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
         .isNotEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
     assertThat(user.getValue()).contains("Una pila es LIFO.");
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
   }
 
   @Test
@@ -491,7 +491,7 @@ class AgentChatServiceTest {
     when(provider.getIfAvailable()).thenReturn(runtime);
     when(runtime.completeTurn(any(), any(), any())).thenReturn(true);
     return new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L,
+        new AgentChatService.Limits(new QuotaRegistryAllowance(quota), budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L,
         provider);
   }
 
@@ -516,7 +516,7 @@ class AgentChatServiceTest {
       assertThat(citation.documentId()).isEqualTo(ownSource);
       assertThat(citation.origin()).isEqualTo("own");
     });
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
   }
 
   @Test
@@ -531,7 +531,7 @@ class AgentChatServiceTest {
         .isInstanceOfSatisfying(CodedException.class,
             error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES));
 
-    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     verify(runtime, never()).retrieve(any(), any(), any(), any(), any());
     verify(chats, never()).save(any(), any(), any());
   }
@@ -554,9 +554,9 @@ class AgentChatServiceTest {
 
   @Test
   void theDailyQuotaIsTheOneOfTheStudent() {
-    assertThat(service.dailyQuota(STUDENT)).isEqualTo(40).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(service.dailyQuota(COURSE, STUDENT)).isEqualTo(40).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
     quota.setLimit(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString(), 55);
-    assertThat(service.dailyQuota(STUDENT)).isEqualTo(55);
+    assertThat(service.dailyQuota(COURSE, STUDENT)).isEqualTo(55);
   }
 
   @Test

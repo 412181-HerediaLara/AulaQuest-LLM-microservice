@@ -116,14 +116,14 @@ class CourseEvaluatorNoticeRepositoryTest {
   void resolvesOnlyAPendingNoticeThatStillOffersWhatWasRead() {
     UUID teacher = UUID.randomUUID();
     var notice = new Notice(UUID.randomUUID(), UUID.randomUUID(), new Model(UUID.randomUUID(), "a"),
-        new Model(UUID.randomUUID(), "b"), java.time.Instant.now());
+        new Model(UUID.randomUUID(), "b"), java.time.Instant.now(), false);
     when(jdbc.update(contains("kept_deployment_id = ? and offered_deployment_id = ?"), eq("KEEP"), eq(teacher),
         eq(notice.id()), eq(notice.kept().id()), eq(notice.offered().id()))).thenReturn(1);
 
     assertThat(repository.resolve(notice, "KEEP", teacher)).isTrue();
     // The admin refreshed the offer (same id, other model): the compare finds no row.
     var refreshed = new Notice(notice.id(), notice.courseId(), notice.kept(),
-        new Model(UUID.randomUUID(), "c"), notice.createdAt());
+        new Model(UUID.randomUUID(), "c"), notice.createdAt(), notice.certifiedTeam());
     assertThat(repository.resolve(refreshed, "KEEP", teacher)).isFalse();
   }
 }

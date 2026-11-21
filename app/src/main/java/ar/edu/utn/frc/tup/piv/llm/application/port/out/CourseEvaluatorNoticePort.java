@@ -15,6 +15,13 @@ public interface CourseEvaluatorNoticePort {
    * @return cuántos cursos quedaron fijados */
   int pinAndNotify(UUID previous, UUID next, UUID actorId);
 
+  /** Avisa a los cursos fijados en un candidato archivado y les ofrece el global
+   * vigente; no avisa si es el mismo modelo o si el curso todavía calibra.
+   * @param archived candidato archivado
+   * @param actorId quién lo archivó, o null si fue el sistema
+   * @return cuántos cursos recibieron el aviso */
+  int notifyCoursesPinnedTo(UUID archived, UUID actorId);
+
   /** @param courseId curso
    * @return su aviso sin responder, si tiene */
   Optional<Notice> pending(UUID courseId);
@@ -33,6 +40,14 @@ public interface CourseEvaluatorNoticePort {
    * @param courseId curso
    * @param kept modelo con el que quedó fijado el curso
    * @param offered evaluador global nuevo
-   * @param createdAt cuándo cambió el global */
-  record Notice(UUID id, UUID courseId, Model kept, Model offered, Instant createdAt) { }
+   * @param createdAt cuándo cambió el global
+   * @param certifiedTeam con equipo certificado: no ofrece cambiar */
+  record Notice(UUID id, UUID courseId, Model kept, Model offered, Instant createdAt,
+      boolean certifiedTeam) {
+
+    /** @return si el docente puede elegir cambiar al global */
+    public boolean switchAllowed() {
+      return !certifiedTeam;
+    }
+  }
 }

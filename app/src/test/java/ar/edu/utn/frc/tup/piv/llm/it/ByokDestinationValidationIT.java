@@ -34,7 +34,7 @@ class ByokDestinationValidationIT extends AbstractIntegrationIT {
   }
 
   private static String mark(UUID id, String extra) {
-    return "{\"deployment_id\":\"" + id + "\",\"tutor_enabled\":true,\"code_agent_enabled\":false"
+    return "{\"deployment_id\":\"" + id + "\",\"tutor_enabled\":false,\"code_agent_enabled\":true"
         + extra + "}";
   }
 

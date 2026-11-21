@@ -36,12 +36,13 @@ class FunctionEnabledReadsTest {
   /** SQL de {@code main} que lee {@code enabled} de las tablas de configuración, por archivo y cantidad de
    * sentencias, con el motivo. Una sentencia nueva, o un archivo nuevo, hace fallar el test. */
   private static final Map<String, Integer> SQL_READS = Map.of(
-      // Aviso de cambio de evaluador: elige los cursos con un evaluador propio activo a los que el
-      // administrador propone otro modelo; no decide si el evaluador está disponible para una llamada.
-      "CourseEvaluatorNoticeRepository.java", 1,
       "FunctionModelConfigRepository.java", 2,
       "FunctionModelCandidateRepository.java", 2,
-      "PgVectorStoreAdapter.java", 1);
+      "PgVectorStoreAdapter.java", 1,
+      // Aviso de cambio de evaluador: elige los cursos con un evaluador propio activo (una sentencia) y el
+      // evaluador global vigente para ofrecérselo a los cursos fijados al candidato archivado (otra). Ninguna
+      // decide si el evaluador está disponible para una llamada.
+      "CourseEvaluatorNoticeRepository.java", 2);
 
   // Loop desenrollado: la alternancia (?:a|b)* recursa una vez por carácter y desborda la pila con un
   // tramo largo entre comillas; así solo recursa en cada escape.

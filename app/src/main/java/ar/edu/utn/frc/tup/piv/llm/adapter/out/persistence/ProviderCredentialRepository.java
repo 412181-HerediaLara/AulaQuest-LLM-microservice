@@ -422,17 +422,12 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .findFirst();
   }
 
-  /** Alias de {@link #deployment(UUID)}, usado desde el puerto de invocación de
-   * modelos.
-   * @param id modelo a buscar.
-   * @return el modelo si existe y no está archivado. */
-  public Optional<Deployment> forId(UUID id) {
-    return deployment(id);
-  }
-
-  /** @param id identificador del deployment
-   * @return deployment sin considerar el archivado de calibración para el runtime
-   *     TUTOR */
+  /** El deployment que se invoca en runtime, de cualquier función. No mira el
+   * archivado de calibración: archivar saca un candidato de la calibración, no lo
+   * apaga; lo que decide si se invoca es el estado del deployment y de su
+   * credencial, que valida el ruteo.
+   * @param id identificador del deployment
+   * @return el deployment, archivado o no */
   public Optional<Deployment> runtimeDeployment(UUID id) {
     // Un modelo de Codex del catálogo no tiene credencial del sistema: se
     // invoca con la del alumno, así que el join no puede exigirla.

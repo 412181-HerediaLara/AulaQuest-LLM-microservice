@@ -20,6 +20,9 @@ public final class AiCallScope {
   private static final ThreadLocal<Boolean> CALIBRATION_AUTHORING =
       new ThreadLocal<>();
 
+  /** Marca de solo key del sistema vigente en este hilo. */
+  private static final ThreadLocal<Boolean> SYSTEM_KEY_ONLY = new ThreadLocal<>();
+
   /** Credential scope selected for the current invocation. */
   private static final ThreadLocal<String> CREDENTIAL_SCOPE = new ThreadLocal<>();
 
@@ -52,6 +55,30 @@ public final class AiCallScope {
   /** @return credential scope captured before dispatch, if known */
   public static String credentialScope() {
     return CREDENTIAL_SCOPE.get();
+  }
+
+  /** Las llamadas del cuerpo que no fijan su key no usan la del docente: así
+   * un turno con la key del alumno nunca le cobra al docente sus controles.
+   * @param <T> tipo del resultado
+   * @param body trabajo que invoca al modelo
+   * @return lo que devuelve el cuerpo */
+  public static <T> T withSystemKeyOnly(Supplier<T> body) {
+    Boolean previous = SYSTEM_KEY_ONLY.get();
+    SYSTEM_KEY_ONLY.set(Boolean.TRUE);
+    try {
+      return body.get();
+    } finally {
+      if (previous == null) {
+        SYSTEM_KEY_ONLY.remove();
+      } else {
+        SYSTEM_KEY_ONLY.set(previous);
+      }
+    }
+  }
+
+  /** @return si las llamadas de este hilo deben salir con la key del sistema */
+  public static boolean systemKeyOnly() {
+    return Boolean.TRUE.equals(SYSTEM_KEY_ONLY.get());
   }
 
   private AiCallScope() {

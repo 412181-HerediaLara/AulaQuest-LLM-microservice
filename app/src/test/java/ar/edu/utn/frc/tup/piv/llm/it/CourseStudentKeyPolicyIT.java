@@ -13,6 +13,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.L
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewKey;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeySettingsService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -25,10 +31,13 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +49,9 @@ import org.springframework.transaction.annotation.Transactional;
 class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @Autowired private StudentAssistantKeyPort keys;
   @Autowired private CourseStudentKeyPolicyPort policies;
+  @Autowired private StudentKeyRouting routing;
+  @Autowired private StudentKeyCatalog catalog;
+  @Autowired private StudentKeySettingsService settings;
   @MockitoBean private CourseRosterPort roster;
 
   private final Map<UUID, String> padron = new HashMap<>();
@@ -66,11 +78,12 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     foreignOrganizationDeployment = deployment("gemini", "{}", "GLOBAL", null, otherOrganization, "gemini-other-org");
     otherCourseDeployment = deployment("gemini", "{}", "COURSE", UUID.randomUUID(), TestOrganization.ID,
         "gemini-other-course");
-    enable(geminiDeployment, true, true);
-    enable(openAiDeployment, true, true);
-    enable(groqDeployment, true, true);
-    enable(foreignOrganizationDeployment, true, true);
-    enable(otherCourseDeployment, true, true);
+    enable(geminiDeployment, false, true);
+    enable(openAiDeployment, false, true);
+    enable(groqDeployment, false, true);
+    enable(foreignOrganizationDeployment, false, true);
+    enable(otherCourseDeployment, false, true);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     hideCatalogModelsLeftByOtherTests(geminiDeployment, openAiDeployment, groqDeployment,
         foreignOrganizationDeployment, otherCourseDeployment);
   }
@@ -78,10 +91,13 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ? and deployment_id = ?",
         TestOrganization.ID, deployment);
+    if (!codeAgent) {
+      return;
+    }
     jdbc.update("insert into llm.byok_enabled_model (organization_id, deployment_id, tutor_enabled,"
         + " code_agent_enabled, updated_by, updated_at, accepted_for_assisted_levels, accepted_by,"
-        + " accepted_at) values (?, ?, ?, ?, ?, now(), true, ?, now())", TestOrganization.ID,
-        deployment, tutor, codeAgent, TEACHER, TEACHER);
+        + " accepted_at) values (?, ?, false, true, ?, now(), true, ?, now())", TestOrganization.ID,
+        deployment, TEACHER, TEACHER);
   }
 
   private static String pinFunction(String mode, String provider, String function, UUID deployment) {
@@ -160,12 +176,11 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     assertThat(policy.get("assessment_mode").asText()).isEqualTo("SYSTEM_ONLY");
     assertThat(policy.get("models")).isEmpty();
     assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).containsExactly("openai", "gemini");
-    assertThat(policy.get("available_models")).hasSize(4);
-    assertThat(values(policy.get("available_models"), "function"))
-        .containsExactlyInAnyOrder("tutor", "code_agent", "tutor", "code_agent");
+    assertThat(policy.get("available_models")).hasSize(2);
+    assertThat(values(policy.get("available_models"), "function")).containsExactlyInAnyOrder("code_agent",
+        "code_agent");
     assertThat(values(policy.get("available_models"), "deployment_id"))
-        .containsExactlyInAnyOrder(geminiDeployment.toString(), geminiDeployment.toString(),
-            openAiDeployment.toString(), openAiDeployment.toString())
+        .containsExactlyInAnyOrder(geminiDeployment.toString(), openAiDeployment.toString())
         .doesNotContain(groqDeployment.toString(), foreignOrganizationDeployment.toString(),
             otherCourseDeployment.toString());
     assertThat(policy.get("available_models").get(0).get("display_name").asText()).isNotBlank();
@@ -222,69 +237,137 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void onlyWhatTheAdminEnabledForEachFunctionIsOfferedAndPinned() throws Exception {
-    enable(geminiDeployment, true, false);
+  void onlyWhatTheAdminEnabledForCodeAgentIsOfferedAndPinned() throws Exception {
+    enable(geminiDeployment, false, true);
     enable(openAiDeployment, false, true);
+    UUID unmarkedGemini = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-unmarked");
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
     assertThat(policy.get("available_models")).hasSize(2);
-    assertThat(policy.get("available_models").findValuesAsText("function")).containsExactlyInAnyOrder("tutor",
-        "code_agent");
+    assertThat(policy.get("available_models").findValuesAsText("function")).containsOnly("code_agent");
+    assertThat(values(policy.get("available_models"), "deployment_id"))
+        .containsExactlyInAnyOrder(geminiDeployment.toString(), openAiDeployment.toString())
+        .doesNotContain(unmarkedGemini.toString());
+    assertThat(policy.get("admitted_providers")).extracting(JsonNode::asText).contains("openai", "gemini");
 
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 200);
     JsonNode problem = asProfessor(put(policyUri()).content(
-        pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 422);
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", unmarkedGemini)), 422);
     assertThat(problem.toString()).contains("BYOK_MODEL_NOT_ENABLED");
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", openAiDeployment)), 200);
     // Sin ningún modelo habilitado el proveedor deja de estar admitido en la organización.
     jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);
+    // Lo ya guardado se conserva (valid:false); un proveedor nuevo no admitido sigue rechazado.
     assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", null, openAiDeployment)),
+        200).get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", null, geminiDeployment)),
         422).toString()).contains("VALIDATION_ERROR");
   }
 
   @Test
   void aProviderOutsideTheCatalogCannotBePinned() throws Exception {
     JsonNode problem = asProfessor(put(policyUri()).content(
-        pinFunction("STUDENT_ONLY", "anthropic", "tutor", groqDeployment)), 422);
+        pinFunction("STUDENT_ONLY", "anthropic", "code_agent", groqDeployment)), 422);
     assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
     assertThat(problem.toString()).doesNotContain("BYOK_MODEL_NOT_ENABLED");
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "tutor", groqDeployment)), 422);
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "openai", "code_agent", groqDeployment)), 422);
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "moderator", geminiDeployment)),
         422);
   }
 
   @Test
-  void aModelIsPinnedPerProviderAndFunctionAndAbsentFunctionMeansCodeAgent() throws Exception {
+  void aModelIsPinnedPerProviderAndAbsentFunctionMeansCodeAgent() throws Exception {
     String both = "{\"practice_mode\":\"STUDENT_THEN_SYSTEM\",\"models\":["
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"},"
         + "{\"provider\":\"gemini\",\"deployment_id\":\"" + geminiDeployment + "\"},"
-        + "{\"provider\":\"openai\",\"function\":\"tutor\",\"deployment_id\":\"" + openAiDeployment
+        + "{\"provider\":\"openai\",\"function\":\"code_agent\",\"deployment_id\":\"" + openAiDeployment
         + "\"}]}";
 
     JsonNode saved = asProfessor(put(policyUri()).content(both), 200);
 
-    assertThat(values(saved.get("models"), "function")).containsExactly("tutor", "code_agent", "tutor");
+    assertThat(values(saved.get("models"), "function")).containsExactly("code_agent", "code_agent");
     assertThat(saved.get("models")).allSatisfy(model -> assertThat(model.get("valid").asBoolean()).isTrue());
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().models()).hasSize(1)
-        .allSatisfy(model -> assertThat(model.provider()).isEqualTo("gemini"));
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(3);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().models()).hasSize(2);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(2);
 
     String repeated = "{\"practice_mode\":\"STUDENT_ONLY\",\"models\":["
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"},"
-        + "{\"provider\":\"gemini\",\"function\":\"tutor\",\"deployment_id\":\"" + geminiDeployment + "\"}]}";
+        + "{\"provider\":\"gemini\",\"function\":\"code_agent\",\"deployment_id\":\"" + geminiDeployment + "\"},"
+        + "{\"provider\":\"gemini\",\"function\":\"code_agent\",\"deployment_id\":\"" + geminiDeployment + "\"}]}";
     asProfessor(put(policyUri()).content(repeated), 422);
-    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(3);
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(2);
   }
 
   @Test
-  void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndCannotBeSavedAgain() throws Exception {
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 200);
-    enable(geminiDeployment, false, true);
+  void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndIsKeptWhenSavedAgain() throws Exception {
+    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
+    enable(geminiDeployment, false, false);
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
 
     assertThat(policy.get("models")).hasSize(1);
     assertThat(policy.get("models").get(0).get("valid").asBoolean()).isFalse();
-    asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "tutor", geminiDeployment)), 422);
+    JsonNode kept = asProfessor(put(policyUri()).content(
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
+    assertThat(kept.get("models")).hasSize(1);
+    assertThat(kept.get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+    // Un modelo nuevo sin marca sigue rechazado, y no cambia lo guardado.
+    UUID unmarked = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-unmarked");
+    assertThat(asProfessor(put(policyUri()).content(
+        pinFunction("STUDENT_ONLY", "gemini", "code_agent", unmarked)), 422).toString())
+        .contains("BYOK_MODEL_NOT_ENABLED");
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+  }
+
+  @Test
+  void theProductionCaseKeepsTheModelsTheAdminUnmarkedAndMarksOnlyWhatIsStillEnabled() throws Exception {
+    asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(),
+        "openai", openAiDeployment.toString())), 200);
+    enable(geminiDeployment, false, false);
+
+    JsonNode saved = asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "gemini",
+        geminiDeployment.toString(), "openai", openAiDeployment.toString())), 200);
+
+    assertThat(values(saved.get("models"), "provider")).containsExactly("gemini", "openai");
+    assertThat(saved.get("models").get(0).get("valid").asBoolean()).isFalse();
+    assertThat(saved.get("models").get(1).get("valid").asBoolean()).isTrue();
+    // Lo que el profesor no manda se borra: es su forma de quitarlo.
+    JsonNode removed = asProfessor(put(policyUri()).content(pin("STUDENT_THEN_SYSTEM", "openai",
+        openAiDeployment.toString())), 200);
+    assertThat(values(removed.get("models"), "provider")).containsExactly("openai");
+  }
+
+  // T3.8: el fijado conservado sin marca nunca llega a la cadena del alumno.
+  @Test
+  void theChainNeverUsesAKeptPinTheAdminUnmarked() {
+    UUID onlyUnmarked = UUID.randomUUID();
+    UUID both = UUID.randomUUID();
+    insertKey(TestOrganization.ID, onlyUnmarked, "gemini", StudentAssistantKeyPort.ACTIVE);
+    insertKey(TestOrganization.ID, both, "gemini", StudentAssistantKeyPort.ACTIVE);
+    insertKey(TestOrganization.ID, both, "openai", StudentAssistantKeyPort.ACTIVE);
+    saveAsProfessor(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(), "openai",
+        openAiDeployment.toString()));
+    enable(geminiDeployment, false, false);
+    saveAsProfessor(pin("STUDENT_THEN_SYSTEM", "gemini", geminiDeployment.toString(), "openai",
+        openAiDeployment.toString()));
+
+    var withBoth = routing.choose(chainRequest(both));
+    assertThat(withBoth.student()).isTrue();
+    assertThat(withBoth.provider()).isEqualTo("openai");
+    assertThat(withBoth.deploymentId()).isEqualTo(openAiDeployment);
+    assertThat(routing.choose(chainRequest(onlyUnmarked)).student()).isFalse();
+  }
+
+  private void saveAsProfessor(String body) {
+    try {
+      asProfessor(put(policyUri()).content(body), 200);
+    } catch (Exception failure) {
+      throw new AssertionError(failure);
+    }
+  }
+
+  private ChoiceRequest chainRequest(UUID student) {
+    return new ChoiceRequest(TestOrganization.ID, AiCallDomain.ASSISTANT, Assistance.ASSISTED, null, student,
+        UUID.randomUUID(), course, StudentKeyRouting.PRACTICE, StudentKeyRouting.STUDENT_THEN_SYSTEM,
+        "turn-" + UUID.randomUUID());
   }
 
   @Test
@@ -342,10 +425,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     mode("code_agent", "TEACHER_KEY_ONLY");
     JsonNode off = asProfessor(get(policyUri()), 200).get("effective");
     assertThat(off.get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
-    assertThat(off.get(1).get("available").asBoolean()).isTrue();
-    assertThat(off.get(1).get("reason").isNull()).isTrue();
-    assertThat(off.get(2).get("available").asBoolean()).isTrue();
-    assertThat(off.get(2).get("reason").isNull()).isTrue();
+    // Sin key del docente ni respaldo, el agente de código no figura disponible.
+    assertThat(off.get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+    assertThat(off.get(2).get("available").asBoolean()).isFalse();
 
     jdbc.update("delete from llm.function_availability_policy");
     mode("moderator", "OFF");
@@ -456,5 +538,84 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     if (StudentAssistantKeyPort.FAILING.equals(status)) {
       keys.markFailing(credential, "STUDENT_KEY_INVALID", Instant.now());
     }
+  }
+
+  private Object originalAllowlist;
+  private UUID openCodeDeployment;
+  private UUID codexDeployment;
+
+  @AfterEach
+  void restoreAllowlist() {
+    if (originalAllowlist != null) {
+      Object target = AopTestUtils.getUltimateTargetObject(catalog);
+      ReflectionTestUtils.setField(target, "allowlist", originalAllowlist);
+    }
+  }
+
+  // La lista permitida es una propiedad fija del contexto compartido: se amplía solo en estos tests y se restaura.
+  private void admitGroqOpenCodeAndCodex() {
+    Object target = AopTestUtils.getUltimateTargetObject(catalog);
+    originalAllowlist = ReflectionTestUtils.getField(target, "allowlist");
+    ReflectionTestUtils.setField(target, "allowlist",
+        java.util.Set.of("openai", "gemini", "api-groq-com", "opencode-ai", "chatgpt-codex"));
+    openCodeDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://opencode.ai/zen/v1\"}", "GLOBAL",
+        null, TestOrganization.ID, "opencode-model");
+    enable(openCodeDeployment, false, true);
+    codexDeployment = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, provider_key, adapter_version, model_id, model_version,"
+        + " capabilities, evaluator_state, organization_id) values (?, 'chatgpt-codex', '1', 'gpt-5-codex', 'v1',"
+        + " '{}'::jsonb, 'CANDIDATE', ?)", codexDeployment, TestOrganization.ID);
+    enable(codexDeployment, false, true);
+  }
+
+  private String threePins() {
+    return pin("STUDENT_THEN_SYSTEM", "api-groq-com", groqDeployment.toString(), "opencode-ai",
+        openCodeDeployment.toString(), "chatgpt-codex", codexDeployment.toString());
+  }
+
+  // T3.7: el admin deja marcado solo Codex y el profesor reenvía Groq, OpenCode y Codex.
+  @Test
+  void theAdminLeavingOnlyCodexMarkedKeepsGroqAndOpenCodeInvalidAndCodexValid() throws Exception {
+    admitGroqOpenCodeAndCodex();
+    asProfessor(put(policyUri()).content(threePins()), 200);
+    enable(groqDeployment, false, false);
+    enable(openCodeDeployment, false, false);
+
+    JsonNode saved = asProfessor(put(policyUri()).content(threePins()), 200);
+
+    assertThat(values(saved.get("models"), "provider")).containsExactly("api-groq-com", "opencode-ai",
+        "chatgpt-codex");
+    assertThat(values(saved.get("models"), "valid")).containsExactly("false", "false", "true");
+  }
+
+  // T3.6: el fijado de Groq se conserva con valid=false si deja de estar disponible por cualquier causa.
+  private void assertGroqKeptInvalid(Runnable breakIt) throws Exception {
+    admitGroqOpenCodeAndCodex();
+    asProfessor(put(policyUri()).content(pin("STUDENT_ONLY", "api-groq-com", groqDeployment.toString())), 200);
+    breakIt.run();
+
+    JsonNode kept = asProfessor(put(policyUri()).content(pin("STUDENT_ONLY", "api-groq-com",
+        groqDeployment.toString())), 200);
+
+    assertThat(values(kept.get("models"), "provider")).containsExactly("api-groq-com");
+    assertThat(values(kept.get("models"), "valid")).containsExactly("false");
+    assertThat(policies.find(TestOrganization.ID, course).orElseThrow().pins()).hasSize(1);
+  }
+
+  @Test
+  void aPinWhoseProviderTheOrganizationSwitchedOffIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> settings.setProvider(TestOrganization.ID, "api-groq-com", false, TEACHER));
+  }
+
+  @Test
+  void aPinWhoseDeploymentWasArchivedIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> jdbc.update("update llm.model_deployments set candidate_archived_at = now(),"
+        + " candidate_slot = null where id = ?", groqDeployment));
+  }
+
+  @Test
+  void aPinWhoseCredentialWasDeactivatedIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> jdbc.update("update llm.provider_credentials set state = 'DISABLED' where id ="
+        + " (select credential_id from llm.model_deployments where id = ?)", groqDeployment));
   }
 }

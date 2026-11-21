@@ -133,11 +133,30 @@ public final class CreditReadModel {
   /** @param account dato canónico
    * @param asOf dato canónico
    * @param finance dato canónico
-   * @param usage dato canónico */
+   * @param usage dato canónico
+   * @param categories lo usado por dominio de IA; vacío fuera del modo cosmético */
   public record Summary(Account account,
       Instant asOf,
       Finance finance,
-      Usage usage) { }
+      Usage usage,
+      List<CategoryUsage> categories) {
+    /** Copia defensiva; ausencia significa sin desglose. */
+    public Summary {
+      categories = List.copyOf(Objects.requireNonNullElse(categories, List.of()));
+    }
+
+    /** @param accountParam cuenta
+     * @param asOfParam instante
+     * @param financeParam saldo
+     * @param usageParam estadística física */
+    public Summary(Account accountParam, Instant asOfParam, Finance financeParam, Usage usageParam) {
+      this(accountParam, asOfParam, financeParam, usageParam, List.of());
+    }
+  }
+
+  /** @param domain dominio de IA (tutor, assistant o agent para el Cuaderno)
+   * @param usedUsd lo descontado en ese dominio */
+  public record CategoryUsage(String domain, BigDecimal usedUsd) { }
 
   /** @param attempt dato canónico
    * @param operation dato canónico

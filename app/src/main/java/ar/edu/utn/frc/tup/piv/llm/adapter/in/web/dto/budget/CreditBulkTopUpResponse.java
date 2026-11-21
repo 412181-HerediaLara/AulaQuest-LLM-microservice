@@ -19,13 +19,14 @@ public record CreditBulkTopUpResponse(@JsonProperty("operation_id") UUID operati
 
   /** Proyecta un resultado durable; los saldos individuales se consultan aparte.
    * @param result lote confirmado
+   * @param marketSalesEnabled si Mercado puede vender Créditos de la cohorte
    * @return respuesta estable */
-  public static CreditBulkTopUpResponse from(BulkTopUpResult result) {
+  public static CreditBulkTopUpResponse from(BulkTopUpResult result, boolean marketSalesEnabled) {
     BigDecimal total = result.items().stream().map(item -> item.deltaUsd()).reduce(BigDecimal.ZERO, BigDecimal::add);
     var delta = CreditPresentationPolicy.convert(total, RoundingMode.DOWN);
     return new CreditBulkTopUpResponse(result.operationId(), result.course(), CreditPresentationPolicy.UNIT,
         CreditPresentationPolicy.VERSION, new CreditResponses.StudentAmount(delta.credits(), delta.exactCredits()),
         result.items().stream().map(CreditTopUpResponse::from).toList(),
-        CreditCoursePoolResponse.from(result.course(), result.pool()));
+        CreditCoursePoolResponse.from(result.course(), result.pool(), marketSalesEnabled));
   }
 }

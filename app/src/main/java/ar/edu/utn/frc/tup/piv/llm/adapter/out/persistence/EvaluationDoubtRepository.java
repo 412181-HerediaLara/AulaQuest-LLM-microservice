@@ -89,7 +89,7 @@ public class EvaluationDoubtRepository implements EvaluationDoubtPort {
   private static final String COUNT_DUE_SQL =
       "SELECT count(*) FROM llm.evaluation_doubts" + OPEN_AND_DUE;
 
-  /** Dudas de varios intentos, con la evidencia del equipo (V304) en COLUMNS. */
+  /** Dudas de varios intentos, con la evidencia del equipo (V312) en COLUMNS. */
   private static final String SELECT_VIEWS =
       SELECT_DOUBTS + " WHERE attempt_id = ANY(?) AND organization_id = ?";
 

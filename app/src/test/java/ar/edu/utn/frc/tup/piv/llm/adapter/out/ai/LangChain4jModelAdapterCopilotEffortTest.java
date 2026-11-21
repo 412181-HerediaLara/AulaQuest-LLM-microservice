@@ -49,7 +49,7 @@ class LangChain4jModelAdapterCopilotEffortTest {
     var deployment = new Deployment(
         new DeploymentIdentity(deploymentId, credentialId, "opencode-go", "API", model),
         new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
-    when(deployments.forId(deploymentId)).thenReturn(Optional.of(deployment));
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "opencode-go", "API"),

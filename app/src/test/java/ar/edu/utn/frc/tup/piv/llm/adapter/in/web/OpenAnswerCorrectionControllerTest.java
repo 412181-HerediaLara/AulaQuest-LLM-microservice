@@ -153,6 +153,31 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"));
   }
 
+  // 4.110.0: los términos del docente (con sinónimos) reemplazan a los automáticos. Sin material, la pregunta
+  // igual se corrige con los términos del docente.
+  @Test
+  void teacherTermsTravelToTheCorrection() throws Exception {
+    when(references.referenceFor(eq(course), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
+    String withTerms = "{\"question_statement\":\"¿Qué es un Counter?\",\"student_answer\":\"Es un valor que "
+        + "aumenta y se acumula.\",\"ai_correction\":false,\"key_terms\":[{\"term\":\"sube\",\"synonyms\":"
+        + "[\"aumenta\"]},{\"term\":\"acumula\"}]}";
+
+    mvc.perform(asTheoreticalService(post(path)).content(withTerms))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correct").value(true))
+        .andExpect(jsonPath("$.matched_terms[0]").value("sube"))
+        .andExpect(jsonPath("$.corrector_version").value(org.hamcrest.Matchers.endsWith("-teacher")));
+    verify(references).referenceFor(eq(course), any(), any(), eq(false));
+  }
+
+  @Test
+  void anInvalidTeacherTermIsABadRequestWithItsPath() throws Exception {
+    mvc.perform(asTheoreticalService(post(path)).content("{\"question_statement\":\"Enunciado\","
+            + "\"student_answer\":\"Respuesta\",\"key_terms\":[{\"term\":\"sube\",\"synonyms\":[null]}]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("key_terms[0].synonyms[0]")));
+  }
+
   @Test
   void withoutOriginOrToleranceTheCourseDefaultsApply() throws Exception {
     when(references.referenceFor(eq(course), eq(Optional.empty()), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());

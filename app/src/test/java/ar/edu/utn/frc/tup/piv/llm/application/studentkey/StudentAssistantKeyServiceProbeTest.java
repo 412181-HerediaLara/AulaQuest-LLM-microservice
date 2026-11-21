@@ -44,6 +44,7 @@ class StudentAssistantKeyServiceProbeTest {
   private final StudentAssistantKeyPort keys = mock(StudentAssistantKeyPort.class);
   private final ProviderCredentialAdminService connection = mock(ProviderCredentialAdminService.class);
   private final StudentEndpointCheckPort endpoints = mock(StudentEndpointCheckPort.class);
+  private final StudentKeySettingsService settings = StudentKeySettingsFixtures.allOn();
   private StudentAssistantKeyService service;
 
   @BeforeEach
@@ -55,9 +56,10 @@ class StudentAssistantKeyServiceProbeTest {
     var models = FakeByokModels.openAiAndGemini()
         .with("api-groq-com", "openai-compatible", GROQ_URL, chat)
         .with("api-mistral-ai", "openai-compatible", MISTRAL_URL, RetentionClass.UNKNOWN);
-    var catalog = new StudentKeyCatalog("", "byok-v1", models, false);
+    var catalog = new StudentKeyCatalog("", "byok-v1", models, false, settings);
     var dependencies = new StudentAssistantKeyService.Dependencies(catalog, keys, mock(ProviderCredentialPort.class), null, connection, null,
-        null, organizations, null, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC), endpoints);
+        null, organizations, null, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC), endpoints,
+        settings);
     service = new StudentAssistantKeyService(dependencies, mock(PlatformTransactionManager.class), 10, 5);
     when(connection.testConnection(anyString(), any(), any())).thenReturn(new ConnectionResult(7, List.of()));
     when(connection.testChat(anyString(), any(), any(), anyString())).thenReturn(new ConnectionResult(9, List.of()));
@@ -140,5 +142,16 @@ class StudentAssistantKeyServiceProbeTest {
         .containsExactly("openai", "api-groq-com", "api-mistral-ai");
     service.remove(STUDENT, " API-gone-example ");
     verify(keys).delete(stale.id());
+  }
+
+  @Test
+  void overviewReportsStudentKeysEnabled() {
+    when(keys.list(ORG, STUDENT)).thenReturn(List.of());
+
+    when(settings.studentKeysOn(ORG)).thenReturn(true);
+    assertThat(service.overview(STUDENT).studentKeysEnabled()).isTrue();
+
+    when(settings.studentKeysOn(ORG)).thenReturn(false);
+    assertThat(service.overview(STUDENT).studentKeysEnabled()).isFalse();
   }
 }

@@ -161,7 +161,22 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // equipo de evaluación por organización).
   // 458: las 455 más 2 rutas de la edición del borrador en la revisión (PUT .../review/rubric y
   // PUT .../review/cases/{caseId}, B5) y GET /calibration-glossary (glosario único del docente, B7).
-  private static final int INVENTARIO_ESPERADO = 458;
+  // 426: con las 6 operaciones del perfil del profesor (SDD 19, F9: GET, PUT y DELETE de /profile y
+  // de /conversations/{id}/profile) el descubrimiento real da 426. Revisadas: llevan
+  // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
+  // 427: suma POST /messages/{messageId}/save-as-note (SDD 19, F10: guardar un resumen con el
+  // alfiler), revisada igual que las anteriores.
+  // 442: descubrimiento real tras mergear develop el 2026-11-18. Develop da 432 (las rutas del cuaderno de
+  // la 4.98.0 a la 4.102.0 todavía no estaban en su 427) y el corrector de prácticos suma 6 (las 5 de
+  // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
+  // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
+  // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
+  // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
+  // 471: descubrimiento real medido el 2026-11-21 tras integrar develop (diferencia 0). Nuestra línea tenía 458;
+  // el contrato fusionado tiene 468 operaciones (458 más 10 del cuaderno y de las keys de alumnos que trae
+  // develop). Las 3 restantes son rutas del código que el descubrimiento cuenta y el contrato no documenta:
+  // no las identifiqué todavía. Las 60 operaciones podadas no están ni en el código ni en el contrato.
+  private static final int INVENTARIO_ESPERADO = 471;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

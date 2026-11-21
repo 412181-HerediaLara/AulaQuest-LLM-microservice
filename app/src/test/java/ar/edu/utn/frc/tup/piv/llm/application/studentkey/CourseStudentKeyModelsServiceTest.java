@@ -46,7 +46,8 @@ class CourseStudentKeyModelsServiceTest {
   private final CourseRosterPort roster = mock(CourseRosterPort.class);
   private final FunctionGate gate = mock(FunctionGate.class);
   private final CourseStudentKeyPolicyService service = new CourseStudentKeyPolicyService(policies, keys, catalog,
-      organizations, Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), roster, gate);
+      organizations, Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), roster,
+      new StudentKeyAvailability(gate, StudentKeySettingsFixtures.allOn()));
 
   private final UUID first = UUID.randomUUID();
   private final UUID second = UUID.randomUUID();
@@ -73,13 +74,12 @@ class CourseStudentKeyModelsServiceTest {
   void keepsEveryModelOfTheSameProviderAndFunctionInListOrder() {
     service.replace(COURSE, new Change("STUDENT_ONLY", null, List.of(
         new ModelChoice(OPENAI, CODE_AGENT, first),
-        new ModelChoice(OPENAI, CODE_AGENT, second),
-        new ModelChoice(OPENAI, TUTOR, tutor))), ACTOR);
+        new ModelChoice(OPENAI, CODE_AGENT, second))), ACTOR);
 
     ArgumentCaptor<Policy> saved = ArgumentCaptor.forClass(Policy.class);
     verify(policies).save(saved.capture());
     assertThat(saved.getValue().pins()).extracting(pin -> pin.deploymentId())
-        .containsExactly(first, second, tutor);
+        .containsExactly(first, second);
   }
 
   @Test

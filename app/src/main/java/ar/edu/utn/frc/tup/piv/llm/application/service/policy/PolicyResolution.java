@@ -40,6 +40,8 @@ final class PolicyResolution {
   private final UUID organization;
   /** Política de la función consultada. */
   private final FunctionAvailabilityPolicy policy;
+  /** Si la regla efectiva pertenece al curso. */
+  private final boolean coursePolicy;
 
   private PolicyResolution(FunctionAvailabilityResolver resolverParam, FunctionPolicyContext policiesParam,
       Query queryParam) {
@@ -48,7 +50,9 @@ final class PolicyResolution {
     this.query = queryParam;
     this.scope = AiCallScope.current();
     this.organization = organizationOf(policiesParam, scope.courseCohortId());
-    this.policy = policiesParam.policy(organization, scope.courseCohortId(), queryParam.function());
+    var selected = policiesParam.selectedPolicy(organization, scope.courseCohortId(), queryParam.function());
+    this.policy = selected.policy();
+    this.coursePolicy = selected.course();
   }
 
   static PolicyResolution of(FunctionAvailabilityResolver resolver, FunctionPolicyContext policies, Query query) {
@@ -216,8 +220,8 @@ final class PolicyResolution {
         policies.spendKey(organization, scope.courseCohortId(), policy), policy.fallbackCapUsd(), capReopens());
   }
 
-  private static Detail byPolicy() {
-    return new Detail(null, null, true);
+  private Detail byPolicy() {
+    return new Detail(null, null, true, null, coursePolicy);
   }
 
   private static Decision shaped(Decision decision, FunctionMode mode, Optional<PendingChange> pending, Detail detail,

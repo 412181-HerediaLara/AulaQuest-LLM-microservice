@@ -73,7 +73,7 @@ public class ProviderCredentialAdminController {
     var actor = authorization.requirePermittedAccountOrService();
     return card(service.update(null, id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
-        actor.delegatedUserId()));
+        actor));
   }
 
   /** "Probar y rotar": si el proveedor rechaza la key nueva, sigue la actual.
@@ -87,7 +87,7 @@ public class ProviderCredentialAdminController {
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = authorization.requirePermittedAccountOrService();
-    return card(service.rotate(null, id, request.secrets(), actor.delegatedUserId()));
+    return card(service.rotate(null, id, request.secrets(), actor));
   }
 
   /** "Probar conexión" del alta, antes de guardar: no guarda nada.

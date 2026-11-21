@@ -31,6 +31,7 @@ class NotebookSelectionServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
   private static final UUID CONVERSATION = UUID.randomUUID();
+  private static final UUID RECENT = UUID.randomUUID();
   private static final UUID DOC_A = UUID.randomUUID();
   private static final UUID DOC_B = UUID.randomUUID();
   private static final UUID OWN = UUID.randomUUID();
@@ -45,6 +46,8 @@ class NotebookSelectionServiceTest {
 
   @BeforeEach
   void setUp() {
+    when(conversations.resolve(COURSE, ACTOR, CONVERSATION)).thenReturn(CONVERSATION);
+    when(conversations.resolve(COURSE, ACTOR, null)).thenReturn(RECENT);
     when(courseSources.list(COURSE, ACTOR)).thenReturn(List.of(
         new AgentChatSources.Source(DOC_A, "a.pdf", "Unidad 1"), new AgentChatSources.Source(DOC_B, "b.pdf", null)));
     when(ownSources.list(COURSE, ACTOR)).thenReturn(List.of(new NotebookSource(OWN, COURSE, STUDENT,
@@ -63,7 +66,7 @@ class NotebookSelectionServiceTest {
     UUID deletedOwn = UUID.randomUUID();
     when(selections.find(COURSE, STUDENT, CONVERSATION)).thenReturn(Optional.of(
         new NotebookSourceSelection(List.of(DOC_B, retired, DOC_A), List.of(deletedOwn, OWN))));
-    when(selections.find(COURSE, STUDENT, null)).thenReturn(Optional.of(
+    when(selections.find(COURSE, STUDENT, RECENT)).thenReturn(Optional.of(
         new NotebookSourceSelection(null, List.of(deletedOwn))));
 
     assertThat(service.get(COURSE, ACTOR, CONVERSATION)).isEqualTo(
@@ -81,7 +84,7 @@ class NotebookSelectionServiceTest {
         .documentIds()).isNull();
 
     verify(selections).save(COURSE, STUDENT, CONVERSATION, chosen);
-    verify(selections).save(COURSE, STUDENT, null, new NotebookSourceSelection(null, List.of()));
+    verify(selections).save(COURSE, STUDENT, RECENT, new NotebookSourceSelection(null, List.of()));
   }
 
   @Test
@@ -102,7 +105,7 @@ class NotebookSelectionServiceTest {
   @Test
   void aConversationOfSomeoneElseDoesNotExistForReadingOrSaving() {
     doThrow(new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND, "Conversación no encontrada"))
-        .when(conversations).requireOwned(COURSE, ACTOR, CONVERSATION);
+        .when(conversations).resolve(COURSE, ACTOR, CONVERSATION);
 
     assertThatThrownBy(() -> service.get(COURSE, ACTOR, CONVERSATION)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> service.save(COURSE, ACTOR, CONVERSATION, NotebookSourceSelection.ALL))

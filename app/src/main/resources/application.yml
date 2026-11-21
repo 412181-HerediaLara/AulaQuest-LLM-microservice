@@ -113,6 +113,10 @@ llm:
   credentials:
     store: ${LLM_CREDENTIALS_STORE:vault}
     cache-ttl: ${LLM_CREDENTIALS_CACHE_TTL:PT5M}
+    # Issue 511: eventos PROVIDER_CREDENTIAL_* para el historial de Backoffice. Contrato propuesto:
+    # apagado hasta acordarlo con T12. La auditoría local se escribe siempre, con o sin este flag.
+    audit-events:
+      enabled: ${LLM_CREDENTIALS_AUDIT_EVENTS_ENABLED:false}
   vault:
     uri: ${VAULT_ADDR:}
     ca-cert: ${VAULT_CACERT:}
@@ -173,12 +177,12 @@ llm:
     # el tiempo, pero las repeticiones salen menos independientes con muchos pedidos simultáneos al
     # proveedor y suben los falsos negativos; se deja configurable para quien priorice el tiempo. Rango: 1 a 10.
     parallel-cases: ${LLM_CALIBRATION_PARALLEL_CASES:1}
-    # Tope de tokens de salida de cada llamada de calibración, propio de la calibración (el evaluador de
-    # intentos usa llm.evaluation.max-output-tokens). Medido con deepseek-v4.1-flash: con 2048, 13 de 800
+    # Tope de tokens de salida de cada llamada de calibración. Si nadie lo define (ni LLM_CALIBRATION_MAX_OUTPUT_TOKENS
+    # ni llm.calibration.max-output-tokens) toma llm.evaluation.max-output-tokens (el evaluador de intentos). Medido con deepseek-v4.1-flash: con 2048, 13 de 800
     # llamadas llegaron cortadas por longitud (finish_reason=LENGTH, JSON incompleto o vacío). Con 4096 el
     # máximo medido en producción fue 4030 (p99 4030), a 66 del tope. 8192 es el mismo valor que
     # llm.evaluation.max-output-tokens: lo que se certifica es lo que se aplica. Rango: 512 a 16384.
-    max-output-tokens: ${LLM_CALIBRATION_MAX_OUTPUT_TOKENS:8192}
+    max-output-tokens: ${LLM_CALIBRATION_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:8192}}
     # Esfuerzo de razonamiento que piden SOLO las llamadas de calibración: none (por defecto), low,
     # medium, high o vacío (no se manda el parámetro). deepseek-v4.1-flash razona ~40 s por llamada;
     # con none el copiloto bajó de 11,5 s a 5,1 s por turno. Se mide con -Dllm.calibration.reasoning-effort=none.
@@ -318,6 +322,12 @@ llm:
   # identity and scopes published in tpi-system-compose (market-service needs both llm.credit-*
   # scopes); an empty value still denies every call with 403.
   credits:
+    # LEDGER: economía real (reservas, liquidación, bloqueo por saldo). COSMETIC: los créditos solo
+    # descuentan hasta 0 y nunca bloquean; una cohorte MANAGED despacha sin puerta económica.
+    balance-mode: ${LLM_CREDITS_BALANCE_MODE:LEDGER}
+    # Solo con COSMETIC: los usos anteriores a esta fecha (ISO-8601) no descuentan. Vacía, cuentan todos.
+    cosmetic:
+      usage-since: ${LLM_CREDITS_COSMETIC_USAGE_SINCE:}
     http-enabled: ${LLM_CREDITS_HTTP_ENABLED:false}
     managed-activation-enabled: ${LLM_CREDITS_MANAGED_ACTIVATION_ENABLED:false}
     managed-activation:
@@ -859,6 +869,21 @@ llm:
       enabled: ${LLM_NOTEBOOK_ENABLED:false}
       max-own-sources: ${LLM_NOTEBOOK_MAX_OWN_SOURCES:10}
       max-file-bytes: ${LLM_NOTEBOOK_MAX_FILE_BYTES:20971520}
+      # Topes de archivos propios que el docente puede cambiar por curso (V293): el default
+      # de cantidad y los techos que no puede pasar. El techo queda por debajo del multipart
+      # (25MB) para que un archivo grande siempre llegue al 413 propio del cuaderno.
+      max-files: ${LLM_NOTEBOOK_MAX_FILES:10}
+      max-file-bytes-ceiling: ${LLM_NOTEBOOK_MAX_FILE_BYTES_CEILING:25165824}
+      max-files-ceiling: ${LLM_NOTEBOOK_MAX_FILES_CEILING:50}
+      # Límite de interacciones (V294): techo por período que el docente no puede pasar,
+      # zona en la que se restablece y techo antiabuso diario de quien usa su propia key.
+      # Límite por defecto de cada período, el que rige si el docente solo cambia el período.
+      interaction-limit-defaults: ${LLM_NOTEBOOK_INTERACTION_LIMIT_DEFAULTS:DAILY=${llm.agent.chat.daily-quota:40},WEEKLY=200,MONTHLY=800}
+      interaction-limit-ceilings: ${LLM_NOTEBOOK_INTERACTION_LIMIT_CEILINGS:DAILY=200,WEEKLY=1000,MONTHLY=3000}
+      reset-zone: ${LLM_NOTEBOOK_RESET_ZONE:America/Argentina/Cordoba}
+      student-key-daily-ceiling: ${LLM_NOTEBOOK_STUDENT_KEY_DAILY_CEILING:300}
+      # Interruptor provisorio de la key propia del alumno (el del docente por curso llega aparte).
+      student-key-default: ${LLM_NOTEBOOK_STUDENT_KEY_DEFAULT:false}
       # Largo máximo de un resumen del cuaderno (SDD 19, F10).
       summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
@@ -953,6 +978,9 @@ llm:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
       statement-terms-when-covered: ${LLM_OPEN_ANSWER_STATEMENT_TERMS_WHEN_COVERED:true}
+      # unlimited-reference-terms (registro 2026-11-19): la respuesta modelo aporta todos sus términos, sin el
+      # tope de 15 que dejaba afuera las palabras del final de una respuesta larga. En false vuelve el tope.
+      unlimited-reference-terms: ${LLM_OPEN_ANSWER_UNLIMITED_REFERENCE_TERMS:true}
     # Idioma del camino sin IA (registros 2026-11-07): en true, detecta si la pregunta y la respuesta
     # están en español, inglés o portugués (contando sus palabras vacías), usa las palabras vacías
     # de cada una y lleva cada término a su raíz con el stemmer propio (LightStemmer);
@@ -970,6 +998,12 @@ llm:
     coverage:
       negation: ${LLM_OPEN_ANSWER_NEGATION:true}
       term-weights: ${LLM_OPEN_ANSWER_TERM_WEIGHTS:false}
+      # length-adjusted (registro 2026-11-19): con respuesta modelo de más de long-reference-terms términos, la
+      # aceptación baja en proporción (long-reference-terms / términos), hasta min-length-factor de ella; el rechazo
+      # no cambia. Con unlimited-reference-terms, corrector_version es v7. En false, los umbrales quedan fijos.
+      length-adjusted: ${LLM_OPEN_ANSWER_LENGTH_ADJUSTED:true}
+      long-reference-terms: ${LLM_OPEN_ANSWER_LONG_REFERENCE_TERMS:15}
+      min-length-factor: ${LLM_OPEN_ANSWER_MIN_LENGTH_FACTOR:0.6}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no

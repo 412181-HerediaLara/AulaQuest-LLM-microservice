@@ -85,7 +85,7 @@ El proveedor del alumno sale de un modelo de chat que el ADMIN habilita; no hay 
 | ☐ | Anotar el identificador del proveedor: `openai`, `gemini`, `anthropic` o el host con guiones (`api.groq.com` es `api-groq-com`) | Es el `{provider}` de `/me/assistant-key/{provider}` y el valor de `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS`. |
 | ☐ | `PUT /admin/byok-models`: marcar el modelo para `tutor` y/o `code_agent` | |
 | ☐ | Declarar `retention_class` según lo que dice el proveedor (si no se sabe, `UNKNOWN`) | Por defecto solo `api.openai.com` es `FORCED_NO_STORE`. |
-| ☐ | Si el modelo es `UNKNOWN`/`OWNER_VISIBLE_POSSIBLE` y se lo quiere en ASISTIDO y AGENTE, aceptarlo (`accepted_for_assisted_levels=true`) | Queda registrado quién y cuándo. Sin aceptación solo atiende al tutor socrático. |
+| ☐ | Si el modelo es `UNKNOWN`/`OWNER_VISIBLE_POSSIBLE` y se lo quiere en ASISTIDO y AGENTE, aceptarlo (`accepted_for_assisted_levels=true`) | Queda registrado quién y cuándo. Aceptar la retención habilita el modelo para el Agente de código en el mismo guardado (`accepted_for_assisted_levels=true` con `code_agent_enabled=true`); una aceptación sin función encendida responde 422. |
 | ☐ | Si el host no publica `GET /models`, `probe_mode=CHAT_1_TOKEN` | La prueba de la key gasta un token con ese modelo. |
 | ☐ | Si `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` tiene valores, sumar el identificador | Vacío admite todos menos Gemini. |
 | ☐ | Probar con una key propia de quien verifica: alta, prueba de conexión y un turno en cada nivel que corresponda | La key no va en logs ni capturas. |
@@ -109,3 +109,44 @@ de verificación. Antes de encenderlo, con una cuenta de ChatGPT real (Plus o Pr
 
 El ADMIN da de alta solo los modelos que funcionan con una cuenta de ChatGPT (`POST /admin/byok-models/catalog`) y los
 marca por función con `PUT /admin/byok-models`. Diseño en [ADR-035](../00-gobierno-y-evolucion/adr/ADR-035-integracion-con-codex-y-modelos-habilitados.md).
+
+## Interruptores (4.108.0)
+
+Desde la 4.108.0 los alumnos de una organización solo usan sus keys si el ADMIN lo prende. La migración V295 deja a
+todas las organizaciones apagadas: tras desplegar hay que prenderlo a mano.
+
+| ✔ | Paso | Notas |
+|---|---|---|
+| ☐ | Confirmar que el Agente de código de la organización no está en `OFF` | `GET /admin/function-modes`. Se puede prender con cualquier modo menos `OFF`. |
+| ☐ | Prender el interruptor de la organización | `PUT /admin/student-keys/settings` con `{"enabled": true}` (`llm.catalog.write`, ADMIN). Hasta ese momento todo curso rige `SYSTEM_ONLY` y ningún alumno usa su key. |
+| ☐ | Elegir los proveedores que se ofrecen | `GET /admin/student-keys/providers` y `PUT /admin/student-keys/providers/{provider}` con `{"enabled": false}` para bajar uno. Sin fila, habilitado. Un proveedor deshabilitado no se ofrece aunque tenga modelos marcados; las marcas no se tocan. |
+| ☐ | Revisar el estado que ve el docente | `GET /courses/{courseId}/student-key-policy` trae `organization_enabled` y `organization_locked_reason`. Con la organización apagada, `available_models` y `admitted_providers` vienen vacíos. |
+| ☐ | Avisar al alumno | `GET /me/assistant-key` trae `student_keys_enabled`; la pestaña de keys lo muestra como aviso. |
+
+### Bloqueo por el Agente de código
+
+Cuando el Agente de código de la organización entra en vigencia en `OFF`, la primera lectura del interruptor lo apaga
+de verdad (`disabled_reason = CODE_AGENT_OFF`) y lo bloquea (`locked`). Mientras dure el bloqueo responden 409
+`STUDENT_KEYS_LOCKED_BY_CODE_AGENT`: prender el interruptor (`PUT settings` con `enabled=true`), cambiar el interruptor
+de un proveedor, `PUT /admin/byok-models` y el alta y la baja del catálogo. Apagar el interruptor responde 200 sin
+cambios. Un `OFF` programado y todavía no vencido no bloquea. Cuando el agente vuelve a otro modo, el interruptor sigue
+apagado hasta que un ADMIN lo prenda de nuevo.
+
+### El tutor socrático ya no usa keys de alumnos
+
+V295 borra las marcas de tutor y los modelos de curso de tutor. `PUT /admin/byok-models` con `tutor_enabled: true` y
+`PUT /courses/{courseId}/student-key-policy` con `function: tutor` responden 422 `BYOK_TUTOR_NOT_ALLOWED`. El turno
+`SOCRATIC_TUTOR` sale siempre por la cadena del sistema (docente u organización) aunque el curso esté en
+`STUDENT_ONLY`, y `byok_applicable` del tutor es siempre falso. La columna `tutor_enabled` sigue en las respuestas,
+siempre en `false`.
+
+### Aceptación de la retención y modelos deshabilitados (4.111.0)
+
+- Aceptar la retención de un modelo lo habilita; desaceptarlo o apagarlo lo deshabilita y **pierde la aceptación** (la
+  fila se borra). Al volver a encenderlo hay que aceptar de nuevo.
+- `PUT /admin/byok-models` con una aceptación nueva y ninguna función encendida responde 422 (`errors[0]`: campo `models`,
+  código `VALIDATION_INVALID_VALUE`, `params.deployment_id`) y no escribe nada.
+- Si el ADMIN deja de habilitar un modelo que un curso tiene fijado, el curso lo conserva: el profesor lo ve con
+  `valid: false` en «Modelos deshabilitados por la organización» y puede quitarlo del curso. Al guardar, el servicio
+  conserva los fijados que el profesor vuelve a mandar; uno nuevo no habilitado sigue dando 422. En ejecución la cadena
+  saltea esos modelos.

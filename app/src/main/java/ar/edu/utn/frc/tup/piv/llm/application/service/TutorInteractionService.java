@@ -459,8 +459,16 @@ public class TutorInteractionService {
         existing != null ? existing : conversations.save(nuevaConversacion(request));
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-        () -> economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
-            left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived, resolved)));
+        () -> {
+          try {
+            models.requireTutorPolicy();
+          } catch (CodedException failure) {
+            idempotency.release(OPERATION, actor, idempotencyKey);
+            throw failure;
+          }
+          return economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
+              left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived, resolved));
+        });
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega

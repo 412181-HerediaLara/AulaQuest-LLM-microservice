@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -20,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -38,11 +40,13 @@ class AgentChatControllerTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
   private static final OffsetDateTime AT = OffsetDateTime.parse("2026-11-05T12:00:00Z");
+  private static final UUID CONVERSATION = UUID.randomUUID();
 
   private final AgentChatService chat = mock(AgentChatService.class);
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private final NotebookConversationService conversations = mock(NotebookConversationService.class);
   private AgentChatController controller;
 
   @BeforeEach
@@ -51,10 +55,12 @@ class AgentChatControllerTest {
     when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     when(guard.allows(COURSE)).thenReturn(true);
+    when(conversations.resolve(eq(COURSE), any(), isNull())).thenReturn(CONVERSATION);
   }
 
   private AgentChatController controller(boolean enabled) {
-    return new AgentChatController(chat, courses, new AgentEnablementService(enablementPort, "all"), guard, enabled);
+    return new AgentChatController(chat, courses, new AgentEnablementService(enablementPort, "all"), guard, enabled,
+        conversations);
   }
 
   @AfterEach
@@ -77,8 +83,8 @@ class AgentChatControllerTest {
   @Test
   void theStudentReadsTheChatWithAvailabilityRemainingQuestionsAndHistory() {
     signIn();
-    when(chat.remainingQuestions(STUDENT)).thenReturn(29);
-    when(chat.history(eq(COURSE), any(), isNull())).thenReturn(List.of(
+    when(chat.remainingQuestions(COURSE, STUDENT)).thenReturn(29);
+    when(chat.history(eq(COURSE), any(), eq(CONVERSATION))).thenReturn(List.of(
         message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
         message(AgentChatPort.AGENT, "Es LIFO.", "material")));
 
@@ -104,7 +110,9 @@ class AgentChatControllerTest {
   void theStudentAsksAndGetsTheSavedTurn() {
     signIn();
     UUID key = UUID.randomUUID();
-    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una cola?"), isNull(), eq(key))).thenReturn(new AgentChatPort.Turn(
+    when(chat.ask(eq(COURSE), any(), argThat((AgentChatService.Ask ask) -> "¿Qué es una cola?".equals(ask.text())
+        && ask.documentIds() == null && !ask.notebook() && CONVERSATION.equals(ask.conversationId())), eq(key)))
+        .thenReturn(new AgentChatPort.Turn(
         message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
         message(AgentChatPort.AGENT, "Es FIFO.", "material")));
 
@@ -121,7 +129,8 @@ class AgentChatControllerTest {
     when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
         new AgentChatSources.Source(doc, "Pilas.pdf", "Unidad 1"),
         new AgentChatSources.Source(UUID.randomUUID(), "Anexo.pdf", null)));
-    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una pila?"), eq(List.of(doc)), isNull())).thenReturn(
+    when(chat.ask(eq(COURSE), any(), argThat((AgentChatService.Ask ask) -> "¿Qué es una pila?".equals(ask.text())
+        && List.of(doc).equals(ask.documentIds()) && CONVERSATION.equals(ask.conversationId())), isNull())).thenReturn(
         new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
             message(AgentChatPort.AGENT, "Es LIFO.", "material")));
 
@@ -157,7 +166,10 @@ class AgentChatControllerTest {
 
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     assertThat(controller(false).get(COURSE).available()).isFalse();
-    verify(chat, never()).ask(any(), any(), any(), any(), any());
+    assertThat(controller(false).get(COURSE).messages()).isEmpty();
+    // Abrir la burbuja donde el agente no responde no crea una conversación.
+    verify(conversations, never()).resolve(any(), any(), any());
+    verify(chat, never()).ask(any(), any(), any(AgentChatService.Ask.class), any());
   }
 
   @Test

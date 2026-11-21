@@ -71,4 +71,17 @@ class NotebookTurnServiceTest {
     assertThatThrownBy(() -> service.cancel(COURSE, ACTOR, finished))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_TURN_ALREADY_COMPLETED));
   }
+
+  @Test
+  void aQuestionAlreadyClaimedIsA409AndOneFreeIsTakenAndReleasable() {
+    var lease = java.time.Duration.ofSeconds(90);
+    when(turns.claim(COURSE, STUDENT, KEY, lease)).thenReturn(true, false);
+
+    assertThatCode(() -> service.claim(COURSE, STUDENT, KEY, lease)).doesNotThrowAnyException();
+    assertThatThrownBy(() -> service.claim(COURSE, STUDENT, KEY, lease))
+        .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
+            e -> org.assertj.core.api.Assertions.assertThat(e.code()).isEqualTo("LLM_NOTEBOOK_TURN_IN_PROGRESS"));
+    service.release(COURSE, STUDENT, KEY);
+    org.mockito.Mockito.verify(turns).release(COURSE, STUDENT, KEY);
+  }
 }

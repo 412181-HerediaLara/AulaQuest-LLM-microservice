@@ -37,6 +37,12 @@ class ProductionModelPriceMigrationIT extends AbstractIntegrationIT {
 
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where " + PRICED_MODELS,
         Integer.class)).isEqualTo(6);
+    // El script fija effective_from = now() con el reloj de la base y la vigencia se consulta con el de la
+    // JVM. Si el contenedor va unos milisegundos adelantado, el precio todavía "no rige" y el test fallaba
+    // de forma intermitente. Se corre la vigencia hacia atrás (dentro de la transacción del test) para
+    // comprobar los precios, que es lo que carga la migración.
+    jdbc.update("update llm.ai_model_price set effective_from = effective_from - interval '1 minute' where "
+        + PRICED_MODELS);
     var paid = prices.findEffective(OPENAI_COMPATIBLE, "deepseek-v4.1-flash", Instant.now()).orElseThrow();
     assertThat(paid.usdPer1kInput()).isEqualByComparingTo("0.000300");
     assertThat(paid.usdPer1kOutput()).isEqualByComparingTo("0.001200");

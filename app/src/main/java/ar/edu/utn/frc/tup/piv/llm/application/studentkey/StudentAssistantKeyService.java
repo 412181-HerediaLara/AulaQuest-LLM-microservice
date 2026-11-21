@@ -80,6 +80,8 @@ public class StudentAssistantKeyService {
   private final ChatGptCodexTokenRefresher tokenRefresher;
   /** Altas permitidas por alumno y hora. */
   private final int savesPerHour;
+  /** Interruptor de las keys de alumnos de la organización. */
+  private final StudentKeySettingsService settings;
 
   /** @param dependencies puertos y servicios que usa el caso de uso
    * @param transactionManager administrador de transacciones
@@ -101,6 +103,7 @@ public class StudentAssistantKeyService {
     this.organizations = dependencies.organizations();
     this.tokenRefresher = dependencies.tokenRefresher();
     this.clock = dependencies.clock();
+    this.settings = dependencies.settings();
   }
 
   /** @param student alumno que consulta
@@ -110,7 +113,7 @@ public class StudentAssistantKeyService {
     // Todas las keys del alumno, también las de un proveedor que ya no se ofrece:
     // así puede verlas y borrarlas.
     return new Overview(catalog.admitted(organization), catalog.consentVersion(),
-        keys.list(organization, student));
+        keys.list(organization, student), settings.studentKeysOn(organization));
   }
 
   /** Prueba la key y, si el proveedor la acepta, la guarda o la rota. Si la
@@ -358,7 +361,7 @@ public class StudentAssistantKeyService {
       ProviderCredentialPort credentials, ProviderCredentialAdminPort credentialAdmin,
       ProviderCredentialAdminService connection, ProviderSecretStorePort secrets, ProviderCatalogPort registry,
       OrganizationScopeContext organizations, ChatGptCodexTokenRefresher tokenRefresher, Clock clock,
-      StudentEndpointCheckPort endpoints) { }
+      StudentEndpointCheckPort endpoints, StudentKeySettingsService settings) { }
 
   /** Key de una cuenta conectada por login: ya trae los secretos y la máscara.
    * @param provider proveedor
@@ -391,6 +394,8 @@ public class StudentAssistantKeyService {
 
   /** @param admitted proveedores admitidos
    * @param consentVersion consentimiento vigente
-   * @param keys keys del alumno, solo con la máscara */
-  public record Overview(List<StudentKeyProvider> admitted, String consentVersion, List<StoredKey> keys) { }
+   * @param keys keys del alumno, solo con la máscara
+   * @param studentKeysEnabled si la organización dejó usar las keys de alumnos */
+  public record Overview(List<StudentKeyProvider> admitted, String consentVersion, List<StoredKey> keys,
+      boolean studentKeysEnabled) { }
 }

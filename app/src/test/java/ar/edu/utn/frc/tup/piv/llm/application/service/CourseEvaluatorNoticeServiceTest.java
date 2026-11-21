@@ -10,16 +10,21 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.CertifiedDeployments;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.OfferedEvaluatorExpiredException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluationStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Model;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Notice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +42,7 @@ class CourseEvaluatorNoticeServiceTest {
   private final UUID teacher = UUID.randomUUID();
   private final CallerIdentity actor = new CallerIdentity("teacher", teacher, null, null);
   private final Notice notice = new Notice(UUID.randomUUID(), course,
-      new Model(UUID.randomUUID(), "gpt-a"), new Model(UUID.randomUUID(), "gpt-b"), Instant.now());
+      new Model(UUID.randomUUID(), "gpt-a"), new Model(UUID.randomUUID(), "gpt-b"), Instant.now(), false);
 
   @Test
   void readsThePendingNotice() {
@@ -163,5 +168,60 @@ class CourseEvaluatorNoticeServiceTest {
     assertThatThrownBy(() -> service.decide(course, "SWITCH", actor))
         .isSameAs(failure)
         .isNotInstanceOf(OfferedEvaluatorExpiredException.class);
+  }
+
+  @Test
+  void aCourseCorrectingWithACertifiedTeamOffersNoSwitchAndRefusesItWithoutClosingTheNotice() {
+    var status = mock(CourseEvaluationStatusPort.class);
+    var calibrated = mock(CalibratedRubricPort.class);
+    var certifiedService = new CourseEvaluatorNoticeService(notices, assignments, runs, status, calibrated);
+    UUID run = UUID.randomUUID();
+    when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(status.activeCalibration(course)).thenReturn(Optional.of(new ActiveCalibration(course, run, OffsetDateTime.now())));
+    when(calibrated.certifiedDeploymentsOf(run))
+        .thenReturn(new CertifiedDeployments(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()));
+
+    assertThat(certifiedService.pending(course)).hasValueSatisfying(read -> {
+      assertThat(read.certifiedTeam()).isTrue();
+      assertThat(read.switchAllowed()).isFalse();
+    });
+    assertThatThrownBy(() -> certifiedService.decide(course, "SWITCH", actor))
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("recalibrar");
+    verify(notices, never()).resolve(any(), anyString(), any());
+    verify(assignments, never()).replace(any(), anyString(), any(), any());
+  }
+
+  @Test
+  void aCourseCorrectingWithACertifiedTeamCanStillKeepItsEvaluator() {
+    var status = mock(CourseEvaluationStatusPort.class);
+    var calibrated = mock(CalibratedRubricPort.class);
+    var certifiedService = new CourseEvaluatorNoticeService(notices, assignments, runs, status, calibrated);
+    UUID run = UUID.randomUUID();
+    when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(status.activeCalibration(course)).thenReturn(Optional.of(new ActiveCalibration(course, run, OffsetDateTime.now())));
+    when(calibrated.certifiedDeploymentsOf(run))
+        .thenReturn(new CertifiedDeployments(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()));
+    when(notices.resolve(any(), eq("KEEP"), eq(teacher))).thenReturn(true);
+
+    assertThat(certifiedService.decide(course, "KEEP", actor).certifiedTeam()).isTrue();
+    verify(notices).resolve(any(), eq("KEEP"), eq(teacher));
+    verify(assignments, never()).replace(any(), anyString(), any(), any());
+  }
+
+  @Test
+  void aCourseWithoutACertifiedTeamKeepsTheSwitchOption() {
+    var status = mock(CourseEvaluationStatusPort.class);
+    var calibrated = mock(CalibratedRubricPort.class);
+    var plainService = new CourseEvaluatorNoticeService(notices, assignments, runs, status, calibrated);
+    UUID run = UUID.randomUUID();
+    when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(status.activeCalibration(course)).thenReturn(Optional.of(new ActiveCalibration(course, run, OffsetDateTime.now())));
+    when(calibrated.certifiedDeploymentsOf(run)).thenReturn(CertifiedDeployments.NONE);
+
+    assertThat(plainService.pending(course)).hasValueSatisfying(read -> {
+      assertThat(read.certifiedTeam()).isFalse();
+      assertThat(read.switchAllowed()).isTrue();
+    });
   }
 }

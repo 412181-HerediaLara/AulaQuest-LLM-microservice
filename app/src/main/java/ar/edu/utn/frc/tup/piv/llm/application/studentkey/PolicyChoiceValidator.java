@@ -14,8 +14,7 @@ import java.util.UUID;
  * proveedor y función, en el orden en que vienen. */
 final class PolicyChoiceValidator {
   /** Funciones en las que se fija un modelo. */
-  private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.TUTOR,
-      CourseStudentKeyPolicyPort.CODE_AGENT);
+  private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.CODE_AGENT);
   /** Campo de los modelos en los errores de validación. */
   private static final String MODELS_FIELD = "models";
 
@@ -32,17 +31,32 @@ final class PolicyChoiceValidator {
   void require(UUID organization, List<ModelChoice> choices) {
     Set<String> deployments = new HashSet<>();
     for (ModelChoice choice : choices) {
+      if (CourseStudentKeyPolicyPort.TUTOR.equals(choice.functionOrDefault())) {
+        throw CatalogCodes.unprocessable("El tutor socrático no usa keys de alumnos.", MODELS_FIELD,
+            ByokModelService.TUTOR_NOT_ALLOWED, Map.of());
+      }
       if (catalog.find(organization, choice.provider()).isEmpty()) {
         throw invalid("El proveedor no está admitido.");
       }
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {
         throw invalid("La función no es válida.");
       }
-      boolean repeated = choice.deploymentId() != null
-          && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
-      if (repeated) {
-        throw invalid("El mismo modelo no puede repetirse.");
-      }
+      rejectRepeated(deployments, choice);
+    }
+  }
+
+  /** Rechaza un despliegue repetido, también entre los conservados.
+   * @param choices todos los modelos pedidos, en orden */
+  static void requireUnique(List<ModelChoice> choices) {
+    Set<String> deployments = new HashSet<>();
+    choices.forEach(choice -> rejectRepeated(deployments, choice));
+  }
+
+  private static void rejectRepeated(Set<String> deployments, ModelChoice choice) {
+    boolean repeated = choice.deploymentId() != null
+        && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
+    if (repeated) {
+      throw invalid("El mismo modelo no puede repetirse.");
     }
   }
 

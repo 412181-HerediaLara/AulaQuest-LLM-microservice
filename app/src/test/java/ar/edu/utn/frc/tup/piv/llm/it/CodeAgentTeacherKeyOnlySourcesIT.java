@@ -72,6 +72,7 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     PROVIDER.resetAll();
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     systemChain();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);
@@ -295,6 +296,24 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     assertThat(calls(SYSTEM_SECRET)).isZero();
   }
 
+  // Con key del alumno pero sin moderador, el corte es de admisión: no gasta cuota ni llama a nadie.
+  @Test
+  void aStudentKeyDoesNotSkipTheModeratorUnderTeacherKeyOnly() throws Exception {
+    policy(FunctionMode.TEACHER_KEY_ONLY, false);
+    FunctionModeSeed.set(jdbc, TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF);
+    coursePolicy("STUDENT_THEN_SYSTEM");
+    studentCredential("ACTIVE", null);
+
+    problem(send(body(Assistance.ASSISTED, "t-student-no-moderator", "STUDENT_THEN_SYSTEM")), 409,
+        "LLM_FUNCTION_MODERATOR_UNAVAILABLE");
+
+    assertThat(calls(STUDENT_SECRET)).isZero();
+    assertThat(jdbc.queryForObject("select coalesce(sum(steps),0) from llm.assistant_usage_daily"
+        + " where learner_id = ?", Long.class, student)).isZero();
+    assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))
+        .withRequestBody(WireMock.containing("mod-model")))).isEmpty();
+  }
+
   // Caso 6: sin key del alumno, la del docente activada para el agente de código.
   @Test
   void teacherKeyOnlyAnswersWithTheTeacherKeyWhenTheStudentHasNone() throws Exception {
@@ -380,6 +399,11 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     assertThat(calls(STUDENT_SECRET)).isZero();
     assertThat(calls(TEACHER_SECRET)).isZero();
     assertThat(calls(SYSTEM_SECRET)).isZero();
+    // El corte es de admisión: no gastó cuota del día ni llamó al moderador.
+    assertThat(jdbc.queryForObject("select coalesce(sum(steps),0) from llm.assistant_usage_daily"
+        + " where learner_id = ?", Long.class, student)).isZero();
+    assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT))
+        .withRequestBody(WireMock.containing("mod-model")))).isEmpty();
   }
 
   // Caso 12: STUDENT_ONLY sin key del alumno que sirva no pasa al docente.
@@ -410,6 +434,6 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
       assertThat(item.path("byok_applicable").asBoolean()).as(assistance).isTrue();
       assertThat(item.path("reason").isNull()).as(assistance).isTrue();
     }
-    assertThat(level(report, "SOCRATIC_TUTOR").path("byok_applicable").asBoolean()).isTrue();
+    assertThat(level(report, "SOCRATIC_TUTOR").path("byok_applicable").asBoolean()).isFalse();
   }
 }

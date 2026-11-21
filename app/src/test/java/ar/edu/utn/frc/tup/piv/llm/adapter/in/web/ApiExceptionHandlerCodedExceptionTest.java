@@ -6,9 +6,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.ProblemDetail;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ApiExceptionHandlerCodedExceptionTest {
   private final ApiExceptionHandler handler = new ApiExceptionHandler();
   private final MockHttpServletRequest request = new MockHttpServletRequest();
@@ -67,5 +71,19 @@ class ApiExceptionHandlerCodedExceptionTest {
     assertThat(problem.getStatus()).isEqualTo(500);
     assertThat(problem.getDetail()).isNull();
     assertThat(problem.getProperties()).containsEntry("code", "INTERNAL_ERROR");
+  }
+
+  @Test
+  void logsOneInfoLineWithoutTheDetail(CapturedOutput output) {
+    request.setMethod("PUT");
+    request.setRequestURI("/api/llm/v1/admin/byok-models");
+
+    handler.codedException(CodedException.withStatus(422, "VALIDATION_INVALID_VALUE", "detalle-privado"), request);
+
+    assertThat(output.getAll().lines().filter(line -> line.contains("event=problem_response")))
+        .singleElement().satisfies(line -> assertThat(line)
+            .contains("code=VALIDATION_INVALID_VALUE", "status=422", "method=PUT",
+                "path=/api/llm/v1/admin/byok-models")
+            .doesNotContain("detalle-privado"));
   }
 }

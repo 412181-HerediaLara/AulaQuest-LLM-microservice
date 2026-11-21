@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorSchemaViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ResolvedDeploymentUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +15,8 @@ import java.util.Map;
  * instrucción de formato queda fuera: son frases que una justificación
  * legítima puede repetir. */
 final class EvaluatorOutputGuard {
+  /** Cuántas causas encadenadas se revisan como máximo. */
+  private static final int MAX_CAUSE_DEPTH = 8;
   /** Detector de tramos copiados. */
   private final JustificationLeakGuard guard;
   /** Donde se cuenta cada detección. */
@@ -58,6 +61,22 @@ final class EvaluatorOutputGuard {
     if (cause instanceof EvaluatorSchemaViolation schema) {
       return " [violation=" + schema.violation()
           + (schema.dimension().isEmpty() ? "" : ", dimension='" + schema.dimension() + "'") + "]";
+    }
+    return unavailableDeployment(cause);
+  }
+
+  /** El Gateway envuelve la falla del adapter: se busca en la cadena de causas el
+   * deployment que no se pudo invocar. Sin esto el diferimiento solo decía
+   * MODEL_UNAVAILABLE y no qué deployment ni por qué.
+   * @param cause causa original del diferimiento
+   * @return motivo y deployment, o cadena vacía */
+  private static String unavailableDeployment(Throwable cause) {
+    Throwable current = cause;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof ResolvedDeploymentUnavailableException unavailable) {
+        return " [causa=" + unavailable.reason() + ", deployment=" + unavailable.deploymentId() + "]";
+      }
+      current = current.getCause();
     }
     return "";
   }

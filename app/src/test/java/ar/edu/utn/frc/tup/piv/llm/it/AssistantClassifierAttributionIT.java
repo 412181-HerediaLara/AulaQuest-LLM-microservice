@@ -72,6 +72,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
     systemChain();
     catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     studentKey("ACTIVE", null);
     policy("STUDENT_THEN_SYSTEM");
     chat(SYSTEM_SECRET, 200, "Pensá en recorrer la lista y acumular.");

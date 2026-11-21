@@ -25,10 +25,10 @@ public class NotebookChatService {
 
   /** @param courseCohortId curso
    * @param student alumno
-   * @param conversationId conversación, o {@code null} para la de por defecto
+   * @param conversationId conversación, o {@code null} para la más reciente
    * @return cuántos mensajes se borraron; 404 si la conversación no es suya */
   public int clear(UUID courseCohortId, CallerIdentity student, UUID conversationId) {
-    conversations.requireOwned(courseCohortId, student, conversationId);
-    return chats.deleteMessages(courseCohortId, student.delegatedUserId(), conversationId);
+    UUID resolved = conversations.resolve(courseCohortId, student, conversationId);
+    return chats.deleteMessages(courseCohortId, student.delegatedUserId(), resolved);
   }
 }

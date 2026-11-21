@@ -36,33 +36,35 @@ class FlywayMigrationResolutionTest {
   }
 
   @Test
-  void evaluationDoubtsMigrationIsRegisteredAsV301() throws IOException {
+  void evaluationDoubtsMigrationIsRegisteredAsV309() throws IOException {
     Resource[] resources = new PathMatchingResourcePatternResolver()
-        .getResources("classpath:db/migration/V301__evaluation_doubts.sql");
+        .getResources("classpath:db/migration/V309__evaluation_doubts.sql");
     assertThat(resources).hasSize(1);
     assertThat(resources[0].exists()).isTrue();
   }
 
-  /** V303 nunca existió (la cabeza es V310): el plan la reservó y no hizo falta (la unificación de skills ya estaba desde V294).
-   * Flyway admite el hueco; lo que importa es que nadie la cree a posteriori con un número ya aplicado. */
+  /** Tras la integración con develop (2026-11-21) las migraciones propias V294 a V311 pasaron a V302 a V319.
+   * La única ausencia es V311: le corresponde a la antigua V303, que nunca existió. Flyway admite el hueco;
+   * nadie debe crear una versión posterior a la cabeza sin pasar por acá. */
   @Test
-  void v303IsAnIntentionalGapAndTheEvaluatorMigrationsAreContiguousOtherwise() throws IOException {
+  void theEvaluatorMigrationsAreContiguousFromV302ToTheHeadV319ExceptTheNeverUsedV311() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    assertThat(resolver.getResources("classpath:db/migration/V303__*.sql")).isEmpty();
-    for (String version : new String[] {"301", "302", "304", "305", "306", "307", "308", "309", "310", "311"}) {
+    for (int version = 302; version <= 319; version++) {
+      if (version == 311) {
+        assertThat(resolver.getResources("classpath:db/migration/V311__*.sql")).as("V311").isEmpty();
+        continue;
+      }
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
+    assertThat(resolver.getResources("classpath:db/migration/V320__*.sql")).isEmpty();
   }
 
-  /** V309 es del camino 2 (ensayo con el equipo), V310 la limpieza y V311 la guía base del evaluador: desde V304
-   * el único hueco es V303. */
+  /** V318 es la limpieza de tablas y columnas muertas, y V317 el ensayo con el equipo: la cabeza es V319. */
   @Test
-  void v310IsTheCleanupAndTheHeadIsContiguousWithV309() throws IOException {
+  void v318IsTheCleanupAndTheHeadIsV319() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    assertThat(resolver.getResources("classpath:db/migration/V310__retire_dead_tables_and_columns.sql")).hasSize(1);
-    for (String version : new String[] {"312", "313"}) {
-      assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql")).as("V" + version).isEmpty();
-    }
+    assertThat(resolver.getResources("classpath:db/migration/V318__retire_dead_tables_and_columns.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V319__evaluator_base_guide.sql")).hasSize(1);
   }
 }

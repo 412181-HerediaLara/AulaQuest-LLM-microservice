@@ -71,6 +71,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
     budget.restore(List.of());
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
+    ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     systemChain();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);

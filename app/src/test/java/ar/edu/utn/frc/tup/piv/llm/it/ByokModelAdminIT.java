@@ -99,12 +99,12 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
 
   @Test
   void theAdminReplacesTheMarksAndWhatDoesNotComeLosesItsMark() throws Exception {
-    JsonNode saved = call(admin(put(ROUTE).content(marks(mark(gemini, true, false), mark(openAi, true, true)))), 200);
+    JsonNode saved = call(admin(put(ROUTE).content(marks(mark(gemini, false, true), mark(openAi, false, true)))), 200);
 
-    assertThat(find(saved, gemini).get("tutor_enabled").asBoolean()).isTrue();
-    assertThat(find(saved, gemini).get("code_agent_enabled").asBoolean()).isFalse();
+    assertThat(find(saved, gemini).get("code_agent_enabled").asBoolean()).isTrue();
+    assertThat(find(saved, gemini).get("tutor_enabled").asBoolean()).isFalse();
     assertThat(find(saved, openAi).get("code_agent_enabled").asBoolean()).isTrue();
-    assertThat(find(call(admin(get(ROUTE)), 200), openAi).get("tutor_enabled").asBoolean()).isTrue();
+    assertThat(find(call(admin(get(ROUTE)), 200), openAi).get("tutor_enabled").asBoolean()).isFalse();
 
     JsonNode replaced = call(admin(put(ROUTE).content(marks(mark(gemini, false, true)))), 200);
 
@@ -116,6 +116,15 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theTutorMarkIsRejected() throws Exception {
+    JsonNode problem = call(admin(put(ROUTE).content(marks(mark(gemini, true, true)))), 422);
+
+    assertThat(problem.get("errors").get(0).get("code").asText()).isEqualTo("BYOK_TUTOR_NOT_ALLOWED");
+    assertThat(jdbc.queryForObject("select count(*) from llm.byok_enabled_model where organization_id = ?"
+        + " and deployment_id = ?", Integer.class, TestOrganization.ID, gemini)).isZero();
+  }
+
+  @Test
   void aModelWithBothMarksOffIsNotStored() throws Exception {
     call(admin(put(ROUTE).content(marks(mark(gemini, false, false)))), 200);
 
@@ -123,14 +132,55 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
         Integer.class, TestOrganization.ID)).isZero();
   }
 
+  private static String accept(UUID deployment, boolean codeAgent) {
+    return "{\"deployment_id\":\"" + deployment + "\",\"tutor_enabled\":false,\"code_agent_enabled\":"
+        + codeAgent + ",\"accepted_for_assisted_levels\":true}";
+  }
+
+  private int storedRows() {
+    return jdbc.queryForObject("select count(*) from llm.byok_enabled_model where organization_id = ?",
+        Integer.class, TestOrganization.ID);
+  }
+
+  @Test
+  void aNewAcceptanceWithoutAFunctionIsRejectedAndNothingChanges() throws Exception {
+    call(admin(put(ROUTE).content(marks(mark(gemini, false, true)))), 200);
+
+    JsonNode problem = call(admin(put(ROUTE).content(marks(mark(gemini, false, true), accept(openAi, false)))), 422);
+
+    assertThat(problem.get("errors").get(0).get("field").asText()).isEqualTo("models");
+    assertThat(problem.get("errors").get(0).toString()).contains(openAi.toString());
+    assertThat(storedRows()).isEqualTo(1);
+  }
+
+  @Test
+  void turningOffAnAcceptedModelStillWorksAndDropsItsRow() throws Exception {
+    call(admin(put(ROUTE).content(marks(accept(openAi, true)))), 200);
+    assertThat(storedRows()).isEqualTo(1);
+
+    call(admin(put(ROUTE).content(marks(accept(openAi, false)))), 200);
+
+    assertThat(storedRows()).isZero();
+  }
+
+  @Test
+  void acceptingTogetherWithTheCodeAgentStoresWhoAndWhen() throws Exception {
+    JsonNode saved = call(admin(put(ROUTE).content(marks(accept(openAi, true)))), 200);
+
+    assertThat(find(saved, openAi).get("code_agent_enabled").asBoolean()).isTrue();
+    assertThat(jdbc.queryForObject("select accepted_for_assisted_levels and accepted_by is not null"
+        + " and accepted_at is not null from llm.byok_enabled_model where organization_id = ? and deployment_id = ?",
+        Boolean.class, TestOrganization.ID, openAi)).isTrue();
+  }
+
   @Test
   void unknownForeignAndOutOfCatalogDeploymentsAreRejectedWithoutStoringAnything() throws Exception {
-    call(admin(put(ROUTE).content(marks(mark(gemini, true, true)))), 200);
+    call(admin(put(ROUTE).content(marks(mark(gemini, false, true)))), 200);
 
-    for (String attempt : new String[] {marks(mark(gemini, true, true), mark(UUID.randomUUID(), true, true)),
-        marks(mark(gemini, true, true), mark(foreign, true, true)),
-        marks(mark(gemini, true, true), mark(groq, true, true)),
-        marks(mark(gemini, true, true), mark(gemini, true, false)), "{}"}) {
+    for (String attempt : new String[] {marks(mark(gemini, false, true), mark(UUID.randomUUID(), false, true)),
+        marks(mark(gemini, false, true), mark(foreign, false, true)),
+        marks(mark(gemini, false, true), mark(groq, false, true)),
+        marks(mark(gemini, false, true), mark(gemini, false, true)), "{}"}) {
       JsonNode problem = call(admin(put(ROUTE).content(attempt)), 422);
       assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
     }

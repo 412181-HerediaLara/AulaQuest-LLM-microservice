@@ -46,6 +46,12 @@ public interface NotebookSourcePort {
    * @return cuántas fuentes propias tiene */
   int count(UUID courseCohortId, UUID learnerId);
 
+  /** @param courseCohortId curso
+   * @param learnerId alumno
+   * @param kind qué tipo de fuente se cuenta
+   * @return cuántas fuentes propias de ese tipo tiene */
+  int countByKind(UUID courseCohortId, UUID learnerId, NotebookSourceKind kind);
+
   /** @param source fuente nueva
    * @return la fuente guardada, en cola */
   NotebookSource insert(NewSource source);

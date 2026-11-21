@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyS
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +40,8 @@ public class StudentKeyCourseViewService {
   private static final String SYSTEM_ONLY = CourseStudentKeyPolicyService.SYSTEM_ONLY;
   /** Razón de la compuerta cuando el sistema no tiene modelo asignado. */
   private static final String NO_MODEL_ASSIGNED = "NO_MODEL_ASSIGNED";
+  /** Razón de la compuerta cuando solo sirve la key del docente. */
+  private static final String TEACHER_KEY_ONLY = FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY.name();
 
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
@@ -152,7 +156,10 @@ public class StudentKeyCourseViewService {
         || resolution.source() == NextTurnSource.STUDENT_BACKUP;
     // Sin modelo del sistema solo importa si el turno cae al sistema: una key
     // del alumno responde igual.
-    String reason = NO_MODEL_ASSIGNED.equals(gate) && byStudent ? null : gate;
+    // Igual el agente de código en TEACHER_KEY_ONLY: su propia key lo atiende.
+    boolean ownKeyServes = byStudent && (NO_MODEL_ASSIGNED.equals(gate)
+        || (level.modelFunction() == ModelFunction.CODE_AGENT && TEACHER_KEY_ONLY.equals(gate)));
+    String reason = ownKeyServes ? null : gate;
     if (reason != null) {
       return new LevelView(level.name(), NextTurnSource.NONE, null, resolution.skipped(), reason, applicable);
     }

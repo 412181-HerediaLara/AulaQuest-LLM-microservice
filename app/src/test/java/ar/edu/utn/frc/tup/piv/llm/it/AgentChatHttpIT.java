@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -18,7 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseAgentSettingsRep
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -50,8 +52,10 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired AgentChatService chat;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
-  @Autowired QuotaRegistry quota;
+  @Autowired InteractionUsagePort usage;
+  @Autowired NotebookCourseSettingsService courseSettings;
   @Autowired GatewayBudget budget;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -68,7 +72,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
     ownCourse(course);
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     mvc = MockMvcBuilders.standaloneSetup(new AgentChatController(
-            chat, courses, new AgentEnablementService(settings, "all"), guard, true))
+            chat, courses, new AgentEnablementService(settings, "all"), guard, true, conversations))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
@@ -96,11 +100,11 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   void agentPolicyCutsBeforeQuotaAndModel() throws Exception {
     jdbc.update("insert into llm.course_function_policy (organization_id, course_cohort_id, function, mode)"
         + " values (?, ?, 'agent', 'OFF')", TestOrganization.ID, course);
-    int remaining = chat.remainingQuestions(student);
+    int remaining = chat.remainingQuestions(course, student);
     int calls = budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls();
     ask("Hola", UUID.randomUUID()).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_OFF"));
-    assertThat(chat.remainingQuestions(student)).isEqualTo(remaining);
+    assertThat(chat.remainingQuestions(course, student)).isEqualTo(remaining);
     assertThat(budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls()).isEqualTo(calls);
   }
 
@@ -108,11 +112,11 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   void teacherKeyOnlyWithoutKeyStopsBeforeQuotaAndModel() throws Exception {
     jdbc.update("insert into llm.course_function_policy (organization_id, course_cohort_id, function, mode)"
         + " values (?, ?, 'agent', 'TEACHER_KEY_ONLY')", TestOrganization.ID, course);
-    int remaining = chat.remainingQuestions(student);
+    int remaining = chat.remainingQuestions(course, student);
     int calls = budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls();
     ask("Hola", UUID.randomUUID()).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_REQUIRES_TEACHER_KEY"));
-    assertThat(chat.remainingQuestions(student)).isEqualTo(remaining);
+    assertThat(chat.remainingQuestions(course, student)).isEqualTo(remaining);
     assertThat(budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls()).isEqualTo(calls);
   }
 
@@ -197,11 +201,18 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aStudentWithoutQuestionsLeftTodayGetsA429WithRetryAfter() throws Exception {
-    quota.exhaustQuota(QuotaRegistry.FUNCTION_AGENT_CHAT, student.toString());
+  void aStudentWithoutInteractionsLeftGetsA429WithRetryAfterAndWhenTheyReset() throws Exception {
+    // El docente fija una interacción por día; la base guarda la que ya usó.
+    courseSettings.update(course, new NotebookCourseSettingsService.Change(null, null, 1, null), UUID.randomUUID());
+    usage.consume(new InteractionUsagePort.Slot(course, student, "DAILY",
+        java.time.LocalDate.now(java.time.ZoneId.of("America/Argentina/Cordoba")), InteractionUsagePort.Lane.COURSE), 1);
 
     ask("hola", null).andExpect(status().isTooManyRequests())
-        .andExpect(jsonPath("$.code").value("LLM_QUOTA_EXCEEDED"))
-        .andExpect(jsonPath("$.function").value(QuotaRegistry.FUNCTION_AGENT_CHAT));
+        .andExpect(header().exists("Retry-After"))
+        .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED"))
+        .andExpect(jsonPath("$.params.limit").value(1))
+        .andExpect(jsonPath("$.params.period").value("DAILY"))
+        .andExpect(jsonPath("$.params.resets_at").exists());
+    courseSettings.reset(course);
   }
 }

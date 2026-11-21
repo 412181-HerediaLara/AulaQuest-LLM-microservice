@@ -95,7 +95,7 @@ migrar. No hay campo `locked`: los nulos no se envían.
 ### 2.5 `GET /courses/{courseId}/pending-evaluations` — retirado
 
 La lista de evaluaciones pendientes por desafío se retiró en la 4.112.0 junto con la cola vieja que leía (tabla
-`pending_evaluations`, V310). Para saber cuántos intentos siguen sin nota se usa
+`pending_evaluations`, V318; V310 antes de la integración con develop del 2026-11-21). Para saber cuántos intentos siguen sin nota se usa
 `GET /courses/{courseId}/pending-evaluations/count`.
 
 > La creación, el preview (`activate-preview`) y la activación (`activate`) de una corrida **no**

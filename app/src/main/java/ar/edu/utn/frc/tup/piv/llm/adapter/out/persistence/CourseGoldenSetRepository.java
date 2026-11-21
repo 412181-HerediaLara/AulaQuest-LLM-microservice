@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetCasePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
@@ -28,7 +29,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CourseGoldenSetRepository
     implements CourseGoldenSetDetailsPort, GoldenSetReferencePort,
-        CourseGoldenSetMaintenancePort {
+        CourseGoldenSetMaintenancePort, CourseGoldenSetCasePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
   private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();

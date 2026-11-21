@@ -11,7 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ResolvedDeploymentUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
@@ -148,25 +148,28 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         samplingParam, CopilotReasoningEffort.unset());
   }
 
-  /** Invoca el deployment que ya resolvió la capa de aplicación.
+  /** Invoca el deployment que ya resolvió la capa de aplicación. Lo busca sin
+   * mirar el archivado de calibración en todas las funciones: archivar saca un
+   * candidato de la calibración, no lo apaga, y el ruteo ya validó el estado del
+   * deployment y de su credencial. Un curso que fijó su evaluador en un candidato
+   * que después se archivó sigue evaluando.
    * @param invocation solicitud neutral con el deployment resuelto.
    * @return el resultado de la invocación.
-   * @throws ModelUnavailableException si faltan el deployment o su credencial */
+   * @throws ResolvedDeploymentUnavailableException si faltan el deployment o su credencial */
   @Override
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
+    UUID deploymentId = invocation.deployment().id();
     var deployment =
-        (request.function().tutorProfile()
-            ? deployments.runtimeDeployment(invocation.deployment().id())
-            : deployments.forId(invocation.deployment().id()))
-            .orElseThrow(
-                () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
+        deployments.runtimeDeployment(deploymentId)
+            .orElseThrow(() -> new ResolvedDeploymentUnavailableException(
+                ResolvedDeploymentUnavailableException.Reason.DEPLOYMENT_MISSING, deploymentId));
     var resolved =
         deployments
             .get(invocation.credentialId() != null ? invocation.credentialId() : deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
-            .orElseThrow(
-                () -> new ModelUnavailableException("La credencial del deployment no está activa"));
+            .orElseThrow(() -> new ResolvedDeploymentUnavailableException(
+                ResolvedDeploymentUnavailableException.Reason.CREDENTIAL_INACTIVE, deploymentId));
     var credential = withDeploymentSessionHeader(resolved, deployment.credentialId());
     ProviderInvocation providerInvocation = providerInvocation(invocation, deployment.providerKey(), deployment.modelId());
     var streaming = request.conversation() == null ? null : request.conversation().streaming();
