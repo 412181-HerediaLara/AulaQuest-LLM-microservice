@@ -324,7 +324,7 @@ class OpenApiContractTest {
         .containsOnlyKeys("put", "delete");
   }
 
-  // La configuración del cuaderno de la organización (V301) publica la 4.110.0.
+  // La configuración del cuaderno de la organización (V302) publica la 4.110.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookInstitutionSettingsPublished4110WithTheAdminRouteAndStrictBody() throws IOException {
@@ -336,7 +336,7 @@ class OpenApiContractTest {
         (Map<String, Object>) ((Map<String, Object>) teacher.get("properties")).get("questions");
 
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
-        .contains("## Cambios de la 4.110.0").contains("V301").contains("/admin/notebook/settings");
+        .contains("## Cambios de la 4.110.0").contains("V302").contains("/admin/notebook/settings");
     assertThat((Map<String, Object>) paths.get("/admin/notebook/settings")).containsOnlyKeys("get", "put");
     assertThat(input.get("additionalProperties")).isEqualTo(false);
     assertThat((List<String>) input.get("required")).containsExactly("notebook_enabled", "student_key_enabled",
@@ -344,7 +344,7 @@ class OpenApiContractTest {
     assertThat((List<String>) questions.get("required")).containsExactly("daily", "weekly", "monthly");
   }
 
-  // La sección Cuaderno del docente (V302) publica la 4.110.0 junto con la de la organización: reinicio, interruptores, precio y key.
+  // La sección Cuaderno del docente (V303) publica la 4.110.0 junto con la de la organización: reinicio, interruptores, precio y key.
   @Test
   @SuppressWarnings("unchecked")
   void notebookCourseSectionPublished4110WithTheScheduleSwitchesPriceAndKey() throws IOException {
@@ -354,7 +354,7 @@ class OpenApiContractTest {
     Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
 
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
-        .contains("## Cambios de la 4.110.0").contains("V302");
+        .contains("## Cambios de la 4.110.0").contains("V303");
     assertThat(input).containsKeys("reset_day", "reset_hour", "reset_minute", "notebook_enabled",
         "student_key_enabled", "price_credits");
     assertThat((List<String>) settings.get("required")).contains("answers_with", "editable",

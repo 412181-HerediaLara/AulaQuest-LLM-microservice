@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Lo que guarda el ADMIN del cuaderno, una fila por organización (V301). */
+/** Lo que guarda el ADMIN del cuaderno, una fila por organización (V302). */
 public interface NotebookInstitutionSettingsPort {
 
   /** @param organizationId organización

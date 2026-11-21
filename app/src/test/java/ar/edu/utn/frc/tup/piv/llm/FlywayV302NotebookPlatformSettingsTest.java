@@ -22,9 +22,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V301: una fila por organización con lo que fija el ADMIN del cuaderno; el
+/** V302: una fila por organización con lo que fija el ADMIN del cuaderno; el
  * adapter la guarda, la vuelve a leer y la aplica a los cursos de esa organización. */
-class FlywayV301NotebookPlatformSettingsTest {
+class FlywayV302NotebookPlatformSettingsTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final long MB = NotebookFileLimits.BYTES_PER_MB;
   private static final String INSERT = "insert into llm.notebook_platform_settings (organization_id,"

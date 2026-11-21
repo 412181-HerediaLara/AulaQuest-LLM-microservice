@@ -651,7 +651,7 @@ llm:
       student-key-daily-ceiling: ${LLM_NOTEBOOK_STUDENT_KEY_DAILY_CEILING:300}
       # Interruptor provisorio de la key propia del alumno (el del docente por curso llega aparte).
       student-key-default: ${LLM_NOTEBOOK_STUDENT_KEY_DEFAULT:false}
-      # Créditos por pregunta de una organización cuyo ADMIN no fijó otro (V301); 0 es gratis.
+      # Créditos por pregunta de una organización cuyo ADMIN no fijó otro (V302); 0 es gratis.
       question-price-credits: ${LLM_NOTEBOOK_QUESTION_PRICE_CREDITS:0}
       # Largo máximo de un resumen del cuaderno (SDD 19, F10).
       summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
