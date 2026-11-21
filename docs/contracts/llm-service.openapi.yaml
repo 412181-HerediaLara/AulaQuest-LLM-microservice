@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.120.0
+  version: 4.116.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.120.0 (CAMBIA: el asistente sin cuota diaria de pasos)
+    ## Cambios de la 4.116.0 (CAMBIA: el asistente sin cuota diaria de pasos)
 
     `POST /assistant/steps` ya no tiene tope de cantidad de pasos: ni por turno, ni por intento, ni por día. Se elimina la cuota diaria por alumno y nivel (`llm.assistant.daily-steps.*`, 150 `ASSISTED`, 300 `AGENT`, 60 `SOCRATIC_TUTOR`), así que la ruta ya no responde 429 `LLM_QUOTA_EXCEEDED` (ni en JSON ni antes de abrir el stream SSE). Siguen el tope de tokens por desafío (`attempt_context.token_cap`, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`), las tool calls por paso, los topes del pedido (`max-messages`, `max-request-chars`), `max-output-tokens` y el plazo del paso. Sin migración: la tabla `llm.assistant_usage_daily` queda en el esquema y ya no se escribe ni se lee.
 
