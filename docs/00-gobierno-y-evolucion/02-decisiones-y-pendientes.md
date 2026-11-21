@@ -395,10 +395,6 @@ a eliminar las cinco dimensiones ni a mutar versiones publicadas.
 
 📄 [00](01-fuentes-de-verdad-y-convenciones.md)bración
 
-### ADR-018 — Selección de modelo por curso sujeta a doble calibración
-
-> **Estado: reemplazada parcialmente por [ADR-036](adr/ADR-036-equipo-evaluador-certificado-sin-eleccion-del-docente.md) (20/11/2026).** La elección docente que sigue es antecedente; la doble calibración continúa. La implementación aún presenta desvíos, detallados en ADR-036.
-
 > **Adenda de producto al PRD.** Reemplaza la selección global única y limita el alcance de ADR-011.
 
 **Decisión:** ADMIN configura los adaptadores, credenciales, endpoints y modelos disponibles. El
@@ -1352,7 +1348,7 @@ Solo hay que dejarlas escritas.
 | 🟢 D-1 | Lenguaje del servicio | **Java Spring Boot**, igual que el resto de la plataforma. Ver [02](../02-arquitectura-y-plataforma/01-arquitectura-y-stack.md) | Hagan falta otros lenguajes en los desafíos, o embeddings locales |
 | 🟢 D-2 | Base de datos | **Postgres propio y exclusivo** (+ pgvector si el RAG es tuyo) | — |
 | 🟢 D-3 | Cola interna | **Redis persistente**, workers propios. Es diseño interno, no viola la regla del bus | — |
-| 🟢 D-4 | Modelo evaluador | ADR-018 reemplazada parcialmente por [ADR-036](adr/ADR-036-equipo-evaluador-certificado-sin-eleccion-del-docente.md): asigna la plataforma; se conserva la doble calibración. Hay desvíos de implementación. | Costo, trazabilidad o reproducibilidad vuelven inviable sostener múltiples modelos |
+| 🟢 D-4 | Modelo evaluador | El docente selecciona por curso entre modelos habilitados por ADMIN; exige calibración base y del curso (ADR-018) | Costo, trazabilidad o reproducibilidad vuelven inviable sostener múltiples modelos |
 | 🟢 D-5 | Tamaño del golden set base | **40 transcripciones**, con cobertura bajo/medio/alto en las 5 dimensiones y casos de frontera | La desviación resulte ruidosa |
 | 🟢 D-6 | Docentes por transcripción | **1 docente** puede asignar las cinco referencias humanas | Una futura política académica exige doble revisión |
 | 🟢 D-7 | Justificación del puntaje humano | Opcional en todas las dimensiones | Una futura política de auditoría la vuelve obligatoria |

@@ -6,7 +6,7 @@ Corte: 20 de noviembre de 2026. Esta página describe el código de la rama, no 
 
 1. El docente prepara sus criterios y ejemplos con la skill del docente y su propia IA, que produce un paquete JSON. La guía incluida en el paquete indica preguntas paso a paso, casos ficticios y un archivo para validar y cargar; no se verificó su ejecución completa en una IA externa.
 2. El servicio recibe el paquete, lee y valida su estructura, rúbrica y casos; los errores deben corregirse antes de confirmarlo. El docente revisa y puede editar el borrador y sus casos antes de iniciar la calibración. El copiloto de calibración permite iniciar o retomar una sesión, conversar y aplicar propuestas al borrador; su integración completa de interfaz no está verificada en este repositorio.
-3. La corrida usa los ejemplos calificados por el docente para comparar el resultado del equipo con las notas de referencia. El docente no elige los modelos en este recorrido; la configuración del equipo corresponde a la operación administrativa.
+3. La corrida usa los ejemplos calificados por el docente para comparar el resultado del equipo con las notas de referencia. La calibración certifica un equipo (A, B y árbitro) que la administración asigna; las keys del docente hoy solo sirven para el modelo A; la elección de los tres roles con keys del docente es un requisito pendiente de diseño.
 
 ## Equipo, veredicto y activación
 
