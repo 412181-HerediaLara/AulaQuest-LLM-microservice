@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotebookInstitutionDefaults {
   /** Lo que rige sin nada guardado. */
-  private final NotebookInstitutionPolicy fallback;
+  private final NotebookInstitutionPolicy fallbackPolicy;
   /** Tamaño más alto que admite el multipart, en bytes. */
-  private final long technicalFileBytes;
+  private final long fileByteLimit;
 
   /** @param boundsParam defaults y techos del servicio
    * @param studentKeyParam si la key propia del alumno está permitida
@@ -27,8 +27,8 @@ public class NotebookInstitutionDefaults {
   public NotebookInstitutionDefaults(NotebookCourseBounds boundsParam,
       @Value("${llm.agent.notebook.student-key-default:false}") boolean studentKeyParam,
       @Value("${llm.agent.notebook.question-price-credits:0}") long priceParam) {
-    this.technicalFileBytes = boundsParam.fileCeilings().maxFileBytes();
-    this.fallback = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, studentKeyParam),
+    this.fileByteLimit = boundsParam.fileCeilings().maxFileBytes();
+    this.fallbackPolicy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, studentKeyParam),
         boundsParam.defaults(), NotebookResetTime.MIDNIGHT,
         new NotebookInstitutionPolicy.Bounds(boundsParam.fileCeilings(), boundsParam.interactionCeilings(),
             boundsParam.interactionDefaults()), priceParam);
@@ -36,12 +36,12 @@ public class NotebookInstitutionDefaults {
 
   /** @return lo que rige sin nada guardado */
   public NotebookInstitutionPolicy fallback() {
-    return fallback;
+    return fallbackPolicy;
   }
 
   /** @return tamaño más alto que admite el multipart, en bytes */
   public long technicalFileBytes() {
-    return technicalFileBytes;
+    return fileByteLimit;
   }
 
   /** El default de cada período cuando el curso cambia solo el período: el de
@@ -53,7 +53,7 @@ public class NotebookInstitutionDefaults {
   public Map<InteractionPeriod, Integer> interactionDefaults(
       NotebookInteractionRule rule, Map<InteractionPeriod, Integer> ceilings) {
     var values = new EnumMap<InteractionPeriod, Integer>(InteractionPeriod.class);
-    var serviceDefaults = fallback.bounds().interactionDefaults();
+    var serviceDefaults = fallbackPolicy.bounds().interactionDefaults();
     for (InteractionPeriod period : InteractionPeriod.values()) {
       values.put(period, Math.min(serviceDefaults.get(period), ceilings.get(period)));
     }

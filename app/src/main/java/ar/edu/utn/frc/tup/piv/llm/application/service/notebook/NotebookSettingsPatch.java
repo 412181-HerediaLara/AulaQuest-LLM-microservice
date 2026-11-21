@@ -60,8 +60,7 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
     }
   }
 
-  /** Lo demás que puede venir en el pedido.
-   * @param resetDay día del reinicio
+  /** @param resetDay día del reinicio
    * @param resetHour hora del reinicio
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible

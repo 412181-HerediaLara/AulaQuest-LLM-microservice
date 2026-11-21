@@ -106,8 +106,7 @@ public class NotebookInstitutionSettingsService {
     }
   }
 
-  /** Lo que pide el ADMIN, ya leído y con cada valor en su rango.
-   * @param switches cuaderno y key propia del alumno
+  /** @param switches cuaderno y key propia del alumno
    * @param questions preguntas por período
    * @param reset día y hora del reinicio
    * @param files archivos por alumno y tamaño de cada uno

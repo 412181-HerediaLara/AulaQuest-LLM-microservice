@@ -197,7 +197,7 @@ public class NotebookCourseSettingsService {
     return CatalogCodes.unprocessable(detail, field, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
   }
 
-  /** Cambio que pide el docente; cada campo en {@code null} toma lo de la institución.
+  /** Cambio del docente; {@code null} toma lo institucional.
    * @param maxFileBytes tamaño máximo por archivo, en bytes
    * @param maxFiles cantidad máxima de archivos
    * @param interactionLimit interacciones por período

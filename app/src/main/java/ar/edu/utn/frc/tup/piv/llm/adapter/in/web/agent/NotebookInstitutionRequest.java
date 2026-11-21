@@ -24,13 +24,13 @@ final class NotebookInstitutionRequest {
   /** Bloque de las preguntas. */
   static final String QUESTIONS = "questions";
   /** Bloque de los archivos. */
-  static final String FILES = "files";
+  static final String FILES_FIELD = "files";
   /** Campo del precio. */
   static final String PRICE = "price_credits";
   /** Bloque de los techos del docente. */
   static final String TEACHER_LIMITS = "teacher_limits";
   /** Campo del período. */
-  static final String PERIOD = "period";
+  static final String PERIOD_FIELD = "period";
   /** Campo del límite. */
   static final String LIMIT = "limit";
   /** Campo del día del reinicio. */
@@ -59,15 +59,15 @@ final class NotebookInstitutionRequest {
   /** @param request cuerpo del pedido
    * @return lo pedido, con cada valor en su rango */
   static Change parse(JsonNode request) {
-    object(request, "body", Set.of(NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, QUESTIONS, FILES, PRICE, TEACHER_LIMITS));
+    object(request, "body", Set.of(NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, QUESTIONS, FILES_FIELD, PRICE, TEACHER_LIMITS));
     var switches = new NotebookInstitutionPolicy.Switches(bool(request, NOTEBOOK_ENABLED),
         bool(request, STUDENT_KEY_ENABLED));
     JsonNode questions = request.get(QUESTIONS);
-    object(questions, QUESTIONS, Set.of(PERIOD, LIMIT, RESET_DAY, RESET_HOUR, RESET_MINUTE));
-    InteractionPeriod period = period(questions.get(PERIOD), QUESTIONS + DOT + PERIOD);
+    object(questions, QUESTIONS, Set.of(PERIOD_FIELD, LIMIT, RESET_DAY, RESET_HOUR, RESET_MINUTE));
+    InteractionPeriod period = period(questions.get(PERIOD_FIELD), QUESTIONS + DOT + PERIOD_FIELD);
     var rule = new NotebookInteractionRule(positive(questions, QUESTIONS, LIMIT), period);
     var reset = reset(questions, period);
-    var files = files(request.get(FILES), FILES);
+    var files = files(request.get(FILES_FIELD), FILES_FIELD);
     long price = number(request, "", PRICE, 0);
     JsonNode teacher = request.get(TEACHER_LIMITS);
     object(teacher, TEACHER_LIMITS, Set.of(QUESTIONS, MAX_FILES, MAX_FILE_MB));
@@ -93,7 +93,7 @@ final class NotebookInstitutionRequest {
   }
 
   private static NotebookFileLimits files(JsonNode block, String name) {
-    if (FILES.equals(name)) {
+    if (FILES_FIELD.equals(name)) {
       object(block, name, Set.of(MAX_FILES, MAX_FILE_MB));
     }
     int maxFiles = positive(block, name, MAX_FILES);

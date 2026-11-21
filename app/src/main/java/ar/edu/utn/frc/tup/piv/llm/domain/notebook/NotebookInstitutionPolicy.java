@@ -4,13 +4,12 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** Lo que fija el ADMIN del cuaderno para toda la organización: lo que rige
- * en un curso sin valores propios y lo más alto que puede fijar un docente.
- * @param switches cuaderno y key propia del alumno
- * @param defaults archivos y preguntas que rigen sin valores del curso
- * @param reset día y hora en que vuelven a cero las preguntas
- * @param bounds techos para los docentes
- * @param questionPriceCredits créditos que cuesta cada pregunta; 0 es gratis */
+/** Valores institucionales y techos del docente.
+ * @param switches cuaderno y key del alumno
+ * @param defaults archivos y preguntas por defecto
+ * @param reset dia y hora del reinicio
+ * @param bounds techos para docentes
+ * @param questionPriceCredits precio; 0 es gratis */
 public record NotebookInstitutionPolicy(Switches switches, NotebookCoursePolicy defaults, NotebookResetTime reset,
     Bounds bounds, long questionPriceCredits) {
 
@@ -37,7 +36,7 @@ public record NotebookInstitutionPolicy(Switches switches, NotebookCoursePolicy 
 
   /** @param fileCeiling lo más alto en archivos
    * @param interactionCeilings lo más alto en preguntas, por período
-   * @param interactionDefaults preguntas que rigen si el curso solo cambia el período */
+   * @param interactionDefaults preguntas al cambiar solo el periodo */
   public record Bounds(NotebookFileLimits fileCeiling, Map<InteractionPeriod, Integer> interactionCeilings,
       Map<InteractionPeriod, Integer> interactionDefaults) {
     /** Exige un techo y un default positivos por período, el default debajo del techo. */

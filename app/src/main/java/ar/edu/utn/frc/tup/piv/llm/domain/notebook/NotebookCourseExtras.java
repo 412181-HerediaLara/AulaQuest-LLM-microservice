@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
 
-/** Lo demás que fija el docente; un campo en {@code null} toma lo de la institución.
- * @param resetDay día del reinicio (ver {@link NotebookResetTime})
- * @param resetHour hora del reinicio, 0 a 23
- * @param resetMinute minutos del reinicio, 0 a 59
- * @param notebookEnabled si el cuaderno está disponible en el curso
- * @param studentKeyEnabled si el alumno puede usar su propia key
+/** Valores del docente; null toma lo institucional.
+ * @param resetDay dia de reinicio
+ * @param resetHour hora, 0 a 23
+ * @param resetMinute minuto, 0 a 59
+ * @param notebookEnabled disponibilidad
+ * @param studentKeyEnabled uso de key propia
  * @param priceCredits precio por pregunta */
 public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer resetMinute,
     Boolean notebookEnabled, Boolean studentKeyEnabled, Long priceCredits) {
@@ -52,14 +52,12 @@ public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer 
       InteractionPeriod period) {
     int hour = resetHour != null ? resetHour : institution.hour();
     int minute = resetMinute != null ? resetMinute : institution.minute();
-    Integer day;
     if (resetDay != null && new NotebookResetTime(resetDay, 0, 0).fits(period)) {
-      day = resetDay;
-    } else if (period == institutionPeriod) {
-      day = institution.day();
-    } else {
-      day = period == InteractionPeriod.DAILY ? null : 1;
+      return new NotebookResetTime(resetDay, hour, minute);
     }
-    return new NotebookResetTime(day, hour, minute);
+    if (period == institutionPeriod) {
+      return new NotebookResetTime(institution.day(), hour, minute);
+    }
+    return new NotebookResetTime(period == InteractionPeriod.DAILY ? null : 1, hour, minute);
   }
 }
