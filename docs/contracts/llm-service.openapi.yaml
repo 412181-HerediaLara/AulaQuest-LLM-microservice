@@ -3481,7 +3481,7 @@ paths:
       operationId: getCourseByokCatalog
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: The catalog of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokCatalog'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The catalog of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokCatalog'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/student-key-catalog/providers:
     post:
       summary: Add a BYOK provider to the course
@@ -3490,7 +3490,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderInput'}}}}
-      responses: {'201': {description: The provider of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '200': {description: The organization provider with the same URL, reused, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {description: The provider of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '200': {description: The organization provider with the same URL, reused, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/student-key-catalog/providers/{id}:
     delete:
       summary: Remove a BYOK provider of the course
@@ -3498,7 +3498,7 @@ paths:
       operationId: removeCourseByokProvider
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/student-key-catalog/models:
     post:
       summary: Add a model to a provider of the organization or of the course
@@ -3507,7 +3507,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokModelInput'}}}}
-      responses: {'201': {description: The model of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {description: The model of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/student-key-catalog/models/{deploymentId}:
     delete:
       summary: Remove a BYOK model of the course
@@ -3515,7 +3515,7 @@ paths:
       operationId: removeCourseByokModel
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/practical-grader-models:
     get:
       summary: Models the organization of the course admits for practical grading
@@ -9852,6 +9852,7 @@ components:
         - LLM_FUNCTION_MODERATOR_UNAVAILABLE
         - LLM_STUDENT_KEY_RATE_LIMITED
         - STUDENT_KEYS_LOCKED_BY_CODE_AGENT
+        - BYOK_CATALOG_TEACHERS_OFF
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - AI_DISABLED
