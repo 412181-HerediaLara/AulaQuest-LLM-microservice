@@ -17,20 +17,25 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotInheritedRubric;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,8 +45,12 @@ import org.slf4j.LoggerFactory;
  */
 final class CopilotChatDrafter {
 
-  /** Intentos al modelo por turno: el primero y un reintento con errores. */
-  static final int MAX_ATTEMPTS = 2;
+  /** Intentos al modelo por turno: el primero y hasta dos reintentos con los errores. */
+  static final int MAX_ATTEMPTS = 3;
+
+  /** Etapas que abren con una propuesta: sin parche, la apertura es una violación. */
+  private static final Set<CopilotStage> ANNOUNCES_PROPOSAL =
+      EnumSet.of(CopilotStage.FOCUS, CopilotStage.CRITERIA, CopilotStage.SKILLS);
 
   /** Prefijo del foco que pide rehacer una propuesta pendiente. */
   private static final String PROPOSAL_FOCUS = "proposal:";
@@ -191,16 +200,16 @@ final class CopilotChatDrafter {
       var parsed = CopilotReplyParser.parse(reply.text(), dimensionKeys,
           CopilotDraftAnchors.of(session.bundleDraft()));
       if (!parsed.valid()) {
-        LOG.info("Turno {} del copiloto: respuesta inválida en el intento {} ({} errores)", turn.id(), number,
-            parsed.violations().size());
-        return new Step(null, parsed.violations());
+        return rejected(number, "respuesta inválida", parsed.violations());
+      }
+      List<CopilotPatchViolation> opening = openingViolations(parsed.reply().ops());
+      if (!opening.isEmpty()) {
+        return rejected(number, "apertura sin propuesta", opening);
       }
       var applied = CopilotPatchApplier.apply(session.bundleDraft(), meta, parsed.reply().ops(),
           new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules, inherited));
       if (!applied.valid()) {
-        LOG.info("Turno {} del copiloto: el parche no se aplica en el intento {} ({} errores)", turn.id(), number,
-            applied.violations().size());
-        return new Step(null, applied.violations());
+        return rejected(number, "el parche no se aplica", applied.violations());
       }
       // Lo que aplica directo se valida solo: lo de enfoque, criterios y skills
       // queda pendiente y no cambia el borrador.
@@ -208,9 +217,40 @@ final class CopilotChatDrafter {
           CopilotPendingOps.direct(parsed.reply().ops(), session.stage()),
           new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules, inherited));
       if (!direct.valid()) {
-        return new Step(null, direct.violations());
+        return rejected(number, "el parche directo no se aplica", direct.violations());
       }
       return new Step(new CopilotProposal(parsed.reply(), applied, focus, skillRules, inherited), List.of());
+    }
+
+    // Registra el intento fallido con sus códigos y rutas (nunca el texto del
+    // docente, el prompt ni la respuesta cruda) y devuelve el paso con los errores.
+    private Step rejected(int number, String what, List<CopilotPatchViolation> violations) {
+      LOG.info("Turno {} del copiloto: {} en el intento {} ({} errores: {})", turn.id(), what, number,
+          violations.size(), codesOf(violations));
+      return new Step(null, violations);
+    }
+
+    // Apertura de una etapa de enfoque, criterios o skills: anuncia una
+    // propuesta, así que sin parche no alcanza, salvo que ya haya una pendiente
+    // o la etapa esté completa.
+    private List<CopilotPatchViolation> openingViolations(List<CopilotPatchOp> ops) {
+      boolean opening = turn.kind() == CopilotTurnKind.STAGE_CHANGE;
+      if (!opening || !ops.isEmpty() || !ANNOUNCES_PROPOSAL.contains(session.stage()) || stageComplete
+          || hasPendingProposal(session)) {
+        return List.of();
+      }
+      return List.of(new CopilotPatchViolation("/patch", CopilotPatchViolation.OPENING_WITHOUT_PROPOSAL,
+          "La apertura de la etapa no trae la propuesta"));
+    }
+
+    private boolean hasPendingProposal(CopilotSession current) {
+      for (JsonNode proposal : current.draftMeta().path(CopilotDraftJson.PENDING_PROPOSALS)) {
+        if (current.stage().name().equals(proposal.path("stage").asText())
+            && "PENDING".equals(proposal.path("status").asText())) {
+          return true;
+        }
+      }
+      return false;
     }
 
     // Con foco en una propuesta, el modelo ve cuál debe rehacer.
@@ -226,6 +266,11 @@ final class CopilotChatDrafter {
       }
       return "";
     }
+  }
+
+  // Solo los códigos y las rutas: nunca el texto, el prompt ni la respuesta.
+  static String codesOf(List<CopilotPatchViolation> violations) {
+    return violations.stream().map(v -> v.path() + " " + v.code()).collect(Collectors.joining(", "));
   }
 
   private List<HistoryTurn> history(UUID organization, UUID course, CopilotSession session, CopilotTurn current) {

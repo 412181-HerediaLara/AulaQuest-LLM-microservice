@@ -245,6 +245,26 @@ class CopilotReplyParserTest {
   }
 
   @Test
+  void numberedQuickOptionsLoseTheirPrefixAndStayCompleteAnswers() {
+    var parsed = parse(reply("Elegí una.", "[]",
+        "[\"1) Conservar los tres criterios\", \"a. Quiero cambiar el peso\", \"2) Otra cosa\"]", "null"));
+
+    assertThat(parsed.valid()).isTrue();
+    assertThat(parsed.reply().quickOptions())
+        .containsExactly("Conservar los tres criterios", "Quiero cambiar el peso", "Otra cosa");
+  }
+
+  @Test
+  void aGuideModeFromTheModelIsDiscardedWithAWarningAndIsNotAnError() {
+    var parsed = parse(reply("Sigo.", "[{\"op\":\"set_guide_mode\",\"mode\":\"DIRECT\",\"lang\":\"es\"}]",
+        "[]", "null"));
+
+    assertThat(parsed.valid()).isTrue();
+    assertThat(parsed.reply().ops()).isEmpty();
+    assertThat(parsed.warnings()).singleElement().asString().contains("set_guide_mode");
+  }
+
+  @Test
   void zeroQuickOptionsIsAccepted() {
     var parsed = parse(reply("Contame más.", "[]", "[]", "null"));
 

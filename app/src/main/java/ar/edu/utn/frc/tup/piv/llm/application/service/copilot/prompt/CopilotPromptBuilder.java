@@ -40,6 +40,14 @@ public final class CopilotPromptBuilder {
 
   /** Tamaño inicial del prompt armado. */
   private static final int PROMPT_SIZE_HINT = 4096;
+  /** Etiqueta del turno sin mensaje del docente: la apertura de una etapa. */
+  static final String OPENING_TAG = "apertura_etapa";
+  /**
+   * Dato que va en la etapa de apertura: el código ya la abrió,
+   * no hay texto del docente.
+   */
+  static final String OPENING_BODY = "El docente acaba de llegar a esta etapa y no escribió nada. "
+      + "Abrila según las reglas de APERTURA DE ETAPA.";
   /** Tamaño inicial del cuerpo de un bloque. */
   private static final int BODY_SIZE_HINT = 512;
   /** Prompt de sistema, cargado una vez. */
@@ -87,7 +95,6 @@ public final class CopilotPromptBuilder {
       Objects.requireNonNull(bundleDraft, "bundleDraft es obligatorio");
       Objects.requireNonNull(draftMeta, "draftMeta es obligatorio");
       Objects.requireNonNull(context, "context es obligatorio");
-      Objects.requireNonNull(teacherMessage, "teacherMessage es obligatorio");
     }
 
     /** @return el historial, o vacío si era nulo */
@@ -130,7 +137,12 @@ public final class CopilotPromptBuilder {
       prompt.append(CopilotDelimiter.block("error_validacion", errorsBody(in.previousErrors())))
           .append('\n');
     }
-    prompt.append(CopilotDelimiter.block("mensaje_docente", in.teacherMessage()));
+    if (in.teacherMessage() == null) {
+      // Apertura de etapa: no hay mensaje del docente, va un dato propio.
+      block(prompt, OPENING_TAG, OPENING_BODY);
+    } else {
+      prompt.append(CopilotDelimiter.block("mensaje_docente", in.teacherMessage()));
+    }
     return prompt.toString();
   }
 
@@ -301,9 +313,35 @@ public final class CopilotPromptBuilder {
   private static String errorsBody(List<CopilotPatchViolation> errors) {
     var body = new StringBuilder("El intento anterior no se pudo aplicar. Corregí estos errores:\n");
     for (CopilotPatchViolation error : errors) {
-      body.append("- ").append(error.path()).append(' ').append(error.code()).append('\n');
+      body.append("- ").append(error.path()).append(' ').append(error.code())
+          .append(": ").append(correctionOf(error.code())).append('\n');
     }
     return body.toString().stripTrailing();
+  }
+
+  /**
+   * Qué hacer para corregir cada código. Son instrucciones fijas de la
+   * plataforma: nunca incluyen texto del docente.
+   * @param code código de la violación
+   * @return la instrucción concreta de corrección
+   */
+  static String correctionOf(String code) {
+    return switch (code) {
+      case CopilotPatchViolation.REQUIRED -> "un criterio que no está en el borrador necesita nombre, peso "
+          + "y descripción completos, aunque ya exista en la rúbrica vigente";
+      case CopilotPatchViolation.UNKNOWN_DIMENSION -> "ese criterio no existe en el borrador: "
+          + "primero crealo con upsert_dimension completo";
+      case CopilotPatchViolation.OUT_OF_FOCUS -> "con foco, solo se toca el elemento del foco";
+      case CopilotPatchViolation.OPENING_WITHOUT_PROPOSAL -> "esta etapa abre con una propuesta: "
+          + "mandá el patch completo, o no digas que dejaste una propuesta";
+      case CopilotPatchViolation.TOO_MANY_DIMENSIONS -> "un borrador admite hasta 10 criterios: "
+          + "quitá alguno antes de agregar";
+      case CopilotPatchViolation.RUBRIC_INHERITED -> "la rúbrica del desafío es la del curso: "
+          + "no la edites, cambiá a rúbrica propia si hace falta";
+      case CopilotPatchViolation.INVALID_TYPE, CopilotPatchViolation.INVALID_VALUE -> "revisá el tipo y el valor "
+          + "de ese campo según el formato de las operaciones";
+      default -> "corregí ese campo según el formato de las operaciones";
+    };
   }
 
   private static String cut(String text, int max) {

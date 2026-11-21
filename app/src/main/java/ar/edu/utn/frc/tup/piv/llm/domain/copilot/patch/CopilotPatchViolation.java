@@ -46,4 +46,9 @@ public record CopilotPatchViolation(String path, String code, String message) {
   public static final String RUBRIC_INHERITED = "RUBRIC_INHERITED";
   /** El curso no tiene calibración activa: no hay rúbrica que heredar. */
   public static final String CHALLENGE_RUBRIC_NOT_INHERITABLE = "CHALLENGE_RUBRIC_NOT_INHERITABLE";
+  /**
+   * La apertura de una etapa de enfoque, criterios o skills anunció una propuesta
+   * pero no trae parche, y la etapa no tiene propuesta pendiente ni está completa.
+   */
+  public static final String OPENING_WITHOUT_PROPOSAL = "OPENING_WITHOUT_PROPOSAL";
 }

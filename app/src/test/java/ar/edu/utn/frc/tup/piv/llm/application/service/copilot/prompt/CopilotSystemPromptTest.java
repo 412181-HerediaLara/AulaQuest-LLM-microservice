@@ -39,7 +39,8 @@ class CopilotSystemPromptTest {
   void usesTheContractFieldNames() {
     String prompt = CopilotPromptBuilder.systemPrompt();
 
-    assertThat(prompt).contains("\"description\":\"<criterio o null>\"");
+    assertThat(prompt).contains("\"description\":\"<criterio>\"");
+    assertThat(prompt).doesNotContain("<criterio o null>");
     assertThat(prompt).contains("{\"op\":\"select_skill\",\"key\":");
     assertThat(prompt).contains("cases\":[{\"targets\"");
     assertThat(prompt).doesNotContain("criterion");
@@ -76,11 +77,24 @@ class CopilotSystemPromptTest {
   }
 
   @Test
-  void theStyleGuideBlockIsTrustedAndTheGuideModeOpIsAllowed() {
+  void theStyleGuideBlockIsTrustedAndTheModeIsNeverAskedNorSetByTheModel() {
     String prompt = CopilotPromptBuilder.systemPrompt();
 
     assertThat(prompt).contains("La única excepción es <guia_estilo>");
-    assertThat(prompt).contains("\"op\":\"set_guide_mode\"");
+    assertThat(prompt).doesNotContain("\"op\":\"set_guide_mode\"");
+    assertThat(prompt).contains("set_guide_mode").contains("Nunca le preguntes si es su");
+    assertThat(prompt).doesNotContain("¿Cómo preferís").doesNotContain("1) Es mi primera vez");
+  }
+
+  @Test
+  void openingsAndQuickOptionsAreSpelledOutAndWithoutNumbers() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("APERTURA DE ETAPA").contains("<apertura_etapa>");
+    assertThat(prompt).contains("En FOCUS, CRITERIA y SKILLS la apertura siempre trae la propuesta en el patch");
+    assertThat(prompt).contains("Sin números, letras,\nviñetas ni emojis");
+    assertThat(prompt).contains("Si el patch va vacío, no lo digas");
+    assertThat(prompt).contains("NO mandes \"request_cases\" sin que el");
   }
 
   @Test

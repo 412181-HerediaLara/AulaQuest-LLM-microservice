@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -68,6 +69,8 @@ class CopilotTurnTaskTest {
   private static final String VALID_REPLY = "{\"message\":\"Listo, ajusté la autonomía.\","
       + "\"quick_options\":[\"Sí\",\"Cambiar el peso\"],"
       + "\"patch\":[{\"op\":\"set_teacher_prompt\",\"text\":\"Evaluá con rigor la claridad.\"}]}";
+  private static final String ANNOUNCES_WITHOUT_PATCH = "{\"message\":\"Te dejé una propuesta: aceptala o editala.\","
+      + "\"patch\":[]}";
   private static final String UPSERT_AUTONOMY = "{\"message\":\"Ajusté la dimensión.\",\"patch\":["
       + "{\"op\":\"upsert_dimension\",\"key\":\"autonomia\",\"name\":\"Autonomía\",\"weight\":40,"
       + "\"description\":\"Trabaja solo, sin ayuda.\"}]}";
@@ -238,14 +241,28 @@ class CopilotTurnTaskTest {
   }
 
   @Test
-  void twoInvalidRepliesFailWithInvalidResponseAndTheDraftIsUntouched() {
+  void threeInvalidRepliesFailWithInvalidResponseAndTheDraftIsUntouched() {
     when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply("no es json"), reply("tampoco"));
 
     assertThat(run()).contains("COPILOT_INVALID_RESPONSE");
 
-    verify(model, times(2)).ask(anyString(), anyString(), anyInt());
+    verify(model, times(3)).ask(anyString(), anyString(), anyInt());
     verify(store).markFailed(TURN, "COPILOT_INVALID_RESPONSE");
     verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void aThirdAttemptWithTheErrorsCanStillSucceed() {
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply("no es json"), reply("tampoco"),
+        reply(VALID_REPLY));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+    verify(model, times(3)).ask(anyString(), prompts.capture(), anyInt());
+    assertThat(prompts.getAllValues().get(2)).contains("error_validacion").contains("NOT_JSON");
+    verify(store).applyTurnResult(any());
+    verify(store, never()).markFailed(any(), any());
   }
 
   @Test
@@ -533,6 +550,94 @@ class CopilotTurnTaskTest {
     verify(store).markFailed(TURN, "COPILOT_REVISION_CONFLICT");
   }
 
+  @Test
+  void aStageOpeningWithoutAProposalIsRetriedWithItsCodeAndFailsAfterThreeAttempts() {
+    session = session(emptyBundle(), CopilotDraftMeta.empty(), 3, CopilotStage.FOCUS);
+    openingFor(session);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(ANNOUNCES_WITHOUT_PATCH));
+
+    assertThat(run()).contains("COPILOT_INVALID_RESPONSE");
+
+    ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+    verify(model, times(3)).ask(anyString(), prompts.capture(), anyInt());
+    assertThat(prompts.getAllValues().get(2)).contains("OPENING_WITHOUT_PROPOSAL");
+    verify(store, never()).applyTurnResult(any());
+    verify(store).markFailed(TURN, "COPILOT_INVALID_RESPONSE");
+  }
+
+  @Test
+  void aStageOpeningWithItsProposalIsSavedAtTheFirstAttemptAndTheOpeningIsMarkedInThePrompt() {
+    session = session(emptyBundle(), CopilotDraftMeta.empty(), 3, CopilotStage.FOCUS);
+    openingFor(session);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(UPSERT_AUTONOMY));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+    verify(model, times(1)).ask(anyString(), prompts.capture(), anyInt());
+    assertThat(prompts.getValue()).contains("<apertura_etapa>").doesNotContain("<mensaje_docente>");
+    verify(store).applyTurnResult(any());
+  }
+
+  @Test
+  void aStageOpeningWithoutProposalIsAllowedWhenTheStageAlreadyHasAPendingOne() {
+    ObjectNode meta = CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of());
+    meta.putArray(CopilotDraftJson.PENDING_PROPOSALS).addObject().put("id", "p1").put("stage", "FOCUS")
+        .put("status", "PENDING").set("ops", mapper.createArrayNode());
+    session = new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER, CopilotStage.FOCUS,
+        emptyBundle(), meta, 3, 1, NOW, NOW, NOW.plusSeconds(86_400));
+    openingFor(session);
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(ANNOUNCES_WITHOUT_PATCH));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+    verify(model, times(1)).ask(anyString(), anyString(), anyInt());
+  }
+
+  @Test
+  void failedAttemptsLogViolationCodesAndPathsWithoutTeacherTextOrRawReply() {
+    var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CopilotChatDrafter.class);
+    var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      String secretTeacherText = "MENSAJE_PRIVADO_DEL_DOCENTE";
+      String secretRawReply = "{\"message\":\"RESPUESTA_CRUDA_SECRETA\",\"patch\":[]}";
+      session = session(emptyBundle(), CopilotDraftMeta.empty(), 3, CopilotStage.FOCUS);
+      turn = teacherTurn(CopilotTurnStatus.PENDING, null, secretTeacherText);
+      when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(session));
+      when(store.findTurn(TestOrganization.ID, COURSE, SESSION, TURN)).thenReturn(Optional.of(turn));
+      when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(
+          "{\"message\":\"RESPUESTA_CRUDA_SECRETA\",\"patch\":[{\"op\":\"upsert_dimension\",\"key\":\"uno\",\"weight\":50}]}"));
+
+      assertThat(run()).contains("COPILOT_INVALID_RESPONSE");
+
+      List<String> messages = appender.list.stream()
+          .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+      assertThat(messages).anyMatch(msg -> msg.contains("/patch/0/op REQUIRED"));
+      assertThat(messages).noneMatch(msg -> msg.contains(secretTeacherText) || msg.contains("RESPUESTA_CRUDA_SECRETA"));
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  // Un turno de apertura: sin texto del docente, en PENDING, de tipo STAGE_CHANGE.
+  private void openingFor(CopilotSession current) {
+    turn = new CopilotTurn(TURN, SESSION, TestOrganization.ID, COURSE, 1, CopilotAuthor.COPILOT,
+        CopilotTurnKind.STAGE_CHANGE, null, null, null, null, CopilotTurnStatus.PENDING, null, null, null, null,
+        null, null, NOW, NOW);
+    when(store.find(TestOrganization.ID, COURSE, SESSION)).thenReturn(Optional.of(current));
+    when(store.findTurn(TestOrganization.ID, COURSE, SESSION, TURN)).thenReturn(Optional.of(turn));
+  }
+
+  private static ObjectNode emptyBundle() {
+    var node = new ObjectMapper().createObjectNode();
+    node.put("schema_version", 2).put("kind", "COURSE");
+    node.putArray("dimensions");
+    node.putArray("golden_cases");
+    node.putArray("skills");
+    return node;
+  }
+
   private String run() {
     return run(task);
   }
@@ -612,8 +717,8 @@ class CopilotTurnTaskTest {
     assertThat(run(taskWith(rubric))).contains("COPILOT_INVALID_RESPONSE");
 
     verify(store, never()).applyTurnResult(any());
-    verify(model, times(2)).ask(anyString(), anyString(), anyInt());
-    verify(model).ask(anyString(), argThat(prompt -> prompt.contains("RUBRIC_INHERITED")), anyInt());
+    verify(model, times(3)).ask(anyString(), anyString(), anyInt());
+    verify(model, atLeastOnce()).ask(anyString(), argThat(prompt -> prompt.contains("RUBRIC_INHERITED")), anyInt());
   }
 
   @Test
@@ -628,8 +733,8 @@ class CopilotTurnTaskTest {
     assertThat(run(taskWith(rubric))).contains("COPILOT_INVALID_RESPONSE");
 
     verify(store, never()).applyTurnResult(any());
-    verify(model, times(2)).ask(anyString(), anyString(), anyInt());
-    verify(model).ask(anyString(), argThat(prompt -> prompt.contains("CHALLENGE_RUBRIC_NOT_INHERITABLE")), anyInt());
+    verify(model, times(3)).ask(anyString(), anyString(), anyInt());
+    verify(model, atLeastOnce()).ask(anyString(), argThat(prompt -> prompt.contains("CHALLENGE_RUBRIC_NOT_INHERITABLE")), anyInt());
   }
 
   @Test

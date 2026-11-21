@@ -57,6 +57,11 @@ public final class CopilotReplyParser {
   private static final Pattern URL = Pattern.compile("(?i)(?:https?://|www\\.)\\S+");
   /** Espacios y tabulaciones repetidos. */
   private static final Pattern SPACES = Pattern.compile("[ \\t]{2,}");
+  /**
+   * Prefijo de numeración de una opción rápida («1) », «a. », «2 - »). Las
+   * opciones son respuestas completas: si el modelo las numera igual, se quita.
+   */
+  private static final Pattern NUMBERING = Pattern.compile("^\\s*(\\d+|[a-zA-Z])[).:-]\\s+");
 
   private CopilotReplyParser() {
   }
@@ -121,12 +126,26 @@ public final class CopilotReplyParser {
     if (patch != null && !patch.isNull()) {
       CopilotPatchParser.Parsed parsed = CopilotPatchParser.parse(patch, dimensionKeys, anchors);
       violations.addAll(parsed.violations());
-      ops = parsed.ops();
+      ops = withoutGuideMode(parsed.ops(), warnings);
     }
     if (!violations.isEmpty()) {
       return new Parsed(null, violations, warnings);
     }
     return new Parsed(new CopilotReply(message, ops, quickOptions, stage), violations, warnings);
+  }
+
+  // El modo de acompañamiento lo elige el docente en la tarjeta: si el modelo
+  // manda set_guide_mode, se descarta con aviso (no es un error del turno).
+  private static List<CopilotPatchOp> withoutGuideMode(List<CopilotPatchOp> ops, List<String> warnings) {
+    List<CopilotPatchOp> kept = new ArrayList<>();
+    for (CopilotPatchOp op : ops) {
+      if (op instanceof CopilotPatchOp.SetGuideMode) {
+        warnings.add("set_guide_mode descartada: el modo lo elige el docente en su tarjeta");
+      } else {
+        kept.add(op);
+      }
+    }
+    return List.copyOf(kept);
   }
 
   private static JsonNode root(String raw, List<CopilotPatchViolation> violations) {
@@ -198,7 +217,7 @@ public final class CopilotReplyParser {
             "Cada opción tiene que ser texto"));
         continue;
       }
-      String clean = sanitize(item.asText(), false);
+      String clean = NUMBERING.matcher(sanitize(item.asText(), false)).replaceFirst("");
       if (clean.isEmpty()) {
         violations.add(new CopilotPatchViolation(path, CopilotPatchViolation.REQUIRED, "La opción está vacía"));
       } else if (clean.length() > MAX_QUICK_OPTION) {

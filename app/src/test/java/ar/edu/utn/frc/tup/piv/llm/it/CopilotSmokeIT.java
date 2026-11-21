@@ -73,18 +73,21 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
   void theWholeJourneyOverHttp() throws Exception {
     UUID course = UUID.randomUUID();
 
-    // 1. Crear (201), repetir (200, la misma).
+    // 1. Crear (201) con apertura en pending_turn, repetir (200, la misma).
     var created = call(post(base(course) + "/sessions").content("{}"), course, 201);
     String sid = created.path("id").asText();
     assertThat(created.path("stage").asText()).isEqualTo("SCOPE");
     assertThat(created.path("course_id").asText()).isEqualTo(course.toString());
+    assertThat(created.path("pending_turn").isObject()).isTrue();
     var again = call(post(base(course) + "/sessions").content("{}"), course, 200);
     assertThat(again.path("id").asText()).isEqualTo(sid);
     call(get(base(course) + "/sessions/active"), course, 200);
-    call(get(base(course) + "/sessions/" + sid), course, 200);
+    drain();
+    var afterOpening = call(get(base(course) + "/sessions/" + sid), course, 200);
+    assertThat(afterOpening.path("turn_count").asInt()).isEqualTo(1);
 
     // 2. Turno (202), cola, GET del turno SUCCEEDED con la sesión.
-    long revision = created.path("revision").asLong();
+    long revision = afterOpening.path("revision").asLong();
     var chatKey = UUID.randomUUID();
     var queued = call(post(base(course) + "/sessions/" + sid + "/turns")
         .header("Idempotency-Key", chatKey.toString())
@@ -98,7 +101,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     var answered = call(get(base(course) + "/sessions/" + sid + "/turns/" + queued.path("id").asText()), course, 200);
     assertThat(answered.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
     assertThat(answered.path("session").isObject()).isTrue();
-    assertThat(answered.path("session").path("turn_count").asInt()).isEqualTo(1);
+    assertThat(answered.path("session").path("turn_count").asInt()).isEqualTo(2);
     revision = answered.path("session").path("revision").asLong();
 
     // 3. PATCH: tres dimensiones con peso 100.
@@ -109,13 +112,17 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     dimensions.addObject().put("op", "set_skills_decision").put("use_skills", false);
     var withDimensions = patchDraft(course, sid, revision, dimensions, 200);
     assertThat(withDimensions.path("revision").asLong()).isGreaterThan(revision);
-    assertThat(withDimensions.path("turn_count").asInt()).isEqualTo(1);
+    assertThat(withDimensions.path("turn_count").asInt()).isEqualTo(2);
     revision = withDimensions.path("revision").asLong();
     assertThat(withDimensions.path("bundle_draft").path("dimensions")).hasSize(3);
 
     // 4. Etapas: SCOPE → FOCUS → CRITERIA; SKILLS sin niveles es un salto inválido (409).
-    revision = stage(course, sid, "FOCUS", revision, 200).path("revision").asLong();
-    revision = stage(course, sid, "CRITERIA", revision, 200).path("revision").asLong();
+    stage(course, sid, "FOCUS", revision, 200);
+    drain();
+    revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
+    stage(course, sid, "CRITERIA", revision, 200);
+    drain();
+    revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     var incomplete = stage(course, sid, "SKILLS", revision, 409);
     assertProblem(incomplete, "COPILOT_STAGE_INCOMPLETE");
     assertThat(call(get(base(course) + "/sessions/" + sid), course, 200).path("stage").asText()).isEqualTo("CRITERIA");
@@ -139,7 +146,8 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     for (String next : List.of("SKILLS", "CASES")) {
       var moved = stage(course, sid, next, revision, 200);
       assertThat(moved.path("stage").asText()).isEqualTo(next);
-      revision = moved.path("revision").asLong();
+      drain();
+      revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     }
 
     // 6. Turno con foco sobre un nivel. El fake responde siempre un parche fuera del foco
@@ -157,7 +165,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     JsonNode afterFocus = focusResult.path("session");
     assertThat(afterFocus.path("revision").asLong()).isEqualTo(revision);
     assertThat(afterFocus.path("bundle_draft")).isEqualTo(withLevels.path("bundle_draft"));
-    assertThat(afterFocus.path("turn_count").asInt()).isEqualTo(1);
+    assertThat(afterFocus.path("turn_count").asInt()).isEqualTo(6);
     // Reintento con la misma clave: vuelve a PENDING con el mismo id y sin error.
     var retried = call(post(base(course) + "/sessions/" + sid + "/turns")
         .header("Idempotency-Key", focusKey.toString())
@@ -203,7 +211,9 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
       assertThat(status.path("status").asText()).isEqualTo("CONFIRMED");
     }
     JsonNode referenceBefore = confirmed.path("bundle_draft").path("golden_cases");
-    revision = stage(course, sid, "REHEARSAL", revision, 200).path("revision").asLong();
+    stage(course, sid, "REHEARSAL", revision, 200);
+    drain();
+    revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
 
     // 9. Ensayo de todos los casos: rehearsal DONE con puntajes; las notas de referencia no cambian.
     var rehearse = call(post(base(course) + "/sessions/" + sid + "/cases:rehearse")
@@ -223,7 +233,9 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     revision = rehearsedSession.path("revision").asLong();
 
     // 10. SUMMARY, aprobar el resumen y ver el checklist.
-    revision = stage(course, sid, "SUMMARY", revision, 200).path("revision").asLong();
+    stage(course, sid, "SUMMARY", revision, 200);
+    drain();
+    revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     ArrayNode approve = json.createArrayNode();
     approve.addObject().put("op", "approve_summary");
     var approved = patchDraft(course, sid, revision, approve, 200);
@@ -266,21 +278,23 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(created.path("challenge_frozen").asBoolean(true)).isFalse();
     assertThat(created.path("skills_decision").asText()).isEqualTo("INHERIT");
     call(get(base(course) + "/sessions/active").param("challenge_id", challenge.toString()), course, 200);
+    drain();
+    long challengeRevision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
 
     // Heredar no se puede elegir: 400 con el motivo por ruta y la sesión sin cambios.
     ArrayNode inherit = json.createArrayNode();
     inherit.addObject().put("op", "set_scope").put("kind", "CHALLENGE").put("challenge_id", challenge.toString())
         .put("own_rubric", false);
-    var rejected = patchDraft(course, sid, created.path("revision").asLong(), inherit, 400);
+    var rejected = patchDraft(course, sid, challengeRevision, inherit, 400);
     assertProblem(rejected, "COPILOT_VALIDATION");
     assertThat(rejected.path("errors").toString()).contains("CHALLENGE_RUBRIC_NOT_INHERITABLE");
     assertThat(call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong())
-        .isEqualTo(created.path("revision").asLong());
+        .isEqualTo(challengeRevision);
 
     // Con rúbrica propia se arma como la de un curso; entregar antes de tiempo da 409.
     ArrayNode own = json.createArrayNode();
     upsert(own, "razonamiento", "Razonamiento", 100);
-    var edited = patchDraft(course, sid, created.path("revision").asLong(), own, 200);
+    var edited = patchDraft(course, sid, challengeRevision, own, 200);
     assertThat(edited.path("bundle_draft").path("dimensions")).hasSize(1);
     assertProblem(call(post(base(course) + "/sessions/" + sid + "/handoff")
         .content("{\"revision\":" + edited.path("revision").asLong() + "}"), course, 409),
@@ -298,7 +312,8 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     var session = call(post(base(course) + "/sessions").content("{}"), course, 201);
     String sid = session.path("id").asText();
-    long revision = session.path("revision").asLong();
+    drain();
+    long revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     String turns = base(course) + "/sessions/" + sid + "/turns";
 
     // Sin Idempotency-Key (o con una que no es UUID): 400.
@@ -355,7 +370,8 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     var session = call(post(base(course) + "/sessions").content("{}"), course, 201);
     String sid = session.path("id").asText();
-    long revision = session.path("revision").asLong();
+    drain();
+    long revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     String turns = base(course) + "/sessions/" + sid + "/turns";
     UUID key = UUID.randomUUID();
 
@@ -368,7 +384,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(failed.path("turn").path("status").asText()).isEqualTo("FAILED");
     assertThat(failed.path("turn").path("error_code").asText()).startsWith("COPILOT_");
     assertThat(failed.path("session").path("revision").asLong()).isEqualTo(revision);
-    assertThat(failed.path("session").path("turn_count").asInt()).isZero();
+    assertThat(failed.path("session").path("turn_count").asInt()).isEqualTo(1);
 
     // Se arregla el modelo y Reintentar reenvía lo mismo: mismo turno, otra vez PENDING y luego SUCCEEDED.
     seedFakeFunctionAssignment("calibration_copilot", FakeProviderAdapter.CALIBRATION_COPILOT_MODEL_ID);
@@ -380,7 +396,7 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     drain();
     var done = call(get(turns + "/" + queued.path("id").asText()), course, 200);
     assertThat(done.path("turn").path("status").asText()).isEqualTo("SUCCEEDED");
-    assertThat(done.path("session").path("turn_count").asInt()).isEqualTo(1);
+    assertThat(done.path("session").path("turn_count").asInt()).isEqualTo(2);
   }
 
   @Test
@@ -427,7 +443,8 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
 
     var created = call(post(base(course) + "/sessions").content("{}"), course, 201);
     String sid = created.path("id").asText();
-    long revision = created.path("revision").asLong();
+    drain();
+    long revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
 
     var queued = call(post(base(course) + "/sessions/" + sid + "/turns")
         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -451,7 +468,9 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     }
     revision = patchDraft(course, sid, revision, setup, 200).path("revision").asLong();
     for (String next : List.of("FOCUS", "CRITERIA", "SKILLS", "CASES")) {
-      revision = stage(course, sid, next, revision, 200).path("revision").asLong();
+      stage(course, sid, next, revision, 200);
+      drain();
+      revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
     }
 
     var generate = call(post(base(course) + "/sessions/" + sid + "/cases:generate")
@@ -468,7 +487,9 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
       confirm.addObject().put("op", "confirm_case_notes").put("case", index);
     }
     revision = patchDraft(course, sid, revision, confirm, 200).path("revision").asLong();
-    revision = stage(course, sid, "REHEARSAL", revision, 200).path("revision").asLong();
+    stage(course, sid, "REHEARSAL", revision, 200);
+    drain();
+    revision = call(get(base(course) + "/sessions/" + sid), course, 200).path("revision").asLong();
 
     var rehearse = call(post(base(course) + "/sessions/" + sid + "/cases:rehearse")
         .header("Idempotency-Key", UUID.randomUUID().toString())

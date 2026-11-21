@@ -32,14 +32,18 @@ class CopilotStyleGuideTest {
   }
 
   @Test
-  void thePromptCarriesOnlyTheSectionOfTheCurrentStage() {
+  void thePromptCarriesNoStageSectionsNorModesNorNumberedChoices() {
     String criteria = prompt(CopilotStage.CRITERIA, CopilotDraftMeta.empty().withGuide(FIRST));
     String cases = prompt(CopilotStage.CASES, CopilotDraftMeta.empty().withGuide(FIRST));
 
-    assertThat(criteria).startsWith("<guia_estilo>").contains(TeacherGuide.section("criterios"))
-        .contains(TeacherGuide.section("niveles")).doesNotContain(TeacherGuide.section("casos"));
-    assertThat(cases).contains(TeacherGuide.section("casos")).doesNotContain(TeacherGuide.section("criterios"));
-    assertThat(criteria).contains(TeacherGuide.section("nombres")).contains(TeacherGuide.section("elecciones"));
+    // Una sola guía de etapas: manda el prompt del copiloto. Las secciones de
+    // etapa, modos y elecciones de la guía común contradicen sus ETAPAS.
+    for (String section : List.of("criterios", "niveles", "casos", "modos", "elecciones", "scope", "focus",
+        "pautas", "revision", "plataforma")) {
+      assertThat(criteria).as(section).doesNotContain(TeacherGuide.section(section));
+      assertThat(cases).as(section).doesNotContain(TeacherGuide.section(section));
+    }
+    assertThat(criteria).startsWith("<guia_estilo>").contains(TeacherGuide.section("nombres"));
     assertThat(criteria.indexOf("</guia_estilo>")).isLessThan(criteria.indexOf("<etapa>"));
   }
 
@@ -47,7 +51,7 @@ class CopilotStyleGuideTest {
   void everyStageHasItsSectionsAndATermFromTheGlossary() {
     for (CopilotStage stage : CopilotStage.values()) {
       String block = CopilotStyleGuide.block(stage, FIRST);
-      assertThat(block).as(stage.name()).contains("GLOSARIO (idioma es)").contains("- ");
+      assertThat(block).as(stage.name()).contains("GLOSARIO (idioma es)");
     }
   }
 
@@ -74,11 +78,11 @@ class CopilotStyleGuideTest {
   }
 
   @Test
-  void withoutAChoiceThePromptAsksFirstTimeOrDirectAndHowToRegisterIt() {
+  void withoutAChoiceTheCopilotAcompaniesAsFirstTimeAndNeverAsksTheMode() {
     String block = CopilotStyleGuide.block(CopilotStage.SCOPE, Guide.UNSET);
 
-    assertThat(block).contains("¿Es tu primera vez o vamos al grano?").contains("set_guide_mode")
-        .contains("1) Es mi primera vez").contains("2) Ya lo hice");
+    assertThat(block).contains("MODO DE ACOMPAÑAMIENTO: primera vez").doesNotContain("¿Es tu primera vez")
+        .doesNotContain("set_guide_mode").doesNotContain("1) Es mi primera vez");
   }
 
   @Test
@@ -91,8 +95,8 @@ class CopilotStyleGuideTest {
   }
 
   @Test
-  void aGuideWithTheSkillsStageExplainsTheNumberedRules() {
-    assertThat(CopilotStyleGuide.block(CopilotStage.SKILLS, FIRST)).contains("D1").contains("reglas numeradas");
+  void theSystemPromptExplainsTheNumberedRulesOfTheSkillsStage() {
+    assertThat(CopilotPromptBuilder.systemPrompt()).contains("D1").contains("reglas\n  numeradas citables");
   }
 
   /** Mide, sin llamar al modelo, cuántos tokens suma la guía a cada turno (o200k_base). */

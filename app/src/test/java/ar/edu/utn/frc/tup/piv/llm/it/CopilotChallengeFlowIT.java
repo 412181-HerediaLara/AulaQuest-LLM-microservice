@@ -81,11 +81,13 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
     assertThat(keysOf(draft.path("dimensions"))).containsExactlyInAnyOrder("autonomia", "claridad");
     assertThat(draft.at("/dimensions/0/levels/low/behavior").asText()).isNotBlank();
 
-    long revision = created.snapshot().session().revision();
+    drain();
+    long revision = sessions.get(course, sid, ACTOR).session().revision();
     for (String stage : List.of("FOCUS", "CRITERIA", "SKILLS", "CASES")) {
       var moved = sessions.changeStage(ref, stage, revision);
       assertThat(moved.session().stage().name()).isEqualTo(stage);
-      revision = moved.session().revision();
+      drain();
+      revision = sessions.get(course, sid, ACTOR).session().revision();
     }
 
     // La rúbrica del curso no se edita desde el desafío.
@@ -126,7 +128,9 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
     revision = sessions.patchDraft(ref, new DraftCommand(revision, judgment, UUID.randomUUID())).session()
         .revision();
     for (String stage : List.of("REHEARSAL", "SUMMARY")) {
-      revision = sessions.changeStage(ref, stage, revision).session().revision();
+      sessions.changeStage(ref, stage, revision);
+      drain();
+      revision = sessions.get(course, sid, ACTOR).session().revision();
     }
     ArrayNode approve = json.createArrayNode();
     approve.addObject().put("op", "approve_summary");
@@ -177,11 +181,12 @@ class CopilotChallengeFlowIT extends AbstractBundleCalibrationIT {
     inherit.addObject().put("op", "set_scope").put("kind", "CHALLENGE").put("challenge_id", challenge.toString())
         .put("own_rubric", false);
     Ref ref = new Ref(course, sid, ACTOR);
-    assertThatThrownBy(() -> sessions.patchDraft(ref, new DraftCommand(0L, inherit, UUID.randomUUID())))
+    long createdRevision = created.snapshot().session().revision();
+    assertThatThrownBy(() -> sessions.patchDraft(ref, new DraftCommand(createdRevision, inherit, UUID.randomUUID())))
         .isInstanceOfSatisfying(CopilotException.Validation.class, e -> assertThat(e.errors())
             .extracting(CopilotException.Violation::code).contains("CHALLENGE_RUBRIC_NOT_INHERITABLE"));
     CopilotSession same = store.find(TestOrganization.ID, course, sid).orElseThrow();
-    assertThat(same.revision()).isZero();
+    assertThat(same.revision()).isEqualTo(createdRevision);
     assertThat(CopilotDraftJson.metaOf(same.draftMeta()).ownRubric()).isTrue();
   }
 

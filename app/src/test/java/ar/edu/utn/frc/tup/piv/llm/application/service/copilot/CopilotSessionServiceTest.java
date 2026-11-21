@@ -43,6 +43,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
@@ -727,6 +728,86 @@ class CopilotSessionServiceTest {
         .isInstanceOfSatisfying(Conflict.class,
             e -> assertThat(e.code()).isEqualTo("COPILOT_PROPOSAL_NOT_PENDING"));
     verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void unaSesionNuevaEncolaLaAperturaDeScopeJuntoConLaSesion() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+    stubApplied();
+
+    service.createOrResume(COURSE, null, ACTOR);
+
+    verify(queue).submit(any(Submission.class), eq(ACTOR));
+    var command = applied();
+    assertThat(command.stage()).isNull();
+    assertThat(command.requestTurnId()).isNull();
+    assertThat(command.appended().kind()).isEqualTo(CopilotTurnKind.STAGE_CHANGE);
+    assertThat(command.appended().status()).isEqualTo(CopilotTurnStatus.PENDING);
+    assertThat(command.appended().text()).isNull();
+    assertThat(command.appended().jobId()).isEqualTo(job.id());
+  }
+
+  @Test
+  void retomarLaSesionActivaNoEncolaNiGuardaNada() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), false));
+
+    var resumed = service.createOrResume(COURSE, null, ACTOR);
+
+    assertThat(resumed.created()).isFalse();
+    verify(queue, never()).submit(any(Submission.class), any(CallerIdentity.class));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void avanzarDeEtapaEncolaLaAperturaComoTurnoPendiente() {
+    stubSession(session(CopilotStage.SCOPE, 0, 0, bundle(true), meta(false)));
+    stubApplied();
+
+    var snapshot = service.changeStage(ref(), "FOCUS", 0L);
+
+    verify(queue).submit(any(Submission.class), eq(ACTOR));
+    var appended = applied().appended();
+    assertThat(appended.status()).isEqualTo(CopilotTurnStatus.PENDING);
+    assertThat(appended.kind()).isEqualTo(CopilotTurnKind.STAGE_CHANGE);
+    assertThat(appended.text()).isNull();
+    assertThat(appended.jobId()).isEqualTo(job.id());
+    assertThat(snapshot.session().stage()).isEqualTo(CopilotStage.FOCUS);
+  }
+
+  @Test
+  void volverAtrasNoEncolaApertura() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(false), meta(false)));
+    stubApplied();
+
+    service.changeStage(ref(), "SCOPE", 0L);
+
+    verify(queue, never()).submit(any(Submission.class), any(CallerIdentity.class));
+    assertThat(applied().appended().status()).isEqualTo(CopilotTurnStatus.SUCCEEDED);
+  }
+
+  @Test
+  void conElLimiteDeMensajesLaEtapaCambiaSinApertura() {
+    stubSession(session(CopilotStage.SCOPE, 0, CopilotPolicy.MAX_MESSAGE_TURNS_PER_SESSION, bundle(true), meta(false)));
+    stubApplied();
+
+    service.changeStage(ref(), "FOCUS", 0L);
+
+    verify(queue, never()).submit(any(Submission.class), any(CallerIdentity.class));
+    assertThat(applied().stage()).isEqualTo(CopilotStage.FOCUS);
+    assertThat(applied().appended().status()).isEqualTo(CopilotTurnStatus.SUCCEEDED);
+  }
+
+  @Test
+  void avanzarConUnTurnoEnCursoNoDejaDosAperturasEnVuelo() {
+    stubSession(session(CopilotStage.SCOPE, 0, 0, bundle(true), meta(false)));
+    when(store.hasInFlightTurn(SESSION)).thenReturn(true);
+
+    assertThatThrownBy(() -> service.changeStage(ref(), "FOCUS", 0L))
+        .isInstanceOf(Conflict.class);
+    verify(store, never()).applyTurnResult(any());
+    verify(queue, never()).submit(any(Submission.class), any(CallerIdentity.class));
   }
 
   private void stubSession(CopilotSession session) {
