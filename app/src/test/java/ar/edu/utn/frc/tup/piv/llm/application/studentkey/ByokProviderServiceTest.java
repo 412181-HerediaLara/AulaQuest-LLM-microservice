@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 class ByokProviderServiceTest {
   private static final UUID ORG = UUID.randomUUID();
   private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID OTHER_COURSE = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-11-21T12:00:00Z");
   private static final String GROQ_URL = "https://api.groq.com/openai/v1";
@@ -102,28 +103,59 @@ class ByokProviderServiceTest {
   }
 
   @Test
-  void theSameHostWithAnotherUrlIs409InTheOrganizationInTheCourseAndAmongCredentialModels() {
-    when(providers.findActive(ORG, null, "llm-example-org")).thenReturn(
-        Optional.of(provider(null, "llm-example-org", "https://llm.example.org/other")));
+  void theSameHostWithAnotherUrlIs409InAnyScopeOfTheOrganizationAndAmongCredentialModels() {
+    var otherUrl = "https://llm.example.org/other";
+    when(providers.listAllActive(ORG)).thenReturn(List.of(provider(null, "llm-example-org", otherUrl)));
     assertThatThrownBy(() -> service.createProvider(ORG, null, other("Mi", "https://llm.example.org/v1"), ACTOR))
         .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
 
-    when(providers.findActive(ORG, null, "llm-example-org")).thenReturn(Optional.empty());
-    when(providers.findActive(ORG, COURSE, "llm-example-org")).thenReturn(
-        Optional.of(provider(COURSE, "llm-example-org", "https://llm.example.org/other")));
     when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    // Un curso ajeno (A) ya fijó otra URL: el curso B también recibe 409.
+    when(providers.listAllActive(ORG)).thenReturn(List.of(provider(OTHER_COURSE, "llm-example-org", otherUrl)));
     assertThatThrownBy(() -> service.createProvider(ORG, COURSE, other("Mi", "https://llm.example.org/v1"), ACTOR))
         .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
+    // Y el ADMIN, después del curso A.
+    assertThatThrownBy(() -> service.createProvider(ORG, null, other("Mi", "https://llm.example.org/v1"), ACTOR))
+        .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
 
+    when(providers.listAllActive(ORG)).thenReturn(List.of());
     when(models.list(ORG)).thenReturn(List.of(credentialModel(GROQ_ID, "https://api.groq.com/other")));
     assertThatThrownBy(() -> service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR))
         .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
+    verify(providers, never()).create(any(), any(), any(), any());
+  }
+
+  @Test
+  void theSameUrlOfAnotherCourseIsNotReusedButCreatedInItsOwnScope() {
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    when(providers.listAllActive(ORG)).thenReturn(List.of(provider(OTHER_COURSE, GROQ_ID, GROQ_URL)));
+
+    service.createProvider(ORG, COURSE, new ProviderDraft("groq", null, null), ACTOR);
+
+    verify(providers).create(ORG, new NewProvider(COURSE, GROQ_ID, "Groq", GROQ_URL, "groq"), ACTOR, NOW);
+  }
+
+  @Test
+  void everyCatalogWriteTakesTheOrganizationLockBeforeChecking() {
+    service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR);
+    var target = provider(null, GROQ_ID, GROQ_URL);
+    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(target));
+    when(models.addProviderModel(ORG, target.id(), null, "llama")).thenReturn(new ByokModel(UUID.randomUUID(),
+        GROQ_ID, "llama", "llama", false, false, new Origin("openai-compatible", GROQ_URL, "Groq"),
+        Policy.defaults(RetentionClass.UNKNOWN)));
+    service.addModel(ORG, null, new ByokProviderService.NewModel(GROQ_ID, "llama", true), ACTOR);
+
+    var order = org.mockito.Mockito.inOrder(providers, models);
+    order.verify(providers).lockOrganization(ORG);
+    order.verify(providers).create(any(), any(), any(), any());
+    order.verify(providers).lockOrganization(ORG);
+    order.verify(models).providerModelExists(any(), any(), any(), any());
   }
 
   @Test
   void theSameUrlReusesTheExistingProviderWithoutDuplicatingIt() {
     var existing = provider(null, GROQ_ID, GROQ_URL);
-    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(existing));
+    when(providers.listAllActive(ORG)).thenReturn(List.of(existing));
     when(settings.teachersCanAdd(ORG)).thenReturn(true);
     when(models.list(ORG)).thenReturn(List.of(credentialModel(GROQ_ID, GROQ_URL + "/")));
 

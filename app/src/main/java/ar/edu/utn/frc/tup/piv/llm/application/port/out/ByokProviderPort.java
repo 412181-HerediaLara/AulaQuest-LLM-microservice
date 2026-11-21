@@ -30,6 +30,15 @@ public interface ByokProviderPort {
   Optional<CatalogProvider> findActive(UUID organizationId, UUID courseOrNull, String provider);
 
   /** @param organizationId organización
+   * @return los proveedores vigentes de la organización, de todos los alcances */
+  List<CatalogProvider> listAllActive(UUID organizationId);
+
+  /** Toma, hasta el fin de la transacción, un bloqueo estable de la organización
+   * que serializa las altas del catálogo (límites, duplicados y URLs).
+   * @param organizationId organización */
+  void lockOrganization(UUID organizationId);
+
+  /** @param organizationId organización
    * @param provider identificador público
    * @return si hay un proveedor vigente con ese identificador (cualquier alcance) */
   boolean existsActive(UUID organizationId, String provider);

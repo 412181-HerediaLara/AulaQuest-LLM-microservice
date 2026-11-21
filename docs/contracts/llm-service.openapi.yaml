@@ -3252,7 +3252,7 @@ paths:
       operationId: getMyAssistantKeys
       security: [{gatewayUser: []}]
       parameters: [{name: course_ids, in: query, required: false, schema: {type: string}, description: 'Ids de cohorte separados por coma, hasta 30 (más, o un id que no es UUID: 422, campo `course_ids`). Se omiten los cursos donde no soy alumno activo. Con ellos, los proveedores del catálogo BYOK de esos cursos quedan admitidos.'}]
-      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/assistant-key/{provider}:
     put:
       summary: 'Store or rotate my key for one provider. The key is tried with the provider first; if it is rejected nothing is stored'
@@ -3469,11 +3469,11 @@ paths:
   /admin/byok-providers/{id}:
     delete:
       summary: Remove a BYOK provider of the organization catalog
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Baja lógica del proveedor y baja de sus modelos de la organización y de los cursos (borrados, o `DISABLED` si un curso los tiene fijados: ese curso los ve con `valid: false`). Las keys de los alumnos de ese proveedor no se borran. Un `id` inexistente o de otra organización: 404.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Baja lógica del proveedor y baja de sus modelos de la organización y de los cursos (borrados, o `DISABLED` si un curso los tiene fijados: ese curso los ve con `valid: false`). Las keys de los alumnos de ese proveedor no se borran. Un `id` inexistente o de otra organización: 404. Con el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`.'
       operationId: deleteByokProvider
       security: [{gatewayUser: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/student-key-catalog:
     get:
       summary: 'BYOK catalog the course sees: switch, known list, providers and the course models'

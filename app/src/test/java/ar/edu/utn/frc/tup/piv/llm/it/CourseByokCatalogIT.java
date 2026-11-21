@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService.ProviderDraft;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CourseByokCatalogIT extends AbstractIntegrationIT {
   @Autowired private ByokProviderService providers;
   @Autowired private ByokModelPort models;
+  @Autowired private StudentKeyCatalog catalog;
   @MockitoBean private CourseRosterPort roster;
 
   private final UUID professor = UUID.randomUUID();
@@ -158,5 +160,62 @@ class CourseByokCatalogIT extends AbstractIntegrationIT {
     JsonNode after = call(course, get(policy), 200);
     assertThat(after.get("models")).hasSize(1);
     assertThat(after.get("models").get(0).get("valid").asBoolean()).isFalse();
+  }
+
+  private JsonNode admin(MockHttpServletRequestBuilder request, int status) throws Exception {
+    var built = GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString()).contentType(MediaType.APPLICATION_JSON);
+    var response = mvc.perform(built).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+    String content = response.getContentAsString();
+    return content.isEmpty() ? json.nullNode() : json.readTree(content);
+  }
+
+  private JsonNode other(UUID target, String url, int status) throws Exception {
+    return call(target, post(uri(target, "/providers")).content("{\"label\":\"Mi\",\"base_url\":\"" + url + "\"}"),
+        status);
+  }
+
+  @Test
+  void theSameHostWithAnotherUrlIs409AcrossCoursesAndAgainstTheAdminWithAndWithoutModels() throws Exception {
+    String a = "https://llm.example.org/team-a/v1";
+    JsonNode provider = other(course, a, 201);
+    other(otherCourse, "https://llm.example.org/team-b/v1", 409);
+    admin(post("/api/llm/admin/byok-providers").content("{\"label\":\"x\",\"base_url\":\"https://llm.example.org/team-b/v1\"}"),
+        409);
+    addModel(course, provider.get("provider").asText(), "m1", 201);
+    other(otherCourse, "https://llm.example.org/team-b/v1", 409);
+    admin(post("/api/llm/admin/byok-providers").content("{\"label\":\"x\",\"base_url\":\"https://llm.example.org/team-b/v1\"}"),
+        409);
+    // La misma URL en otro curso no se reutiliza ni se expone: crea el suyo y no ve los ajenos.
+    JsonNode own = other(otherCourse, a, 201);
+    assertThat(own.get("id").asText()).isNotEqualTo(provider.get("id").asText());
+    assertThat(call(otherCourse, get(uri(otherCourse, "")), 200).get("providers")).hasSize(1);
+    assertThat(admin(get("/api/llm/admin/byok-providers"), 200).get("providers")).isEmpty();
+  }
+
+  @Test
+  void theAdminSeesAndSwitchesOffAProviderOnlyOfACourseWhichCutsItsAdmission() throws Exception {
+    JsonNode provider = other(course, "https://llm.example.org/team-a/v1", 201);
+    String name = provider.get("provider").asText();
+    String deployment = addModel(course, name, "m1", 201).get("deployment_id").asText();
+    String policy = "/api/llm/courses/" + course + "/student-key-policy";
+    String pin = "{\"practice_mode\":\"STUDENT_ONLY\",\"models\":[{\"provider\":\"" + name
+        + "\",\"function\":\"code_agent\",\"deployment_id\":\"" + deployment + "\"}]}";
+    String switches = "/api/llm/admin/student-keys/providers";
+
+    JsonNode listed = null;
+    for (JsonNode item : admin(get(switches), 200).get("providers")) {
+      listed = name.equals(item.get("provider").asText()) ? item : listed;
+    }
+    assertThat(listed).isNotNull();
+    assertThat(listed.get("enabled").asBoolean()).isTrue();
+    assertThat(admin(get("/api/llm/admin/byok-models"), 200).get("models").toString()).doesNotContain(deployment);
+    assertThat(catalog.admittedIds(TestOrganization.ID, java.util.List.of(course))).contains(name);
+
+    admin(put(switches + "/" + name).content("{\"enabled\":false}"), 200);
+
+    assertThat(catalog.admittedIds(TestOrganization.ID, java.util.List.of(course))).doesNotContain(name);
+    call(course, put(policy).content(pin), 422);
   }
 }

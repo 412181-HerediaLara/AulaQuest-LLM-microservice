@@ -125,6 +125,7 @@ public class ByokProviderService {
   @Transactional
   public CatalogProvider createProvider(UUID organization, UUID courseOrNull, ProviderDraft draft, UUID actor) {
     requireMayAdd(organization, courseOrNull);
+    providers.lockOrganization(organization);
     KnownProvider chosen = ByokProviderRules.resolveKnown(draft, known());
     String label = chosen != null ? chosen.label() : ByokProviderRules.requireLabel(draft.label());
     String url = ByokProviderRules.requireUrl(chosen != null ? chosen.baseUrl() : draft.baseUrl(), insecure);
@@ -133,13 +134,13 @@ public class ByokProviderService {
       throw CatalogCodes.unprocessable("La URL no corresponde a un proveedor compatible con OpenAI.", "base_url",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
-    Optional<CatalogProvider> inOrganization = providers.findActive(organization, null, id);
-    Optional<CatalogProvider> inCourse = courseOrNull == null ? Optional.empty()
-        : providers.findActive(organization, courseOrNull, id);
-    ByokProviderRules.requireSameUrl(inOrganization, url);
-    ByokProviderRules.requireSameUrl(inCourse, url);
+    // B9: el mismo id con otra URL en cualquier alcance de la organización es un 409.
+    List<CatalogProvider> sameId = providers.listAllActive(organization).stream()
+        .filter(found -> found.provider().equals(id)).toList();
+    sameId.forEach(found -> ByokProviderRules.requireSameUrl(Optional.of(found), url));
     requireSameUrlAsCredentialModels(organization, id, url);
-    Optional<CatalogProvider> reused = inOrganization.isPresent() ? inOrganization : inCourse;
+    Optional<CatalogProvider> reused = sameId.stream()
+        .filter(found -> found.courseCohortId() == null || found.courseCohortId().equals(courseOrNull)).findFirst();
     if (reused.isPresent()) {
       return reused.get();
     }
@@ -159,6 +160,7 @@ public class ByokProviderService {
   @Transactional
   public ByokModel addModel(UUID organization, UUID courseOrNull, NewModel model, UUID actor) {
     requireMayAdd(organization, courseOrNull);
+    providers.lockOrganization(organization);
     String modelId = ByokModelService.requireModelId(model.modelId());
     CatalogProvider target = visibleProvider(organization, courseOrNull, model.provider()).orElseThrow(
         () -> CatalogCodes.unprocessable("El proveedor no es del catálogo.", "provider",

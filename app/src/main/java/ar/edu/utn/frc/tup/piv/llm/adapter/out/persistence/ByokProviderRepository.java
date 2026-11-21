@@ -38,6 +38,19 @@ public class ByokProviderRepository implements ByokProviderPort {
 
   /** {@inheritDoc} */
   @Override
+  public List<CatalogProvider> listAllActive(UUID organizationId) {
+    return jdbc.query(SELECT + ORDER, (rs, row) -> provider(rs), organizationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void lockOrganization(UUID organizationId) {
+    jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?, 0))", Object.class,
+        "llm.byok-catalog:" + organizationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public List<CatalogProvider> listForCourse(UUID organizationId, UUID courseId) {
     return jdbc.query(SELECT + " and (course_cohort_id is null or course_cohort_id=?)" + ORDER,
         (rs, row) -> provider(rs), organizationId, courseId);
