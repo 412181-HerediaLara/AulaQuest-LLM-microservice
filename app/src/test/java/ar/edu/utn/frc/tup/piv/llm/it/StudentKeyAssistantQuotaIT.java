@@ -30,7 +30,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -40,10 +39,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * Lo común de {@link StudentKeyAssistantQuotaIT} (cuota diaria) y {@link StudentKeyAssistantCreditsEnforceIT}
- * (créditos con el presupuesto individual en ENFORCE): un curso con su cadena del sistema, la key de un
- * alumno, la política de keys, un proveedor simulado y el pedido de un paso del asistente. Son dos clases
- * porque ENFORCE cambia el contexto de Spring de todo lo que corre en él.
+ * Shared setup of {@link StudentKeyAssistantQuotaIT} (no daily step cap) and
+ * {@link StudentKeyAssistantCreditsEnforceIT} (credits with the individual budget in ENFORCE): a course with
+ * its system chain, a student key, the key policy, a simulated provider and the request of an assistant
+ * step. They are two classes because ENFORCE changes the Spring context of everything that runs in it.
  */
 @Import(StudentKeyAssistantIT.FixedStudentEndpointServedByWireMock.class)
 abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
@@ -73,8 +72,6 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
   UUID catalogOpenAi;
   final UUID studentCredential = UUID.randomUUID();
   final UUID attempt = UUID.randomUUID();
-  @Value("${llm.assistant.daily-steps.assisted:150}")
-  int assistedDailyCap;
   @MockitoBean
   CourseMembershipPort memberships;
 
@@ -233,39 +230,59 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
 }
 
 /**
- * La cuota diaria del asistente con la key del alumno (BYOK), de punta a punta contra Postgres y un
- * proveedor simulado: un paso con la key del alumno cuenta contra la cuota diaria (el último todavía
- * responde, el siguiente es 429 y nada llega al proveedor, y de dos pasos concurrentes con un solo lugar
- * pasa exactamente uno).
+ * The assistant has no daily step cap, with the student key (BYOK) too, end to end against Postgres and a
+ * simulated provider: a student runs more steps in a day than the old quota of ASSISTED (150), a legacy
+ * counter left at the old cap refuses nothing, and two concurrent steps both pass.
  */
 class StudentKeyAssistantQuotaIT extends StudentKeyAssistantQuotaFixture {
-  // Daily quota
+  /** Daily steps of ASSISTED under the removed quota. */
+  private static final int OLD_ASSISTED_DAILY_CAP = 150;
 
-  void usedSteps(int steps) {
+  // No daily step cap
+
+  /** Leaves the counter of the removed quota at {@code steps}, as a database migrated before the removal. */
+  void legacyCounter(int steps) {
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("insert into llm.assistant_usage_daily(organization_id, learner_id, assistance, usage_day, steps)"
         + " values (?, ?, 'ASSISTED', ?, ?)", TestOrganization.ID, student, LocalDate.now(ZoneOffset.UTC), steps);
   }
 
-  int usedSteps() {
+  int legacyCounter() {
     return jdbc.queryForObject("select coalesce(sum(steps), 0) from llm.assistant_usage_daily where learner_id = ?",
         Integer.class, student);
   }
 
+  int recordedSteps() {
+    return jdbc.queryForObject("select count(*) from llm.assistant_step s join llm.assistant_turn t"
+        + " on t.id = s.turn_id where t.learner_id = ? and s.status = 'COMPLETED'", Integer.class, student);
+  }
+
   @Test
-  void aStudentKeyStepCountsAgainstTheDailyQuotaAndTheLastOneStillAnswers() throws Exception {
-    usedSteps(assistedDailyCap - 2);
+  void aStudentRunsMoreStepsInADayThanTheOldQuotaAllowed() throws Exception {
+    int steps = OLD_ASSISTED_DAILY_CAP + 250;
 
-    JsonNode first = step("STUDENT_THEN_SYSTEM", "turn-1", 200);
-    assertThat(first.get("credential_scope").asText()).isEqualTo("STUDENT");
-    assertThat(usedSteps()).isEqualTo(assistedDailyCap - 1);
-    JsonNode last = step("STUDENT_THEN_SYSTEM", "turn-2", 200);
+    for (int i = 0; i < steps; i++) {
+      MockHttpServletResponse response = send(body("STUDENT_THEN_SYSTEM", "turn-" + i));
+      assertThat(response.getStatus()).as("step %s: %s", i, response.getContentAsString()).isEqualTo(200);
+    }
 
-    assertThat(last.get("credential_scope").asText()).isEqualTo("STUDENT");
-    assertThat(last.get("model").asText()).isEqualTo("pinned-model-quota");
-    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
-    assertThat(providerCalls(STUDENT_SECRET)).isEqualTo(2);
+    assertThat(recordedSteps()).isEqualTo(steps);
+    assertThat(providerCalls(STUDENT_SECRET)).isEqualTo(steps);
     assertThat(providerCalls(SYSTEM_SECRET)).isZero();
+  }
+
+  @Test
+  void aLegacyCounterAtTheOldCapRefusesNothingAndIsNoLongerWritten() throws Exception {
+    legacyCounter(OLD_ASSISTED_DAILY_CAP);
+
+    JsonNode answer = step("STUDENT_ONLY", "turn-1", 200);
+
+    assertThat(answer.get("credential_scope").asText()).isEqualTo("STUDENT");
+    assertThat(answer.get("model").asText()).isEqualTo("pinned-model-quota");
+    assertThat(providerCalls(STUDENT_SECRET)).isEqualTo(1);
+    assertThat(legacyCounter()).as("the removed quota is not counted any more").isEqualTo(OLD_ASSISTED_DAILY_CAP);
+    assertThat(jdbc.queryForObject("select status from llm.student_assistant_key where student_id = ?",
+        String.class, student)).isEqualTo("ACTIVE");
   }
 
   @Test
@@ -291,27 +308,11 @@ class StudentKeyAssistantQuotaIT extends StudentKeyAssistantQuotaFixture {
   }
 
   @Test
-  void anExhaustedDailyQuotaIs429EvenWithAStudentKeyAndNothingReachesTheProvider() throws Exception {
-    usedSteps(assistedDailyCap);
-
-    JsonNode problem = step("STUDENT_ONLY", "turn-1", 429);
-
-    assertThat(problem.get("status").asInt()).isEqualTo(429);
-    assertThat(problem.get("code").asText()).isEqualTo("LLM_QUOTA_EXCEEDED");
-    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
-    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
-    assertThat(jdbc.queryForObject("select count(*) from llm.assistant_turn_credential where student_id = ?",
-        Integer.class, student)).isZero();
-    assertThat(jdbc.queryForObject("select status from llm.student_assistant_key where student_id = ?",
-        String.class, student)).as("an exhausted quota is not a failure of the key").isEqualTo("ACTIVE");
-  }
-
-  @Test
-  void twoConcurrentStepsWithOneStepLeftOnTheQuotaLetExactlyOnePass() throws Exception {
+  void twoConcurrentStepsAtTheOldCapBothPass() throws Exception {
     ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       for (int round = 0; round < 3; round++) {
-        usedSteps(assistedDailyCap - 1);
+        legacyCounter(OLD_ASSISTED_DAILY_CAP - 1);
         PROVIDER.resetRequests();
         CountDownLatch go = new CountDownLatch(1);
         int attemptNumber = round;
@@ -327,9 +328,8 @@ class StudentKeyAssistantQuotaIT extends StudentKeyAssistantQuotaFixture {
           statuses.add(result.get(30, TimeUnit.SECONDS));
         }
 
-        assertThat(statuses).as("round %s", round).containsExactlyInAnyOrder(200, 429);
-        assertThat(usedSteps()).as("round %s", round).isEqualTo(assistedDailyCap);
-        assertThat(providerCalls(STUDENT_SECRET)).as("round %s", round).isEqualTo(1);
+        assertThat(statuses).as("round %s", round).containsExactly(200, 200);
+        assertThat(providerCalls(STUDENT_SECRET)).as("round %s", round).isEqualTo(2);
         assertThat(providerCalls(SYSTEM_SECRET)).as("round %s", round).isZero();
       }
     } finally {

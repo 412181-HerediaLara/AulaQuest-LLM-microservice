@@ -271,6 +271,21 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
+  // 4.116.0 removes the daily steps quota of the assistant: no 429 on the step route.
+  @Test
+  @SuppressWarnings("unchecked")
+  void theAssistantStepRouteHasNoDailyQuotaSince4116() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> step = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) doc.get("paths"))
+        .get("/assistant/steps")).get("post");
+    Map<String, Object> responses = (Map<String, Object>) step.get("responses");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.116.0");
+    assertThat(responses).doesNotContainKey("429").containsKeys("200", "409", "422", "424", "503");
+    assertThat(step.get("description").toString()).doesNotContain("429");
+  }
+
   // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")

@@ -3,9 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -27,9 +25,6 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -54,7 +49,6 @@ class AssistantStreamingTest {
   @BeforeEach
   void setUp() {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(registry.tryConsume(any(), any(), any(), anyInt())).thenReturn(true);
     when(registry.turnFor(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(UUID.randomUUID());
     when(registry.continuesOpenTurn(any())).thenReturn(true);
     when(organizations.organizationId()).thenReturn(Optional.of(UUID.randomUUID()));
@@ -65,14 +59,10 @@ class AssistantStreamingTest {
     settings.setMaxRequestChars(100_000);
     settings.setMaxMessages(20);
     settings.setMaxToolCalls(2);
-    settings.setAssistedDailySteps(150);
-    settings.setAgentDailySteps(300);
-    settings.setSocraticDailySteps(60);
     settings.setMaxOutputTokens(1024);
     service = new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
-        new AssistantStepService.Gates(null, null, new AssistantInFlight()), settings, organizations,
-        Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+        new AssistantStepService.Gates(null, null, new AssistantInFlight()), settings, organizations);
   }
 
   private AssistantStepService.Command command(Assistance level, List<ToolDefinition> tools, String expected) {
@@ -378,11 +368,10 @@ class AssistantStreamingTest {
     assertThat(end.getValue().codeBlocks()).isEqualTo(1);
     verify(idempotency).release(anyString(), any(), any());
     verify(idempotency, org.mockito.Mockito.never()).complete(anyString(), any(), any(), any(), any());
-    verify(registry, org.mockito.Mockito.never()).release(any(), any(), any());
   }
 
   @Test
-  void aCancelBeforeAnythingWentOutGivesTheStepBackToTheQuota() {
+  void aCancelBeforeAnythingWentOutEndsTheStepAsCancelled() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
       AssistantConversation conversation = call.getArgument(1);
@@ -402,7 +391,10 @@ class AssistantStreamingTest {
 
     assertThat(result.finishReason()).isEqualTo("cancelled");
     assertThat(result.content()).isEmpty();
-    verify(registry).release(eq(student), eq(Assistance.ASSISTED), any());
+    ArgumentCaptor<AssistantRegistryPort.StepEnd> end = ArgumentCaptor.forClass(AssistantRegistryPort.StepEnd.class);
+    verify(registry).stepEnded(any(), end.capture());
+    assertThat(end.getValue().status()).isEqualTo("CANCELLED");
+    verify(idempotency).release(anyString(), any(), any());
   }
 
   @Test
@@ -509,13 +501,9 @@ class AssistantStreamingTest {
     settings.setMaxRequestChars(100_000);
     settings.setMaxMessages(20);
     settings.setMaxToolCalls(2);
-    settings.setAssistedDailySteps(150);
-    settings.setAgentDailySteps(300);
-    settings.setSocraticDailySteps(60);
     settings.setMaxOutputTokens(1024);
     return new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
-        new AssistantStepService.Gates(classifier, null, new AssistantInFlight()), settings, organizations,
-        Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+        new AssistantStepService.Gates(classifier, null, new AssistantInFlight()), settings, organizations);
   }
 }

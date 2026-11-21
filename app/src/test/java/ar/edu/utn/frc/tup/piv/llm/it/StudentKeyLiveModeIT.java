@@ -91,7 +91,6 @@ class StudentKeyLiveModeIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
-    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
