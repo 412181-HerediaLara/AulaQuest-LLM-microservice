@@ -79,6 +79,16 @@ class CourseByokCatalogIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void teacherWithoutCourseMembershipCannotAccessTheCatalog() throws Exception {
+    IntegrationIdentityStubState.reset();
+    var request = GatewayHeaders.humanAs(professor, "PROFESSOR").apply(get(uri(course, "")))
+        .header("X-Organization-Id", TestOrganization.ID.toString());
+    var response = mvc.perform(request).andReturn().getResponse();
+    assertThat(response.getStatus()).isEqualTo(403);
+    assertThat(response.getContentType()).startsWith("application/problem+json");
+    assertThat(json.readTree(response.getContentAsString()).get("status").asInt()).isEqualTo(403);
+  }
+  @Test
   void withTheSwitchOffTheTeacherCannotAddButCanRemoveWhatIsAlreadyThere() throws Exception {
     JsonNode provider = addGroq(course, 201);
     JsonNode model = addModel(course, provider.get("provider").asText(), "llama-3", 201);

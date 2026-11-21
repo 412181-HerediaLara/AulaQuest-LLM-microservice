@@ -61,6 +61,24 @@ class ByokProviderAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anotherOrganizationCannotSeeOrDeleteTheProvider() throws Exception {
+    JsonNode provider = createOther();
+    UUID otherOrganization = UUID.randomUUID();
+    var listing = GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN").apply(get(PROVIDERS))
+        .header("X-Organization-Id", otherOrganization.toString());
+    var listResponse = mvc.perform(listing).andReturn().getResponse();
+    assertThat(listResponse.getStatus()).isEqualTo(200);
+    assertThat(json.readTree(listResponse.getContentAsString()).get("providers").toString())
+        .doesNotContain(provider.get("id").asText());
+    var deletion = GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN")
+        .apply(delete(PROVIDERS + "/" + provider.get("id").asText()))
+        .header("X-Organization-Id", otherOrganization.toString());
+    var response = mvc.perform(deletion).andReturn().getResponse();
+    assertThat(response.getStatus()).isEqualTo(404);
+    assertThat(response.getContentType()).startsWith("application/problem+json");
+    assertThat(json.readTree(response.getContentAsString()).get("status").asInt()).isEqualTo(404);
+  }
+  @Test
   void theListingOffersTheFixedListAndNothingElseUntilAProviderIsLoaded() throws Exception {
     JsonNode listing = call(get(PROVIDERS), 200);
 
