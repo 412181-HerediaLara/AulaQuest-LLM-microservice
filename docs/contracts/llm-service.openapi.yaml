@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.113.0
+  version: 4.114.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.114.0 (cuaderno del alumno: configuración de la organización y del curso)
+
+    Aditiva. Nuevas rutas `GET`/`PUT /admin/notebook/settings` (ADMIN, `llm.catalog.read` / `llm.catalog.write`): lo que rige en el cuaderno del alumno para toda la organización. Si está disponible (`notebook_enabled`), si el alumno puede usar su propia key (`student_key_enabled`), preguntas por período con el día y la hora en que vuelven a cero (`questions`: `period`, `limit`, `reset_day`, `reset_hour`, `reset_minute`; hora de Córdoba), archivos por alumno y tamaño de cada uno (`files`) y los techos que un docente no puede pasar en su curso (`teacher_limits`, con un techo de preguntas por período: `daily`, `weekly`, `monthly`). El `PUT` reemplaza todo y rechaza campos desconocidos (400) y valores fuera de rango (422, campo en notación de puntos). Sin fila rigen los valores `llm.agent.notebook.*` del servicio (`service_defaults`); `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general. Migración V303 (tabla nueva `llm.notebook_platform_settings`, una fila por organización).
+
+    Además, `GET`/`PUT /courses/{courseId}/agent/notebook/settings` (sección Cuaderno del docente) suman el día y la hora del reinicio (`reset_day`, `reset_hour`, `reset_minute`, los mismos nombres que la organización), `notebook_enabled` y `student_key_enabled`. La regla depende de la key con la que responde el curso (`answers_with`: INSTITUTION o TEACHER, la key personal del uso agent): con la de la institución rige todo lo que fija el ADMIN, el docente no puede cambiar nada (`editable` en false y todo `PUT` responde 422 con `field=answers_with`) y `effective` es lo de la organización; con la del docente, él fija lo que quiera partiendo de lo de la organización (un `null` toma lo de la organización), sin más techo que el de subida (`upload_limit_mb`); `notebook_enabled` y `student_key_enabled` nunca prenden lo que el ADMIN apagó (`student_key_enabled: true` es 422 si no lo permite). `ceilings` queda como referencia de los máximos del ADMIN. Cambiar el período, el día o la hora del reinicio empieza a contar una ventana nueva. Migración V304 (columnas nuevas y nullables de `notebook_course_settings`).
 
     ## Cambios de la 4.113.0 (aditivo: catálogo BYOK sin credencial)
 
@@ -3422,6 +3428,20 @@ paths:
       parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderInput'}}}}
       responses: {'200': {description: The provider with its switch, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProvider'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/notebook/settings:
+    get:
+      summary: Notebook settings of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Lo que rige en el cuaderno del alumno para toda la organización: si está disponible, la key propia del alumno, preguntas por período con el día y la hora del reinicio (hora de Córdoba), archivos y los techos que un docente no puede pasar en su curso. Sin fila guardada rigen los valores del servicio (`service_defaults`) y `updated_at`/`updated_by` vienen en null. `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general: con esa variable apagada el cuaderno no responde aunque `notebook_enabled` sea true.'
+      operationId: getNotebookInstitutionSettings
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The settings of the organization, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace the notebook settings of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 28 con `MONTHLY` (0 = último día del mes). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
+      operationId: putNotebookInstitutionSettings
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}}}}
+      responses: {'200': {description: The stored settings, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettings'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models:
     get:
       summary: System and Codex models of the BYOK catalog providers and their BYOK marks
@@ -8382,6 +8402,76 @@ components:
       required: [functions]
       properties:
         functions: {type: array, items: {$ref: '#/components/schemas/FunctionMode'}}
+    NotebookInstitutionQuestions:
+      type: object
+      additionalProperties: false
+      required: [period, limit, reset_day, reset_hour, reset_minute]
+      properties:
+        period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: Cada cuánto vuelven a cero las preguntas.}
+        limit: {type: integer, minimum: 1, description: Preguntas por alumno en cada período.}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 28 o 0 = último día con MONTHLY.'}
+        reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
+        reset_minute: {type: integer, minimum: 0, maximum: 59}
+    NotebookInstitutionFiles:
+      type: object
+      additionalProperties: false
+      required: [max_files, max_file_mb]
+      properties:
+        max_files: {type: integer, minimum: 1, description: Archivos propios por alumno.}
+        max_file_mb: {type: integer, minimum: 1, description: Tamaño máximo de cada archivo, en MB.}
+    NotebookInstitutionTeacherLimits:
+      type: object
+      additionalProperties: false
+      required: [questions, max_files, max_file_mb]
+      properties:
+        questions:
+          type: object
+          additionalProperties: false
+          required: [daily, weekly, monthly]
+          description: Techo de preguntas de cada período.
+          properties:
+            daily: {type: integer, minimum: 1}
+            weekly: {type: integer, minimum: 1}
+            monthly: {type: integer, minimum: 1}
+        max_files: {type: integer, minimum: 1}
+        max_file_mb: {type: integer, minimum: 1}
+    NotebookInstitutionSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [notebook_enabled, student_key_enabled, questions, files, teacher_limits]
+      properties:
+        notebook_enabled: {type: boolean, description: Si los alumnos de la organización ven el cuaderno.}
+        student_key_enabled: {type: boolean, description: Si el alumno puede responder con su propia key.}
+        questions: {$ref: '#/components/schemas/NotebookInstitutionQuestions'}
+        files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
+        teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
+    NotebookInstitutionSettingsBase:
+      type: object
+      required: [notebook_enabled, student_key_enabled, questions, files, teacher_limits]
+      properties:
+        notebook_enabled: {type: boolean, description: Si los alumnos de la organización ven el cuaderno.}
+        student_key_enabled: {type: boolean, description: Si el alumno puede responder con su propia key.}
+        questions: {$ref: '#/components/schemas/NotebookInstitutionQuestions'}
+        files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
+        teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
+    NotebookInstitutionSettings:
+      allOf:
+        - $ref: '#/components/schemas/NotebookInstitutionSettingsBase'
+        - type: object
+          required: [service_defaults, technical, customized_courses, updated_at, updated_by]
+          properties:
+            service_defaults: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}
+            technical:
+              type: object
+              required: [max_file_mb, max_files, max_questions]
+              description: Topes técnicos del servicio; ni el ADMIN los pasa.
+              properties:
+                max_file_mb: {type: integer, description: Tamaño más alto por el multipart.}
+                max_files: {type: integer}
+                max_questions: {type: integer}
+            customized_courses: {type: array, items: {type: string, format: uuid}, description: Cursos de la organización con valores propios del docente.}
+            updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
+            updated_by: {type: string, format: uuid, nullable: true, description: null sin fila.}
     StudentKeySettings:
       type: object
       required: [enabled, locked, locked_reason, disabled_reason, updated_at, updated_by, teachers_can_add]
@@ -12321,6 +12411,11 @@ components:
         max_files: {type: integer, description: 'Own files a student can keep, of any type'}
         interaction_limit: {type: integer, description: 'Interactions per period'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
+        reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
+        notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
+        student_key_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the student may answer with their own key'}
     NotebookDefaults:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
@@ -12330,6 +12425,11 @@ components:
         interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
         interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only, what the institution sets (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
+        reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
+        notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
+        student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
     NotebookCeilings:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_limits]
@@ -12341,13 +12441,18 @@ components:
     NotebookCourseSettingsInput:
       type: object
       properties:
-        max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to ceilings.max_file_mb; null = the default'}
-        max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files, up to ceilings.max_files; null = the default'}
-        interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period, up to ceilings.interaction_limit; null = the default'}
+        max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to upload_limit_mb (since 4.114.0 only with the teacher key); null = the organization'}
+        max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
+        interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
+        reset_hour: {type: integer, nullable: true, minimum: 0, maximum: 23, description: 'Hour of the reset, Córdoba (America/Argentina/Cordoba); null = the institution. Since 4.114.0'}
+        reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
+        notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}
+        student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.114.0'}
     NotebookCourseSettings:
       type: object
-      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by]
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
       properties:
         max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
         max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
@@ -12358,6 +12463,14 @@ components:
         ceilings: {$ref: '#/components/schemas/NotebookCeilings'}
         updated_at: {type: string, format: date-time, nullable: true, description: 'Last change; null when nothing was set'}
         updated_by: {type: string, format: uuid, nullable: true, description: 'Teacher who set it; null when nothing was set'}
+        reset_day: {type: integer, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
+        reset_hour: {type: integer, nullable: true, minimum: 0, maximum: 23, description: 'What the teacher set: hour of the reset, córdoba (america/argentina/cordoba); null = the institution. Since 4.114.0'}
+        reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'What the teacher set: minute of the reset; null = the institution. Since 4.114.0'}
+        notebook_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
+        student_key_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
+        answers_with: {type: string, enum: [INSTITUTION, TEACHER], description: 'Key the course agent answers with (the personal key of use agent). Since 4.114.0'}
+        editable: {type: boolean, description: 'Whether the teacher can change it: only with the teacher key. With the institution key everything the ADMIN sets rules and every PUT is a 422. Since 4.114.0'}
+        upload_limit_mb: {type: integer, description: 'Technical limit per file (multipart), the only one with the teacher key. Since 4.114.0'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]

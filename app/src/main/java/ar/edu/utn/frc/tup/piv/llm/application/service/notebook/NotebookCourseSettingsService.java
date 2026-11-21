@@ -3,17 +3,24 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInstitutionPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookResetTime;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Lo que fija el docente del cuaderno de su curso: topes de archivos y límite
- * de interacciones, dentro de los techos; sin nada fijado rigen los defaults. */
+/** El cuaderno de cada curso. Con la key de la institución rige todo lo que
+ * fija el ADMIN y el docente no cambia nada; con la key del docente, él fija
+ * lo que quiera, partiendo de lo del ADMIN y sin más techo que el de subida. */
 @Service
 public class NotebookCourseSettingsService {
   /** Campo del tope de tamaño en el pedido. */
@@ -22,49 +29,88 @@ public class NotebookCourseSettingsService {
   static final String MAX_FILES = "max_files";
   /** Campo del límite de interacciones en el pedido. */
   static final String INTERACTION_LIMIT = "interaction_limit";
+  /** Campo del día de reinicio en el pedido. */
+  static final String RESET_DAY = "reset_day";
+  /** Campo de la key del alumno en el pedido. */
+  static final String STUDENT_KEY = "student_key_enabled";
+  /** Campo que dice con qué key responde el curso. */
+  static final String ANSWERS_WITH = "answers_with";
 
   /** Lo fijado por curso. */
   private final NotebookCourseSettingsPort settings;
-  /** Defaults y techos. */
-  private final NotebookCourseBounds bounds;
+  /** Lo que fija la institución. */
+  private final NotebookInstitutionPolicyPort institutions;
+  /** Si el curso responde con la key del docente. */
+  private final AgentChatPolicy keys;
+  /** Techo técnico de cada archivo, el del multipart. */
+  private final long uploadLimitBytes;
 
   /** @param settingsParam lo fijado por curso
-   * @param boundsParam defaults y techos */
-  public NotebookCourseSettingsService(NotebookCourseSettingsPort settingsParam, NotebookCourseBounds boundsParam) {
+   * @param institutionsParam lo que fija la institución
+   * @param keysParam si el curso responde con la key del docente
+   * @param uploadLimitParam techo de cada archivo, en bytes */
+  public NotebookCourseSettingsService(NotebookCourseSettingsPort settingsParam,
+      NotebookInstitutionPolicyPort institutionsParam, AgentChatPolicy keysParam,
+      @Value("${llm.agent.notebook.upload-limit-bytes:26214400}") long uploadLimitParam) {
     this.settings = settingsParam;
-    this.bounds = boundsParam;
+    this.institutions = institutionsParam;
+    this.keys = keysParam;
+    this.uploadLimitBytes = uploadLimitParam;
   }
 
   /** @param courseCohortId curso
-   * @return lo que rige hoy para los alumnos del curso */
+   * @return los topes y el límite que rigen hoy para los alumnos del curso */
   public NotebookCoursePolicy policy(UUID courseCohortId) {
-    return bounds.resolve(settings.find(courseCohortId).map(Stored::overrides).orElse(null));
+    return effective(courseCohortId).policy();
   }
 
   /** @param courseCohortId curso
-   * @return lo fijado, lo que rige, los defaults y los techos */
-  public CourseSettings view(UUID courseCohortId) {
-    return viewOf(settings.find(courseCohortId).orElse(null));
+   * @return todo lo que rige hoy en el curso */
+  public Effective effective(UUID courseCohortId) {
+    var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
+    return resolve(institutions.forCourse(courseCohortId), stored, keys.personalFirst(courseCohortId));
   }
 
-  /** Reemplaza todo lo fijado; quien quiera conservar un valor lo manda igual.
+  /** @param courseCohortId curso
+   * @return si el cuaderno está disponible en el curso */
+  public boolean notebookOn(UUID courseCohortId) {
+    return effective(courseCohortId).rules().notebookOn();
+  }
+
+  /** @param courseCohortId curso
+   * @return si el alumno puede usar su propia key en el cuaderno del curso */
+  public boolean studentKeyOn(UUID courseCohortId) {
+    return effective(courseCohortId).rules().studentKeyOn();
+  }
+
+  /** @param courseCohortId curso
+   * @return lo fijado, lo que rige, lo de la institución y los máximos */
+  public CourseSettings view(UUID courseCohortId) {
+    return viewOf(courseCohortId, settings.find(courseCohortId).orElse(null));
+  }
+
+  /** Reemplaza todo lo fijado; solo con la key del docente.
    * @param courseCohortId curso
-   * @param change lo nuevo; cada campo en {@code null} vuelve al default
+   * @param change lo nuevo; cada campo en {@code null} toma lo de la institución
    * @param actor docente que lo cambia
    * @return cómo queda */
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
-    var files = bounds.fileCeilings();
-    requireRange(change.maxFileBytes(), files.maxFileBytes(), MAX_FILE_MB, files.maxFileMb());
-    requireRange(change.maxFiles(), files.maxFiles(), MAX_FILES, files.maxFiles());
-    // El techo depende del período que va a regir, fijado o el default.
-    var period = change.interactionPeriod() != null ? change.interactionPeriod()
-        : bounds.defaults().interactions().period();
-    int ceiling = bounds.interactionCeiling(period);
-    requireRange(change.interactionLimit(), ceiling, INTERACTION_LIMIT, ceiling);
+    requireTeacherKey(courseCohortId);
+    requireRange(change.maxFileBytes(), uploadLimitBytes, MAX_FILE_MB, uploadLimitBytes / NotebookFileLimits.BYTES_PER_MB);
+    requireRange(change.maxFiles(), Integer.MAX_VALUE, MAX_FILES, Integer.MAX_VALUE);
+    requireRange(change.interactionLimit(), Integer.MAX_VALUE, INTERACTION_LIMIT, Integer.MAX_VALUE);
+    var extras = change.extras();
+    if (extras.resetDay() != null && !dayFits(extras.resetDay(), change.interactionPeriod())) {
+      throw invalid(RESET_DAY, "El valor de reset_day no corresponde al período fijado en interaction_period");
+    }
+    if (Boolean.TRUE.equals(extras.studentKeyEnabled())
+        && !institutions.forCourse(courseCohortId).switches().studentKeyAllowed()) {
+      throw invalid(STUDENT_KEY, "La institución no permite la key propia del alumno");
+    }
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles()),
-        new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()));
-    return viewOf(settings.save(courseCohortId, overrides, actor));
+        new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()), extras);
+    return viewOf(courseCohortId, settings.save(courseCohortId, overrides, actor));
   }
 
   /** Lee, combina y guarda bajo el mismo lock: dos cambios a la vez no se pisan.
@@ -74,55 +120,121 @@ public class NotebookCourseSettingsService {
    * @return cómo queda */
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
+    requireTeacherKey(courseCohortId);
     settings.lock(courseCohortId);
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
     return update(courseCohortId, patch.mergedWith(stored), actor);
   }
 
-  /** @param courseCohortId curso que vuelve a los defaults
+  /** @param courseCohortId curso que vuelve a los valores de la institución
    * @return cómo queda */
   @Transactional
   public CourseSettings reset(UUID courseCohortId) {
     settings.lock(courseCohortId);
     settings.delete(courseCohortId);
-    return viewOf(null);
+    return viewOf(courseCohortId, null);
   }
 
-  private CourseSettings viewOf(Stored stored) {
-    return new CourseSettings(stored, bounds.resolve(stored == null ? null : stored.overrides()),
-        bounds.defaults(), new Ceilings(bounds.fileCeilings(), bounds.interactionCeilings(),
-            bounds.interactionDefaults()));
+  private void requireTeacherKey(UUID courseCohortId) {
+    if (!keys.personalFirst(courseCohortId)) {
+      throw invalid(ANSWERS_WITH,
+          "El curso responde con la key de la institución: rige lo que fija el ADMIN y no se puede cambiar");
+    }
+  }
+
+  private CourseSettings viewOf(UUID courseCohortId, Stored stored) {
+    var institution = institutions.forCourse(courseCohortId);
+    boolean teacherKey = keys.personalFirst(courseCohortId);
+    var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
+    var bounds = institution.bounds();
+    var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),
+        institution.switches().studentKeyAllowed());
+    return new CourseSettings(stored, effective, institution.defaults(),
+        new Ceilings(bounds.fileCeiling(), bounds.interactionCeilings(), bounds.interactionDefaults()),
+        institutionRules, uploadLimitBytes);
+  }
+
+  /** @param institution lo que fija la institución
+   * @param stored lo que fijó el docente, o {@code null}
+   * @param teacherKey si el curso responde con la key del docente
+   * @return lo que rige: con la key de la institución, solo lo suyo */
+  Effective resolve(NotebookInstitutionPolicy institution, NotebookCoursePolicy.Overrides stored,
+      boolean teacherKey) {
+    var switches = institution.switches();
+    var defaults = institution.defaults();
+    var institutionPeriod = defaults.interactions().period();
+    if (!teacherKey || stored == null) {
+      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed());
+      return new Effective(defaults, rules, teacherKey);
+    }
+    var extras = stored.extras();
+    var interactions = stored.interactions();
+    InteractionPeriod period = interactions.period() != null ? interactions.period() : institutionPeriod;
+    int limit = interactions.limit() != null ? interactions.limit()
+        : institution.bounds().interactionDefaults().get(period);
+    var files = defaults.files().overriddenBy(stored.files());
+    files = new NotebookFileLimits(Math.min(files.maxFileBytes(), uploadLimitBytes), files.maxFiles());
+    var rules = new Rules(extras.reset(institution.reset(), institutionPeriod, period),
+        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()));
+    return new Effective(new NotebookCoursePolicy(files, new NotebookInteractionRule(limit, period)), rules, true);
+  }
+
+  private static boolean dayFits(int day, InteractionPeriod period) {
+    return period != null && day >= NotebookResetTime.LAST_DAY && day <= NotebookResetTime.MAX_MONTH_DAY
+        && new NotebookResetTime(day, 0, 0).fits(period);
   }
 
   private static void requireRange(Number value, long max, String field, long shownMax) {
     if (value != null && (value.longValue() <= 0 || value.longValue() > max)) {
-      throw outOfRange(field, shownMax);
+      throw CatalogCodes.unprocessable("El valor de " + field + " tiene que estar entre 1 y " + shownMax,
+          field, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", shownMax));
     }
   }
 
-  private static RuntimeException outOfRange(String field, long shownMax) {
-    return CatalogCodes.unprocessable("El valor de " + field + " tiene que estar entre 1 y " + shownMax,
-        field, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", shownMax));
+  private static RuntimeException invalid(String field, String detail) {
+    return CatalogCodes.unprocessable(detail, field, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
   }
 
-  /** Cambio que pide el docente; cada campo en {@code null} vuelve al default.
+  /** Cambio del docente; {@code null} toma lo institucional.
    * @param maxFileBytes tamaño máximo por archivo, en bytes
    * @param maxFiles cantidad máxima de archivos
    * @param interactionLimit interacciones por período
-   * @param interactionPeriod cada cuánto se restablecen */
+   * @param interactionPeriod cada cuánto se restablecen
+   * @param extras reinicio e interruptores */
   public record Change(Long maxFileBytes, Integer maxFiles, Integer interactionLimit,
-      InteractionPeriod interactionPeriod) { }
+      InteractionPeriod interactionPeriod, NotebookCourseExtras extras) {
+    /** Sin extras: toman lo de la institución.
+     * @param bytesParam tamaño máximo por archivo, en bytes
+     * @param filesParam cantidad máxima de archivos
+     * @param limitParam interacciones por período
+     * @param periodParam cada cuánto se restablecen */
+    public Change(Long bytesParam, Integer filesParam, Integer limitParam, InteractionPeriod periodParam) {
+      this(bytesParam, filesParam, limitParam, periodParam, NotebookCourseExtras.NONE);
+    }
+  }
 
-  /** @param files lo más alto en archivos
+  /** @param files lo más alto en archivos que fija el ADMIN
    * @param interactions lo más alto en interacciones, por período
    * @param interactionDefaults límite por defecto de cada período */
   public record Ceilings(NotebookFileLimits files, Map<InteractionPeriod, Integer> interactions,
       Map<InteractionPeriod, Integer> interactionDefaults) { }
 
+  /** @param reset día y hora en que vuelven a cero las preguntas
+   * @param notebookOn si el cuaderno está disponible
+   * @param studentKeyOn si el alumno puede usar su propia key */
+  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn) { }
+
+  /** @param policy topes y límite que rigen
+   * @param rules reinicio e interruptores que rigen
+   * @param teacherKey si el curso responde con la key del docente */
+  public record Effective(NotebookCoursePolicy policy, Rules rules, boolean teacherKey) { }
+
   /** @param stored lo fijado por el docente, o {@code null} si no fijó nada
    * @param effective lo que rige
-   * @param defaults lo que rige sin nada fijado
-   * @param ceilings lo más alto que se puede fijar */
-  public record CourseSettings(Stored stored, NotebookCoursePolicy effective, NotebookCoursePolicy defaults,
-      Ceilings ceilings) { }
+   * @param defaults topes y límite de la institución
+   * @param ceilings los máximos del ADMIN, como referencia
+   * @param institution reinicio e interruptores de la institución
+   * @param uploadLimitBytes techo técnico de cada archivo */
+  public record CourseSettings(Stored stored, Effective effective, NotebookCoursePolicy defaults,
+      Ceilings ceilings, Rules institution, long uploadLimitBytes) { }
 }

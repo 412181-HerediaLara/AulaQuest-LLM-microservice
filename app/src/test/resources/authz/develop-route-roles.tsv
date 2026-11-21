@@ -256,6 +256,8 @@ StudentKeySettingsController.get	llm.catalog.read	ADMIN
 StudentKeySettingsController.providers	llm.catalog.read	ADMIN
 StudentKeySettingsController.put	llm.catalog.write	ADMIN
 StudentKeySettingsController.putProvider	llm.catalog.write	ADMIN
+NotebookInstitutionSettingsController.get	llm.catalog.read	ADMIN
+NotebookInstitutionSettingsController.put	llm.catalog.write	ADMIN
 ModelAssignmentController.candidates	llm.catalog.read	ADMIN
 ModelAssignmentController.deleteAgent	llm.catalog.write	ADMIN
 ModelAssignmentController.get	llm.catalog.read	ADMIN
