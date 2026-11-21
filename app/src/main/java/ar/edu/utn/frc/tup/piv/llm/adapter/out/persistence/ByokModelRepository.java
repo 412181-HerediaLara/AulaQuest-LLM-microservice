@@ -40,19 +40,31 @@ public class ByokModelRepository implements ByokModelPort {
    * público se deriva en Java ({@link ByokProviderId}) del adaptador y de la
    * URL del despliegue. */
   private static final String DEPLOYMENTS_BASE =
-      "select coalesce(c.provider_key,d.provider_key) provider_key,c.public_configuration->>'baseUrl' base_url,"
-          + "d.id deployment_id,d.model_id,"
+      "select coalesce(c.provider_key,d.provider_key) provider_key,"
+          + "coalesce(c.public_configuration->>'baseUrl',p.base_url) base_url,d.id deployment_id,d.model_id,"
           + "coalesce(b.tutor_enabled,false) tutor_enabled,coalesce(b.code_agent_enabled,false) code_agent_enabled,"
           + "b.retention_class,coalesce(b.accepted_for_assisted_levels,false) accepted,b.accepted_by,b.accepted_at,"
           + "coalesce(b.probe_mode,'MODELS') probe_mode from llm.model_deployments d"
           + " left join llm.provider_credentials c on c.id=d.credential_id"
+          + " left join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
           + " left join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
           + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
           + " and ((d.credential_id is not null and c.state='ACTIVE'"
           + "   and c.scope in ('GLOBAL','COURSE') and c.organization_id=?"
           + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
-          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))";
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?)"
+          // Catálogo vigente; los de curso solo con su curso.
+          + "  or (p.id is not null and d.organization_id=?"
+          + "   and (d.byok_course_cohort_id is null or d.byok_course_cohort_id=?::uuid)))";
+
+  /** Fila de catálogo sin credencial; parámetros: Codex y organización. */
+  private static final String CATALOG_ROW =
+      "credential_id is null and (provider_key=? or byok_provider_id is not null) and organization_id=?";
+
+  /** Despliegues cargados por un curso. */
+  private static final String COURSE_DEPLOYMENTS =
+      "select id from llm.model_deployments where byok_course_cohort_id is not null";
 
   /** Consulta del catálogo con sus marcas, ordenada. */
   private static final String DEPLOYMENTS_SQL = DEPLOYMENTS_BASE + " order by 1,2,d.model_id,d.id";
@@ -68,7 +80,7 @@ public class ByokModelRepository implements ByokModelPort {
   /** {@inheritDoc} */
   @Override
   public List<ByokModel> list(UUID organizationId) {
-    return jdbc.query(DEPLOYMENTS_SQL, (rs, row) -> model(rs), organizationId, organizationId, organizationId).stream()
+    return jdbc.query(DEPLOYMENTS_SQL, (rs, row) -> model(rs), args(organizationId, null)).stream()
         .filter(Objects::nonNull).toList();
   }
 
@@ -78,12 +90,15 @@ public class ByokModelRepository implements ByokModelPort {
   public void replace(UUID organizationId, List<Mark> marks, UUID actor, Instant at) {
     Map<UUID, Acceptance> previous = new HashMap<>();
     jdbc.query("select deployment_id,accepted_for_assisted_levels,accepted_by,accepted_at"
-        + " from llm.byok_enabled_model where organization_id=? and accepted_for_assisted_levels",
+        + " from llm.byok_enabled_model where organization_id=? and accepted_for_assisted_levels"
+        + " and deployment_id not in (" + COURSE_DEPLOYMENTS + ")",
         rs -> {
           previous.put(rs.getObject(DEPLOYMENT_ID, UUID.class), new Acceptance(rs.getObject("accepted_by", UUID.class),
               rs.getTimestamp("accepted_at").toInstant()));
         }, organizationId);
-    jdbc.update("delete from llm.byok_enabled_model where organization_id=?", organizationId);
+    // Las marcas de los modelos de curso las maneja el curso, no esta pantalla.
+    jdbc.update("delete from llm.byok_enabled_model where organization_id=? and deployment_id not in ("
+        + COURSE_DEPLOYMENTS + ")", organizationId);
     for (Mark mark : marks) {
       if (mark.tutorEnabled() || mark.codeAgentEnabled()) {
         insert(organizationId, mark, actor, at, previous.get(mark.deploymentId()));
@@ -115,9 +130,68 @@ public class ByokModelRepository implements ByokModelPort {
   /** {@inheritDoc} */
   @Override
   public Optional<ByokModel> catalogModel(UUID organizationId, UUID deploymentId) {
+    return jdbc.query(DEPLOYMENTS_BASE + " and d.id=? and (d.provider_key=? or d.byok_provider_id is not null)",
+        (rs, row) -> model(rs), withArgs(args(organizationId, null), deploymentId, CODEX)).stream()
+        .filter(Objects::nonNull).findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public ByokModel addProviderModel(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
+    UUID deploymentId = jdbc.queryForObject(
+        "insert into llm.model_deployments(id,provider_key,model_id,model_version,state,capabilities,"
+            + "organization_id,byok_provider_id,byok_course_cohort_id) values(gen_random_uuid(),?,?,?,'ENABLED',"
+            + "cast('{\"kind\":\"chat\"}' as jsonb),?,?,?) returning id",
+        UUID.class, ByokProviderId.OPENAI_COMPATIBLE, modelId, modelId, organizationId, byokProviderId, courseOrNull);
     return jdbc.query(DEPLOYMENTS_BASE + " and d.id=?", (rs, row) -> model(rs),
-        organizationId, organizationId, organizationId, deploymentId).stream()
-        .filter(Objects::nonNull).filter(model -> CODEX.equals(model.provider())).findFirst();
+        withArgs(args(organizationId, courseOrNull), deploymentId)).stream().filter(Objects::nonNull).findFirst()
+        .orElseThrow(() -> new IllegalStateException("El proveedor del catálogo ya no está vigente"));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<ByokModel> listCourse(UUID organizationId, UUID courseId) {
+    return jdbc.query(DEPLOYMENTS_BASE + " and d.byok_course_cohort_id=? order by 1,2,d.model_id,d.id",
+        (rs, row) -> model(rs), withArgs(args(organizationId, courseId), courseId)).stream()
+        .filter(Objects::nonNull).toList();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markCatalogModel(UUID organizationId, UUID deploymentId, RetentionClass retention, boolean accepted,
+      UUID actor, Instant at) {
+    insert(organizationId, new Mark(deploymentId, false, true, retention, accepted, PROBE_MODELS), actor, at, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments"
+        + " where organization_id=? and byok_provider_id=? and byok_course_cohort_id is not distinct from ?::uuid"
+        + " and model_id=? and state='ENABLED')", Boolean.class, organizationId, byokProviderId, courseOrNull,
+        modelId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int countCatalogModels(UUID organizationId, UUID courseOrNull) {
+    Integer found = jdbc.queryForObject("select count(*) from llm.model_deployments where organization_id=?"
+        + " and byok_provider_id is not null and byok_course_cohort_id is not distinct from ?::uuid"
+        + " and state='ENABLED'", Integer.class, organizationId, courseOrNull);
+    return found == null ? 0 : found;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public int removeProviderModels(UUID organizationId, UUID byokProviderId) {
+    int removed = 0;
+    for (UUID id : jdbc.queryForList("select id from llm.model_deployments where organization_id=?"
+        + " and byok_provider_id=? and state='ENABLED'", UUID.class, organizationId, byokProviderId)) {
+      removed += removeCatalogModel(organizationId, id) ? 1 : 0;
+    }
+    return removed;
   }
 
   /** {@inheritDoc} */
@@ -140,8 +214,8 @@ public class ByokModelRepository implements ByokModelPort {
       return deleted;
     }
     // Referenciada por otra tabla: sale del catálogo con una baja lógica.
-    return jdbc.update("update llm.model_deployments set state='DISABLED' where id=? and provider_key=?"
-        + " and credential_id is null and organization_id=?", deploymentId, CODEX, organizationId) > 0;
+    return jdbc.update("update llm.model_deployments set state='DISABLED' where id=? and " + CATALOG_ROW,
+        deploymentId, CODEX, organizationId) > 0;
   }
 
   /** Borra dentro de un savepoint, para no abortar la transacción.
@@ -155,7 +229,7 @@ public class ByokModelRepository implements ByokModelPort {
     Savepoint attempt = connection.setSavepoint();
     Object[] args = {deploymentId, CODEX, organizationId};
     try (PreparedStatement delete = connection.prepareStatement("delete from llm.model_deployments where id=?"
-        + " and provider_key=? and credential_id is null and organization_id=?")) {
+        + " and " + CATALOG_ROW)) {
       for (int i = 0; i < args.length; i++) {
         delete.setObject(i + 1, args[i]);
       }
@@ -167,6 +241,17 @@ public class ByokModelRepository implements ByokModelPort {
       connection.rollback(attempt);
       return null;
     }
+  }
+
+  // Parámetros de DEPLOYMENTS_BASE: marcas, credencial, Codex, catálogo, curso.
+  private static Object[] args(UUID organizationId, UUID courseOrNull) {
+    return new Object[] {organizationId, organizationId, organizationId, organizationId, courseOrNull};
+  }
+
+  private static Object[] withArgs(Object[] base, Object... more) {
+    Object[] all = java.util.Arrays.copyOf(base, base.length + more.length);
+    System.arraycopy(more, 0, all, base.length, more.length);
+    return all;
   }
 
   private void insert(UUID organizationId, Mark mark, UUID actor, Instant at, Acceptance previous) {

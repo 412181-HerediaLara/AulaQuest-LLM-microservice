@@ -17,6 +17,17 @@ public interface StudentKeySettingsPort {
   void save(Settings settings);
 
   /** @param organizationId organización
+   * @return si los profesores pueden agregar al catálogo; sin fila, no */
+  boolean teachersCanAdd(UUID organizationId);
+
+  /** Guarda el interruptor de los profesores sin tocar el de la organización.
+   * @param organizationId organización
+   * @param allowed si los profesores pueden agregar
+   * @param actor quien lo cambia
+   * @param at instante del cambio */
+  void saveTeachersCanAdd(UUID organizationId, boolean allowed, UUID actor, Instant at);
+
+  /** @param organizationId organización
    * @return solo los proveedores con fila guardada y su estado */
   Map<String, Boolean> providers(UUID organizationId);
 
