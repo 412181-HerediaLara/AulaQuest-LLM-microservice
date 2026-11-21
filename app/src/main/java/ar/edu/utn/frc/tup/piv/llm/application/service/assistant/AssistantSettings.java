@@ -6,18 +6,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Limits of the assistant endpoint ({@code llm.assistant.*}). Per-step caps live
- * here; per-turn caps are applied by the caller. Defaults apply when a property
+ * here; the number of steps is not capped. Defaults apply when a property
  * is absent. ASSISTED and AGENT read their own caps
  * ({@code llm.assistant.levels.<level>.*}); the socratic level keeps the shared
  * ones. A level value that was never set falls back to the shared value. */
 @Component
 public class AssistantSettings {
-  /** Steps per student and day in ASSISTED. */
-  private int assistedQuota;
-  /** Steps per student and day in AGENT. */
-  private int agentQuota;
-  /** Steps per student and day when the socratic level is served by this endpoint. */
-  private int socraticQuota;
   /** Output token cap of one step. */
   private int outputTokenCap;
   /** Time limit of one step. */
@@ -46,39 +40,6 @@ public class AssistantSettings {
   /** Starts with the time limit of a step that no property overrode yet. */
   public AssistantSettings() {
     this.stepDeadline = Duration.ofMinutes(1);
-  }
-
-  /** @return steps per student and day in ASSISTED */
-  public int assistedDailySteps() {
-    return assistedQuota;
-  }
-
-  /** @param value steps per student and day in ASSISTED */
-  @Value("${llm.assistant.daily-steps.assisted:150}")
-  public void setAssistedDailySteps(int value) {
-    this.assistedQuota = value;
-  }
-
-  /** @return steps per student and day in AGENT */
-  public int agentDailySteps() {
-    return agentQuota;
-  }
-
-  /** @param value steps per student and day in AGENT */
-  @Value("${llm.assistant.daily-steps.agent:300}")
-  public void setAgentDailySteps(int value) {
-    this.agentQuota = value;
-  }
-
-  /** @return steps per student and day in SOCRATIC_TUTOR */
-  public int socraticDailySteps() {
-    return socraticQuota;
-  }
-
-  /** @param value steps per student and day in SOCRATIC_TUTOR */
-  @Value("${llm.assistant.daily-steps.socratic:60}")
-  public void setSocraticDailySteps(int value) {
-    this.socraticQuota = value;
   }
 
   /** @return output token cap of one step */

@@ -1,67 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.Locale;
 import java.util.UUID;
 
-/** Daily quota and registry of the steps: hashes and sizes, never text. */
+/** Registry of the steps: hashes and sizes, never text. Steps are not capped:
+ * a student may run as many steps as needed, in a turn, an attempt or a day. */
 final class AssistantStepLedger {
-  /** Seconds in a day, for the retry hint of an exhausted quota. */
-  private static final long SECONDS_PER_DAY = 86_400L;
   /** Nanoseconds in a millisecond. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
 
   /** registry. */
   private final AssistantRegistryPort registry;
-  /** settings. */
-  private final AssistantSettings settings;
-  /** clock. */
-  private final Clock clock;
 
-  /** @param registryParam quota and step registry
-   * @param settingsParam caps of every level
-   * @param clockParam clock of the quota day */
-  AssistantStepLedger(AssistantRegistryPort registryParam, AssistantSettings settingsParam,
-      Clock clockParam) {
+  /** @param registryParam step registry */
+  AssistantStepLedger(AssistantRegistryPort registryParam) {
     this.registry = registryParam;
-    this.settings = settingsParam;
-    this.clock = clockParam;
-  }
-
-  /** @return the quota day, in UTC */
-  LocalDate today() {
-    return LocalDate.now(clock.withZone(ZoneOffset.UTC));
-  }
-
-  /** @param command request
-   * @param day quota day
-   * @throws QuotaExceededException when the student reached the daily cap */
-  void consume(AssistantStepService.Command command, LocalDate day) {
-    int cap = switch (command.assistance()) {
-      case ASSISTED -> settings.assistedDailySteps();
-      case AGENT -> settings.agentDailySteps();
-      case SOCRATIC_TUTOR -> settings.socraticDailySteps();
-    };
-    var student = command.context().studentId();
-    if (!registry.tryConsume(student, command.assistance(), day, cap)) {
-      long untilMidnight = SECONDS_PER_DAY
-          - clock.instant().atZone(ZoneOffset.UTC).toLocalTime().toSecondOfDay();
-      String level = command.assistance().name().toLowerCase(Locale.ROOT);
-      throw new QuotaExceededException("assistant." + level, untilMidnight,
-          "Cuota diaria del asistente alcanzada (" + cap + " pasos)");
-    }
-  }
-
-  /** @param command request whose counted step gives nothing to the student
-   * @param day quota day */
-  void giveBack(AssistantStepService.Command command, LocalDate day) {
-    registry.release(command.context().studentId(), command.assistance(), day);
   }
 
   /** A request continues a turn only when it carries a tool result and the

@@ -2,12 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** Persistence of the assistant: the daily quota per student and level, and
- * the registry of turns, steps and tool calls. The registry holds hashes and
+/** Persistence of the assistant: the registry of turns, steps and tool
+ * calls. Steps are not capped per day. The registry holds hashes and
  * sizes, never the text of a prompt, an answer or a tool argument. */
 public interface AssistantRegistryPort {
   /** Who a turn belongs to.
@@ -57,20 +56,6 @@ public interface AssistantRegistryPort {
           0, 0);
     }
   }
-
-  /** Adds one step to the daily counter if the cap allows it, atomically.
-   * @param learnerId student
-   * @param assistance level
-   * @param day usage day
-   * @param cap maximum steps per day
-   * @return {@code true} when counted; {@code false} at the cap */
-  boolean tryConsume(UUID learnerId, Assistance assistance, LocalDate day, int cap);
-
-  /** Gives back a step counted by {@link #tryConsume} that gave nothing.
-   * @param learnerId student
-   * @param assistance level
-   * @param day usage day */
-  void release(UUID learnerId, Assistance assistance, LocalDate day);
 
   /** Tokens an attempt spent at a level: the model and the classifier of every
    * step, in any state.
