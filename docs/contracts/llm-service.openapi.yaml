@@ -8369,9 +8369,19 @@ components:
         files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
         price_credits: {type: integer, format: int64, minimum: 0, description: Créditos que cuesta cada pregunta; 0 es gratis.}
         teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
+    NotebookInstitutionSettingsBase:
+      type: object
+      required: [notebook_enabled, student_key_enabled, questions, files, price_credits, teacher_limits]
+      properties:
+        notebook_enabled: {type: boolean, description: Si los alumnos de la organización ven el cuaderno.}
+        student_key_enabled: {type: boolean, description: Si el alumno puede responder con su propia key.}
+        questions: {$ref: '#/components/schemas/NotebookInstitutionQuestions'}
+        files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
+        price_credits: {type: integer, format: int64, minimum: 0, description: Créditos que cuesta cada pregunta; 0 es gratis.}
+        teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
     NotebookInstitutionSettings:
       allOf:
-        - $ref: '#/components/schemas/NotebookInstitutionSettingsInput'
+        - $ref: '#/components/schemas/NotebookInstitutionSettingsBase'
         - type: object
           required: [service_defaults, technical, customized_courses, updated_at, updated_by]
           properties:
