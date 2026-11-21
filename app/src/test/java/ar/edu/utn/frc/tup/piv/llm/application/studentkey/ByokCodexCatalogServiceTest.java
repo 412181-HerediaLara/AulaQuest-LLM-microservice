@@ -65,7 +65,8 @@ class ByokCodexCatalogServiceTest {
     assertUnprocessable("   ");
     assertUnprocessable("x".repeat(161));
     assertUnprocessable("gpt 5.6");
-    assertUnprocessable("gpt/5.6");
+    assertUnprocessable("gpt//5.6");
+    assertUnprocessable("gpt/");
     verify(models, never()).addCatalogModel(any(), anyString());
   }
 

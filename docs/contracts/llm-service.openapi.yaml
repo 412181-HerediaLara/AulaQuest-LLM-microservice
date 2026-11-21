@@ -3439,7 +3439,7 @@ paths:
   /admin/byok-models/catalog:
     post:
       summary: Add a Codex or catalog-provider model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización: `chatgpt-codex` (nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`) o un proveedor de `GET /admin/byok-providers` (4.113.0; el modelo nace marcado para el Agente de código y, si la retención del host no es `FORCED_NO_STORE`, exige `accept_retention: true`, 422 si no). Un proveedor que no es del catálogo: 422, campo `provider`; límite de 200 modelos de catálogo por organización: 422 con `params.max`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en ese proveedor: 409.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización: `chatgpt-codex` (nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`) o un proveedor de `GET /admin/byok-providers` (4.113.0; el modelo nace marcado para el Agente de código y, si la retención del host no es `FORCED_NO_STORE`, exige `accept_retention: true`, 422 si no). Un proveedor que no es del catálogo: 422, campo `provider`; límite de 200 modelos de catálogo por organización: 422 con `params.max`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`, o con `/` al empezar, al final o repetida (`openai/gpt-oss-20b` vale): 422, campo `model_id`. Un modelo que ya está en ese proveedor: 409.'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
@@ -3494,7 +3494,7 @@ paths:
   /courses/{courseId}/student-key-catalog/providers/{id}:
     delete:
       summary: Remove a BYOK provider of the course
-      description: 'Docente editor del curso o ADMIN. Solo proveedores de ese curso (uno de la organización o de otro curso: 404). No exige `teachers_can_add`. Baja lógica y baja de sus modelos de ese curso.'
+      description: 'Docente editor del curso o ADMIN. Solo proveedores de ese curso (uno de la organización o de otro curso: 404). No exige `teachers_can_add`. Baja lógica y baja de sus modelos de ese curso, que además se desfijan de la política del curso.'
       operationId: removeCourseByokProvider
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -3511,7 +3511,7 @@ paths:
   /courses/{courseId}/student-key-catalog/models/{deploymentId}:
     delete:
       summary: Remove a BYOK model of the course
-      description: 'Docente editor del curso o ADMIN. Solo modelos de ese curso (otro: 404). No exige `teachers_can_add`. Si el curso lo tiene fijado queda `DISABLED` y se ve con `valid: false`.'
+      description: 'Docente editor del curso o ADMIN. Solo modelos de ese curso (otro: 404). No exige `teachers_can_add`. Si el curso lo tiene fijado, se desfija de la política de ese curso en la misma operación (`GET /courses/{courseId}/student-key-policy` ya no lo trae). Lo que baja el ADMIN de la organización sigue fijado con `valid: false`.'
       operationId: removeCourseByokModel
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -8528,7 +8528,7 @@ components:
       required: [provider, model_id]
       properties:
         provider: {type: string, description: Proveedor del catálogo de la organización o de ese curso.}
-        model_id: {type: string, description: 'Texto libre, hasta 160 caracteres de letras, números y `. _ : -`; no se consulta al proveedor.'}
+        model_id: {type: string, description: 'Texto libre, hasta 160 caracteres de letras, números y `. _ : -`; admite `/` entre tramos (`openai/gpt-oss-20b`), sin empezar ni terminar con `/` ni repetirla; no se consulta al proveedor.'}
         accept_retention: {type: boolean, description: 'Obligatorio en `true` si la retención del host no es `FORCED_NO_STORE`. Ausente equivale a `false`.'}
     CourseByokModel:
       type: object

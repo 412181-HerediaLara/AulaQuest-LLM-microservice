@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -109,6 +110,15 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
               + "deployment_id,position) values(?,?,?,?,?,?,?)",
           policy.organizationId(), policy.courseId(), pin.provider(), pin.function(), pin.modelId(),
           pin.deploymentId(), position++);
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void unpin(UUID organizationId, UUID courseId, Collection<UUID> deploymentIds) {
+    for (UUID id : deploymentIds) {
+      jdbc.update("delete from llm.course_student_key_model where organization_id=? and course_cohort_id=?"
+          + " and deployment_id=?", organizationId, courseId, id);
     }
   }
 

@@ -32,8 +32,8 @@ public class ByokModelService {
   private static final String CODEX = "chatgpt-codex";
   /** Largo máximo del identificador de un modelo. */
   private static final int MAX_MODEL_ID = 160;
-  /** Caracteres admitidos en el identificador de un modelo. */
-  private static final Pattern MODEL_ID_CHARS = Pattern.compile("[A-Za-z0-9._:-]+");
+  /** Id admitido: letra o número al inicio y {@code /} entre tramos. */
+  private static final Pattern MODEL_ID_CHARS = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9._:-]+)*");
 
   /** Marcas por organización. */
   private final ByokModelPort models;
@@ -99,8 +99,8 @@ public class ByokModelService {
           "model_id", CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_MODEL_ID));
     }
     if (!MODEL_ID_CHARS.matcher(model).matches()) {
-      throw CatalogCodes.unprocessable("model_id solo admite letras, números y los signos . _ : -.", "model_id",
-          CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
+      throw CatalogCodes.unprocessable("model_id solo admite letras, números y . _ : - /, sin / al empezar, al final ni repetida.",
+          "model_id", CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
     }
     return model;
   }

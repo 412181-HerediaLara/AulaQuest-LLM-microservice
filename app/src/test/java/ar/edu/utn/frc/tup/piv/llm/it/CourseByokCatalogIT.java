@@ -158,16 +158,48 @@ class CourseByokCatalogIT extends AbstractIntegrationIT {
     assertThat(over.toString()).contains("\"max\":10");
   }
 
+  private String pinBody(String provider, String deployment) {
+    return "{\"practice_mode\":\"STUDENT_ONLY\",\"models\":[{\"provider\":\"" + provider
+        + "\",\"function\":\"code_agent\",\"deployment_id\":\"" + deployment + "\"}]}";
+  }
+
   @Test
-  void removingAPinnedModelKeepsThePinMarkedInvalid() throws Exception {
-    JsonNode provider = addGroq(course, 201);
-    String name = provider.get("provider").asText();
-    String deployment = addModel(course, name, "llama-3", 201).get("deployment_id").asText();
+  void removingAModelOfTheCourseUnpinsItFromThatCoursePolicy() throws Exception {
+    String name = addGroq(course, 201).get("provider").asText();
+    String deployment = addModel(course, name, "openai/gpt-oss-20b", 201).get("deployment_id").asText();
     String policy = "/api/llm/courses/" + course + "/student-key-policy";
-    call(course, put(policy).content("{\"practice_mode\":\"STUDENT_ONLY\",\"models\":[{\"provider\":\"" + name
-        + "\",\"function\":\"code_agent\",\"deployment_id\":\"" + deployment + "\"}]}"), 200);
+    call(course, put(policy).content(pinBody(name, deployment)), 200);
+    assertThat(call(course, get(policy), 200).get("models")).hasSize(1);
 
     call(course, delete(uri(course, "/models/" + deployment)), 204);
+
+    assertThat(call(course, get(policy), 200).get("models")).isEmpty();
+  }
+
+  @Test
+  void removingAProviderOfTheCourseUnpinsItsModels() throws Exception {
+    JsonNode provider = addGroq(course, 201);
+    String name = provider.get("provider").asText();
+    String deployment = addModel(course, name, "accounts/fireworks/models/llama-v3p1-8b-instruct", 201)
+        .get("deployment_id").asText();
+    String policy = "/api/llm/courses/" + course + "/student-key-policy";
+    call(course, put(policy).content(pinBody(name, deployment)), 200);
+
+    call(course, delete(uri(course, "/providers/" + provider.get("id").asText())), 204);
+
+    assertThat(call(course, get(policy), 200).get("models")).isEmpty();
+  }
+
+  @Test
+  void aModelRemovedByTheAdminStaysPinnedAsInvalid() throws Exception {
+    admin(post("/api/llm/admin/byok-providers").content("{\"known_id\":\"groq\"}"), 201);
+    JsonNode model = admin(post("/api/llm/admin/byok-models/catalog").content(
+        "{\"provider\":\"api-groq-com\",\"model_id\":\"qwen/qwen3.8-27b\",\"accept_retention\":true}"), 201);
+    String deployment = model.get("deployment_id").asText();
+    String policy = "/api/llm/courses/" + course + "/student-key-policy";
+    call(course, put(policy).content(pinBody("api-groq-com", deployment)), 200);
+
+    admin(delete("/api/llm/admin/byok-models/catalog/" + deployment), 204);
 
     JsonNode after = call(course, get(policy), 200);
     assertThat(after.get("models")).hasSize(1);

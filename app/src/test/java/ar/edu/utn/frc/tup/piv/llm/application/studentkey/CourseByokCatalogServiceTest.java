@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Origin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort.CatalogProvider;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentKeySettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderService.ProviderDraft;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -37,9 +38,10 @@ class CourseByokCatalogServiceTest {
   private final ByokProviderPort providers = mock(ByokProviderPort.class);
   private final ByokModelPort models = mock(ByokModelPort.class);
   private final StudentKeySettingsPort settings = mock(StudentKeySettingsPort.class);
+  private final CourseStudentKeyPolicyPort policies = mock(CourseStudentKeyPolicyPort.class);
   private final OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
   private final CourseByokCatalogService service =
-      new CourseByokCatalogService(catalog, providers, models, settings, organizations);
+      new CourseByokCatalogService(catalog, providers, models, settings, policies, organizations);
 
   @BeforeEach
   void wire() {
@@ -78,6 +80,7 @@ class CourseByokCatalogServiceTest {
     service.removeProvider(COURSE, own.id());
 
     verify(catalog).removeProvider(ORG, COURSE, own.id());
+    verify(policies).unpin(ORG, COURSE, List.of());
   }
 
   @Test
@@ -101,8 +104,23 @@ class CourseByokCatalogServiceTest {
     service.removeModel(COURSE, mine);
 
     verify(catalog).removeModel(ORG, COURSE, mine);
+    verify(policies).unpin(ORG, COURSE, List.of(mine));
     assertThatThrownBy(() -> service.removeModel(COURSE, UUID.randomUUID()))
         .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void removingAProviderUnpinsOnlyItsModelsFromTheCourse() {
+    CatalogProvider own = provider(COURSE);
+    UUID mine = UUID.randomUUID();
+    when(providers.find(ORG, own.id())).thenReturn(Optional.of(own));
+    when(models.listCourse(ORG, COURSE)).thenReturn(List.of(model(mine),
+        new ByokModel(UUID.randomUUID(), "api-other-com", "m", "m", false, true,
+            new Origin("openai-compatible", "https://api.other.com", "Other"), Policy.defaults(RetentionClass.UNKNOWN))));
+
+    service.removeProvider(COURSE, own.id());
+
+    verify(policies).unpin(ORG, COURSE, List.of(mine));
   }
 
   private static CatalogProvider provider(UUID course) {
