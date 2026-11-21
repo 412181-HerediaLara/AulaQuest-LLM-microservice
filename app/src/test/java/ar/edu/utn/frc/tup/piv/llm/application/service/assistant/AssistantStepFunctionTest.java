@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -27,10 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,7 +51,6 @@ class AssistantStepFunctionTest {
   @BeforeEach
   void setUp() {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(registry.tryConsume(any(), any(), any(), anyInt())).thenReturn(true);
     when(registry.turnFor(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(UUID.randomUUID());
     when(registry.continuesOpenTurn(any())).thenReturn(true);
     when(organizations.organizationId()).thenReturn(Optional.of(UUID.randomUUID()));
@@ -72,14 +67,10 @@ class AssistantStepFunctionTest {
     settings.setMaxRequestChars(100_000);
     settings.setMaxMessages(20);
     settings.setMaxToolCalls(2);
-    settings.setAssistedDailySteps(150);
-    settings.setAgentDailySteps(300);
-    settings.setSocraticDailySteps(60);
     settings.setMaxOutputTokens(1024);
     return new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
-        new AssistantStepService.Gates(classifier, budget, new AssistantInFlight()), settings, organizations,
-        Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+        new AssistantStepService.Gates(classifier, budget, new AssistantInFlight()), settings, organizations);
   }
 
   private AssistantStepService.Command command(Assistance level) {

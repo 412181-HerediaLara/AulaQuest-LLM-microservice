@@ -11,18 +11,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTokenCapException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.ClassifierUnavailableException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -60,7 +59,7 @@ class AssistantStepControllerTest {
         new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"), GuardAction.TRIMMED, List.of());
     when(service.step(any(), any())).thenReturn(result);
     when(service.admit(any(), any())).thenReturn(new AssistantStepService.Admission(null, null, null,
-        UUID.randomUUID(), null, null, null, false, new java.util.concurrent.atomic.AtomicBoolean(),
+        UUID.randomUUID(), null, null, false, new java.util.concurrent.atomic.AtomicBoolean(),
         new TutorIntentClassifier.Classification(null, null, 0L, null)));
     when(service.stream(any(AssistantStepService.Admission.class), any(AssistantStepService.Events.class)))
         .thenAnswer(call -> {
@@ -161,18 +160,6 @@ class AssistantStepControllerTest {
   }
 
   @Test
-  void anExhaustedQuotaIs429WithRetryAfter() throws Exception {
-    when(service.step(any(), any())).thenThrow(new QuotaExceededException("assistant.assisted", 3600L,
-        "Cuota diaria del asistente alcanzada (150 pasos)"));
-
-    mvc.perform(call(SCOPES, body("ASSISTED")))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(header().string("Retry-After", "3600"))
-        .andExpect(jsonPath("$.code").value("LLM_QUOTA_EXCEEDED"))
-        .andExpect(jsonPath("$.retry_after").value(3600));
-  }
-
-  @Test
   void aProviderOutageIs503AndARetryWithTheSameKeyIsServed() throws Exception {
     UUID key = UUID.randomUUID();
     when(service.step(any(), any()))
@@ -203,13 +190,13 @@ class AssistantStepControllerTest {
   }
 
   @Test
-  void aStreamOverTheQuotaIsAPlainHttp429BeforeAnyEvent() throws Exception {
-    when(service.admit(any(), any())).thenThrow(new QuotaExceededException("assistant.agent", 120L,
-        "Cuota diaria del asistente alcanzada (300 pasos)"));
+  void aStreamRefusedAtAdmissionIsAPlainHttpErrorBeforeAnyEvent() throws Exception {
+    when(service.admit(any(), any())).thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS,
+        "La Idempotency-Key ya corresponde a un paso del asistente"));
 
     mvc.perform(call(SCOPES, body("AGENT")).accept(MediaType.TEXT_EVENT_STREAM))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(header().string("Retry-After", "120"));
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_REQUEST_IN_PROGRESS"));
     verify(service, never()).stream(any(AssistantStepService.Admission.class),
         any(AssistantStepService.Events.class));
   }
