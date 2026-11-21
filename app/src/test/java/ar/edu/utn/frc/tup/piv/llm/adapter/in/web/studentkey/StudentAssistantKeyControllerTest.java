@@ -58,19 +58,19 @@ class StudentAssistantKeyControllerTest {
 
   @Test
   void connectionTestWithoutBodyAndWithoutContentTypeTestsTheStoredKey() throws Exception {
-    when(service.testStored(student, "openai")).thenReturn(42L);
+    when(service.testStored(student, "openai", java.util.List.of())).thenReturn(42L);
 
     mvc.perform(post(URL))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.ok").value(true))
         .andExpect(jsonPath("$.latency_ms").value(42));
 
-    verify(service, never()).testNew(org.mockito.ArgumentMatchers.any(), anyString(), anyString());
+    verify(service, never()).testNew(org.mockito.ArgumentMatchers.any(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyList());
   }
 
   @Test
   void connectionTestWithEmptyJsonObjectTestsTheStoredKey() throws Exception {
-    when(service.testStored(student, "openai")).thenReturn(7L);
+    when(service.testStored(student, "openai", java.util.List.of())).thenReturn(7L);
 
     mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isOk())
@@ -83,18 +83,18 @@ class StudentAssistantKeyControllerTest {
     mvc.perform(post(URL).contentType(MediaType.TEXT_PLAIN))
         .andExpect(status().isUnsupportedMediaType());
 
-    verify(service, never()).testStored(org.mockito.ArgumentMatchers.any(), anyString());
+    verify(service, never()).testStored(org.mockito.ArgumentMatchers.any(), anyString(), org.mockito.ArgumentMatchers.anyList());
   }
 
   @Test
   void connectionTestWithApiKeyTestsThatKeyWithoutStoringIt() throws Exception {
-    when(service.testNew(student, "openai", "sk-test")).thenReturn(9L);
+    when(service.testNew(student, "openai", "sk-test", java.util.List.of())).thenReturn(9L);
 
     mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("{\"api_key\":\"sk-test\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.latency_ms").value(9));
 
-    verify(service, never()).testStored(org.mockito.ArgumentMatchers.any(), anyString());
+    verify(service, never()).testStored(org.mockito.ArgumentMatchers.any(), anyString(), org.mockito.ArgumentMatchers.anyList());
   }
 
   @Test

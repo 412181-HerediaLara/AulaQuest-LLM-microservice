@@ -23,10 +23,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -107,26 +105,41 @@ public class StudentAssistantKeyService {
   }
 
   /** @param student alumno que consulta
-   * @return proveedores admitidos, consentimiento vigente y sus keys (solo máscara) */
+   * @return proveedores admitidos, consentimiento vigente y sus keys */
   public Overview overview(UUID student) {
+    return overview(student, List.of());
+  }
+
+  /** @param student alumno que consulta
+   * @param courses cursos activos del alumno; suman su catálogo
+   * @return proveedores admitidos, consentimiento vigente y sus keys */
+  public Overview overview(UUID student, List<UUID> courses) {
     UUID organization = organizations.requireOrganizationId();
     // Todas las keys del alumno, también las de un proveedor que ya no se ofrece:
     // así puede verlas y borrarlas.
-    return new Overview(catalog.admitted(organization), catalog.consentVersion(),
+    return new Overview(catalog.admitted(organization, courses), catalog.consentVersion(),
         keys.list(organization, student), settings.studentKeysOn(organization));
   }
 
-  /** Prueba la key y, si el proveedor la acepta, la guarda o la rota. Si la
-   * rechaza no se guarda nada.
+  /** Prueba la key y la guarda o la rota; si se rechaza no guarda nada.
    * @param student alumno dueño
    * @param request proveedor, key y consentimiento
    * @return la key guardada, con su máscara */
   public StoredKey save(UUID student, SaveCommand request) {
+    return save(student, request, List.of());
+  }
+
+  /** Como {@link #save(UUID, SaveCommand)} con el catálogo de sus cursos.
+   * @param student alumno dueño
+   * @param request proveedor, key y consentimiento
+   * @param courses cursos activos del alumno; suman su catálogo
+   * @return la key guardada, con su máscara */
+  public StoredKey save(UUID student, SaveCommand request, List<UUID> courses) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(organization, request.provider());
-    rejectApiKeyProvider(provider);
+    StudentKeyProvider provider = catalog.require(organization, request.provider(), courses);
+    StudentKeyInputs.rejectApiKeyProvider(provider);
     requireConsent(request);
-    String apiKey = requireKey(request.apiKey());
+    String apiKey = StudentKeyInputs.requireKey(request.apiKey());
     StudentKeyProbe.requireFormat(provider, apiKey);
     consume(organization, student, StudentAssistantKeyPort.ACTION_SAVE, savesPerHour);
     probe.run(provider, apiKey);
@@ -174,7 +187,7 @@ public class StudentAssistantKeyService {
   public void remove(UUID student, String providerId) {
     UUID organization = organizations.requireOrganizationId();
     // Se puede borrar la key de un proveedor que ya no se ofrece.
-    StoredKey stored = keys.find(organization, student, normalizedId(providerId)).orElseThrow(this::notFound);
+    StoredKey stored = keys.find(organization, student, StudentKeyInputs.normalizedId(providerId)).orElseThrow(this::notFound);
     Optional<Credential> credential = credentials.get(stored.credentialId());
     keys.delete(stored.id());
     credential.map(Credential::secretHandle).filter(VaultSecret.class::isInstance).ifPresent(this::destroyQuietly);
@@ -186,24 +199,43 @@ public class StudentAssistantKeyService {
    * @param apiKey key a probar
    * @return latencia del proveedor en milisegundos */
   public long testNew(UUID student, String providerId, String apiKey) {
+    return testNew(student, providerId, apiKey, List.of());
+  }
+
+  /** Como {@link #testNew(UUID, String, String)} con el catálogo de sus cursos.
+   * @param student alumno que prueba
+   * @param providerId proveedor
+   * @param apiKey key a probar
+   * @param courses cursos activos del alumno; suman su catálogo
+   * @return latencia del proveedor en milisegundos */
+  public long testNew(UUID student, String providerId, String apiKey, List<UUID> courses) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(organization, providerId);
-    rejectApiKeyProvider(provider);
-    String candidate = requireKey(apiKey);
+    StudentKeyProvider provider = catalog.require(organization, providerId, courses);
+    StudentKeyInputs.rejectApiKeyProvider(provider);
+    String candidate = StudentKeyInputs.requireKey(apiKey);
     StudentKeyProbe.requireFormat(provider, candidate);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
     return probe.run(provider, candidate);
   }
 
-  /** Prueba la key guardada. Si sirve queda activa y sin falla; si no, queda
-   * marcada como fallida con la razón.
+  /** Prueba la key guardada: si sirve queda activa; si no, fallida.
    * @param student alumno dueño
    * @param providerId proveedor
    * @return latencia del proveedor en milisegundos
-   * @throws ResourceNotFoundException si no cargó una key de ese proveedor (404) */
+   * @throws ResourceNotFoundException si no cargó una key de ese proveedor */
   public long testStored(UUID student, String providerId) {
+    return testStored(student, providerId, List.of());
+  }
+
+  /** Como {@link #testStored(UUID, String)} con el catálogo de sus cursos.
+   * @param student alumno dueño
+   * @param providerId proveedor
+   * @param courses cursos activos del alumno; suman su catálogo
+   * @return latencia del proveedor en milisegundos
+   * @throws ResourceNotFoundException si no cargó una key de ese proveedor (404) */
+  public long testStored(UUID student, String providerId, List<UUID> courses) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(organization, providerId);
+    StudentKeyProvider provider = catalog.require(organization, providerId, courses);
     StoredKey stored = keys.find(organization, student, provider.id()).orElseThrow(this::notFound);
     Credential credential = credentials.get(stored.credentialId()).orElseThrow(this::notFound);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
@@ -247,7 +279,7 @@ public class StudentAssistantKeyService {
    *     422 si la lista no coincide con las keys guardadas */
   public Overview reorder(UUID student, List<String> providers) {
     UUID organization = organizations.requireOrganizationId();
-    List<String> wanted = normalized(providers);
+    List<String> wanted = StudentKeyInputs.normalized(providers);
     List<String> stored = ownKeys(organization, student).stream().map(StoredKey::provider).toList();
     if (wanted.isEmpty() || wanted.size() != new HashSet<>(wanted).size()
         || !new HashSet<>(wanted).equals(new HashSet<>(stored))) {
@@ -255,25 +287,11 @@ public class StudentAssistantKeyService {
           PROVIDERS_FIELD, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
     keys.reorder(organization, student, wanted);
-    return overview(student);
-  }
-
-  private static List<String> normalized(List<String> providers) {
-    List<String> out = new ArrayList<>();
-    if (providers != null) {
-      for (String provider : providers) {
-        out.add(provider == null ? "" : provider.trim().toLowerCase(Locale.ROOT));
-      }
-    }
-    return out;
+    return overview(student, List.of());
   }
 
   private List<StoredKey> ownKeys(UUID organization, UUID student) {
     return keys.list(organization, student);
-  }
-
-  private static String normalizedId(String providerId) {
-    return providerId == null ? "" : providerId.trim().toLowerCase(Locale.ROOT);
   }
 
   /** Cuenta la acción en la hora en curso o falla con 429 y el tiempo que
@@ -318,13 +336,6 @@ public class StudentAssistantKeyService {
     });
   }
 
-  private static void rejectApiKeyProvider(StudentKeyProvider provider) {
-    if (StudentKeyCatalog.CHATGPT_CODEX.equals(provider.id())) {
-      throw CatalogCodes.unprocessable("La cuenta de ChatGPT se conecta desde el dispositivo, no con una key.",
-          "api_key", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
-    }
-  }
-
   private String maskOf(StudentKeyProvider provider, Map<String, String> material) {
     return ProviderCredentialService.mask(registry.required(provider.providerKey()).descriptor(), material);
   }
@@ -334,13 +345,6 @@ public class StudentAssistantKeyService {
     if (!current) {
       throw StudentKeyException.consentRequired();
     }
-  }
-
-  private static String requireKey(String apiKey) {
-    if (apiKey == null || apiKey.isBlank()) {
-      throw CatalogCodes.unprocessable("Falta la key.", "api_key", CatalogCodes.VALIDATION_REQUIRED, Map.of());
-    }
-    return apiKey;
   }
 
   private ResourceNotFoundException notFound() {

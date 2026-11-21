@@ -236,11 +236,14 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     return new HashSet<>(jdbc.queryForList("select b.deployment_id from llm.byok_enabled_model b"
         + " join llm.model_deployments d on d.id=b.deployment_id"
         + " left join llm.provider_credentials c on c.id=d.credential_id"
+        + " left join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
         + " where b.organization_id=? and b.deployment_id in (" + placeholders(deploymentIds.size()) + ")"
         + " and " + flag + " and d.state='ENABLED' and d.candidate_archived_at is null"
         + " and ((d.credential_id is null and d.provider_key='chatgpt-codex' and d.organization_id=?)"
-        + " or (c.id is not null and c.state='ACTIVE'))",
-        UUID.class, java.util.stream.Stream.concat(args.stream(), java.util.stream.Stream.of(organizationId))
+        + " or (c.id is not null and c.state='ACTIVE')"
+        // El curso ya filtró sus fijados: basta que el proveedor siga vigente.
+        + " or (p.id is not null and d.organization_id=?))",
+        UUID.class, java.util.stream.Stream.concat(args.stream(), java.util.stream.Stream.of(organizationId, organizationId))
             .toArray()));
   }
 
@@ -255,9 +258,10 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     Map<UUID, ModelRetention> found = new HashMap<>();
     jdbc.query("select b.deployment_id,b.retention_class,b.accepted_for_assisted_levels,"
         + "coalesce(c.provider_key,d.provider_key) provider_key,"
-        + "c.public_configuration->>'baseUrl' base_url from llm.byok_enabled_model b"
+        + "coalesce(c.public_configuration->>'baseUrl',p.base_url) base_url from llm.byok_enabled_model b"
         + " join llm.model_deployments d on d.id=b.deployment_id"
         + " left join llm.provider_credentials c on c.id=d.credential_id"
+        + " left join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
         + " where b.organization_id=? and b.deployment_id in (" + placeholders(deploymentIds.size()) + ")",
         rs -> {
           // Sin retención declarada vale la derivada del host.

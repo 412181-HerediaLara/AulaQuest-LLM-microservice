@@ -65,7 +65,8 @@ class ByokCodexCatalogServiceTest {
     assertUnprocessable("   ");
     assertUnprocessable("x".repeat(161));
     assertUnprocessable("gpt 5.6");
-    assertUnprocessable("gpt/5.6");
+    assertUnprocessable("gpt//5.6");
+    assertUnprocessable("gpt/");
     verify(models, never()).addCatalogModel(any(), anyString());
   }
 
@@ -105,7 +106,7 @@ class ByokCodexCatalogServiceTest {
   void aCodexModelMayBeMarkedAsForcedNoStore() {
     ByokModel luna = luna();
     UUID actor = UUID.randomUUID();
-    when(catalog.allowed(CODEX)).thenReturn(true);
+    when(catalog.allowed(ORGANIZATION, CODEX)).thenReturn(true);
     when(models.list(ORGANIZATION)).thenReturn(java.util.List.of(luna));
     var mark = new ByokModelPort.Mark(DEPLOYMENT, false, true, RetentionClass.FORCED_NO_STORE, true, "MODELS");
 

@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.112.0
+  version: 4.113.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.113.0 (aditivo: catálogo BYOK sin credencial)
+
+    El ADMIN y, si la organización lo permite, el PROFESOR cargan proveedores y modelos BYOK sin credencial de la organización (ADR-036, registro 2026-11-21). Todo proveedor del catálogo es compatible con OpenAI (adaptador `openai-compatible`); Anthropic, Gemini y Codex no se cargan por aquí. Aditiva; migración V302.
+
+    Admin (`llm.catalog.read` para el GET, `llm.catalog.write` para el resto): `GET /admin/byok-providers` (lista fija `known` y proveedores de la organización con su cantidad de modelos), `POST /admin/byok-providers` (`known_id`, o bien `label` y `base_url`; 201) y `DELETE /admin/byok-providers/{id}` (204: baja lógica del proveedor y baja de sus modelos de la organización y de los cursos; los cursos ven lo fijado como no válido, `valid: false`; las keys de los alumnos no se borran). `POST /admin/byok-models/catalog` acepta además `provider` de un proveedor del catálogo con `accept_retention`; el modelo queda marcado para el Agente de código en el mismo alta. `GET`/`PUT /admin/student-keys/settings` suman `teachers_can_add` (apagado por defecto; en el PUT es opcional y ausente deja lo guardado). `GET` y `PUT /admin/byok-models` no muestran ni tocan los modelos de curso.
+
+    Curso (`llm.student-key-policy.manage`; docente activo del curso o ADMIN): `GET /courses/{courseId}/student-key-catalog`, `POST` y `DELETE .../providers[/{id}]`, `POST` y `DELETE .../models[/{deploymentId}]`. Con `teachers_can_add` apagado, las altas responden 403 `BYOK_CATALOG_TEACHERS_OFF` (código nuevo); las bajas siguen permitidas. Con el interruptor de keys bloqueado por el Agente de código en `OFF`, las altas y las bajas del admin responden 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un curso o un proveedor o modelo de otro curso: 404. Si la organización ya tiene un proveedor con esa URL, el alta del curso responde 200 con ese y no duplica. Los modelos del curso aparecen en `available_models` de `GET /courses/{courseId}/student-key-policy` y solo en ese curso.
+
+    Validaciones de las altas: 422 por `known_id` desconocido, `label` vacío o de más de 80, ambos o ninguno de `known_id` y `label`/`base_url`, URL no https, con IP privada, credenciales, query o fragmento, o host reservado (`chatgpt.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`); 422 al pasar los límites (`params.max`: por curso 10 proveedores y 50 modelos, por organización 50 y 200); en modelos, 422 si `provider` no es del catálogo, `model_id` inválido o la retención del host no es `FORCED_NO_STORE` y `accept_retention` no es `true`. 409 si el host ya es un proveedor con otra URL o el modelo ya está en el proveedor. El identificador del proveedor sale del host (`ByokProviderId`), por lo que la key del alumno vale en el catálogo de la organización y en los cursos.
+
+    Alumno: `GET /me/assistant-key`, `PUT /me/assistant-key/{provider}` y `POST /me/assistant-key/{provider}/connection-test` aceptan el parámetro opcional `course_ids` (ids de cohorte separados por coma, hasta 30; se descartan los cursos donde no es alumno activo): con él, los proveedores del catálogo de esos cursos quedan admitidos además de los de la organización. `PUT /me/assistant-key/order` no recibe cursos y responde sin proveedores de curso. Un proveedor del catálogo de la organización queda admitido aunque no esté en `llm.student-keys.admitted-providers`; Gemini nunca entra por el catálogo. El catálogo es solo del Agente de código del asistente (no del Cuaderno).
 
     ## Cambios de la 4.112.0 (créditos cosméticos del Cuaderno)
 
@@ -3236,10 +3248,11 @@ paths:
   /me/assistant-key:
     get:
       summary: 'My own API keys for the IDE assistant (BYOK): admitted providers, current consent version and my keys, masked'
-      description: Solo alumnos. La key nunca se devuelve, solo `masked_key` y el estado.
+      description: Solo alumnos. La key nunca se devuelve, solo `masked_key` y el estado. `course_ids` (opcional, 4.113.0) suma a `admitted_providers` los proveedores del catálogo BYOK de esos cursos.
       operationId: getMyAssistantKeys
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{name: course_ids, in: query, required: false, schema: {type: string}, description: 'Ids de cohorte separados por coma, hasta 30 (más, o un id que no es UUID: 422, campo `course_ids`). Se omiten los cursos donde no soy alumno activo. Con ellos, los proveedores del catálogo BYOK de esos cursos quedan admitidos.'}]
+      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/assistant-key/{provider}:
     put:
       summary: 'Store or rotate my key for one provider. The key is tried with the provider first; if it is rejected nothing is stored'
@@ -3254,7 +3267,7 @@ paths:
         las fallas seguidas en 0 y saca la key de `SUSPENDED`. Borrar la principal deja el respaldo como principal.
       operationId: putMyAssistantKey
       security: [{gatewayUser: []}]
-      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}, {name: course_ids, in: query, required: false, schema: {type: string}, description: 'Ids de cohorte separados por coma, hasta 30 (más, o un id que no es UUID: 422, campo `course_ids`). Se omiten los cursos donde no soy alumno activo. Con ellos, los proveedores del catálogo BYOK de esos cursos quedan admitidos.'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyInput'}}}}
       responses: {'200': {description: The stored key, masked, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'VALIDATION_ERROR con errors[].field = api_key y errors[].code STUDENT_KEY_FORMAT (prefijo) o STUDENT_KEY_LENGTH (proveedores de formato conocido: 20 a 256; demás proveedores: 8 a 512, sin espacios), o STUDENT_KEY_CONSENT_REQUIRED. Sin llamar al proveedor', content: {application/problem+json: {schema: {type: object}}}}, '424': {description: 'El proveedor no aceptó la key: LLM_STUDENT_KEY con reason STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA o STUDENT_KEY_FAILED (sin next_turn_source: no es un turno)', content: {application/problem+json: {schema: {type: object}}}}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
     delete:
@@ -3269,7 +3282,7 @@ paths:
       description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón. Sin cuerpo o `{}` prueba la key guardada; un `Content-Type` que no sea JSON responde 415.
       operationId: testMyAssistantKey
       security: [{gatewayUser: []}]
-      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9-]{1,32}$'}}, {name: course_ids, in: query, required: false, schema: {type: string}, description: 'Ids de cohorte separados por coma, hasta 30 (más, o un id que no es UUID: 422, campo `course_ids`). Se omiten los cursos donde no soy alumno activo. Con ellos, los proveedores del catálogo BYOK de esos cursos quedan admitidos.'}]
       requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestInput'}}}}
       responses: {'200': {description: The provider accepted the key, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestResult'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'Formato o largo de la api_key enviada, igual que en el PUT', content: {application/problem+json: {schema: {type: object}}}}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
   /me/assistant-key/chatgpt-codex/device-authorization:
@@ -3302,7 +3315,7 @@ paths:
   /me/assistant-key/order:
     put:
       summary: Set which of my keys is the primary and which the backup
-      description: 'La lista nombra exactamente mis keys guardadas, sin repetir, del principal al respaldo. No recarga las keys. Cuerpo estricto: un campo desconocido responde 400. Una lista que no coincide con las keys guardadas: 422, campo `providers`.'
+      description: 'No recibe cursos: responde sin los proveedores del catálogo de curso. La lista nombra exactamente mis keys guardadas, sin repetir, del principal al respaldo. No recarga las keys. Cuerpo estricto: un campo desconocido responde 400. Una lista que no coincide con las keys guardadas: 422, campo `providers`.'
       operationId: putMyAssistantKeyOrder
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOrderInput'}}}}
@@ -3388,7 +3401,7 @@ paths:
       responses: {'200': {description: The switch and its lock, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Turn the student keys of the organization on or off
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). Con `locked` y `enabled=true` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código; con `enabled=false` responde 200 sin cambios. Guardar `true` deja `disabled_reason` en null; guardar `false` es un apagado manual.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Cuerpo estricto; un campo desconocido responde 400. `enabled` es obligatorio (422, campo `enabled`). `teachers_can_add` (4.113.0) es opcional: ausente deja lo guardado. Con `locked` y `enabled=true` responde 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` con el detalle que pide prender el Agente de código; con `enabled=false` responde 200 sin cambios. Guardar `true` deja `disabled_reason` en null; guardar `false` es un apagado manual.'
       operationId: putStudentKeySettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeySettingsInput'}}}}
@@ -3425,20 +3438,84 @@ paths:
       responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models/catalog:
     post:
-      summary: Add a Codex model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
+      summary: Add a Codex or catalog-provider model to the BYOK catalog of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización: `chatgpt-codex` (nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`) o un proveedor de `GET /admin/byok-providers` (4.113.0; el modelo nace marcado para el Agente de código y, si la retención del host no es `FORCED_NO_STORE`, exige `accept_retention: true`, 422 si no). Un proveedor que no es del catálogo: 422, campo `provider`; límite de 200 modelos de catálogo por organización: 422 con `params.max`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`, o con `/` al empezar, al final o repetida (`openai/gpt-oss-20b` vale): 422, campo `model_id`. Un modelo que ya está en ese proveedor: 409.'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
       responses: {'201': {description: The model added, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models/catalog/{deploymentId}:
     delete:
-      summary: Remove a Codex model from the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `deploymentId` inexistente, de otra organización o que no es un modelo de Codex responde 404 uniforme.'
+      summary: Remove a model from the BYOK catalog of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Da de baja un modelo del catálogo de la organización (Codex o de un proveedor del catálogo; si un curso lo tiene fijado queda `DISABLED` y el curso lo ve con `valid: false`). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `deploymentId` inexistente, de otra organización o que no es un modelo del catálogo (incluidos los de curso) responde 404 uniforme.'
       operationId: deleteByokCatalogModel
       security: [{gatewayUser: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/byok-providers:
+    get:
+      summary: BYOK providers of the organization catalog (without credential) and the fixed list
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). `known` es la lista fija configurada (`llm.student-keys.catalog.known-providers`); `providers` son los de la organización vigentes, con la cantidad de sus modelos de organización (`models`).'
+      operationId: listByokProviders
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The known list and the providers, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Add a BYOK provider to the organization catalog
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Cuerpo: `known_id` de la lista fija, o bien `label` y `base_url` (uno de los dos; ambos o ninguno: 422). Siempre compatible con OpenAI. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` (también en el alta de modelos, en las altas del curso y en las bajas del admin). 422: `known_id` desconocido; `label` vacío o de más de 80; URL que no es https pública, con credenciales, query o fragmento, o con host reservado (`chatgpt.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`); 50 proveedores de organización (`params.max`). 409 si el host ya es un proveedor con otra URL. Con la misma URL no duplica y devuelve el existente. La URL se guarda sin barra final.'
+      operationId: createByokProvider
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderInput'}}}}
+      responses: {'201': {description: The provider, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProvider'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/byok-providers/{id}:
+    delete:
+      summary: Remove a BYOK provider of the organization catalog
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Baja lógica del proveedor y baja de sus modelos de la organización y de los cursos (borrados, o `DISABLED` si un curso los tiene fijados: ese curso los ve con `valid: false`). Las keys de los alumnos de ese proveedor no se borran. Un `id` inexistente o de otra organización: 404. Con el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`.'
+      operationId: deleteByokProvider
+      security: [{gatewayUser: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/student-key-catalog:
+    get:
+      summary: 'BYOK catalog the course sees: switch, known list, providers and the course models'
+      description: 'Docente activo del curso o ADMIN (permiso `llm.student-key-policy.manage`). `providers`: los de la organización vigentes y los del curso (`scope` `ORGANIZATION` o `COURSE`; `removable` solo en los del curso). `models`: los modelos que el curso cargó. Un curso de otra organización: 404.'
+      operationId: getCourseByokCatalog
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The catalog of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokCatalog'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-key-catalog/providers:
+    post:
+      summary: Add a BYOK provider to the course
+      description: 'Docente editor del curso o ADMIN (permiso `llm.student-key-policy.manage`). Mismo cuerpo y validaciones que `POST /admin/byok-providers`, con el límite de 10 proveedores por curso. Con `teachers_can_add` apagado: 403 `BYOK_CATALOG_TEACHERS_OFF`. Si la organización ya tiene un proveedor con esa URL responde 200 con ese (sin duplicar); si no, 201 con el del curso. 409 si el host ya es un proveedor con otra URL.'
+      operationId: addCourseByokProvider
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderInput'}}}}
+      responses: {'201': {description: The provider of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '200': {description: The organization provider with the same URL, reused, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokProvider'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-key-catalog/providers/{id}:
+    delete:
+      summary: Remove a BYOK provider of the course
+      description: 'Docente editor del curso o ADMIN. Solo proveedores de ese curso (uno de la organización o de otro curso: 404). No exige `teachers_can_add`. Baja lógica y baja de sus modelos de ese curso, que además se desfijan de la política del curso.'
+      operationId: removeCourseByokProvider
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Provider removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-key-catalog/models:
+    post:
+      summary: Add a model to a provider of the organization or of the course
+      description: 'Docente editor del curso o ADMIN. `provider` debe ser un proveedor del catálogo de la organización o de ese curso (si no, 422); el modelo queda solo para ese curso y marcado para el Agente de código, con la retención aceptada por el docente (`accept_retention: true`, obligatorio si la retención del host no es `FORCED_NO_STORE`: 422). Con `teachers_can_add` apagado: 403 `BYOK_CATALOG_TEACHERS_OFF`. Modelo repetido en el proveedor: 409. Límite de 50 modelos por curso: 422 con `params.max`. El docente lo fija con `PUT /courses/{courseId}/student-key-policy`.'
+      operationId: addCourseByokModel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokModelInput'}}}}
+      responses: {'201': {description: The model of the course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-key-catalog/models/{deploymentId}:
+    delete:
+      summary: Remove a BYOK model of the course
+      description: 'Docente editor del curso o ADMIN. Solo modelos de ese curso (otro: 404). No exige `teachers_can_add`. Si el curso lo tiene fijado, se desfija de la política de ese curso en la misma operación (`GET /courses/{courseId}/student-key-policy` ya no lo trae). Lo que baja el ADMIN de la organización sigue fijado con `valid: false`.'
+      operationId: removeCourseByokModel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/practical-grader-models:
     get:
       summary: Models the organization of the course admits for practical grading
@@ -8307,7 +8384,7 @@ components:
         functions: {type: array, items: {$ref: '#/components/schemas/FunctionMode'}}
     StudentKeySettings:
       type: object
-      required: [enabled, locked, locked_reason, disabled_reason, updated_at, updated_by]
+      required: [enabled, locked, locked_reason, disabled_reason, updated_at, updated_by, teachers_can_add]
       properties:
         enabled: {type: boolean, description: Estado guardado, después de aplicar el apagado por el Agente de código en `OFF`.}
         locked: {type: boolean, description: '`true` mientras el modo vigente del Agente de código de la organización sea `OFF`: ningún cambio de interruptor se acepta.'}
@@ -8315,6 +8392,7 @@ components:
         disabled_reason: {type: string, nullable: true, enum: [CODE_AGENT_OFF], description: '`CODE_AGENT_OFF` si se apagó porque el Agente de código pasó a `OFF` y nadie lo prendió después; si no, null.'}
         updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
         updated_by: {type: string, format: uuid, nullable: true, description: null sin fila y tras el apagado automático del Agente de código.}
+        teachers_can_add: {type: boolean, description: 'Si los profesores pueden agregar proveedores y modelos BYOK al catálogo de su curso. Sin configurar, `false`.'}
     StudentKeySettingsInput:
       type: object
       additionalProperties: false
@@ -8322,6 +8400,7 @@ components:
       required: [enabled]
       properties:
         enabled: {type: boolean, description: Obligatorio; ausente responde 422, campo `enabled`.}
+        teachers_can_add: {type: boolean, description: Opcional; ausente deja lo guardado.}
     StudentKeyProvider:
       type: object
       required: [provider, provider_label, enabled, models_total, models_enabled]
@@ -8403,14 +8482,80 @@ components:
               retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN], description: Ausente conserva la actual (o la derivada del host).}
               accepted_for_assisted_levels: {type: boolean, description: Ausente conserva la actual. Al pasar a true se registran accepted_by y accepted_at.}
               probe_mode: {type: string, enum: [MODELS, CHAT_1_TOKEN], description: 'Ausente conserva el actual. CHAT_1_TOKEN prueba la key con una inferencia de un token con este modelo.'}
+    ByokKnownProvider:
+      type: object
+      required: [known_id, label, base_url]
+      properties:
+        known_id: {type: string}
+        label: {type: string}
+        base_url: {type: string, format: uri}
+    ByokProviderInput:
+      type: object
+      description: 'Uno de los dos: `known_id`, o `label` y `base_url`. Ambos o ninguno: 422.'
+      properties:
+        known_id: {type: string, description: Id de la lista fija (`known` del GET).}
+        label: {type: string, maxLength: 80, description: Nombre de "otro proveedor".}
+        base_url: {type: string, format: uri, description: 'https público, sin credenciales, query ni fragmento; se guarda sin barra final. Solo compatible con OpenAI.'}
+    ByokProvider:
+      type: object
+      required: [id, provider, label, base_url]
+      properties:
+        id: {type: string, format: uuid}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$', description: 'Identificador público, el que sale del host (`api-groq-com`); es el `{provider}` de las keys del alumno y el `provider` de los modelos.'}
+        label: {type: string}
+        base_url: {type: string, format: uri}
+        known_id: {type: string, description: Presente si salió de la lista fija.}
+        models: {type: integer, minimum: 0, description: Modelos de organización del proveedor; solo en el listado del admin.}
+    ByokProviderList:
+      type: object
+      required: [known, providers]
+      properties:
+        known: {type: array, items: {$ref: '#/components/schemas/ByokKnownProvider'}}
+        providers: {type: array, items: {$ref: '#/components/schemas/ByokProvider'}}
+    CourseByokProvider:
+      type: object
+      required: [id, provider, label, base_url, scope, removable]
+      properties:
+        id: {type: string, format: uuid}
+        provider: {type: string, pattern: '^[a-z0-9-]{1,32}$'}
+        label: {type: string}
+        base_url: {type: string, format: uri}
+        known_id: {type: string}
+        scope: {type: string, enum: [ORGANIZATION, COURSE]}
+        removable: {type: boolean, description: 'Solo los del curso.'}
+    CourseByokModelInput:
+      type: object
+      required: [provider, model_id]
+      properties:
+        provider: {type: string, description: Proveedor del catálogo de la organización o de ese curso.}
+        model_id: {type: string, description: 'Texto libre, hasta 160 caracteres de letras, números y `. _ : -`; admite `/` entre tramos (`openai/gpt-oss-20b`), sin empezar ni terminar con `/` ni repetirla; no se consulta al proveedor.'}
+        accept_retention: {type: boolean, description: 'Obligatorio en `true` si la retención del host no es `FORCED_NO_STORE`. Ausente equivale a `false`.'}
+    CourseByokModel:
+      type: object
+      required: [deployment_id, provider, model_id, retention_class, accepted_for_assisted_levels]
+      properties:
+        deployment_id: {type: string, format: uuid}
+        provider: {type: string}
+        model_id: {type: string}
+        retention_class: {type: string, enum: [FORCED_NO_STORE, NOT_VISIBLE_TO_OWNER, OWNER_VISIBLE_POSSIBLE, UNKNOWN]}
+        accepted_for_assisted_levels: {type: boolean}
+    CourseByokCatalog:
+      type: object
+      required: [teachers_can_add, known, providers, models]
+      properties:
+        teachers_can_add: {type: boolean, description: 'Interruptor de la organización; apagado, las altas del curso responden 403 `BYOK_CATALOG_TEACHERS_OFF`.'}
+        known: {type: array, items: {$ref: '#/components/schemas/ByokKnownProvider'}}
+        providers: {type: array, items: {$ref: '#/components/schemas/CourseByokProvider'}}
+        models: {type: array, items: {$ref: '#/components/schemas/CourseByokModel'}}
     ByokCatalogModelInput:
       type: object
       additionalProperties: false
       description: Cuerpo estricto; un campo desconocido responde 400.
       required: [provider, model_id]
       properties:
-        provider: {type: string, enum: [chatgpt-codex]}
+        provider: {type: string, description: '`chatgpt-codex` o el `provider` de un proveedor de `GET /admin/byok-providers`.'}
         model_id: {type: string}
+        accept_retention: {type: boolean, description: 'Solo proveedores del catálogo: obligatorio en `true` si la retención del host no es `FORCED_NO_STORE`. Ausente equivale a `false`.'}
     StudentAssistantKeyTestResult:
       type: object
       properties: {ok: {type: boolean}, latency_ms: {type: integer, format: int64}}
@@ -9707,6 +9852,7 @@ components:
         - LLM_FUNCTION_MODERATOR_UNAVAILABLE
         - LLM_STUDENT_KEY_RATE_LIMITED
         - STUDENT_KEYS_LOCKED_BY_CODE_AGENT
+        - BYOK_CATALOG_TEACHERS_OFF
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - AI_DISABLED

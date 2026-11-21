@@ -129,12 +129,12 @@ public class CourseStudentKeyPolicyService {
    * @return la política guardada */
   public PolicyView replace(UUID course, Change change, UUID actor) {
     UUID organization = organizations.requireOrganizationId();
-    List<String> admittedIds = catalog.admittedIds(organization);
+    List<String> admittedIds = catalog.admittedIds(organization, List.of(course));
     List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
     List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);
     List<FunctionPin> saved = policies.find(organization, course).map(Policy::pins).orElse(List.of());
     KeptPins kept = new KeptPins(available, enabled, saved);
-    validate(change, available, kept);
+    validate(course, change, available, kept);
     List<FunctionPin> pins = change.models().stream()
         .map(choice -> kept.preserved(choice).orElseGet(() -> pin(choice, available))).toList();
     List<PinnedModel> codeAgent = pins.stream()
@@ -166,7 +166,7 @@ public class CourseStudentKeyPolicyService {
     Set<UUID> inRoster = new HashSet<>(rostered);
     List<UUID> scope = studentIds.isEmpty() ? rostered : studentIds.stream().filter(inRoster::contains).toList();
     Optional<Policy> policy = policies.find(organization, course);
-    Set<String> relevant = relevantProviders(organization, policy);
+    Set<String> relevant = relevantProviders(organization, course, policy);
     Map<UUID, List<KeyStatus>> byStudent = new LinkedHashMap<>();
     scope.forEach(id -> byStudent.put(id, new ArrayList<>()));
     keys.statusesOf(organization, scope).stream().filter(status -> relevant.contains(status.provider()))
@@ -184,7 +184,7 @@ public class CourseStudentKeyPolicyService {
    * @param caller quien consulta
    * @return conteo de principales y respaldos, sin identificar alumnos */
   public ProviderImpact providerImpact(UUID course, String provider, CallerIdentity caller) {
-    if (provider == null || catalog.find(organizations.requireOrganizationId(), provider).isEmpty()) {
+    if (provider == null || catalog.find(organizations.requireOrganizationId(), provider, List.of(course)).isEmpty()) {
       throw invalid("El proveedor no está admitido.", "provider");
     }
     UUID organization = organizations.requireOrganizationId();
@@ -224,7 +224,7 @@ public class CourseStudentKeyPolicyService {
   }
 
   private PolicyView viewOf(UUID organization, UUID course) {
-    List<String> admittedIds = catalog.admittedIds(organization);
+    List<String> admittedIds = catalog.admittedIds(organization, List.of(course));
     List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
     List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds).stream()
         .filter(model -> CourseStudentKeyPolicyPort.CODE_AGENT.equals(model.function())).toList();
@@ -237,10 +237,10 @@ public class CourseStudentKeyPolicyService {
             state.enabled(), state.lockedReason()));
   }
 
-  private Set<String> relevantProviders(UUID organization, Optional<Policy> policy) {
+  private Set<String> relevantProviders(UUID organization, UUID course, Optional<Policy> policy) {
     Set<String> pinned = new HashSet<>();
     policy.ifPresent(found -> found.models().forEach(model -> pinned.add(model.provider())));
-    return pinned.isEmpty() ? new HashSet<>(catalog.admittedIds(organization)) : pinned;
+    return pinned.isEmpty() ? new HashSet<>(catalog.admittedIds(organization, List.of(course))) : pinned;
   }
 
   private static StudentKeyStatus statusOf(UUID student, Collection<KeyStatus> own) {
@@ -263,7 +263,7 @@ public class CourseStudentKeyPolicyService {
     return new FunctionPin(found.provider(), choice.functionOrDefault(), found.deploymentId(), found.modelId());
   }
 
-  private void validate(Change change, List<AvailableModel> available, KeptPins kept) {
+  private void validate(UUID course, Change change, List<AvailableModel> available, KeptPins kept) {
     if (!PRACTICE_MODES.contains(change.practiceMode())) {
       throw invalid("El modo de práctica no es válido.", "practice_mode");
     }
@@ -274,7 +274,7 @@ public class CourseStudentKeyPolicyService {
       throw invalid("Hay que fijar al menos un modelo del sistema.", MODELS_FIELD);
     }
     List<ModelChoice> fresh = kept.fresh(change.models());
-    choices.require(organizations.requireOrganizationId(), fresh);
+    choices.require(organizations.requireOrganizationId(), course, fresh);
     PolicyChoiceValidator.requireUnique(change.models());
     for (ModelChoice choice : fresh) {
       FunctionPin pinned = pin(choice, available);
