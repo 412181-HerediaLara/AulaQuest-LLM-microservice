@@ -1,6 +1,7 @@
 # SDD — Reglas de validación comunes para manuales de ayuda PDF y Markdown
 
-> **Estado:** PROPUESTO, preguntas abiertas resueltas (§9); pendiente de aprobación del contrato (§6).
+> **Estado:** IMPLEMENTADO en la rama `fix/reglas-comunes-validacion-manuales-ayuda`; contrato aprobado (§6,
+> OpenAPI 4.113.0), pendiente de revisión del PR.
 > **Fecha:** 2026-11-21 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`12-sdd-rag-manuales-ayuda.md`](12-sdd-rag-manuales-ayuda.md),
 > [`14-sdd-robustez-parser-manuales-ayuda.md`](14-sdd-robustez-parser-manuales-ayuda.md) y
@@ -270,6 +271,8 @@ Gate: `git diff --check`, `./mvnw clean compile`, `./mvnw verify` (Checkstyle, P
 2. **Observabilidad del backend:** los `400` de la subida no dejan el motivo en el log
    (`RequestCorrelationFilter` solo registra `POST … -> 400`). Convendría un `WARN` con el código de
    validación y el `request_id`, sin contenido del manual.
+4. **`HelpPdfExtractionException` sin uso en la ingesta de manuales:** con R3 y R4 ningún camino de `help` la
+   lanza. Se conservan la clase y su manejador (`422`) para no ampliar el alcance; se puede retirar en un PR aparte.
 3. **Validación del contenido contra la audiencia:** la portada puede coincidir con la audiencia elegida
    aunque el contenido sea de otro rol. Se analizó por separado (rutas por audiencia y similitud de
    embeddings).

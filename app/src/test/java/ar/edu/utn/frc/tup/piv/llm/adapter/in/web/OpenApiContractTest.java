@@ -189,7 +189,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.112.0");
+    assertThat(info.get("version")).isEqualTo("4.113.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -271,6 +271,29 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
+  // La 4.113.0 publica las mismas reglas para manuales PDF y Markdown, sin cambiar el esquema.
+  @Test
+  @SuppressWarnings("unchecked")
+  void commonManualRulesPublished4113WithoutSchemaChanges() throws IOException {
+    Map<String, Object> doc = loadContract();
+    String description = ((Map<String, Object>) doc.get("info")).get("description").toString();
+    String entry = description.substring(description.indexOf("## Cambios de la 4.113.0 (CAMBIA"),
+        description.indexOf("## Cambios de la 4.112.0"));
+    Map<String, Object> upload = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) doc.get("paths"))
+        .get("/v1/help/manuals")).get("post");
+    Map<String, Object> schemas = (Map<String, Object>) ((Map<String, Object>) doc.get("components")).get("schemas");
+    Map<String, Object> report = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+        schemas.get("HelpManualResponse")).get("properties")).get("report");
+
+    assertThat(entry).contains("MANUAL DE USO DE PLATAFORMA PARA", "400", "VALIDATION_ERROR", "report",
+        "image_count = 0", "Sin cambios de esquema");
+    assertThat(upload.get("description").toString()).contains("mismas reglas y en el pedido", "mismo `detail`");
+    assertThat((Map<String, Object>) upload.get("responses")).containsKeys("202", "400", "409", "413")
+        .doesNotContainKey("422");
+    assertThat(report).containsEntry("$ref", "#/components/schemas/HelpPublishReport");
+    assertThat(report.get("description").toString()).contains("PDF");
+  }
+
   // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")
@@ -280,14 +303,14 @@ class OpenApiContractTest {
     String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
         description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.112.0");
+    assertThat(info.get("version")).isEqualTo("4.113.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
         .contains("STUDENT_ONLY", "STUDENT_THEN_SYSTEM", "assistant-steps.md");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.112.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.113.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -297,7 +320,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("version")).isEqualTo("4.112.0");
+    assertThat(info.get("version")).isEqualTo("4.113.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
