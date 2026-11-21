@@ -103,6 +103,17 @@ class StudentKeySettingsControllerTest {
   }
 
   @Test
+  void disablingLockedSettingsDoesNotChangeTeacherPermission() throws Exception {
+    when(settings.switchTo(ORG, false, ADMIN)).thenReturn(new State(false, true, "CODE_AGENT_OFF", null, null, null));
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+
+    mvc.perform(put(BASE + "/settings").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"enabled\":false,\"teachers_can_add\":false}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.teachers_can_add").value(true));
+    org.mockito.Mockito.verify(settings, org.mockito.Mockito.never()).setTeachersCanAdd(any(), any(Boolean.class), any());
+  }
+  @Test
   void lockedSettingsIsA409() throws Exception {
     when(settings.switchTo(eq(ORG), eq(true), any())).thenThrow(
         CodedException.withStatus(409, StudentKeySettingsService.LOCKED_CODE,

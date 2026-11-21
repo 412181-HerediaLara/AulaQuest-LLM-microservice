@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -159,5 +162,52 @@ class StudentKeyCatalogTest {
         StudentKeySettingsFixtures.allOff());
 
     assertThat(catalog.admitted(ORG)).isEmpty();
+  }
+
+  @Test
+  void aCatalogProviderIsAdmittedEvenIfTheServerListDoesNotNameItButGeminiNeverEntersThatWay() {
+    var providers = mock(ByokProviderPort.class);
+    when(providers.existsActive(ORG, "api-groq-com")).thenReturn(true);
+    var models = new FakeByokModels().with("api-groq-com", "openai-compatible", GROQ, RetentionClass.UNKNOWN)
+        .with("gemini", "gemini", null, RetentionClass.UNKNOWN);
+    var catalog = catalog("openai", models);
+    catalog.configureCatalog(providers);
+
+    assertThat(catalog.admittedIds(ORG)).containsExactly("api-groq-com");
+    assertThat(catalog.allowed(ORG, "gemini")).isFalse();
+    assertThat(catalog.allowed(ORG, "api-groq-com")).isTrue();
+  }
+
+  @Test
+  void credentialModelCannotUseTheCatalogException() {
+    var models = mock(ByokModelPort.class);
+    var credential = new FakeByokModels().with("api-groq-com", "openai-compatible", GROQ, RetentionClass.UNKNOWN)
+        .list(ORG).getFirst();
+    when(models.list(ORG)).thenReturn(List.of(credential));
+    var providers = mock(ByokProviderPort.class);
+    when(providers.existsActive(ORG, "api-groq-com")).thenReturn(true);
+    var catalog = new StudentKeyCatalog("openai", "byok-v1", models, false, StudentKeySettingsFixtures.allOn());
+    catalog.configureCatalog(providers);
+
+    assertThat(catalog.admitted(ORG)).isEmpty();
+  }
+  @Test
+  void theProvidersOfTheCoursesOfTheStudentAreAddedToThoseOfTheOrganization() {
+    var course = UUID.randomUUID();
+    var models = mock(ByokModelPort.class);
+    when(models.list(ORG)).thenReturn(FakeByokModels.openAiAndGemini().list(ORG));
+    when(models.listCourse(ORG, course)).thenReturn(new FakeByokModels()
+        .with("llm-example-org", "openai-compatible", "https://llm.example.org/v1", RetentionClass.UNKNOWN)
+        .list(ORG));
+    var providers = mock(ByokProviderPort.class);
+    when(providers.existsActive(ORG, "llm-example-org")).thenReturn(true);
+    var catalog = new StudentKeyCatalog("", "byok-v1", models, false, StudentKeySettingsFixtures.allOn());
+    catalog.configureCatalog(providers);
+
+    assertThat(catalog.admittedIds(ORG)).containsExactly("openai");
+    assertThat(catalog.admittedIds(ORG, List.of(course))).containsExactly("openai", "llm-example-org");
+    assertThat(catalog.require(ORG, "llm-example-org", List.of(course)).configuration())
+        .containsEntry("baseUrl", "https://llm.example.org/v1");
+    assertThatThrownBy(() -> catalog.require(ORG, "llm-example-org")).isInstanceOf(ResourceNotFoundException.class);
   }
 }

@@ -5,6 +5,7 @@ el 2026-11-12 con el BYOK unificado (OpenAPI 4.78.0).
 Fecha: 2026-11-12.
 Relacionados: ADR-027 (keys en Vault y configuración por curso), ADR-029 (key personal del docente),
 ADR-031 (economía por partidas), ADR-033 (asistente por niveles y código del alumno al proveedor).
+Modificada parcialmente por ADR-036 (catálogo BYOK sin credencial de la organización).
 
 ## Contexto
 

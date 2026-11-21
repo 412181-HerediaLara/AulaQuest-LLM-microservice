@@ -38,6 +38,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class StudentAssistantKeyController {
   /** Permiso de la ruta. */
   private static final String PERMISSION = "llm.assistant-key.manage";
+  /** Parámetro y campo de los cursos del alumno. */
+  private static final String COURSE_IDS = "course_ids";
 
   /** Casos de uso de la key del alumno. */
   private final StudentAssistantKeyService service;
@@ -58,20 +60,31 @@ public class StudentAssistantKeyController {
       return Arrays.stream(courseIds == null ? new String[0] : courseIds.split(",")).map(String::trim)
           .filter(value -> !value.isEmpty()).map(UUID::fromString).toList();
     } catch (IllegalArgumentException invalid) {
-      throw CatalogCodes.unprocessable("course_ids debe ser una lista de ids separados por coma.", "course_ids",
+      throw CatalogCodes.unprocessable("course_ids debe ser una lista de ids separados por coma.", COURSE_IDS,
           CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of(), invalid);
     }
+  }
+
+  // Los proveedores de catálogo de un curso solo valen para sus alumnos activos.
+  private List<UUID> activeCourses(String courseIds) {
+    List<UUID> ids = parseCourses(courseIds);
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    var actor = GatewayUserSupport.requireHumanAccount();
+    return courseView.activeCourses(actor.delegatedUserId(), ids, actor);
   }
 
   private static UUID me() {
     return GatewayUserSupport.requireHumanAccount().delegatedUserId();
   }
 
-  /** @return proveedores admitidos, consentimiento vigente y mis keys enmascaradas */
+  /** @param courseIds cursos del alumno (coma), opcionales
+   * @return proveedores admitidos, consentimiento vigente y mis keys enmascaradas */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @GetMapping
-  public KeyOverview overview() {
-    return KeyOverview.from(service.overview(me()));
+  public KeyOverview overview(@RequestParam(name = COURSE_IDS, required = false) String courseIds) {
+    return KeyOverview.from(service.overview(me(), activeCourses(courseIds)));
   }
 
   /** Qué key usaría cada uno de mis cursos, por nivel. Los cursos de otra
@@ -81,11 +94,11 @@ public class StudentAssistantKeyController {
    *     más de 30 o un id inválido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @GetMapping("/courses")
-  public CourseViewResponse courses(@RequestParam(name = "course_ids", required = false) String courseIds) {
+  public CourseViewResponse courses(@RequestParam(name = COURSE_IDS, required = false) String courseIds) {
     var actor = GatewayUserSupport.requireHumanAccount();
     List<UUID> ids = parseCourses(courseIds);
     if (ids.isEmpty()) {
-      throw CatalogCodes.unprocessable("course_ids es obligatorio.", "course_ids",
+      throw CatalogCodes.unprocessable("course_ids es obligatorio.", COURSE_IDS,
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     return CourseViewResponse.from(courseView.view(actor.delegatedUserId(), ids, actor));
@@ -107,14 +120,17 @@ public class StudentAssistantKeyController {
   /** Prueba la key con el proveedor y, si la acepta, la guarda o la rota.
    * @param provider proveedor admitido
    * @param request key y consentimiento
+   * @param courseIds cursos del alumno (coma), opcionales
    * @return la key guardada, enmascarada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @PutMapping("/{provider}")
-  public KeyItem save(@PathVariable String provider, @RequestBody SaveKeyRequest request) {
+  public KeyItem save(@PathVariable String provider, @RequestBody SaveKeyRequest request,
+      @RequestParam(name = COURSE_IDS, required = false) String courseIds) {
     request.rejectUnknownFields();
     UUID student = me();
     return KeyItem.from(service.save(student,
-        new SaveCommand(provider, request.secret(), request.consent(), request.accepted())));
+        new SaveCommand(provider, request.secret(), request.consent(), request.accepted()),
+        activeCourses(courseIds)));
   }
 
   /** @param provider proveedor admitido; 404 si no cargó una key de ese proveedor */
@@ -128,16 +144,19 @@ public class StudentAssistantKeyController {
   /** Con {@code api_key} prueba esa key sin guardarla; sin cuerpo prueba la guardada.
    * @param provider proveedor admitido
    * @param request key a probar, opcional
+   * @param courseIds cursos del alumno (coma), opcionales
    * @return si la acepta y la latencia; 424 con la razón si no */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @PostMapping("/{provider}/connection-test")
   public TestResult test(@PathVariable String provider,
-      @RequestBody(required = false) TestKeyRequest request) {
+      @RequestBody(required = false) TestKeyRequest request,
+      @RequestParam(name = COURSE_IDS, required = false) String courseIds) {
     UUID student = me();
+    List<UUID> courses = activeCourses(courseIds);
     if (request == null || request.secret() == null) {
-      return new TestResult(true, service.testStored(student, provider));
+      return new TestResult(true, service.testStored(student, provider, courses));
     }
     request.rejectUnknownFields();
-    return new TestResult(true, service.testNew(student, provider, request.secret()));
+    return new TestResult(true, service.testNew(student, provider, request.secret(), courses));
   }
 }

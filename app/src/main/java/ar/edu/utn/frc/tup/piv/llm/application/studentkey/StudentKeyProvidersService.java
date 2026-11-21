@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.ByokModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,17 +30,22 @@ public class StudentKeyProvidersService {
   private final StudentKeySettingsService settings;
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
+  /** Proveedores del catálogo sin credencial, de todos los alcances. */
+  private final ByokProviderPort catalogProviders;
 
   /** @param modelsParam modelos habilitados
    * @param catalogParam proveedores admitidos por el servidor
    * @param settingsParam interruptores de la organización
-   * @param organizationsParam organización del pedido */
+   * @param organizationsParam organización del pedido
+   * @param catalogProvidersParam proveedores del catálogo de todos los alcances */
   public StudentKeyProvidersService(ByokModelService modelsParam, StudentKeyCatalog catalogParam,
-      StudentKeySettingsService settingsParam, OrganizationScopeContext organizationsParam) {
+      StudentKeySettingsService settingsParam, OrganizationScopeContext organizationsParam,
+      ByokProviderPort catalogProvidersParam) {
     this.models = modelsParam;
     this.catalog = catalogParam;
     this.settings = settingsParam;
     this.organizations = organizationsParam;
+    this.catalogProviders = catalogProvidersParam;
   }
 
   /** @return los proveedores con su estado, sus conteos y su interruptor */
@@ -47,10 +53,16 @@ public class StudentKeyProvidersService {
     UUID organization = organizations.requireOrganizationId();
     Map<String, List<ByokModel>> byProvider = new LinkedHashMap<>();
     models.list().forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));
+    // Los proveedores de catálogo, de cualquier alcance, también se apagan.
+    Map<String, String> catalogLabels = new LinkedHashMap<>();
+    catalogProviders.listAllActive(organization)
+        .forEach(found -> catalogLabels.putIfAbsent(found.provider(), found.label()));
+    catalogLabels.keySet().forEach(id -> byProvider.computeIfAbsent(id, key -> new ArrayList<>()));
     if (catalog.allowed(StudentKeyCatalog.CHATGPT_CODEX) && !byProvider.containsKey(StudentKeyCatalog.CHATGPT_CODEX)) {
       byProvider.put(StudentKeyCatalog.CHATGPT_CODEX, List.of());
     }
-    return byProvider.entrySet().stream().map(entry -> state(organization, entry.getKey(), entry.getValue()))
+    return byProvider.entrySet().stream().map(entry -> state(organization, entry.getKey(), entry.getValue(),
+        catalogLabels.get(entry.getKey())))
         .sorted(Comparator.comparingInt((ProviderState provider) -> rank(provider.provider()))
             .thenComparing(ProviderState::provider))
         .toList();
@@ -70,8 +82,9 @@ public class StudentKeyProvidersService {
         found.modelsEnabled());
   }
 
-  private ProviderState state(UUID organization, String provider, List<ByokModel> own) {
-    String label = own.isEmpty() ? CODEX_LABEL : own.get(0).origin().providerLabel();
+  private ProviderState state(UUID organization, String provider, List<ByokModel> own, String catalogLabel) {
+    String label = !own.isEmpty() ? own.get(0).origin().providerLabel()
+        : catalogLabel != null ? catalogLabel : CODEX_LABEL;
     int enabled = (int) own.stream().filter(ByokModel::codeAgentEnabled).count();
     return new ProviderState(provider, label, settings.providerOn(organization, provider), own.size(), enabled);
   }

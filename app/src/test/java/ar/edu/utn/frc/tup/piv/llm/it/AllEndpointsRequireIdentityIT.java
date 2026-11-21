@@ -146,8 +146,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
   // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
   // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
-  // 454: descubrimiento real, incluidas GET y PUT /admin/notebook/settings.
-  private static final int INVENTARIO_ESPERADO = 454;
+  // 462: descubrimiento real con las 3 rutas de /admin/byok-providers y las 5 de
+  // /courses/{courseId}/student-key-catalog (ADR-036), más GET y PUT /admin/notebook/settings, sobre las 452 previas.
+  private static final int INVENTARIO_ESPERADO = 462;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

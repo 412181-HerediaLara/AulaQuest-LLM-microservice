@@ -3,9 +3,9 @@
 -- del reinicio de las preguntas, si el cuaderno está disponible, si el alumno
 -- puede usar su propia key. Solo rigen cuando el
 -- curso responde con la key del docente; con la de la institución rige lo que
--- fija el ADMIN (V302). Solo columnas nuevas y nullables: un NULL toma lo de
+-- fija el ADMIN (V303). Solo columnas nuevas y nullables: un NULL toma lo de
 -- la institución, así que las filas existentes no cambian. El reinicio usa las
--- mismas columnas que V302 (reset_day, reset_hour, reset_minute).
+-- mismas columnas que V303 (reset_day, reset_hour, reset_minute).
 -- reset_day: WEEKLY 1..7 (1 = lunes, ISO); MONTHLY 1..28 o 0 = último día.
 
 ALTER TABLE llm.notebook_course_settings

@@ -19,7 +19,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Lo que fija el ADMIN del cuaderno, una fila por organización (V302). Sin
+/** Lo que fija el ADMIN del cuaderno, una fila por organización (V303). Sin
  * fila rigen los valores del servicio. */
 @Repository
 public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSettingsPort,

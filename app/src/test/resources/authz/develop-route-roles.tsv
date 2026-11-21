@@ -492,3 +492,11 @@ NotebookProfileController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookProfileController.save	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookProfileController.reset	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookSummaryController.saveAsNote	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+ByokProviderAdminController.create	llm.catalog.write	ADMIN
+ByokProviderAdminController.delete	llm.catalog.write	ADMIN
+ByokProviderAdminController.list	llm.catalog.read	ADMIN
+CourseByokCatalogController.addModel	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseByokCatalogController.addProvider	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseByokCatalogController.get	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseByokCatalogController.removeModel	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseByokCatalogController.removeProvider	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER

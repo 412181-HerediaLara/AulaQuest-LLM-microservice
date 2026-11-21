@@ -76,6 +76,11 @@ public final class FakeByokModels implements ByokModelPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean isProviderCatalogModel(UUID organizationId, UUID deploymentId) {
+    return true;
+  }
+  /** {@inheritDoc} */
+  @Override
   public boolean catalogModelExists(UUID organizationId, String modelId) {
     return false;
   }
@@ -83,6 +88,43 @@ public final class FakeByokModels implements ByokModelPort {
   /** {@inheritDoc} */
   @Override
   public boolean removeCatalogModel(UUID organizationId, UUID deploymentId) {
+    throw new UnsupportedOperationException(NOT_USED);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public ByokModel addProviderModel(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
+    throw new UnsupportedOperationException(NOT_USED);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<ByokModel> listCourse(UUID organizationId, UUID courseId) {
+    return List.of();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void markCatalogModel(UUID organizationId, UUID deploymentId, RetentionClass retention, boolean accepted,
+      UUID actor, Instant at) {
+    throw new UnsupportedOperationException(NOT_USED);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
+    return false;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int countCatalogModels(UUID organizationId, UUID courseOrNull) {
+    return 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int removeProviderModels(UUID organizationId, UUID byokProviderId) {
     throw new UnsupportedOperationException(NOT_USED);
   }
 }

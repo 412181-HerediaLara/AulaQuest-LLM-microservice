@@ -16,7 +16,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Lo que fija el docente del cuaderno por curso en PostgreSQL (V293, V303). */
+/** Lo que fija el docente del cuaderno por curso en PostgreSQL (V293, V304). */
 @Repository
 public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
   /** Columnas que se leen. */

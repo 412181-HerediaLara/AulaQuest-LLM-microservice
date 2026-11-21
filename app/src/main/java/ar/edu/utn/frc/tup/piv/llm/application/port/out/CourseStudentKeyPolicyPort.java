@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,12 @@ public interface CourseStudentKeyPolicyPort {
    * @param courseId curso (cohorte)
    * @return si había una política */
   boolean delete(UUID organizationId, UUID courseId);
+
+  /** Quita de la política del curso los modelos fijados que son de estos despliegues.
+   * @param organizationId organización del curso
+   * @param courseId curso (cohorte)
+   * @param deploymentIds despliegues que el curso quitó de su catálogo */
+  void unpin(UUID organizationId, UUID courseId, Collection<UUID> deploymentIds);
 
   /** Modelos de chat del sistema que el curso puede fijar: despliegues activos
    * de keys globales de la organización o de keys del curso.
