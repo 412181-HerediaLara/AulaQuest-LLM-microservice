@@ -39,6 +39,16 @@ class HelpManualRulesTest {
   }
 
   @Test
+  void aNumberedLineBeforeTheTitleEndsTheCoverAndTheMessageSaysWhy() {
+    String cover = HelpManualRules.coverOf(List.of("1.0 Borrador", "MANUAL DE AYUDA PARA DOCENTES", "4.2 Título"));
+
+    assertThat(cover).isEmpty();
+    assertThatThrownBy(() -> HelpManualRules.requireAudience(cover, HelpAudience.PROFESSOR))
+        .hasMessage(HelpManualRules.COVER_MESSAGE);
+    assertThat(HelpManualRules.COVER_MESSAGE).contains("antes de la primera línea numerada");
+  }
+
+  @Test
   void aCoverForAnotherAudienceNamesBoth() {
     assertThatThrownBy(() -> HelpManualRules.requireAudience("MANUAL DE USO DE PLATAFORMA PARA DOCENTES",
         HelpAudience.GESTOR))

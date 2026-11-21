@@ -102,7 +102,7 @@ Los dos caminos lanzan los mismos textos, definidos una sola vez en `HelpManualR
 
 | Caso | Mensaje (400, `VALIDATION_ERROR`) |
 |---|---|
-| Sin título reconocible o con dos audiencias | «La portada tiene que declarar una sola audiencia: «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» (estudiantes, docentes, gestores o administradores)» |
+| Sin título reconocible o con dos audiencias | «La portada tiene que declarar una sola audiencia: «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» (estudiantes, docentes, gestores o administradores), antes de la primera línea numerada (ej. «1. Área» o «4.2 Título»)» |
 | Audiencia distinta de la elegida | «La portada declara la audiencia X y elegiste Y» |
 | Ninguna funcionalidad publicable (R4) | «El manual no tiene ninguna funcionalidad válida (N omitidas). Cada funcionalidad empieza con un título numerado (ej. 4.2 Título) y tiene al menos uno de los apartados: 1. Lógica del Sistema y Reglas de Negocio, 2. Ubicación en la Interfaz, 3. Procedimiento Paso a Paso, 4. Resultado Esperado y Estados del Sistema, 5. Errores Comunes, Límites y Reversibilidad.» |
 
@@ -153,6 +153,11 @@ El PDF deja de quedar en `FAILED` por su contenido.
   `MAX_PAGES`) → 1,8 s. El corte del API Gateway es de 25 s. PDFBox no decodifica las imágenes para extraer
   texto, así que el peso del archivo (hasta 25 MB) no cambia mucho este costo. El E2E (§7) lo confirma con el
   PDF real.
+- **Costo con PDFs reales** (medido en la revisión del PR, 2026-11-21; mismo `Loader` y `PDFTextStripper` por
+  página, 3 núcleos y heap de 1 GB): dos documentos del repo con fuentes embebidas (`informes/*.pdf`),
+  repetidos hasta llegar al tamaño. 200–225 páginas (≈ 1,7 MB) → 0,6–1,7 s; 1.000–1.035 páginas (≈ 8 MB) →
+  2,9–4,5 s. Hasta el tope de páginas queda por debajo del criterio de 5 s de §7 y lejos de los 25 s del
+  Gateway.
 - El motivo original de 12 §8.1 para la carga asíncrona eran los embeddings (más de 1.000 bloques), no la
   lectura. Los embeddings **siguen en segundo plano**, igual que hoy en Markdown.
 - Los errores propios del PDF que hoy terminan en `FAILED` (sin páginas, sin texto extraíble, más de 1.000
@@ -199,12 +204,13 @@ pueden volver a divergir.
   pasa con el ZIP. El intento `FAILED` anterior del rol tampoco se borra, porque no se llega a registrar nada.
 - **Caso límite que se vuelve más estricto:** un PDF cuya página 1 tenga una línea numerada (`1. Introducción`)
   *antes* del título. Hoy se acepta y con R1 se rechazaría. No se conoce ningún manual así; el mensaje de R2
-  indica qué corregir.
+  indica qué corregir: el título tiene que ir antes de la primera línea numerada.
 - **Latencia:** el `POST` de un PDF suma la extracción de texto (≈ 1 s cada 200 páginas, §R4). Es una operación
   de admin poco frecuente.
 - **Markdown:** cambian dos cosas menores. Una funcionalidad vacía cuyo número se publica en otra parte deja de
-  reportarse (R3.1). Ante un número repetido gana la aparición con más apartados en vez de la primera (R3.3),
-  lo que solo cambia el resultado si la primera está incompleta.
+  reportarse (R3.1). Ante un número o un título repetido gana la aparición con más apartados en vez de la
+  primera (R3.3), lo que solo cambia el resultado si la primera está incompleta. Quien arma los ZIP lo ve en el
+  `report` del `202`: la entrada `SKIPPED` dice cuál aparición se publicó y por qué.
 - **Manuales ya cargados:** no se reprocesan. Los `ACTIVE` siguen igual y el `FAILED` de Docentes se borra en la
   próxima subida aceptada de esa audiencia (`saveRegistered`).
 - **Mensajes:** cambia el texto de tres rechazos. El front de manuales hoy no muestra el `detail` (§8), así que no
@@ -271,11 +277,11 @@ Gate: `git diff --check`, `./mvnw clean compile`, `./mvnw verify` (Checkstyle, P
 2. **Observabilidad del backend:** los `400` de la subida no dejan el motivo en el log
    (`RequestCorrelationFilter` solo registra `POST … -> 400`). Convendría un `WARN` con el código de
    validación y el `request_id`, sin contenido del manual.
-4. **`HelpPdfExtractionException` sin uso en la ingesta de manuales:** con R3 y R4 ningún camino de `help` la
-   lanza. Se conservan la clase y su manejador (`422`) para no ampliar el alcance; se puede retirar en un PR aparte.
 3. **Validación del contenido contra la audiencia:** la portada puede coincidir con la audiencia elegida
    aunque el contenido sea de otro rol. Se analizó por separado (rutas por audiencia y similitud de
    embeddings).
+4. **`HelpPdfExtractionException` sin uso en la ingesta de manuales:** con R3 y R4 ningún camino de `help` la
+   lanza. Se conservan la clase y su manejador (`422`) para no ampliar el alcance; se puede retirar en un PR aparte.
 
 
 ## 9. Decisiones (preguntas abiertas resueltas, 2026-11-21)

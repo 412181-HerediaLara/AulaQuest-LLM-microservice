@@ -482,6 +482,21 @@ class HelpManualParserTest {
   }
 
   @Test
+  void theRouteWarningPointsToThePageOfTheRouteLine() {
+    HelpParsedManual manual = parser.parse(List.of(
+        new HelpExtractedPage(4, "12.1 Consultar el Resumen general"),
+        new HelpExtractedPage(5, """
+            ruta: sin-barra
+            1. Lógica del Sistema y Reglas de Negocio
+            Propósito y Concepto: X.
+            """)));
+
+    assertThat(manual.features()).singleElement().satisfies(feature -> assertThat(feature.pageNumber()).isEqualTo(4));
+    assertThat(manual.report().entries()).singleElement()
+        .satisfies(entry -> assertThat(entry.message()).contains("(página 5)").doesNotContain("página 4"));
+  }
+
+  @Test
   void theWarningOfASkippedFeatureIsNotReported() {
     HelpParsedManual manual = parser.parse(List.of(new HelpExtractedPage(1, """
         12.1 Consultar

@@ -43,7 +43,8 @@ final class HelpManualRules {
   /** Rechazo: la portada no declara una sola audiencia. */
   static final String COVER_MESSAGE = "La portada tiene que declarar una sola audiencia: "
       + "«MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» "
-      + "(estudiantes, docentes, gestores o administradores)";
+      + "(estudiantes, docentes, gestores o administradores), antes de la primera línea numerada "
+      + "(ej. «1. Área» o «4.2 Título»)";
 
   /** Primera línea del cuerpo: área («4. Título») o funcionalidad («4.2 Título»). */
   private static final Pattern BODY_START = Pattern.compile("^#*\\s*\\d{1,3}\\.(?:\\d{1,3})?\\s+\\S.*$");
@@ -72,6 +73,8 @@ final class HelpManualRules {
   }
 
   /**
+   * Exige que la portada declare una sola audiencia y que sea la elegida.
+   *
    * @param cover texto de la portada
    * @param chosen audiencia elegida al subir
    * @throws HelpPdfValidationException sin una sola audiencia o con otra
@@ -85,6 +88,8 @@ final class HelpManualRules {
   }
 
   /**
+   * Exige al menos una funcionalidad publicable; el mensaje cuenta las omitidas.
+   *
    * @param manual manual leído
    * @throws HelpPdfValidationException si no tiene ninguna funcionalidad publicable
    */
