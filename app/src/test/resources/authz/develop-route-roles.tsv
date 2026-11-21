@@ -312,6 +312,9 @@ NotebookController.renameConversation	llm.conversation.write	ADMIN,PROFESSOR,STU
 NotebookController.createConversation	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.listConversations	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookConversationPinController.pin	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookConversationPinController.unpin	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceTextController.text	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.update	llm.conversation.write	ADMIN,PROFESSOR,STUDENT

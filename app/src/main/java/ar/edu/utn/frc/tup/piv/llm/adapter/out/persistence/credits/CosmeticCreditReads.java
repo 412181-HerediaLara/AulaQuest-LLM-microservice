@@ -173,7 +173,8 @@ public class CosmeticCreditReads {
 
   private static CreditReadModel.Movement usage(CosmeticCreditFold.Step step) {
     var usage = step.usage();
-    return new CreditReadModel.Movement(usage.id(), step.at(), "CONSUMPTION",
+    String kind = "agent".equals(usage.domain()) ? "NOTEBOOK_CONSUMPTION" : "CONSUMPTION";
+    return new CreditReadModel.Movement(usage.id(), step.at(), kind,
         new CreditReadModel.Posting(step.appliedUsd(), null, null, null, null),
         new CreditReadModel.MovementEvidence(RECORDED, false,
             new CreditReadModel.Origin(usage.relatedCall(), null, USAGE_SOURCE, null, null, null)), usage.domain());

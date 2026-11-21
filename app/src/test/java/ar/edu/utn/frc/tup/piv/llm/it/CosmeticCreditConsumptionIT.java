@@ -4,18 +4,36 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
@@ -27,7 +45,7 @@ import org.springframework.web.server.ResponseStatusException;
  * endpoints y DTOs que el ledger, con el ejemplo acordado de la auditoría. */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {"llm.credits.balance-mode=COSMETIC",
-    "llm.credits.cosmetic.usage-since=2026-01-01T00:00:00Z"})
+    "llm.credits.cosmetic.usage-since=2026-01-01T00:00:00Z", "llm.agent.notebook.enabled=true"})
 class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
   private static final String OWN = "/api/llm/me/ai-consumption";
   private static final String ADMIN = "/api/llm/admin/consumption";
@@ -44,6 +62,12 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
   private UUID classmate;
   @MockitoBean
   private CourseMembershipPort memberships;
+  @Autowired
+  private AiCallLogPort callLog;
+  @Autowired
+  private GatewayBudget gatewayBudget;
+  @MockitoBean
+  private NotebookRetrieval notebookRetrieval;
 
   @BeforeEach
   void cosmeticFixture() {
@@ -140,6 +164,88 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
     var invalid = call(human(get(OWN + "/history").param(COURSE_ID, course.toString()).param("cursor", "not-a-cursor"),
         student, "STUDENT"));
     assertThat(invalid.getStatus()).isEqualTo(422);
+  }
+
+  @Test
+  void onlyTheNotebookCourseTurnAddsOneMovementCappedAtTheAvailableBalance() throws Exception {
+    notebookCall(ModelFunction.AGENT, 10, "notebook-1", "0.035", "COURSE", true);
+    notebookCall(ModelFunction.MODERATOR, 10, "notebook-1", "0.01", "GLOBAL", true);
+    notebookCall(ModelFunction.AGENT, 11, "notebook-at-zero", "0.02", "COURSE", true);
+    topUp(student, 12, "0.17", "0.02");
+    notebookCall(ModelFunction.AGENT, 13, "notebook-own-key", null, "STUDENT", false);
+    notebookCall(ModelFunction.MODERATOR, 13, "notebook-own-key", "0.01", "GLOBAL", false);
+    notebookCall(ModelFunction.AGENT, 14, "chat-or-mention", "0.01", "COURSE", false);
+
+    var mine = response(human(get(OWN).param(COURSE_ID, course.toString()), student, "STUDENT"));
+    var balance = mine.path(BALANCE);
+    assertThat(credits(balance, "available")).isEqualTo("2000");
+    assertThat(credits(balance, "consumed")).isEqualTo("15000");
+    assertThat(credits(balance, "debt")).isEqualTo("0");
+    var category = mine.path("usage_by_category").get(0);
+    assertThat(category.path("domain").asText()).isEqualTo("agent");
+    assertThat(category.path("used").path(CREDITS).asText()).isEqualTo("4000");
+
+    var history = response(human(get(OWN + "/history").param(COURSE_ID, course.toString()), student, "STUDENT"));
+    var notebookMovements = new ArrayList<JsonNode>();
+    history.path(ITEMS).forEach(row -> {
+      if ("agent".equals(row.path("domain").asText())) {
+        notebookMovements.add(row);
+      }
+    });
+    assertThat(notebookMovements).singleElement().satisfies(row -> {
+      assertThat(row.path("kind").asText()).isEqualTo("NOTEBOOK_CONSUMPTION");
+      assertThat(row.path("posted_delta").path(CREDITS).asText()).isEqualTo("-4000");
+    });
+  }
+
+  @Test
+  void notebookHttpStillAnswersAtZeroAndReturnsProviderAndValidationErrors() throws Exception {
+    gatewayBudget.restore(List.of());
+    notebookCall(ModelFunction.AGENT, 10, "drain", "0.04", "COURSE", true);
+    var source = UUID.randomUUID();
+    jdbc.update("insert into llm.notebook_sources(id,organization_id,course_cohort_id,learner_id,kind,name,content_hash,state)"
+            + " values (?,?,?,?,'LINK','Pilas',?,'READY')",
+        source, TestOrganization.ID, course, student, source.toString());
+    var chunk = DocumentChunk.nuevo(course, source, "Pilas", 1, 1, "Una pila devuelve primero el último elemento.").conSimilitud(0.9);
+    var grounded = new NotebookRetrieval.Result(List.of(chunk), List.of());
+    when(notebookRetrieval.retrieve(any(), any()))
+        .thenThrow(new ProviderUnavailableException("Proveedor de prueba no disponible")).thenReturn(grounded);
+
+    String notebook = "/api/llm/courses/" + course + "/agent/notebook";
+    mvc.perform(human(get(notebook), student, "STUDENT"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.credits.available_credits").value("0"))
+        .andExpect(jsonPath("$.credits.enforcement").value("OBSERVE"));
+    UUID key = UUID.randomUUID();
+    mvc.perform(notebookQuestion(notebook, "", key)).andExpect(status().isBadRequest());
+    mvc.perform(notebookQuestion(notebook, "¿Qué es una pila?", key)).andExpect(status().isServiceUnavailable());
+    // El guardarraíl anti-flood se aplica también cuando el proveedor falla.
+    Thread.sleep(Duration.ofMillis(1300));
+    var answer = mvc.perform(notebookQuestion(notebook, "¿Qué es una pila?", key))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.reply.id").exists()).andReturn().getResponse().getContentAsString();
+    var replay = mvc.perform(notebookQuestion(notebook, "¿Qué es una pila?", key)).andExpect(status().isOk())
+        .andReturn().getResponse().getContentAsString();
+    assertThat(json.readTree(replay).at("/reply/id")).isEqualTo(json.readTree(answer).at("/reply/id"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id=?"
+        + " and notebook_credit_usage and request_id=?", Integer.class, course, key.toString())).isPositive();
+
+    var mine = response(human(get(OWN).param(COURSE_ID, course.toString()), student, "STUDENT"));
+    assertThat(credits(mine.path(BALANCE), "available")).isEqualTo("0");
+    var history = response(human(get(OWN + "/history").param(COURSE_ID, course.toString()), student, "STUDENT"));
+    assertThat(history.path(ITEMS)).hasSize(8);
+  }
+
+  private MockHttpServletRequestBuilder notebookQuestion(String route, String text, UUID key) throws Exception {
+    return human(post(route + "/messages").header("Idempotency-Key", key).header("X-Request-Id", key)
+        .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("text", text))), student, "STUDENT");
+  }
+
+  private void notebookCall(ModelFunction function, int minute, String request, String cost, String scope, boolean chargeable) {
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, course, student, null, chargeable);
+    var call = new AiCallEntry.Call(function, PROVIDER, PRICED, null, null, scope, null);
+    var measure = new AiCallEntry.Measure(10, 5, cost == null ? null : new BigDecimal(cost), 1L, "OK", 1);
+    callLog.save(new AiCallEntry(T0.plusSeconds(minute * 60L), call, attribution, true, measure,
+        new AiCallEntry.Trace(request, null)));
   }
 
   @Test

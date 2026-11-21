@@ -68,6 +68,7 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance allowance;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyResolver keyResolver;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService budgetService;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort creditQueries;
   @Autowired NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
@@ -93,7 +94,7 @@ class NotebookSummariesIT extends AbstractIntegrationIT {
     mvc = MockMvcBuilders.standaloneSetup(
             new NotebookController(chat, access,
             new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
-                keyResolver, budgetService), sources, labels, conversations),
+                keyResolver, budgetService, creditQueries), sources, labels, conversations),
             new NotebookNoteController(access, notes, labels), new NotebookSummaryController(access, summaries))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")

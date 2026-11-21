@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.111.0
+  version: 4.112.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.112.0 (créditos cosméticos del Cuaderno)
+
+    En modo COSMETIC, Mi cuaderno muestra el mismo saldo que Mis créditos de IA (`credits.enforcement=OBSERVE`). Un turno del Cuaderno con la configuración del curso suma un movimiento `NOTEBOOK_CONSUMPTION` (dominio `agent`) si descuenta créditos y aparece en `usage_by_category`. Al llegar a cero la respuesta sigue disponible, sin deuda. El límite de interacciones y la excepción para la key del alumno siguen vigentes. La migración V301 registra el origen de los turnos nuevos.
 
     ## Cambios de la 4.111.0 (CAMBIA)
 
@@ -2124,7 +2128,7 @@ paths:
       responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     post:
       summary: 'Ask the course agent from the notebook'
-      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.107.0: Interactions are counted per course and period (429 LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED with Retry-After and resets_at); with the student key nothing is counted nor charged, and a failing key answers 424 LLM_STUDENT_KEY_FAILED.'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED in LEDGER mode as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.107.0: Interactions are counted per course and period (429 LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED with Retry-After and resets_at); with the student key nothing is counted nor charged, and a failing key answers 424 LLM_STUDENT_KEY_FAILED.'
       operationId: askNotebook
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
@@ -9359,7 +9363,7 @@ components:
           $ref: "#/components/schemas/CreditPhysicalUsage"
         usage_by_category:
           type: "array"
-          description: "Aditivo. Créditos descontados por dominio de IA (tutor = Tutor, assistant = Agente de código) para el gráfico del alumno. Solo se informa con el saldo cosmético (llm.credits.balance-mode=COSMETIC); en modo LEDGER es una lista vacía. La suma es igual a balance.consumed."
+          description: "Aditivo. Créditos descontados por dominio de IA (tutor = Tutor, assistant = Agente de código, agent = Mi cuaderno) para el gráfico del alumno. Solo se informa con el saldo cosmético (llm.credits.balance-mode=COSMETIC); en modo LEDGER es una lista vacía. La suma es igual a balance.consumed."
           items:
             $ref: "#/components/schemas/StudentCreditCategoryUsage"
     StudentCreditCategoryUsage:
@@ -9369,7 +9373,7 @@ components:
       properties:
         domain:
           type: "string"
-          enum: ["tutor","assistant"]
+          enum: ["tutor","assistant","agent"]
         used:
           $ref: "#/components/schemas/CreditAmount"
     StudentCreditMovement:
