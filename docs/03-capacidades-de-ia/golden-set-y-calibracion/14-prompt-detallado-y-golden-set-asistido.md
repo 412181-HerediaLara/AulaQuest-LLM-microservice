@@ -115,7 +115,7 @@ corre el mismo equipo que la calibración del curso (`ProposedCaseTeamScorer`, s
 - **Qué se guarda.** `case_status[i].team_rehearsal` con `has_differences` y, por criterio, `outcome`
   (AGREED, ARBITER_RESOLVED, DOUBT), `primary`, `secondary`, `chosen`, `rule` y `final`. `rehearsal_scores`
   pasa a ser el `final` por criterio, sin los criterios en duda. La entrega lleva el detalle a
-  `golden_set_cases.rehearsal_team` (V317; V309 antes de la integración con develop del 2026-11-21) y la lectura del caso lo devuelve como `rehearsal_team`.
+  `golden_set_cases.rehearsal_team` (V318; V309 antes de la integración con develop del 2026-11-21) y la lectura del caso lo devuelve como `rehearsal_team`.
 
 **Llamadas al proveedor por caso, en el peor caso:** A hasta 5 (regla escalonada por defecto: 2 a 5; con la
 regla fija, `llm.calibration.repetitions`), B hasta 2 (la segunda reintenta un formato inválido) y el árbitro 1

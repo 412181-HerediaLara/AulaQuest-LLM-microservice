@@ -36,35 +36,35 @@ class FlywayMigrationResolutionTest {
   }
 
   @Test
-  void evaluationDoubtsMigrationIsRegisteredAsV309() throws IOException {
+  void evaluationDoubtsMigrationIsRegisteredAsV310() throws IOException {
     Resource[] resources = new PathMatchingResourcePatternResolver()
-        .getResources("classpath:db/migration/V309__evaluation_doubts.sql");
+        .getResources("classpath:db/migration/V310__evaluation_doubts.sql");
     assertThat(resources).hasSize(1);
     assertThat(resources[0].exists()).isTrue();
   }
 
-  /** Tras la integración con develop (2026-11-21) las migraciones propias V294 a V311 pasaron a V302 a V319.
-   * La única ausencia es V311: le corresponde a la antigua V303, que nunca existió. Flyway admite el hueco;
-   * nadie debe crear una versión posterior a la cabeza sin pasar por acá. */
+  /** Tras la segunda integración con develop (2026-11-21) las migraciones propias pasaron de V294 a V311 a V302 a V319
+   * y luego a V303 a V320. La única ausencia es V312: le corresponde a la antigua V311, que nunca existió. Flyway admite
+   * el hueco; nadie debe crear una versión posterior a la cabeza sin pasar por acá. */
   @Test
-  void theEvaluatorMigrationsAreContiguousFromV302ToTheHeadV319ExceptTheNeverUsedV311() throws IOException {
+  void theEvaluatorMigrationsAreContiguousFromV302ToTheHeadV320ExceptTheNeverUsedV312() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 319; version++) {
-      if (version == 311) {
-        assertThat(resolver.getResources("classpath:db/migration/V311__*.sql")).as("V311").isEmpty();
+    for (int version = 302; version <= 320; version++) {
+      if (version == 312) {
+        assertThat(resolver.getResources("classpath:db/migration/V312__*.sql")).as("V312").isEmpty();
         continue;
       }
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
-    assertThat(resolver.getResources("classpath:db/migration/V320__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V321__*.sql")).isEmpty();
   }
 
-  /** V318 es la limpieza de tablas y columnas muertas, y V317 el ensayo con el equipo: la cabeza es V319. */
+  /** V319 es la limpieza de tablas y columnas muertas, y V318 el ensayo con el equipo: la cabeza es V320. */
   @Test
-  void v318IsTheCleanupAndTheHeadIsV319() throws IOException {
+  void v319IsTheCleanupAndTheHeadIsV320() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    assertThat(resolver.getResources("classpath:db/migration/V318__retire_dead_tables_and_columns.sql")).hasSize(1);
-    assertThat(resolver.getResources("classpath:db/migration/V319__evaluator_base_guide.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V319__retire_dead_tables_and_columns.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V320__evaluator_base_guide.sql")).hasSize(1);
   }
 }

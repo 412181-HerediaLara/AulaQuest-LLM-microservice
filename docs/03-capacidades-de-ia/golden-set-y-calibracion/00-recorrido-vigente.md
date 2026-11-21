@@ -20,7 +20,7 @@ Si el docente corrige notas de referencia, se crea una corrida derivada. Esta co
 
 ## Intentos, dudas y memoria
 
-En intentos reales el equipo evalúa con la calibración vigente. Una duda se retiene para resolución docente; las reglas docentes aprobadas pueden formar la memoria del curso, versionada y asociada a calibraciones. La migración V313 define ese almacenamiento y el adaptador de lectura recupera las reglas asociadas. Hoy la propuesta de reglas parte de casos resueltos por el docente; la alimentación desde la calibración está planificada y no implementada.
+En intentos reales el equipo evalúa con la calibración vigente. Una duda se retiene para resolución docente; las reglas docentes aprobadas pueden formar la memoria del curso, versionada y asociada a calibraciones. La migración V314 define ese almacenamiento y el adaptador de lectura recupera las reglas asociadas. Hoy la propuesta de reglas parte de casos resueltos por el docente; la alimentación desde la calibración está planificada y no implementada.
 
 ## Trabajo planificado
 
@@ -33,6 +33,6 @@ El puntaje fino dentro del nivel, entregar al árbitro el mismo contexto que a A
 - Decisión: `application.yml` (`llm.calibration.verdict.mode`), `CalibrationMetrics.assessDynamic` y `verdict`.
 - Activación y uso: `CalibrationActivationService`, `CourseEvaluatorCalibrationService.pinCertifiedTeam` y `EvaluationTeamFlow.certifiedDeployments`.
 - Derivación: `CalibrationScoreCorrectionService.derive` y `CalibrationScoreCorrectionRepository.inheritFrozenInputs`.
-- Dudas y memoria: `EvaluationDoubtReleaseService`, `TeacherRuleService.propose`, `TeacherMemoryReadAdapter` y `V305__teacher_evaluator_rules.sql`.
+- Dudas y memoria: `EvaluationDoubtReleaseService`, `TeacherRuleService.propose`, `TeacherMemoryReadAdapter` y `V314__teacher_evaluator_rules.sql`.
 
 Para configuración efectiva, estado de pruebas y despliegue, consultar [estado y pendientes](../../estado-y-pendientes.md). Los contratos publicados siguen siendo la fuente para integración; esta página no los modifica.

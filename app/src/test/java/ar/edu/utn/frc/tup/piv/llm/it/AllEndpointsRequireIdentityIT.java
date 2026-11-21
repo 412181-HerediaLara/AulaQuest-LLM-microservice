@@ -172,11 +172,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
   // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
   // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
-  // 471: descubrimiento real medido el 2026-11-21 tras integrar develop (diferencia 0). Nuestra línea tenía 458;
-  // el contrato fusionado tiene 468 operaciones (458 más 10 del cuaderno y de las keys de alumnos que trae
-  // develop). Las 3 restantes son rutas del código que el descubrimiento cuenta y el contrato no documenta:
-  // no las identifiqué todavía. Las 60 operaciones podadas no están ni en el código ni en el contrato.
-  private static final int INVENTARIO_ESPERADO = 471;
+  // 479: descubrimiento real medido el 2026-11-21 con la segunda integración con develop (operaciones descubiertas = 479).
+  // Nuestra línea tenía 471; develop suma 8 rutas del catálogo BYOK sin credencial (3 de /admin/byok-providers y 5 de
+  // /courses/{courseId}/student-key-catalog, ADR-036) y se cuentan una sola vez en la unión.
+  private static final int INVENTARIO_ESPERADO = 479;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

@@ -8,18 +8,14 @@ documentos V2 corregidos, documentos históricos relacionados, responsable y evi
 El primer registro a migrar será la decisión de rúbricas editables y versionadas aprobada por el
 Product Owner.
 
-> **Nota de numeración (integración con develop, 2026-11-21).** Las migraciones propias V294 a V311 pasaron
-> a V302 a V319 (V294→V302, V295→V303, V296→V304, V297→V305, V298→V306, V299→V307, V300→V308, V301→V309,
-> V302→V310, V304→V312 … V311→V319). Las V283, V284, V285 y V287 propias no cambian, y las V293, V294, V295,
-> V300 y V301 de develop tampoco. En los registros de este directorio, las menciones anteriores a esa fecha
-> conservan su número original: son historia. Los comentarios dentro de los archivos SQL de V302 a V319 no se
-> tocaron (no se modifica SQL) y también muestran el número anterior.
+> **Nota de numeración (integración con develop, 2026-11-21).** Las migraciones propias V294 a V311 pasaron primero a V302 a V319 (primera integración con develop) y después a V303 a V320 (segunda integración, el mismo día, porque develop tomó V302 con el catálogo BYOK sin credencial). El hueco que dejaba la V303 que nunca existió pasó a V312. Las V283, V284, V285 y V287 propias no cambian, y las V293, V294, V295, V300 y V301 de develop tampoco. En los registros de este directorio, las menciones a números de migración conservan el número de su fecha: son historia. Los comentarios dentro de los archivos SQL no se tocaron (no se modifica SQL) y muestran la numeración anterior.
 
 ## Registros
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
 | 2026-11-18 | [alta-manual-limites-de-modelo](2026-11-18-alta-manual-limites-de-modelo.md) | `PUT`/`DELETE .../deployments/{id}/capability-limits`: el ADMIN declara a mano la ventana y el tokenizer de un modelo cuyo proveedor no la publica; auditado, sin pisar datos del proveedor. `limits_certified`/`limits_source` en el listado. Sin migración. OpenAPI 4.106.0 (aditivo) |
+| 2026-11-21 | [catalogo-byok-sin-credencial](2026-11-21-catalogo-byok-sin-credencial.md) | El ADMIN (y el profesor de cada curso, con `teachers_can_add`, apagado por defecto) carga proveedores compatibles con OpenAI y sus modelos sin credencial de la organización; lo del ADMIN queda marcado para el Agente de código, lo del profesor solo en su curso; `course_ids` opcional en `/me/assistant-key`; mismo host es mismo proveedor. Migración V302, OpenAPI 4.113.0 (aditivo), ADR-036 |
 | 2026-11-20 | [modo-en-vivo-aceptacion-byok-y-modelos-desmarcados](2026-11-20-modo-en-vivo-aceptacion-byok-y-modelos-desmarcados.md) | El modo de práctica del curso afloja en vivo un intento congelado en `STUDENT_ONLY`; aceptar la retención BYOK habilita el modelo y los modelos fijados que la organización deshabilita se conservan con `valid: false`; sin migración |
 | 2026-11-20 | [cuaderno-conversaciones-sin-por-defecto](2026-11-20-cuaderno-conversaciones-sin-por-defecto.md) | No hay más conversación por defecto implícita: V300 pasa los mensajes y la selección sin conversación a una «Conversación general» por alumno y curso; el alumno siempre tiene al menos una (se crea vacía si no hay o al borrar la última) y sin `conversation_id` se usa la más reciente, también en la burbuja. Fijar con `PUT`/`DELETE .../conversations/{id}/pin` y `pinned_at`. OpenAPI 4.109.0 (CAMBIA) |
 | 2026-11-19 | [cuaderno-ver-fuentes-propias](2026-11-19-cuaderno-ver-fuentes-propias.md) | El alumno ve sus fuentes propias del cuaderno: `NotebookSource` suma `url` (links y videos) y `GET .../sources/{sourceId}/text` devuelve el texto leído por página, sin el solapamiento entre fragmentos; no es el original (sin bloques de código). Solo el dueño. Sin migración (OpenAPI 4.109.0) |

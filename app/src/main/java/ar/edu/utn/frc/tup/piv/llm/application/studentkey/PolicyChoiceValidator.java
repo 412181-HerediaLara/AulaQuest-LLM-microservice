@@ -29,13 +29,20 @@ final class PolicyChoiceValidator {
   /** @param organization organización del curso
    * @param choices modelos pedidos, en orden */
   void require(UUID organization, List<ModelChoice> choices) {
+    require(organization, null, choices);
+  }
+
+  /** @param organization organización del curso
+   * @param course curso con su catálogo, o {@code null}
+   * @param choices modelos pedidos, en orden */
+  void require(UUID organization, UUID course, List<ModelChoice> choices) {
     Set<String> deployments = new HashSet<>();
     for (ModelChoice choice : choices) {
       if (CourseStudentKeyPolicyPort.TUTOR.equals(choice.functionOrDefault())) {
         throw CatalogCodes.unprocessable("El tutor socrático no usa keys de alumnos.", MODELS_FIELD,
             ByokModelService.TUTOR_NOT_ALLOWED, Map.of());
       }
-      if (catalog.find(organization, choice.provider()).isEmpty()) {
+      if (catalog.find(organization, choice.provider(), course == null ? List.of() : List.of(course)).isEmpty()) {
         throw invalid("El proveedor no está admitido.");
       }
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {

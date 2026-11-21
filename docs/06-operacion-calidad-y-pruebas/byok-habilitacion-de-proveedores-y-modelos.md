@@ -150,3 +150,23 @@ siempre en `false`.
   `valid: false` en «Modelos deshabilitados por la organización» y puede quitarlo del curso. Al guardar, el servicio
   conserva los fijados que el profesor vuelve a mandar; uno nuevo no habilitado sigue dando 422. En ejecución la cadena
   saltea esos modelos.
+
+## 9. Catálogo sin credencial (4.113.0, ADR-036)
+
+Desde la 4.113.0 no hace falta una credencial de la organización para ofrecer un proveedor: el ADMIN (y, si se
+enciende, el profesor de cada curso) carga proveedores compatibles con OpenAI y sus modelos. Migración V302 (los
+proveedores y modelos existentes no cambian; `teachers_can_add` queda apagado).
+
+| ✔ | Paso | Notas |
+|---|---|---|
+| ☐ | Cargar el proveedor | `POST /admin/byok-providers` con `{"known_id":"groq"}` o `{"label":"Mi proveedor","base_url":"https://..."}`. La lista fija sale de `llm.student-keys.catalog.known-providers`; `deepseek`, `mistral`, `together` y `xai` **no están verificadas**: probarlas antes de ofrecerlas. URL https pública, sin credenciales, query ni fragmento; `chatgpt.com`, `api.anthropic.com` y `generativelanguage.googleapis.com` están reservados (422). Anotar el `provider` devuelto: es el `{provider}` de la key del alumno. |
+| ☐ | Agregar modelos | `POST /admin/byok-models/catalog` con `{"provider":"<provider>","model_id":"...","accept_retention":true}`. Queda marcado para el Agente de código. Si el host no es `FORCED_NO_STORE`, `accept_retention` es obligatorio (422). Un modelo repetido en el proveedor da 409. |
+| ☐ | Revisar los límites | Por organización 50 proveedores y 200 modelos; por curso 10 y 50 (422 con `params.max`). |
+| ☐ | Dejar que los profesores carguen (opcional) | `PUT /admin/student-keys/settings` con `{"enabled": true, "teachers_can_add": true}`. Apagado (por defecto), las altas del curso responden 403 `BYOK_CATALOG_TEACHERS_OFF`; lo ya cargado sigue funcionando y el profesor puede borrarlo. |
+| ☐ | Cargar en el curso | `GET /courses/{courseId}/student-key-catalog` y `POST .../providers` / `.../models` (docente editor del curso). Si la organización ya tiene un proveedor con esa URL, se reutiliza (200). El profesor fija los modelos con `PUT /courses/{courseId}/student-key-policy`. |
+| ☐ | Probar con la key propia de quien verifica | `GET /me/assistant-key?course_ids=<curso>` lista el proveedor; guardar la key, probar la conexión (los dos con `course_ids` si el proveedor es de curso) y un turno de Agente de código que salga contra la URL del catálogo. |
+| ☐ | Bajas | `DELETE /admin/byok-providers/{id}` o `.../student-key-catalog/providers/{id}` dan de baja el proveedor y sus modelos; los cursos ven lo fijado como `valid: false`. Las keys de los alumnos no se borran. |
+
+El catálogo vale solo para el Agente de código del asistente: el Cuaderno no lo usa. Un proveedor del catálogo queda
+admitido aunque no esté en `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS`; esa lista sigue limitando los que salen de
+credenciales y Gemini nunca entra por el catálogo. Diseño en [ADR-036](../00-gobierno-y-evolucion/adr/ADR-036-catalogo-byok-sin-credencial.md).

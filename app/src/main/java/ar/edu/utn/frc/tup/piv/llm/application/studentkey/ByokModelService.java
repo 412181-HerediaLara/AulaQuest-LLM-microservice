@@ -32,8 +32,8 @@ public class ByokModelService {
   private static final String CODEX = "chatgpt-codex";
   /** Largo máximo del identificador de un modelo. */
   private static final int MAX_MODEL_ID = 160;
-  /** Caracteres admitidos en el identificador de un modelo. */
-  private static final Pattern MODEL_ID_CHARS = Pattern.compile("[A-Za-z0-9._:-]+");
+  /** Id admitido: letra o número al inicio y {@code /} entre tramos. */
+  private static final Pattern MODEL_ID_CHARS = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]*(/[A-Za-z0-9._:-]+)*");
 
   /** Marcas por organización. */
   private final ByokModelPort models;
@@ -77,6 +77,18 @@ public class ByokModelService {
     if (!CODEX.equals(wanted)) {
       throw invalid("El catálogo solo da de alta modelos de Codex.", "provider");
     }
+    String model = requireModelId(modelId);
+    UUID organization = organizations.requireOrganizationId();
+    if (models.catalogModelExists(organization, model)) {
+      throw conflict("Ya hay un modelo con ese identificador en la organización.");
+    }
+    return models.addCatalogModel(organization, model);
+  }
+
+  /** @param modelId identificador recibido
+   * @return el identificador sin espacios
+   * @throws CodedException 422 si falta, es largo o tiene caracteres no admitidos */
+  static String requireModelId(String modelId) {
     String model = modelId == null ? "" : modelId.trim();
     if (model.isEmpty()) {
       throw CatalogCodes.unprocessable("model_id es obligatorio.", "model_id", CatalogCodes.VALIDATION_REQUIRED,
@@ -87,14 +99,10 @@ public class ByokModelService {
           "model_id", CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_MODEL_ID));
     }
     if (!MODEL_ID_CHARS.matcher(model).matches()) {
-      throw CatalogCodes.unprocessable("model_id solo admite letras, números y los signos . _ : -.", "model_id",
-          CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
+      throw CatalogCodes.unprocessable("model_id solo admite letras, números y . _ : - /, sin / al empezar, al final ni repetida.",
+          "model_id", CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
     }
-    UUID organization = organizations.requireOrganizationId();
-    if (models.catalogModelExists(organization, model)) {
-      throw conflict("Ya hay un modelo con ese identificador en la organización.");
-    }
-    return models.addCatalogModel(organization, model);
+    return model;
   }
 
   /** Da de baja un modelo de Codex del catálogo.
@@ -183,7 +191,7 @@ public class ByokModelService {
   }
 
   private List<ByokModel> allowed(UUID organization) {
-    return models.list(organization).stream().filter(model -> catalog.allowed(model.provider())).toList();
+    return models.list(organization).stream().filter(model -> catalog.allowed(organization, model.provider())).toList();
   }
 
   private static void requireProbeMode(String probeMode) {

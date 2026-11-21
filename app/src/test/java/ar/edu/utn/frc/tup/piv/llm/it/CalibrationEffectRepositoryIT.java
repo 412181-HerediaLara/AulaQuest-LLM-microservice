@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 
-/** V316 y el repositorio del efecto contra la base real: la respuesta "sin paquete" se guarda por
+/** V317 y el repositorio del efecto contra la base real: la respuesta "sin paquete" se guarda por
  * hash de entrada y organización, y el efecto de la corrida se suma a su política de inferencia. */
 class CalibrationEffectRepositoryIT extends AbstractIntegrationIT {
   private final String hashA = hash();

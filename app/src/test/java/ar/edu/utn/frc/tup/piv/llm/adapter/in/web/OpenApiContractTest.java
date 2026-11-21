@@ -190,7 +190,7 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.120.0");
+    assertThat(info.get("version")).isEqualTo("4.121.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -281,14 +281,46 @@ class OpenApiContractTest {
     String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
         description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.120.0");
+    assertThat(info.get("version")).isEqualTo("4.121.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
         .contains("STUDENT_ONLY", "STUDENT_THEN_SYSTEM", "assistant-steps.md");
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.120.0.
+  // La 4.113.0 suma el catálogo BYOK sin credencial: rutas de admin y de curso, teachers_can_add y course_ids.
+  @Test
+  @SuppressWarnings("unchecked")
+  void byokCatalogWithoutCredentialPublished4113() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    String description = ((Map<String, Object>) doc.get("info")).get("description").toString();
+    String entry = description.substring(description.indexOf("## Cambios de la 4.113.0"),
+        description.indexOf("## Cambios de la 4.112.0"));
+
+    assertThat(entry).contains("BYOK_CATALOG_TEACHERS_OFF", "teachers_can_add", "course_ids", "V302",
+        "openai-compatible", "admitted-providers");
+    assertThat((Map<String, Object>) paths.get("/admin/byok-providers")).containsOnlyKeys("get", "post");
+    assertThat((Map<String, Object>) paths.get("/admin/byok-providers/{id}")).containsOnlyKeys("delete");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/student-key-catalog")).containsOnlyKeys("get");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/student-key-catalog/providers"))
+        .containsOnlyKeys("post");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/student-key-catalog/providers/{id}"))
+        .containsOnlyKeys("delete");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/student-key-catalog/models"))
+        .containsOnlyKeys("post");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/student-key-catalog/models/{deploymentId}"))
+        .containsOnlyKeys("delete");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("StudentKeySettings");
+    assertThat((List<String>) settings.get("required")).contains("teachers_can_add");
+    for (String route : List.of("/me/assistant-key", "/me/assistant-key/{provider}",
+        "/me/assistant-key/{provider}/connection-test")) {
+      Map<String, Object> operation = ((Map<String, Map<String, Object>>) paths.get(route)).values().iterator().next();
+      assertThat(operation.toString()).contains("course_ids");
+    }
+  }
+
+  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.121.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -298,7 +330,7 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    // La 4.120.0 (integración con develop) es la vigente; la 4.119.0 (cursos que usan un modelo candidato), la 4.118.0 (destino elegido
+    // La 4.121.0 (segunda integración con develop, con el catálogo BYOK sin credencial) es la vigente; la 4.120.0 (integración con develop), la 4.119.0 (cursos que usan un modelo candidato), la 4.118.0 (destino elegido
     // en la plataforma), la 4.117.0 (glosario único) y la 4.116.0
     // (edición en la revisión) siguen en el historial.
     // La 4.115.0 (integración de la ola B: guía base, equipo de evaluación y skills versionadas)
@@ -307,8 +339,9 @@ class OpenApiContractTest {
     // del docente), la 4.107.0 (notas dudosas),
     // la 4.106.0 (ola 1), la 4.105.0 (retiro del Modo A del curso), la 4.103.0 (corrector de prácticos) y la
     // 4.104.0 (calibración de desafíos) siguen en el historial.
-    assertThat(info.get("version")).isEqualTo("4.120.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.119.0")
+    assertThat(info.get("version")).isEqualTo("4.121.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.121.0")
+        .contains("## Cambios de la 4.119.0")
         .contains("## Cambios de la 4.118.0")
         .contains("## Cambios de la 4.117.0")
         .contains("## Cambios de la 4.116.0")
@@ -318,6 +351,7 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
         .contains("## Cambios de la 4.106.0")
         .contains("## Cambios de la 4.105.0").contains("## Cambios de la 4.104.0").contains("## Cambios de la 4.103.0")
+        .contains("## Cambios de la 4.113.0")
         .contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);

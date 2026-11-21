@@ -188,4 +188,14 @@ class ByokModelServiceTest {
 
     verify(port).replace(eq(ORG), any(), eq(ADMIN), eq(NOW));
   }
+
+  @Test
+  void modelIdsMayHaveSlashesBetweenSegments() {
+    for (String ok : List.of("openai/gpt-oss-20b", "accounts/fireworks/models/llama-v3p1-8b-instruct", "gpt-4o")) {
+      assertThat(ByokModelService.requireModelId(ok)).isEqualTo(ok);
+    }
+    for (String bad : List.of("/x", "a//b", "a/", "a b", "-a", "a".repeat(161))) {
+      assertThatThrownBy(() -> ByokModelService.requireModelId(bad)).isInstanceOf(CodedException.class);
+    }
+  }
 }

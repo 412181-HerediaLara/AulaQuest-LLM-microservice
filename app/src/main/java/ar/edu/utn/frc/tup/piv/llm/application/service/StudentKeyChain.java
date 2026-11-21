@@ -208,7 +208,8 @@ class StudentKeyChain {
     String function = CourseStudentKeyPolicyPort.CODE_AGENT;
     // Un proveedor quitado de la lista admitida deja sin uso las keys guardadas
     // aunque el curso lo tenga fijado.
-    Set<String> operative = Set.copyOf(catalog.admittedIds(request.organizationId()));
+    Set<String> operative = Set.copyOf(catalog.admittedIds(request.organizationId(),
+        request.courseCohortId() == null ? List.of() : List.of(request.courseCohortId())));
     List<FunctionPin> functionPins = policy.pins().stream()
         .filter(candidate -> candidate.function().equals(function)).toList();
     Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).filter(operative::contains)
