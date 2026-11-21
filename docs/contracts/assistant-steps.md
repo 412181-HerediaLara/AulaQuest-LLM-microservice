@@ -31,7 +31,22 @@ Cabeceras: `Idempotency-Key` (UUID del paso, obligatoria), `Accept-Language` (es
   «Tope de tokens por desafío».
 - `attempt_context.turn_id` (opcional, hasta 128 caracteres; más es 422) y `attempt_context.student_key_mode`
   (opcional: `SYSTEM_ONLY` | `STUDENT_THEN_SYSTEM` | `STUDENT_ONLY`; ausente o desconocido equivale a `SYSTEM_ONLY`).
-  Ver «Key propia del alumno».
+  Ver «Key propia del alumno». Es el modo que Prácticos congeló al abrir el intento, pero el servicio puede aflojarlo
+  en vivo (desde el turno siguiente; OpenAPI 4.111.0, ADR-034 decisión 28), según el modo de práctica que el curso
+  tiene hoy:
+  - 1.1 congelado `STUDENT_ONLY` y curso hoy en `STUDENT_THEN_SYSTEM`: el turno se trata como `STUDENT_THEN_SYSTEM`
+    (cae a la key del docente u organización si la del alumno no sirve);
+  - 1.2 congelado `STUDENT_THEN_SYSTEM` y curso hoy en `STUDENT_ONLY`: se mantiene `STUDENT_THEN_SYSTEM`; nunca se
+    endurece en vivo;
+  - 1.3 congelado `SYSTEM_ONLY` y curso hoy en `STUDENT_*`: se mantiene `SYSTEM_ONLY`; no se empieza a cobrar a la key
+    del alumno;
+  - 1.4 curso hoy en `SYSTEM_ONLY`, sin política o con el interruptor de la organización apagado: sin cambios (la
+    cadena no usa keys de alumnos);
+  - 1.5 rige desde el turno siguiente: un turno con credencial ya fijada (`turn_id` existente) conserva su decisión.
+  El modo se calcula una sola vez, al admitir el paso (`AssistantStepService.admit`, vía
+  `StudentKeyLiveMode.effective`), así que la regla de arriba, la cadena y el ruteo ven el mismo valor; al
+  aflojar se registra `event=student_key_mode_relaxed frozen=STUDENT_ONLY live=STUDENT_THEN_SYSTEM course=<id>
+  attempt=<id>`. `turn_id` sigue siendo obligatorio con un modo de alumno congelado. El contrato HTTP no cambia.
 - Modelo: `ASSISTED` y `AGENT` corren por la función `CODE_AGENT` (cadena, breaker, presupuesto diario y cupos
   propios; asignable global y por curso); `SOCRATIC_TUTOR` por `TUTOR`. Sin modelo `CODE_AGENT` asignado, o con la
   fila deshabilitada, el paso responde 503 `SERVICE_UNAVAILABLE` como cuando falla la cadena del Tutor (nunca usa

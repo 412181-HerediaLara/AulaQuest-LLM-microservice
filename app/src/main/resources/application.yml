@@ -747,6 +747,9 @@ llm:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
       statement-terms-when-covered: ${LLM_OPEN_ANSWER_STATEMENT_TERMS_WHEN_COVERED:true}
+      # unlimited-reference-terms (registro 2026-11-19): la respuesta modelo aporta todos sus términos, sin el
+      # tope de 15 que dejaba afuera las palabras del final de una respuesta larga. En false vuelve el tope.
+      unlimited-reference-terms: ${LLM_OPEN_ANSWER_UNLIMITED_REFERENCE_TERMS:true}
     # Idioma del camino sin IA (registros 2026-11-07): en true, detecta si la pregunta y la respuesta
     # están en español, inglés o portugués (contando sus palabras vacías), usa las palabras vacías
     # de cada una y lleva cada término a su raíz con el stemmer propio (LightStemmer);
@@ -764,6 +767,12 @@ llm:
     coverage:
       negation: ${LLM_OPEN_ANSWER_NEGATION:true}
       term-weights: ${LLM_OPEN_ANSWER_TERM_WEIGHTS:false}
+      # length-adjusted (registro 2026-11-19): con respuesta modelo de más de long-reference-terms términos, la
+      # aceptación baja en proporción (long-reference-terms / términos), hasta min-length-factor de ella; el rechazo
+      # no cambia. Con unlimited-reference-terms, corrector_version es v7. En false, los umbrales quedan fijos.
+      length-adjusted: ${LLM_OPEN_ANSWER_LENGTH_ADJUSTED:true}
+      long-reference-terms: ${LLM_OPEN_ANSWER_LONG_REFERENCE_TERMS:15}
+      min-length-factor: ${LLM_OPEN_ANSWER_MIN_LENGTH_FACTOR:0.6}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no

@@ -89,7 +89,7 @@ public class AgentChatService {
    * @param guardrail validación de la pregunta antes del RAG, o {@code null}
    * @param metrics métricas de las citas
    * @param clock reloj de los mensajes
-   * @param policy policy admission */
+   * @param policy política de admisión */
   public record Limits(AgentChatAllowance allowance, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
       AgentMentionMetrics metrics, Clock clock, AgentChatPolicy policy) { }
 
@@ -221,15 +221,10 @@ public class AgentChatService {
     }
 
     final Set<UUID> finalOwnSources = chosenOwnSources;
-    var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner, null,
+        notebook && studentKey == null && limits.policy().usesCosmeticCredits());
     var chosen = new Chosen(selection, finalOwnSources, notebook, ask.conversationId(), tracking, studentKey);
-    // Sin el gate de créditos, la key propia toma la pregunta: un doble envío
-    // con la misma clave no corre dos veces el RAG ni el modelo.
-    Reply reply = studentKey != null
-        ? notebookTurn.exclusive(tracking, modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN).plusSeconds(TURN_LEASE_MARGIN),
-            () -> AiCallScope.with(attribution,
-                () -> AiCallScope.withSystemKeyOnly(() -> answer(courseCohortId, student, text, chosen))))
-        : charged(courseCohortId, student, new Charge(attribution, key, text), chosen);
+    Reply reply = invokeTurn(courseCohortId, student, new Charge(attribution, key, text), chosen);
     // Cancelar y terminar compiten por el mismo registro: si ganó cancelar, la
     // respuesta se descarta y la pregunta vuelve a la cuota.
     if (!notebookTurn.complete(tracking)) {
@@ -255,7 +250,18 @@ public class AgentChatService {
    * @param text pregunta del alumno */
   private record Charge(AiCallAttribution attribution, UUID key, String text) { }
 
-  // Con la key del curso: pasa por el cobro de créditos, si el curso lo activa.
+  private Reply invokeTurn(UUID courseCohortId, CallerIdentity student, Charge charge, Chosen chosen) {
+    if (chosen.studentKey() == null && !charge.attribution().notebookCreditUsage()) {
+      return charged(courseCohortId, student, charge, chosen);
+    }
+    // Sin reserva monetaria, la toma del turno evita repetir la llamada en paralelo.
+    Duration lease = modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN).plusSeconds(TURN_LEASE_MARGIN);
+    return notebookTurn.exclusive(chosen.tracking(), lease, () -> AiCallScope.with(charge.attribution(),
+        () -> chosen.studentKey() == null ? answer(courseCohortId, student, charge.text(), chosen)
+            : AiCallScope.withSystemKeyOnly(() -> answer(courseCohortId, student, charge.text(), chosen))));
+  }
+
+  // Con la key del curso en modo ledger: cobra si el curso lo activa.
   private Reply charged(UUID courseCohortId, CallerIdentity student, Charge charge, Chosen chosen) {
     var attribution = charge.attribution();
     UUID learner = student.delegatedUserId();

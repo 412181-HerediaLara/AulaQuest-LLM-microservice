@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +71,7 @@ final class CorrectionCommandValidator {
     String teacherContext = command.aiRequested() ? teacherContext(command.teacherContext(), violations) : null;
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
     CoverageTolerance tolerance = tolerance(command.tolerance(), defaults, violations);
+    List<TeacherKeyTerm> keyTerms = TeacherInputsValidator.keyTerms(command.keyTerms(), violations);
     if (!violations.isEmpty()) {
       throw new InvalidCorrectionRequestException(violations);
     }
@@ -82,7 +84,8 @@ final class CorrectionCommandValidator {
         blankToNull(command.gradingInstructions()),
         command.criteria() == null ? null : new GradingCriteria(command.criteria()),
         teacherContext,
-        penalties == null ? null : new GradingPenalties(penalties));
+        penalties == null ? null : new GradingPenalties(penalties),
+        keyTerms);
   }
 
   // Recortada; en blanco equivale a no mandarla. El motivo nunca repite el texto.
@@ -171,6 +174,7 @@ final class CorrectionCommandValidator {
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   // - teacherContext: aclaración del docente, recortada, o null.
   // - penalties: penalizaciones, o null si la pregunta no las tiene.
+  // - keyTerms: términos del docente; vacía si no los mandó.
   record ValidCorrection(
       String questionStatement,
       String studentAnswer,
@@ -180,5 +184,6 @@ final class CorrectionCommandValidator {
       String gradingInstructions,
       GradingCriteria criteria,
       String teacherContext,
-      GradingPenalties penalties) { }
+      GradingPenalties penalties,
+      List<TeacherKeyTerm> keyTerms) { }
 }

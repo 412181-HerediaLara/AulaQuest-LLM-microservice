@@ -14,6 +14,7 @@ respuestas reales: sirve para **comparar** versiones del léxico, no para afirma
 | `practice-set.jsonl` | 120 casos de 4 temas. **Práctica:** lo único que se mira para ajustar el léxico |
 | `exam-set.jsonl` | 60 casos de los otros 2 temas. **Examen:** solo mide |
 | `baseline.json` | Lo que logra hoy el léxico en cada set y escenario |
+| `long/` | Respuestas modelo largas y términos del docente (registro 2026-11-19): ver su README |
 
 ## Reglas
 

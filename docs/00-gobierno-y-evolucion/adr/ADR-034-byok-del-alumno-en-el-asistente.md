@@ -44,7 +44,8 @@ quedan idénticos.
    siguientes la usan tal cual aunque cambien la política o el estado de la key. Si la key del turno desapareció, el
    paso responde `STUDENT_KEY_REQUIRED` (o `STUDENT_KEY_CHANGED` si se rotó o borró entre dos pasos): nunca se pasa al
    sistema a mitad de un turno. Si la key falla no hay respaldo dentro del turno; el turno siguiente vuelve a decidir
-   (`STUDENT_THEN_SYSTEM` cae al sistema, `STUDENT_ONLY` repite el error con la razón de la key).
+   (`STUDENT_THEN_SYSTEM` cae al sistema, `STUDENT_ONLY` repite el error con la razón de la key). El modo congelado
+   se afloja en vivo según el curso: ver decisión 28.
 6. **El curso fija el modelo.** Por cada proveedor la política fija un despliegue del sistema; la llamada del
    alumno usa el `model_id` de ese despliegue (con su perfil y topes) y la credencial del alumno. El ADMIN marca qué
    modelos son aptos para el tutor y para el agente de código (`/admin/byok-models`) y la política solo fija modelos
@@ -184,6 +185,22 @@ a ser el modo que rige) y migración V270.
 27. **El alumno ve el aviso.** `GET /me/assistant-key` suma `student_keys_enabled`. Con la organización apagada,
     `GET /me/assistant-key/courses` devuelve `practice_mode: SYSTEM_ONLY`, `byok_available: false` y
     `admitted_providers: []`, y `configured_practice_mode` sigue mostrando lo que guardó el docente.
+28. **El modo se afloja en vivo (solo de `STUDENT_ONLY` a `STUDENT_THEN_SYSTEM`).** 2026-11-20. El modo que Prácticos
+    congela al abrir el intento (decisión 5) dejaba a un alumno sin key cortado aunque el profesor ya hubiera pasado el
+    curso a `STUDENT_THEN_SYSTEM`. Desde el turno siguiente, un intento congelado en `STUDENT_ONLY` se trata como
+    `STUDENT_THEN_SYSTEM` si el curso hoy está en ese modo. Nunca se endurece (congelado `STUDENT_THEN_SYSTEM` con
+    curso hoy `STUDENT_ONLY` se mantiene) ni se empieza a cobrar a la key de un alumno congelado en `SYSTEM_ONLY`.
+    Curso en `SYSTEM_ONLY`, sin política o con la organización apagada: sin cambios. Un turno con credencial ya fijada
+    conserva su decisión. Prácticos no cambia.
+29. **Los modelos fijados que la organización deshabilita se conservan en el curso.** 2026-11-20. Guardar la política
+    del curso rechazaba todo el pedido si traía un modelo ya fijado que el ADMIN había dejado de marcar, y el docente no
+    lo veía para quitarlo. Ahora un modelo que el curso ya tenía fijado (mismo proveedor, función y despliegue) se
+    conserva en su posición y vuelve con `valid: false`; la cadena lo saltea. Un modelo nuevo no habilitado sigue
+    respondiendo 422, y el que el docente no manda se borra. Además, `PUT /admin/byok-models` responde 422 si una marca
+    trae la aceptación de la retención sin función habilitada y el modelo no estaba aceptado: la aceptación se guarda
+    junto con la habilitación; apagar un modelo pierde su aceptación.
+
+Consecuencia de contrato de las decisiones 28 y 29 (2026-11-20): OpenAPI 4.111.0 (CAMBIA), sin migración.
 
 Consecuencia de contrato: OpenAPI 4.108.0 (CAMBIA) y migración V295. Los textos nuevos que llegan a una persona no
 mencionan la sigla BYOK.

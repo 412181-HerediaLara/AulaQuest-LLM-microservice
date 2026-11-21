@@ -23,7 +23,57 @@ public final class KeyTerms {
    * no puede diluir la cobertura hasta que ninguna respuesta la alcance. */
   public static final int MAX_REFERENCE_TERMS = 15;
 
+  /** Separa las palabras de un término del docente de varias palabras. */
+  public static final String WORD_SEPARATOR = " ";
+
   private KeyTerms() { }
+
+  // Registro 2026-11-19: los términos que dejó el docente reemplazan a los
+  // automáticos. Cada uno se lleva a su raíz como las respuestas; uno de varias
+  // palabras queda como sus raíces separadas por un espacio. Uno que queda sin
+  // palabras de contenido (solo vacías o muy cortas) no cuenta.
+  /** @param terms términos del docente, con sus sinónimos
+   * @param analyzer idioma y raíz de la pregunta
+   * @return los términos, sus sinónimos y cómo los escribió el docente */
+  public static TeacherTerms ofTeacher(List<TeacherKeyTerm> terms, TermAnalyzer analyzer) {
+    Map<String, String> surface = new LinkedHashMap<>();
+    Map<String, List<String>> alternatives = new LinkedHashMap<>();
+    for (TeacherKeyTerm term : terms) {
+      String key = keyOf(term.term(), analyzer);
+      if (key.isEmpty() || surface.containsKey(key)) {
+        continue;
+      }
+      surface.put(key, term.term().strip());
+      List<String> synonyms = term.synonyms().stream()
+          .map(synonym -> keyOf(synonym, analyzer))
+          .filter(synonym -> !synonym.isEmpty() && !synonym.equals(key))
+          .distinct()
+          .toList();
+      if (!synonyms.isEmpty()) {
+        alternatives.put(key, synonyms);
+      }
+    }
+    return new TeacherTerms(List.copyOf(surface.keySet()), alternatives, surface);
+  }
+
+  private static String keyOf(String text, TermAnalyzer analyzer) {
+    return String.join(WORD_SEPARATOR, analyzer.contentWords(text).stream().distinct().toList());
+  }
+
+  /** Lo que el corrector necesita de los términos del docente.
+   * @param keys términos llevados a su raíz, en el orden del docente
+   * @param alternatives sinónimos de cada término, también en raíz
+   * @param surface cómo escribió el docente cada término, para mostrarlo */
+  public record TeacherTerms(List<String> keys, Map<String, List<String>> alternatives,
+      Map<String, String> surface) {
+
+    /** Copia las colecciones. */
+    public TeacherTerms {
+      keys = List.copyOf(keys);
+      alternatives = Map.copyOf(alternatives);
+      surface = Map.copyOf(surface);
+    }
+  }
 
   /** Términos clave sin repetir: los de la respuesta modelo y después los
    * del material, cada grupo por frecuencia y con su tope.
@@ -73,7 +123,10 @@ public final class KeyTerms {
     Set<String> excluded = rules.excludeStatementTerms()
         ? Set.copyOf(analyzer.contentWords(statement)) : Set.of();
     List<String> reference = referenceAnswer == null ? List.of() : List.of(referenceAnswer);
-    List<String> fromReference = mostFrequent(reference, MAX_REFERENCE_TERMS, excluded, analyzer);
+    // Registro 2026-11-19: sin tope, una palabra clave al final de una respuesta
+    // modelo larga ya no queda afuera; el umbral se ajusta al largo.
+    int referenceLimit = rules.unlimitedReferenceTerms() ? Integer.MAX_VALUE : MAX_REFERENCE_TERMS;
+    List<String> fromReference = mostFrequent(reference, referenceLimit, excluded, analyzer);
     int materialLimit = fromReference.isEmpty()
         ? rules.maxFragmentTerms() : rules.materialTermsWithReference();
     Set<String> terms = new LinkedHashSet<>(fromReference);
@@ -85,7 +138,8 @@ public final class KeyTerms {
     terms.addAll(fromMaterial.stream().limit(materialLimit).toList());
     if (terms.isEmpty() && !excluded.isEmpty()) {
       return of(fragments, referenceAnswer, statement, new KeyTermsRules(rules.maxFragmentTerms(),
-          rules.materialTermsWithReference(), rules.statementTermsFirst(), false), analyzer);
+          rules.materialTermsWithReference(), rules.statementTermsFirst(), false, false,
+          rules.unlimitedReferenceTerms()), analyzer);
     }
     if (rules.statementTermsWhenCovered() && !excluded.isEmpty() && !fromReference.isEmpty()) {
       terms.addAll(statementTerms(statement, reference, analyzer));

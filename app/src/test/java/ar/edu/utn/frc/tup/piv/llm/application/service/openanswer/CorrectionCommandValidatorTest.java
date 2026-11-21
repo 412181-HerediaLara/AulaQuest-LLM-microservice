@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -24,7 +25,7 @@ class CorrectionCommandValidatorTest {
 
     var valid = CorrectionCommandValidator.validate(
         new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", "Modelo", origin, tolerance,
-            "  Rúbrica del docente  ", new OpenAnswerCorrectionCommand.RubricRef("concepto", 2), null, null, null, null),
+            "  Rúbrica del docente  ", new OpenAnswerCorrectionCommand.RubricRef("concepto", 2), null, null, null, null, null),
         DEFAULTS);
 
     assertThat(valid.origin()).isPresent();
@@ -36,7 +37,7 @@ class CorrectionCommandValidatorTest {
   @Test
   void withoutOverridesTheCourseDefaultsApply() {
     var valid = CorrectionCommandValidator.validate(
-        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, null, null, null, null, null, null),
+        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, null, null, null, null, null, null, null),
         DEFAULTS);
 
     assertThat(valid.origin()).isEmpty();
@@ -48,7 +49,7 @@ class CorrectionCommandValidatorTest {
     var tolerance = new OpenAnswerCorrectionCommand.Tolerance(null, 0.1, null);
 
     var valid = CorrectionCommandValidator.validate(
-        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, tolerance, null, null, null, null, null, null),
+        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, tolerance, null, null, null, null, null, null, null),
         DEFAULTS);
 
     assertThat(valid.tolerance()).isEqualTo(new CoverageTolerance(0.7, 0.1, 2));
@@ -64,7 +65,7 @@ class CorrectionCommandValidatorTest {
         null,
         null,
         "g".repeat(CorrectionCommandValidator.GRADING_INSTRUCTIONS_MAX_CHARS + 1),
-        null, null, null, null, null);
+        null, null, null, null, null, null);
 
     var violations = violationsOf(command);
 
@@ -80,10 +81,10 @@ class CorrectionCommandValidatorTest {
   void theTeacherRubricTravelsAsWrittenAndABlankOneMeansTheDefault() {
     var withRubric = CorrectionCommandValidator.validate(
         new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null,
-            "g".repeat(CorrectionCommandValidator.GRADING_INSTRUCTIONS_MAX_CHARS), null, null, null, null, null),
+            "g".repeat(CorrectionCommandValidator.GRADING_INSTRUCTIONS_MAX_CHARS), null, null, null, null, null, null),
         DEFAULTS);
     var blank = CorrectionCommandValidator.validate(
-        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, "  ", null, null, null, null, null),
+        new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, "  ", null, null, null, null, null, null),
         DEFAULTS);
 
     assertThat(withRubric.gradingInstructions())
@@ -95,10 +96,10 @@ class CorrectionCommandValidatorTest {
   void gradingInstructionsAreLimitedByCodePoints() {
     String instructions = "\uD83D\uDE00".repeat(2100);
     var valid = CorrectionCommandValidator.validate(new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", "Respuesta", null, null, null, instructions, null, null, null, null, null), DEFAULTS);
+        COURSE, "Enunciado", "Respuesta", null, null, null, instructions, null, null, null, null, null, null), DEFAULTS);
     assertThat(valid.gradingInstructions()).isEqualTo(instructions);
     assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta",
-        null, null, null, "\uD83D\uDE00".repeat(4001), null, null, null, null, null)))
+        null, null, null, "\uD83D\uDE00".repeat(4001), null, null, null, null, null, null)))
         .containsExactly("grading_instructions supera los 4000 caracteres");
   }
 
@@ -113,12 +114,12 @@ class CorrectionCommandValidatorTest {
         new OpenAnswerCorrectionCommand.RubricRef("concepto", null),
         new OpenAnswerCorrectionCommand.RubricRef("concepto", 0))) {
       assertThat(violationsOf(new OpenAnswerCorrectionCommand(
-          COURSE, "Enunciado", "Respuesta", null, null, null, "Rúbrica", bad, null, null, null, null)))
+          COURSE, "Enunciado", "Respuesta", null, null, null, "Rúbrica", bad, null, null, null, null, null)))
           .as(bad.toString()).containsExactly(expected);
     }
     assertThat(CorrectionCommandValidator.validate(new OpenAnswerCorrectionCommand(
         COURSE, "Enunciado", "Respuesta", null, null, null, "Rúbrica",
-        new OpenAnswerCorrectionCommand.RubricRef("x".repeat(100), 1), null, null, null, null), DEFAULTS)).isNotNull();
+        new OpenAnswerCorrectionCommand.RubricRef("x".repeat(100), 1), null, null, null, null, null), DEFAULTS)).isNotNull();
   }
 
   // Sin el texto, rubric_ref haría evaluar con la rúbrica por defecto.
@@ -127,7 +128,7 @@ class CorrectionCommandValidatorTest {
     var ref = new OpenAnswerCorrectionCommand.RubricRef("concepto", 1);
     for (String missing : java.util.Arrays.asList(null, "", "   ")) {
       assertThat(violationsOf(new OpenAnswerCorrectionCommand(
-          COURSE, "Enunciado", "Respuesta", null, null, null, missing, ref, null, null, null, null)))
+          COURSE, "Enunciado", "Respuesta", null, null, null, missing, ref, null, null, null, null, null)))
           .as(String.valueOf(missing))
           .containsExactly("rubric_ref necesita grading_instructions con el texto de la rúbrica");
     }
@@ -135,7 +136,7 @@ class CorrectionCommandValidatorTest {
 
   @Test
   void missingTextsAreRequired() {
-    assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, null, "", null, null, null, null, null, null, null, null, null)))
+    assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, null, "", null, null, null, null, null, null, null, null, null, null)))
         .containsExactly("question_statement es obligatorio", "student_answer es obligatorio");
   }
 
@@ -166,7 +167,7 @@ class CorrectionCommandValidatorTest {
         new GradingCriterion("ejemplo", "Ejemplo", "Da un ejemplo propio", new BigDecimal("40")));
 
     var valid = CorrectionCommandValidator.validate(new OpenAnswerCorrectionCommand(COURSE, "Enunciado",
-        "Respuesta", null, null, null, "No penalizar ortografía", null, criteria, null, null, null), DEFAULTS);
+        "Respuesta", null, null, null, "No penalizar ortografía", null, criteria, null, null, null, null), DEFAULTS);
 
     assertThat(valid.criteria().items()).extracting(GradingCriterion::key).containsExactly("concepto", "ejemplo");
     assertThat(valid.gradingInstructions()).isEqualTo("No penalizar ortografía");
@@ -184,16 +185,16 @@ class CorrectionCommandValidatorTest {
     var criteria = List.of(new GradingCriterion("concepto", "Concepto", "Explica", new BigDecimal("50")));
 
     assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, "", "Respuesta", null, null, null, null,
-        null, criteria, null, null, null)))
+        null, criteria, null, null, null, null)))
         .containsExactly("question_statement es obligatorio", "los pesos de criteria tienen que sumar 100");
     assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null,
-        null, null, null, List.of(), null, null, null)))
+        null, null, null, List.of(), null, null, null, null)))
         .containsExactly("criteria necesita de 1 a 10 criterios");
   }
 
   private static OpenAnswerCorrectionCommand command(
       OpenAnswerCorrectionCommand.Origin origin, OpenAnswerCorrectionCommand.Tolerance tolerance) {
-    return new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, origin, tolerance, null, null, null, null, null, null);
+    return new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, origin, tolerance, null, null, null, null, null, null, null);
   }
 
   private static java.util.List<String> violationsOf(OpenAnswerCorrectionCommand command) {
@@ -239,7 +240,7 @@ class CorrectionCommandValidatorTest {
 
   private static OpenAnswerCorrectionCommand withTeacherContext(String teacherContext, Boolean aiCorrection) {
     return new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, null, null, null,
-        aiCorrection, teacherContext, null);
+        aiCorrection, teacherContext, null, null);
   }
 
   // Registro 2026-11-12: penalizaciones opcionales, con o sin criterios.
@@ -280,9 +281,52 @@ class CorrectionCommandValidatorTest {
         .containsExactly("los pesos de penalties no pueden sumar más de 100");
   }
 
+  // Registro 2026-11-19: los términos del docente son opcionales; vacíos equivalen a no mandarlos.
+  @Test
+  void withoutTeacherTermsTheyAreEmpty() {
+    assertThat(CorrectionCommandValidator.validate(withTerms(null), DEFAULTS).keyTerms()).isEmpty();
+    assertThat(CorrectionCommandValidator.validate(withTerms(List.of()), DEFAULTS).keyTerms()).isEmpty();
+  }
+
+  @Test
+  void validTeacherTermsReachTheCorrection() {
+    var terms = List.of(new TeacherKeyTerm("valor puntual", List.of("instante")), new TeacherKeyTerm("IA y API", null));
+
+    var valid = CorrectionCommandValidator.validate(withTerms(terms), DEFAULTS);
+
+    assertThat(valid.keyTerms()).containsExactlyElementsOf(terms);
+  }
+
+  @Test
+  void invalidTeacherTermsAreRejectedWithTheirPath() {
+    var terms = new java.util.ArrayList<TeacherKeyTerm>();
+    terms.add(null);
+    terms.add(new TeacherKeyTerm(" ", List.of()));
+    terms.add(new TeacherKeyTerm("IA", List.of()));
+    terms.add(new TeacherKeyTerm("x".repeat(101), List.of()));
+    terms.add(new TeacherKeyTerm("sube", java.util.Arrays.asList("aumenta", null, "de")));
+    terms.add(new TeacherKeyTerm("baja", java.util.Collections.nCopies(11, "disminuye")));
+
+    assertThat(violationsOf(withTerms(terms))).containsExactly(
+        "key_terms[0].term es obligatorio",
+        "key_terms[1].term es obligatorio",
+        "key_terms[2].term necesita una palabra de al menos 3 letras",
+        "key_terms[3].term supera los 100 caracteres",
+        "key_terms[4].synonyms[1] es obligatorio",
+        "key_terms[4].synonyms[2] necesita una palabra de al menos 3 letras",
+        "key_terms[5].synonyms acepta hasta 10 sinónimos");
+    assertThat(violationsOf(withTerms(java.util.Collections.nCopies(51, new TeacherKeyTerm("sube", List.of())))))
+        .containsExactly("key_terms acepta hasta 50 términos");
+  }
+
+  private static OpenAnswerCorrectionCommand withTerms(List<TeacherKeyTerm> terms) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, null, null, null,
+        null, null, null, terms);
+  }
+
   private static OpenAnswerCorrectionCommand withPenalties(List<GradingPenalty> penalties,
       List<GradingCriterion> criteria, Boolean aiCorrection) {
     return new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta", null, null, null, "Rúbrica", null,
-        criteria, aiCorrection, null, penalties);
+        criteria, aiCorrection, null, penalties, null);
   }
 }

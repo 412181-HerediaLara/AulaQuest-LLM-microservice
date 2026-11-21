@@ -133,6 +133,16 @@ public class ByokModelService {
     }
     List<Mark> completed = marks.stream().map(mark -> complete(mark, current.get(mark.deploymentId()))).toList();
     validateDestinations(completed, current);
+    // La base solo guarda la aceptación junto a una función encendida: una aceptación
+    // nueva sin función se perdería en silencio.
+    for (Mark mark : marks) {
+      boolean lost = Boolean.TRUE.equals(mark.acceptedForAssistedLevels()) && !mark.tutorEnabled()
+          && !mark.codeAgentEnabled() && !current.get(mark.deploymentId()).policy().acceptedForAssistedLevels();
+      if (lost) {
+        throw CatalogCodes.unprocessable("La aceptación de la retención se guarda junto con el modelo habilitado.",
+            MODELS_FIELD, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("deployment_id", mark.deploymentId()));
+      }
+    }
     models.replace(organization, completed, actor, clock.instant());
     return allowed(organization);
   }

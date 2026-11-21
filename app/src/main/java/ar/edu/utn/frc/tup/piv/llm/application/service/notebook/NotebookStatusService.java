@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.UUID;
@@ -16,8 +19,8 @@ import org.springframework.stereotype.Service;
  * interacciones le quedan y cuándo se restablecen, y sus créditos. */
 @Service
 public class NotebookStatusService {
-  /** Créditos por dólar, como en el resto de la economía. */
-  private static final BigDecimal CREDITS_PER_USD = BigDecimal.valueOf(100_000);
+  /** Modo que informa el saldo sin bloquear la IA. */
+  private static final String OBSERVE = "OBSERVE";
 
   /** Límites globales del cuaderno. */
   private final NotebookSettings notebook;
@@ -30,28 +33,35 @@ public class NotebookStatusService {
   /** Precio por pregunta, o {@code null} si no se muestra. */
   private final NotebookQuestionPricing pricing;
 
+  /** Saldo cosmético del mismo origen que Mis créditos de IA. */
+  private final CreditQueryPort creditQueries;
+
   /** Sin el precio por pregunta.
    * @param settingsParam límites globales del cuaderno
    * @param allowanceParam interacciones por curso, alumno y período
    * @param keysParam con qué key responde
-   * @param budgetParam saldo de créditos del alumno */
+   * @param budgetParam saldo del ledger
+   * @param creditsParam lectura de créditos cosméticos */
   public NotebookStatusService(NotebookSettings settingsParam, AgentChatAllowance allowanceParam,
-      NotebookKeyResolver keysParam, IndividualBudgetService budgetParam) {
-    this(settingsParam, allowanceParam, keysParam, budgetParam, null);
+      NotebookKeyResolver keysParam, IndividualBudgetService budgetParam, CreditQueryPort creditsParam) {
+    this(settingsParam, allowanceParam, keysParam, budgetParam, creditsParam, null);
   }
 
   /** @param settingsParam límites globales del cuaderno
    * @param allowanceParam interacciones por curso, alumno y período
    * @param keysParam con qué key responde
-   * @param budgetParam saldo de créditos del alumno
+   * @param budgetParam saldo del ledger
+   * @param creditsParam lectura de créditos cosméticos
    * @param pricingParam precio por pregunta, o {@code null} */
   @Autowired
   public NotebookStatusService(NotebookSettings settingsParam, AgentChatAllowance allowanceParam,
-      NotebookKeyResolver keysParam, IndividualBudgetService budgetParam, NotebookQuestionPricing pricingParam) {
+      NotebookKeyResolver keysParam, IndividualBudgetService budgetParam, CreditQueryPort creditsParam,
+      NotebookQuestionPricing pricingParam) {
     this.notebook = settingsParam;
     this.allowance = allowanceParam;
     this.keys = keysParam;
     this.budget = budgetParam;
+    this.creditQueries = creditsParam;
     this.pricing = pricingParam;
   }
 
@@ -84,12 +94,17 @@ public class NotebookStatusService {
   }
 
   private Credits credits(UUID courseCohortId, CallerIdentity student) {
+    var account = CreditReadModel.studentAccount(courseCohortId, student.delegatedUserId());
+    var cosmetic = creditQueries.cosmeticAvailableUsd(account);
+    if (cosmetic.isPresent()) {
+      return new Credits(OBSERVE, wholeCredits(cosmetic.get()), price(courseCohortId));
+    }
     var budgetSettings = budget.settings();
     if (budgetSettings.enforces(courseCohortId)) {
       return new Credits("ENFORCE", available(courseCohortId, student), price(courseCohortId));
     }
     if (budgetSettings.mode() == IndividualBudgetSettings.Mode.OBSERVE) {
-      return new Credits("OBSERVE", available(courseCohortId, student), price(courseCohortId));
+      return new Credits(OBSERVE, available(courseCohortId, student), price(courseCohortId));
     }
     return new Credits("OFF", null);
   }
@@ -101,7 +116,11 @@ public class NotebookStatusService {
 
   private String available(UUID courseCohortId, CallerIdentity student) {
     BigDecimal usd = budget.mine(courseCohortId, student).balance().availableUsd();
-    return usd.multiply(CREDITS_PER_USD).setScale(0, RoundingMode.DOWN).toPlainString();
+    return wholeCredits(usd);
+  }
+
+  private static String wholeCredits(BigDecimal usd) {
+    return usd.multiply(CreditPresentationPolicy.FACTOR).setScale(0, RoundingMode.DOWN).toPlainString();
   }
 
   /** @param key con qué key responde y por qué

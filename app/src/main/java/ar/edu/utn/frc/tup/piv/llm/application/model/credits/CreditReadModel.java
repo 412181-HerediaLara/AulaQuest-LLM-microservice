@@ -154,7 +154,7 @@ public final class CreditReadModel {
     }
   }
 
-  /** @param domain dominio de IA (tutor, assistant)
+  /** @param domain dominio de IA (tutor, assistant o agent para el Cuaderno)
    * @param usedUsd lo descontado en ese dominio */
   public record CategoryUsage(String domain, BigDecimal usedUsd) { }
 

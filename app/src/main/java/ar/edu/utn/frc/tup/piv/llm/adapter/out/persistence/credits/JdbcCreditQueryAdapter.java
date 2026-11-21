@@ -9,11 +9,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Ba
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +66,12 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
   @Override
   public CreditReadModel.Summary summary(Account account, ConsumptionFilter period) {
     return read(() -> summaryWithin(account, period));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<BigDecimal> cosmeticAvailableUsd(Account account) {
+    return cosmetic.active() ? Optional.of(read(() -> cosmetic.account(account).availableUsd())) : Optional.empty();
   }
 
   /** Participa en la transacción existente; las subclases conservan su snapshot.

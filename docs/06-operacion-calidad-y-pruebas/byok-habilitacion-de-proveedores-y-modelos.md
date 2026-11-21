@@ -85,7 +85,7 @@ El proveedor del alumno sale de un modelo de chat que el ADMIN habilita; no hay 
 | ☐ | Anotar el identificador del proveedor: `openai`, `gemini`, `anthropic` o el host con guiones (`api.groq.com` es `api-groq-com`) | Es el `{provider}` de `/me/assistant-key/{provider}` y el valor de `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS`. |
 | ☐ | `PUT /admin/byok-models`: marcar el modelo para `tutor` y/o `code_agent` | |
 | ☐ | Declarar `retention_class` según lo que dice el proveedor (si no se sabe, `UNKNOWN`) | Por defecto solo `api.openai.com` es `FORCED_NO_STORE`. |
-| ☐ | Si el modelo es `UNKNOWN`/`OWNER_VISIBLE_POSSIBLE` y se lo quiere en ASISTIDO y AGENTE, aceptarlo (`accepted_for_assisted_levels=true`) | Queda registrado quién y cuándo. Sin aceptación solo atiende al tutor socrático. |
+| ☐ | Si el modelo es `UNKNOWN`/`OWNER_VISIBLE_POSSIBLE` y se lo quiere en ASISTIDO y AGENTE, aceptarlo (`accepted_for_assisted_levels=true`) | Queda registrado quién y cuándo. Aceptar la retención habilita el modelo para el Agente de código en el mismo guardado (`accepted_for_assisted_levels=true` con `code_agent_enabled=true`); una aceptación sin función encendida responde 422. |
 | ☐ | Si el host no publica `GET /models`, `probe_mode=CHAT_1_TOKEN` | La prueba de la key gasta un token con ese modelo. |
 | ☐ | Si `LLM_STUDENT_KEYS_ADMITTED_PROVIDERS` tiene valores, sumar el identificador | Vacío admite todos menos Gemini. |
 | ☐ | Probar con una key propia de quien verifica: alta, prueba de conexión y un turno en cada nivel que corresponda | La key no va en logs ni capturas. |
@@ -139,3 +139,14 @@ V295 borra las marcas de tutor y los modelos de curso de tutor. `PUT /admin/byok
 `SOCRATIC_TUTOR` sale siempre por la cadena del sistema (docente u organización) aunque el curso esté en
 `STUDENT_ONLY`, y `byok_applicable` del tutor es siempre falso. La columna `tutor_enabled` sigue en las respuestas,
 siempre en `false`.
+
+### Aceptación de la retención y modelos deshabilitados (4.111.0)
+
+- Aceptar la retención de un modelo lo habilita; desaceptarlo o apagarlo lo deshabilita y **pierde la aceptación** (la
+  fila se borra). Al volver a encenderlo hay que aceptar de nuevo.
+- `PUT /admin/byok-models` con una aceptación nueva y ninguna función encendida responde 422 (`errors[0]`: campo `models`,
+  código `VALIDATION_INVALID_VALUE`, `params.deployment_id`) y no escribe nada.
+- Si el ADMIN deja de habilitar un modelo que un curso tiene fijado, el curso lo conserva: el profesor lo ve con
+  `valid: false` en «Modelos deshabilitados por la organización» y puede quitarlo del curso. Al guardar, el servicio
+  conserva los fijados que el profesor vuelve a mandar; uno nuevo no habilitado sigue dando 422. En ejecución la cadena
+  saltea esos modelos.

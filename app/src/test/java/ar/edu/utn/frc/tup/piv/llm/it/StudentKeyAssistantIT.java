@@ -589,6 +589,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(keyRow().get("status")).isEqualTo("FAILING");
     assertThat(keyRow().get("last_failure_reason")).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(practice("turn-2").get("credential_scope").asText()).isEqualTo("SYSTEM");
+    policy("STUDENT_ONLY");
     JsonNode strict = step(body("ASSISTED", "PRACTICE", "turn-3", "STUDENT_ONLY"), 424);
     assertThat(strict.get("reason").asText()).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(strict.get("next_turn_source").asText()).isEqualTo("NONE");
@@ -597,6 +598,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aKeyWithoutQuotaIs424NeverTooManyRequestsAndIsMarkedFailing() throws Exception {
     providerFails(429);
+    policy("STUDENT_ONLY");
 
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
@@ -621,6 +623,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aStudentOnlyCourseWithoutAKeyAsksForIt() throws Exception {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+    policy("STUDENT_ONLY");
 
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
@@ -644,6 +647,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void aKeyRotatedBetweenTwoStepsOfTheTurnFailsWithChangedAndNeverSwitchesToTheSystem() throws Exception {
     practice("turn-1");
+    policy("STUDENT_ONLY");
     jdbc.update("update llm.student_assistant_key set secret_version = secret_version + 1 where student_id = ?",
         student);
 

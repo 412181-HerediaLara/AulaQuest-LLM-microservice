@@ -33,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PenaltyScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TeacherKeyTerm;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -112,7 +113,7 @@ class OpenAnswerCorrectionServiceTest {
   @Test
   void aQuestionWithAiOffIsCorrectedWithoutAiAndStored() {
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false, null, null);
+        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -130,7 +131,7 @@ class OpenAnswerCorrectionServiceTest {
   void aQuestionWithAiOnOrUnsetGoesThroughTheAiPath() {
     for (Boolean aiCorrection : java.util.Arrays.asList(true, null)) {
       service.correct(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER, null, null, null,
-          RUBRIC, null, null, aiCorrection, null, null), UUID.randomUUID(), CALLER);
+          RUBRIC, null, null, aiCorrection, null, null, null), UUID.randomUUID(), CALLER);
     }
 
     verify(refiner, org.mockito.Mockito.times(2)).refine(any(), any());
@@ -141,7 +142,7 @@ class OpenAnswerCorrectionServiceTest {
   void anUnsetAiCorrectionKeepsTheFingerprintOfOlderRequests() throws Exception {
     var unset = mapper.writeValueAsString(command(GOOD_ANSWER, null, null));
     var off = mapper.writeValueAsString(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER,
-        null, null, null, RUBRIC, null, null, false, null, null));
+        null, null, null, RUBRIC, null, null, false, null, null, null));
 
     assertThat(unset).doesNotContain("aiCorrection");
     assertThat(off).contains("\"aiCorrection\":false");
@@ -151,7 +152,7 @@ class OpenAnswerCorrectionServiceTest {
   void aReferenceAnswerWithoutMaterialStillContributesTerms() {
     when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null, null, null);
+        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -380,7 +381,7 @@ class OpenAnswerCorrectionServiceTest {
     var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.applied(verdict, evaluation));
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null, null, null);
+        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -493,7 +494,7 @@ class OpenAnswerCorrectionServiceTest {
     var answer = "Una transacción aislada no ve los cambios intermedios de otras concurrentes.";
     var withModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
         answer, "Una transacción aislada no ve cambios intermedios de otras concurrentes.", null, null,
-        RUBRIC, null, null, null, null, null);
+        RUBRIC, null, null, null, null, null, null);
 
     var today = service.correct(withModel, KEY, CALLER);
     service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
@@ -536,9 +537,9 @@ class OpenAnswerCorrectionServiceTest {
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento se implementa con"
             + " bloqueos, versiones de filas y niveles como lectura confirmada o serializable.")));
     var shortModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null, null);
+        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null, null, null);
     var wordList = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null, null);
+        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null, null, null);
 
     var result = service.correct(shortModel, KEY, CALLER);
     var list = service.correct(wordList, UUID.randomUUID(), CALLER);
@@ -559,7 +560,7 @@ class OpenAnswerCorrectionServiceTest {
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("An index speeds up reads.")));
     var english = new OpenAnswerCorrectionCommand(COURSE, "Why is an index useful?",
         "It avoids a full scan of the whole table.", "The index avoids a full scan of the table.", null,
-        null, RUBRIC, null, null, null, null, null);
+        null, RUBRIC, null, null, null, null, null, null);
 
     var spanish = service.correct(english, KEY, CALLER);
     service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
@@ -636,7 +637,7 @@ class OpenAnswerCorrectionServiceTest {
     service.setCoverageProperties(new OpenAnswerCoverageProperties(true, true));
     var withoutModelAnswer = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
     var withModelAnswer = service.correct(new OpenAnswerCorrectionCommand(COURSE,
-        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null, null, null),
+        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null, null, null, null),
         UUID.randomUUID(), CALLER);
     service.setCoverageProperties(null);
     var off = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
@@ -647,12 +648,105 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
   }
 
+  // Registro 2026-11-19: v7 es v6 sin el tope y con la aceptación según el largo.
+  private static final String LONG_MODEL = "Exponen una operación asincrónica como un objeto con estado que se lee "
+      + "con signals (value, hasValue, isLoading, error, status). httpResource es para consultas HTTP y no sirve "
+      + "para mutaciones (POST, PUT, DELETE), que siguen con HttpClient.";
+
+  private void productionDefaults() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null, null, null));
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, false, true, null, null));
+  }
+
+  private static OpenAnswerCorrectionCommand longQuestion(String answer, List<TeacherKeyTerm> terms) {
+    return new OpenAnswerCorrectionCommand(COURSE, "¿Qué son resource() y httpResource()?", answer, LONG_MODEL,
+        null, null, null, null, null, false, null, null, terms);
+  }
+
+  @Test
+  void withTheDefaultsALongModelAnswerKeepsItsLastTermsAndTheVersionIsV7() {
+    productionDefaults();
+
+    var result = service.correct(longQuestion("Exponen una operación asincrónica como un objeto con estado que "
+        + "se lee con signals; httpResource es para consultas HTTP y no para mutaciones, que siguen con "
+        + "HttpClient.", null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LENGTH_CORRECTOR_VERSION)
+        .isEqualTo("open-answer-no-ai-v7");
+    assertThat(result.verdict().missingTerms()).contains("delete");
+    assertThat(result.verdict().matchedTerms()).contains("httpclient");
+    assertThat(result.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+  }
+
+  @Test
+  void withOnlyOneOfTheTwoNewRulesTheVersionSaysWhich() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, false, true, 20, 0.5));
+
+    var lengthOnly = service.correct(longQuestion(GOOD_ANSWER, null), KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null, null, true));
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, false));
+    var unlimitedOnly = service.correct(longQuestion(GOOD_ANSWER, null), UUID.randomUUID(), CALLER);
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, true, true, null, null));
+    var weighted = service.correct(longQuestion(GOOD_ANSWER, null), UUID.randomUUID(), CALLER);
+
+    assertThat(lengthOnly.correctorVersion()).isEqualTo("open-answer-no-ai-v6-length");
+    assertThat(unlimitedOnly.correctorVersion()).isEqualTo("open-answer-no-ai-v6-unlimited");
+    assertThat(weighted.correctorVersion()).isEqualTo("open-answer-no-ai-v6-weighted-unlimited-length");
+  }
+
+  // Los términos del docente reemplazan a los automáticos, con sus sinónimos, y el docente los ve como los
+  // escribió. La versión suma -teacher.
+  @Test
+  void theTeacherTermsReplaceTheAutomaticOnesWithTheirSynonyms() {
+    productionDefaults();
+    var terms = List.of(new TeacherKeyTerm("asincrónica", List.of("asíncrona")),
+        new TeacherKeyTerm("mutaciones", List.of("mutar", "escrituras")),
+        new TeacherKeyTerm("signals", List.of("signal")));
+
+    var result = service.correct(longQuestion("Modelan una carga asíncrona que se lee con una signal; para mutar "
+        + "datos se sigue con HttpClient.", terms), KEY, CALLER);
+
+    assertThat(result.verdict().matchedTerms()).containsExactly("asincrónica", "mutaciones", "signals");
+    assertThat(result.verdict().missingTerms()).isEmpty();
+    assertThat(result.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v7" + OpenAnswerCorrectionService.TEACHER_TERMS_SUFFIX);
+  }
+
+  // Un término del docente de palabras vacías ("para todos") no cuenta; si ninguno sirve, vuelven los automáticos.
+  @Test
+  void ifNoTeacherTermCanBeComparedTheAutomaticTermsApply() {
+    productionDefaults();
+
+    var result = service.correct(longQuestion(GOOD_ANSWER, List.of(new TeacherKeyTerm("para todos", List.of()))),
+        KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v7");
+    assertThat(result.verdict().missingTerms()).contains("httpclient");
+  }
+
+  // Los términos del docente entran a la huella: con otros, la misma clave es un pedido distinto. Sin ellos,
+  // la huella es la de antes.
+  @Test
+  void theTeacherTermsArePartOfTheFingerprintOnlyWhenTheyCome() {
+    service.correct(longQuestion(GOOD_ANSWER, null), KEY, CALLER);
+    service.correct(longQuestion(GOOD_ANSWER, List.of()), KEY, CALLER);
+    service.correct(longQuestion(GOOD_ANSWER, List.of(new TeacherKeyTerm("estado", List.of()))), KEY, CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, org.mockito.Mockito.times(3)).replay(anyString(), any(), eq(KEY), fingerprints.capture());
+    List<String> all = fingerprints.getAllValues();
+    assertThat(all.get(0)).isEqualTo(all.get(1));
+    assertThat(List.of(all.get(0), all.get(2))).doesNotHaveDuplicates();
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,
       OpenAnswerCorrectionCommand.Tolerance tolerance) {
     return new OpenAnswerCorrectionCommand(
-        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null, null, null);
+        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null, null, null, null);
   }
 
   // Re-análisis (2026-11-09): la aclaración del docente llega recortada al camino con IA.
@@ -735,12 +829,12 @@ class OpenAnswerCorrectionServiceTest {
 
   private static OpenAnswerCorrectionCommand withoutAi(String teacherContext) {
     return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
-        null, null, RUBRIC, null, null, false, teacherContext, null);
+        null, null, RUBRIC, null, null, false, teacherContext, null, null);
   }
 
   private static OpenAnswerCorrectionCommand withTeacherContext(String teacherContext) {
     return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
-        null, null, RUBRIC, null, null, null, teacherContext, null);
+        null, null, RUBRIC, null, null, null, teacherContext, null, null);
   }
 
   // Registro 2026-11-12: las penalizaciones llegan al camino con IA y la
@@ -779,6 +873,6 @@ class OpenAnswerCorrectionServiceTest {
 
   private static OpenAnswerCorrectionCommand withPenalties(List<GradingPenalty> penalties) {
     return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
-        null, null, RUBRIC, null, null, null, null, penalties);
+        null, null, RUBRIC, null, null, null, null, penalties, null);
   }
 }

@@ -1,6 +1,6 @@
 # Cuaderno: sección "Cuaderno" del docente por curso
 
-Fecha: 2026-11-20. Cambio de contrato (`llm-service.openapi.yaml` 4.110.0, aditivo, junto con la configuración de la organización). Migración V303 (aprobada por Lucas el 2026-11-20), después de V302.
+Fecha: 2026-11-20. Cambio de contrato (`llm-service.openapi.yaml` 4.113.0, aditivo, junto con la configuración de la organización). Migración V303 (aprobada por Lucas el 2026-11-20), después de V302.
 
 - **Brecha.** El docente solo fijaba topes de archivos y el límite de preguntas con su período (V293). No podía elegir el día ni la hora del reinicio, apagar el cuaderno o la key del alumno en su curso, ni fijar un precio por pregunta.
 - **Regla de la key** (decisión de Lucas al unir las ramas del ADMIN y del docente):

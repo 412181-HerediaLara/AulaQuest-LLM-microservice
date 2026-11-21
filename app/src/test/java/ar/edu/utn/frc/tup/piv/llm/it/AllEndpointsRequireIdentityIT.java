@@ -145,7 +145,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // administración y la lectura docente de los modelos admitidos, ver 423 y 424 arriba).
   // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
   // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
-  private static final int INVENTARIO_ESPERADO = 446;
+  // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
+  private static final int INVENTARIO_ESPERADO = 449;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
