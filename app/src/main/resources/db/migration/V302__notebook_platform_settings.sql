@@ -1,8 +1,7 @@
 -- Cuaderno del alumno: lo que fija el ADMIN para toda la organización (aprobado
 -- por Lucas el 2026-11-20). Lo que rige en un curso sin valores propios del
--- docente, el día y la hora en que vuelven a cero las preguntas, los techos que
--- un docente no puede pasar y el precio fijo por pregunta en créditos. Sin fila
--- rigen llm.agent.notebook.* del servicio. Solo una tabla nueva: no cambia
+-- docente, el día y la hora en que vuelven a cero las preguntas y los techos
+-- que un docente no puede pasar. Sin fila rigen llm.agent.notebook.* del servicio. Solo una tabla nueva: no cambia
 -- ninguna existente. El apagado técnico LLM_NOTEBOOK_ENABLED sigue aparte.
 
 CREATE TABLE llm.notebook_platform_settings (
@@ -17,7 +16,6 @@ CREATE TABLE llm.notebook_platform_settings (
   interaction_limit   INT         NOT NULL CHECK (interaction_limit > 0),
   max_files           INT         NOT NULL CHECK (max_files > 0),
   max_file_bytes      BIGINT      NOT NULL CHECK (max_file_bytes > 0),
-  price_credits       BIGINT      NOT NULL CHECK (price_credits >= 0),
   ceiling_daily       INT         NOT NULL CHECK (ceiling_daily > 0),
   ceiling_weekly      INT         NOT NULL CHECK (ceiling_weekly > 0),
   ceiling_monthly     INT         NOT NULL CHECK (ceiling_monthly > 0),

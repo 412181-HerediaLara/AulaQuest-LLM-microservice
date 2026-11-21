@@ -4,12 +4,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
  * @param resetHour hora, 0 a 23
  * @param resetMinute minuto, 0 a 59
  * @param notebookEnabled disponibilidad
- * @param studentKeyEnabled uso de key propia
- * @param priceCredits precio por pregunta */
+ * @param studentKeyEnabled uso de key propia */
 public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer resetMinute,
-    Boolean notebookEnabled, Boolean studentKeyEnabled, Long priceCredits) {
+    Boolean notebookEnabled, Boolean studentKeyEnabled) {
   /** Sin nada fijado. */
-  public static final NotebookCourseExtras NONE = new NotebookCourseExtras(null, null, null, null, null, null);
+  public static final NotebookCourseExtras NONE = new NotebookCourseExtras(null, null, null, null, null);
   /** Última hora del día. */
   private static final int MAX_HOUR = 23;
   /** Último minuto de la hora. */
@@ -18,9 +17,8 @@ public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer 
   /** Exige valores en rango cuando se fijan. */
   public NotebookCourseExtras {
     if (resetHour != null && (resetHour < 0 || resetHour > MAX_HOUR)
-        || resetMinute != null && (resetMinute < 0 || resetMinute > MAX_MINUTE)
-        || priceCredits != null && priceCredits < 0) {
-      throw new IllegalArgumentException("Hora de reinicio o precio fuera de rango");
+        || resetMinute != null && (resetMinute < 0 || resetMinute > MAX_MINUTE)) {
+      throw new IllegalArgumentException("Hora de reinicio fuera de rango");
     }
   }
 
@@ -34,12 +32,6 @@ public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer 
    * @return si el alumno puede usar su key en el curso: nunca más que la institución */
   public boolean studentKeyOn(boolean institutionAllows) {
     return institutionAllows && !Boolean.FALSE.equals(studentKeyEnabled);
-  }
-
-  /** @param institutionPrice precio de la institución
-   * @return precio por pregunta del curso; sin fijar, el de la institución */
-  public long price(long institutionPrice) {
-    return priceCredits == null ? institutionPrice : priceCredits;
   }
 
   /** @param institution reinicio de la institución

@@ -38,7 +38,7 @@ class JdbcNotebookInstitutionSettingsTest {
       new NotebookCourseBounds(new NotebookFileLimits(20 * MB, 10), new NotebookFileLimits(24 * MB, 50),
           Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 200, InteractionPeriod.MONTHLY, 800),
           Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)),
-      true, 25);
+      true);
   private final JdbcNotebookInstitutionSettings settings = new JdbcNotebookInstitutionSettings(jdbc, defaults);
 
   private static ResultSet row() throws Exception {
@@ -52,7 +52,6 @@ class JdbcNotebookInstitutionSettingsTest {
     when(rs.getInt("interaction_limit")).thenReturn(500);
     when(rs.getInt("max_files")).thenReturn(5);
     when(rs.getLong("max_file_bytes")).thenReturn(10 * MB);
-    when(rs.getLong("price_credits")).thenReturn(50L);
     when(rs.getInt("ceiling_daily")).thenReturn(100);
     when(rs.getInt("ceiling_weekly")).thenReturn(400);
     when(rs.getInt("ceiling_monthly")).thenReturn(1500);
@@ -79,7 +78,6 @@ class JdbcNotebookInstitutionSettingsTest {
     assertThat(policy.reset()).isEqualTo(new NotebookResetTime(0, 23, 45));
     assertThat(policy.defaults().interactions().limit()).isEqualTo(500);
     assertThat(policy.defaults().files().maxFileMb()).isEqualTo(10);
-    assertThat(policy.questionPriceCredits()).isEqualTo(50);
     assertThat(policy.bounds().interactionCeilings()).containsEntry(InteractionPeriod.MONTHLY, 1500);
     assertThat(policy.bounds().interactionDefaults()).containsEntry(InteractionPeriod.MONTHLY, 500)
         .containsEntry(InteractionPeriod.WEEKLY, 200).containsEntry(InteractionPeriod.DAILY, 40);
@@ -95,7 +93,6 @@ class JdbcNotebookInstitutionSettingsTest {
 
     verify(jdbc).query(contains("join llm.course_organizations"), any(RowMapper.class), eq(COURSE));
     assertThat(policy).isEqualTo(defaults.fallback());
-    assertThat(policy.questionPriceCredits()).isEqualTo(25);
     assertThat(policy.switches().studentKeyAllowed()).isTrue();
   }
 
@@ -105,7 +102,7 @@ class JdbcNotebookInstitutionSettingsTest {
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenAnswer(call ->
         List.of(((RowMapper<Stored>) call.getArgument(1)).mapRow(row(), 0)));
 
-    assertThat(settings.forCourse(COURSE).questionPriceCredits()).isEqualTo(50);
+    assertThat(settings.forCourse(COURSE).reset()).isEqualTo(new NotebookResetTime(0, 23, 45));
   }
 
   @Test

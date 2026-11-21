@@ -21,17 +21,15 @@ public class NotebookInstitutionDefaults {
   private final long fileByteLimit;
 
   /** @param boundsParam defaults y techos del servicio
-   * @param studentKeyParam si la key propia del alumno está permitida
-   * @param priceParam créditos por pregunta; 0 es gratis */
+   * @param studentKeyParam si la key propia del alumno está permitida */
   @Autowired
   public NotebookInstitutionDefaults(NotebookCourseBounds boundsParam,
-      @Value("${llm.agent.notebook.student-key-default:false}") boolean studentKeyParam,
-      @Value("${llm.agent.notebook.question-price-credits:0}") long priceParam) {
+      @Value("${llm.agent.notebook.student-key-default:false}") boolean studentKeyParam) {
     this.fileByteLimit = boundsParam.fileCeilings().maxFileBytes();
     this.fallbackPolicy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, studentKeyParam),
         boundsParam.defaults(), NotebookResetTime.MIDNIGHT,
         new NotebookInstitutionPolicy.Bounds(boundsParam.fileCeilings(), boundsParam.interactionCeilings(),
-            boundsParam.interactionDefaults()), priceParam);
+            boundsParam.interactionDefaults()));
   }
 
   /** @return lo que rige sin nada guardado */

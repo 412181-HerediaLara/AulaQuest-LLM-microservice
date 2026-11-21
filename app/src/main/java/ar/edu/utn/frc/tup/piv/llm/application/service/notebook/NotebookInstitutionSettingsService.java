@@ -16,8 +16,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /** Lo que fija el ADMIN del cuaderno para su organización: los valores que
- * rigen en los cursos, los techos de los docentes y el precio por pregunta,
- * siempre debajo de los topes técnicos del servicio. */
+ * rigen en los cursos y los techos de los docentes, siempre debajo de los topes técnicos del servicio. */
 @Service
 public class NotebookInstitutionSettingsService {
   /** Campo de las preguntas por período. */
@@ -26,8 +25,6 @@ public class NotebookInstitutionSettingsService {
   static final String MAX_FILES = "files.max_files";
   /** Campo del tamaño de cada archivo. */
   static final String MAX_FILE_MB = "files.max_file_mb";
-  /** Campo del precio. */
-  static final String PRICE = "price_credits";
   /** Campo del techo de archivos del docente. */
   static final String TEACHER_MAX_FILES = "teacher_limits.max_files";
   /** Campo del techo de tamaño del docente. */
@@ -38,8 +35,6 @@ public class NotebookInstitutionSettingsService {
   static final int MAX_QUESTIONS = 100_000;
   /** Tope técnico de archivos por alumno. */
   static final int MAX_FILES_TECHNICAL = 500;
-  /** Tope técnico del precio por pregunta. */
-  static final long MAX_PRICE = 1_000_000L;
 
   /** Lo guardado por organización. */
   private final NotebookInstitutionSettingsPort settings;
@@ -80,18 +75,17 @@ public class NotebookInstitutionSettingsService {
     requireAtMost(change.files().maxFiles(), teacher.files().maxFiles(), MAX_FILES, teacher.files().maxFiles());
     requireAtMost(change.files().maxFileBytes(), teacher.files().maxFileBytes(), MAX_FILE_MB,
         teacher.files().maxFileMb());
-    requireAtMost(change.priceCredits(), MAX_PRICE, PRICE, MAX_PRICE);
     var bounds = new NotebookInstitutionPolicy.Bounds(teacher.files(), teacher.questions(),
         defaults.interactionDefaults(rule, teacher.questions()));
     var policy = new NotebookInstitutionPolicy(change.switches(), new NotebookCoursePolicy(change.files(), rule),
-        change.reset(), bounds, change.priceCredits());
+        change.reset(), bounds);
     return viewOf(organizationId, settings.save(organizationId, policy, actor));
   }
 
   private InstitutionSettings viewOf(UUID organizationId, Stored stored) {
     var current = stored == null ? defaults.fallback() : stored.policy();
     return new InstitutionSettings(current, stored, defaults.fallback(),
-        new Technical(defaults.technicalFileBytes(), MAX_FILES_TECHNICAL, MAX_QUESTIONS, MAX_PRICE),
+        new Technical(defaults.technicalFileBytes(), MAX_FILES_TECHNICAL, MAX_QUESTIONS),
         settings.customizedCourses(organizationId));
   }
 
@@ -110,10 +104,9 @@ public class NotebookInstitutionSettingsService {
    * @param questions preguntas por período
    * @param reset día y hora del reinicio
    * @param files archivos por alumno y tamaño de cada uno
-   * @param priceCredits créditos por pregunta; 0 es gratis
    * @param teacherLimits techos de los docentes */
   public record Change(NotebookInstitutionPolicy.Switches switches, NotebookInteractionRule questions,
-      NotebookResetTime reset, NotebookFileLimits files, long priceCredits, TeacherLimits teacherLimits) { }
+      NotebookResetTime reset, NotebookFileLimits files, TeacherLimits teacherLimits) { }
 
   /** @param files techo de archivos
    * @param questions techo de preguntas de cada período */
@@ -126,9 +119,8 @@ public class NotebookInstitutionSettingsService {
 
   /** @param maxFileBytes tamaño más alto por el multipart
    * @param maxFiles archivos más altos
-   * @param maxQuestions preguntas por período más altas
-   * @param maxPrice precio más alto */
-  public record Technical(long maxFileBytes, int maxFiles, int maxQuestions, long maxPrice) { }
+   * @param maxQuestions preguntas por período más altas */
+  public record Technical(long maxFileBytes, int maxFiles, int maxQuestions) { }
 
   /** @param current lo que rige en la organización
    * @param stored lo guardado, o {@code null} si rigen los valores del servicio

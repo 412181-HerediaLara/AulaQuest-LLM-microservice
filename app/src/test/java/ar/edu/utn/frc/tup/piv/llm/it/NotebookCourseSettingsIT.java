@@ -78,8 +78,8 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theScheduleSwitchesAndPriceRoundTripAndTheDayMustMatchThePeriod() {
-    var extras = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras(0, 8, 30, false, false, 10L);
+  void theScheduleAndSwitchesRoundTripAndTheDayMustMatchThePeriod() {
+    var extras = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras(0, 8, 30, false, false);
     var monthly = new Overrides(new NotebookFileLimits.Overrides(null, null),
         new NotebookInteractionRule.Overrides(null, InteractionPeriod.MONTHLY), extras);
 

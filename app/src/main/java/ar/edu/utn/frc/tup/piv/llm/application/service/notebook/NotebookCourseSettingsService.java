@@ -148,7 +148,7 @@ public class NotebookCourseSettingsService {
     var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
     var bounds = institution.bounds();
     var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),
-        institution.switches().studentKeyAllowed(), institution.questionPriceCredits());
+        institution.switches().studentKeyAllowed());
     return new CourseSettings(stored, effective, institution.defaults(),
         new Ceilings(bounds.fileCeiling(), bounds.interactionCeilings(), bounds.interactionDefaults()),
         institutionRules, uploadLimitBytes);
@@ -164,8 +164,7 @@ public class NotebookCourseSettingsService {
     var defaults = institution.defaults();
     var institutionPeriod = defaults.interactions().period();
     if (!teacherKey || stored == null) {
-      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed(),
-          institution.questionPriceCredits());
+      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed());
       return new Effective(defaults, rules, teacherKey);
     }
     var extras = stored.extras();
@@ -176,8 +175,7 @@ public class NotebookCourseSettingsService {
     var files = defaults.files().overriddenBy(stored.files());
     files = new NotebookFileLimits(Math.min(files.maxFileBytes(), uploadLimitBytes), files.maxFiles());
     var rules = new Rules(extras.reset(institution.reset(), institutionPeriod, period),
-        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()),
-        extras.price(institution.questionPriceCredits()));
+        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()));
     return new Effective(new NotebookCoursePolicy(files, new NotebookInteractionRule(limit, period)), rules, true);
   }
 
@@ -202,7 +200,7 @@ public class NotebookCourseSettingsService {
    * @param maxFiles cantidad máxima de archivos
    * @param interactionLimit interacciones por período
    * @param interactionPeriod cada cuánto se restablecen
-   * @param extras reinicio, interruptores y precio */
+   * @param extras reinicio e interruptores */
   public record Change(Long maxFileBytes, Integer maxFiles, Integer interactionLimit,
       InteractionPeriod interactionPeriod, NotebookCourseExtras extras) {
     /** Sin extras: toman lo de la institución.
@@ -223,12 +221,11 @@ public class NotebookCourseSettingsService {
 
   /** @param reset día y hora en que vuelven a cero las preguntas
    * @param notebookOn si el cuaderno está disponible
-   * @param studentKeyOn si el alumno puede usar su propia key
-   * @param priceCredits precio por pregunta */
-  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn, long priceCredits) { }
+   * @param studentKeyOn si el alumno puede usar su propia key */
+  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn) { }
 
   /** @param policy topes y límite que rigen
-   * @param rules reinicio, interruptores y precio que rigen
+   * @param rules reinicio e interruptores que rigen
    * @param teacherKey si el curso responde con la key del docente */
   public record Effective(NotebookCoursePolicy policy, Rules rules, boolean teacherKey) { }
 
@@ -236,7 +233,7 @@ public class NotebookCourseSettingsService {
    * @param effective lo que rige
    * @param defaults topes y límite de la institución
    * @param ceilings los máximos del ADMIN, como referencia
-   * @param institution reinicio, interruptores y precio de la institución
+   * @param institution reinicio e interruptores de la institución
    * @param uploadLimitBytes techo técnico de cada archivo */
   public record CourseSettings(Stored stored, Effective effective, NotebookCoursePolicy defaults,
       Ceilings ceilings, Rules institution, long uploadLimitBytes) { }

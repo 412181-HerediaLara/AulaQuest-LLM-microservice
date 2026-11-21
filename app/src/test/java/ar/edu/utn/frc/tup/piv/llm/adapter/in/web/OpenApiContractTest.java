@@ -358,14 +358,15 @@ class OpenApiContractTest {
     assertThat((Map<String, Object>) paths.get("/admin/notebook/settings")).containsOnlyKeys("get", "put");
     assertThat(input.get("additionalProperties")).isEqualTo(false);
     assertThat((List<String>) input.get("required")).containsExactly("notebook_enabled", "student_key_enabled",
-        "questions", "files", "price_credits", "teacher_limits");
+        "questions", "files", "teacher_limits");
+    assertThat((Map<String, Object>) input.get("properties")).doesNotContainKey("price_credits");
     assertThat((List<String>) questions.get("required")).containsExactly("daily", "weekly", "monthly");
   }
 
-  // La sección Cuaderno del docente (V303) publica la 4.113.0 junto con la de la organización: reinicio, interruptores, precio y key.
+  // La sección Cuaderno del docente (V303) publica la 4.113.0 junto con la de la organización: reinicio, interruptores y key.
   @Test
   @SuppressWarnings("unchecked")
-  void notebookCourseSectionPublished4113WithTheScheduleSwitchesPriceAndKey() throws IOException {
+  void notebookCourseSectionPublished4113WithTheScheduleSwitchesAndKey() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> input = (Map<String, Object>) ((Map<String, Object>) schemas()
         .get("NotebookCourseSettingsInput")).get("properties");
@@ -374,7 +375,7 @@ class OpenApiContractTest {
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
         .contains("## Cambios de la 4.113.0").contains("V303");
     assertThat(input).containsKeys("reset_day", "reset_hour", "reset_minute", "notebook_enabled",
-        "student_key_enabled", "price_credits");
+        "student_key_enabled").doesNotContainKey("price_credits");
     assertThat((List<String>) settings.get("required")).contains("answers_with", "editable",
         "upload_limit_mb", "reset_hour", "reset_minute");
   }

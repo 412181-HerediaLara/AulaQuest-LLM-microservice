@@ -82,7 +82,7 @@ class NotebookCourseSettingsControllerTest {
         new NotebookFileLimits(24 * MB, 50),
         Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
     var service = ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.service(port,
-        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.institution(bounds, false, 0),
+        ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsFixtures.institution(bounds, false),
         teacherKey);
     return MockMvcBuilders.standaloneSetup(
             new NotebookCourseSettingsController(service, mock(GoldenSetAuthorization.class), courses))
@@ -204,13 +204,13 @@ class NotebookCourseSettingsControllerTest {
         .andExpect(jsonPath("$.upload_limit_mb").value(25))
         .andExpect(jsonPath("$.reset_day").isEmpty())
         .andExpect(jsonPath("$.reset_hour").isEmpty())
-        .andExpect(jsonPath("$.price_credits").isEmpty())
+        .andExpect(jsonPath("$.price_credits").doesNotExist())
         .andExpect(jsonPath("$.effective.reset_day").isEmpty())
         .andExpect(jsonPath("$.effective.reset_hour").value(0))
         .andExpect(jsonPath("$.effective.reset_minute").value(0))
         .andExpect(jsonPath("$.effective.notebook_enabled").value(true))
         .andExpect(jsonPath("$.effective.student_key_enabled").value(false))
-        .andExpect(jsonPath("$.effective.price_credits").value(0))
+        .andExpect(jsonPath("$.effective.price_credits").doesNotExist())
         .andExpect(jsonPath("$.defaults.reset_hour").value(0))
         .andExpect(jsonPath("$.defaults.student_key_enabled").value(false));
   }
@@ -232,29 +232,28 @@ class NotebookCourseSettingsControllerTest {
   @Test
   void theTeacherSetsTheDayAndTimeOfTheResetAndTheSwitches() throws Exception {
     putJson("{\"interaction_period\":\"MONTHLY\",\"reset_day\":0,\"reset_hour\":8,\"reset_minute\":5,"
-        + "\"notebook_enabled\":false,\"student_key_enabled\":false,\"price_credits\":10}")
+        + "\"notebook_enabled\":false,\"student_key_enabled\":false}")
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reset_day").value(0))
         .andExpect(jsonPath("$.reset_hour").value(8))
         .andExpect(jsonPath("$.reset_minute").value(5))
         .andExpect(jsonPath("$.notebook_enabled").value(false))
-        .andExpect(jsonPath("$.price_credits").value(10))
         .andExpect(jsonPath("$.effective.reset_day").value(0))
         .andExpect(jsonPath("$.effective.reset_hour").value(8))
         .andExpect(jsonPath("$.effective.reset_minute").value(5))
         .andExpect(jsonPath("$.effective.notebook_enabled").value(false))
-        .andExpect(jsonPath("$.effective.student_key_enabled").value(false))
-        .andExpect(jsonPath("$.effective.price_credits").value(10));
+        .andExpect(jsonPath("$.effective.student_key_enabled").value(false));
   }
 
   @Test
-  void aBadTimeSwitchOrPriceIsA422WithTheField() throws Exception {
+  void aBadTimeSwitchOrUnknownFieldIsA422WithTheField() throws Exception {
     putJson("{\"reset_hour\":24}").andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("reset_hour"));
     putJson("{\"reset_minute\":60}").andExpect(status().isUnprocessableEntity());
     putJson("{\"reset_minute\":\"cinco\"}").andExpect(status().isUnprocessableEntity());
     putJson("{\"notebook_enabled\":\"yes\"}").andExpect(status().isUnprocessableEntity());
-    putJson("{\"price_credits\":-1}").andExpect(status().isUnprocessableEntity());
+    putJson("{\"price_credits\":10}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("price_credits"));
     putJson("{\"student_key_enabled\":true}").andExpect(status().isUnprocessableEntity());
     putJson("{\"reset_day\":3}").andExpect(status().isUnprocessableEntity());
     verify(port, never()).save(any(), any(), any());
@@ -262,7 +261,7 @@ class NotebookCourseSettingsControllerTest {
 
   @Test
   void aNullTimeOrSwitchGoesBackToTheInstitution() throws Exception {
-    putJson("{\"reset_hour\":null,\"notebook_enabled\":null,\"price_credits\":null}")
+    putJson("{\"reset_hour\":null,\"notebook_enabled\":null}")
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reset_hour").isEmpty())
         .andExpect(jsonPath("$.notebook_enabled").isEmpty());

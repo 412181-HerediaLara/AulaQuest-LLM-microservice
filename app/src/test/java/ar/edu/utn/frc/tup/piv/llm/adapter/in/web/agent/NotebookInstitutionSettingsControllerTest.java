@@ -53,7 +53,7 @@ class NotebookInstitutionSettingsControllerTest {
   private static final String BODY = """
       {"notebook_enabled":true,"student_key_enabled":false,
        "questions":{"period":"WEEKLY","limit":200,"reset_day":1,"reset_hour":8,"reset_minute":30},
-       "files":{"max_files":10,"max_file_mb":20},"price_credits":50,
+       "files":{"max_files":10,"max_file_mb":20},
        "teacher_limits":{"questions":{"daily":200,"weekly":1000,"monthly":3000},"max_files":50,"max_file_mb":24}}
       """;
 
@@ -68,7 +68,7 @@ class NotebookInstitutionSettingsControllerTest {
         new NotebookFileLimits(24 * MB, 50),
         Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 200, InteractionPeriod.MONTHLY, 800),
         Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000)),
-        false, 0);
+        false);
     var organizations = mock(OrganizationScopeContext.class);
     when(organizations.requireOrganizationId()).thenReturn(ORG);
     var controller = new NotebookInstitutionSettingsController(
@@ -101,12 +101,12 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(jsonPath("$.questions.reset_hour").value(0))
         .andExpect(jsonPath("$.files.max_files").value(10))
         .andExpect(jsonPath("$.files.max_file_mb").value(20))
-        .andExpect(jsonPath("$.price_credits").value(0))
+        .andExpect(jsonPath("$.price_credits").doesNotExist())
         .andExpect(jsonPath("$.teacher_limits.questions.weekly").value(1000))
         .andExpect(jsonPath("$.teacher_limits.max_file_mb").value(24))
         .andExpect(jsonPath("$.service_defaults.questions.limit").value(40))
         .andExpect(jsonPath("$.technical.max_file_mb").value(24))
-        .andExpect(jsonPath("$.technical.max_price_credits").value(1_000_000))
+        .andExpect(jsonPath("$.technical.max_price_credits").doesNotExist())
         .andExpect(jsonPath("$.customized_courses[0]").value(COURSE.toString()))
         .andExpect(jsonPath("$.updated_at").value(Matchers.nullValue()))
         .andExpect(jsonPath("$.updated_by").value(Matchers.nullValue()));
@@ -123,7 +123,6 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(jsonPath("$.questions.period").value("WEEKLY"))
         .andExpect(jsonPath("$.questions.reset_day").value(1))
         .andExpect(jsonPath("$.questions.reset_minute").value(30))
-        .andExpect(jsonPath("$.price_credits").value(50))
         .andExpect(jsonPath("$.updated_by").value(ADMIN.toString()));
 
     var saved = captor.getValue();
@@ -149,9 +148,13 @@ class NotebookInstitutionSettingsControllerTest {
   @Test
   void anUnknownFieldIs400() throws Exception {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON)
-            .content(BODY.replace("\"price_credits\":50", "\"price_credits\":50,\"oops\":1")))
+            .content(BODY.replace("\"student_key_enabled\":false", "\"student_key_enabled\":false,\"oops\":1")))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].field").value("oops"));
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON)
+            .content(BODY.replace("\"student_key_enabled\":false", "\"student_key_enabled\":false,\"price_credits\":5")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].field").value("price_credits"));
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON)
             .content(BODY.replace("\"max_files\":10", "\"max_files\":10,\"extra\":1")))
         .andExpect(status().isBadRequest());
@@ -169,7 +172,6 @@ class NotebookInstitutionSettingsControllerTest {
       "\"reset_hour\":8|\"reset_hour\":24|questions.reset_hour",
       "\"reset_minute\":30|\"reset_minute\":\"30\"|questions.reset_minute",
       "\"max_file_mb\":20|\"max_file_mb\":25|files.max_file_mb",
-      "\"price_credits\":50|\"price_credits\":-1|price_credits",
       "\"max_file_mb\":24|\"max_file_mb\":25|teacher_limits.max_file_mb",
       "\"monthly\":3000|\"monthly\":0|teacher_limits.questions.monthly",
       "\"files\":{\"max_files\":10,\"max_file_mb\":20}|\"files\":5|files"})

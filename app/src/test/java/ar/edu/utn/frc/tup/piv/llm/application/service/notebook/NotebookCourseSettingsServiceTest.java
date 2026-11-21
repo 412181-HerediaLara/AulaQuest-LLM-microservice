@@ -43,9 +43,9 @@ class NotebookCourseSettingsServiceTest {
 
   private final NotebookCourseSettingsPort port = mock(NotebookCourseSettingsPort.class);
   private final NotebookCourseSettingsService service = NotebookCourseSettingsFixtures.service(port,
-      NotebookCourseSettingsFixtures.institution(BOUNDS, true, 50), false);
+      NotebookCourseSettingsFixtures.institution(BOUNDS, true), false);
   private final NotebookCourseSettingsService teacherKey = NotebookCourseSettingsFixtures.service(port,
-      NotebookCourseSettingsFixtures.institution(BOUNDS, true, 50), true);
+      NotebookCourseSettingsFixtures.institution(BOUNDS, true), true);
 
   @BeforeEach
   void setUp() {
@@ -61,9 +61,9 @@ class NotebookCourseSettingsServiceTest {
     assertThat(view.effective().policy()).isEqualTo(DEFAULTS);
     assertThat(view.effective().teacherKey()).isFalse();
     assertThat(view.effective().rules()).isEqualTo(new NotebookCourseSettingsService.Rules(
-        NotebookResetTime.MIDNIGHT, true, true, 50));
+        NotebookResetTime.MIDNIGHT, true, true));
     assertThat(view.defaults()).isEqualTo(DEFAULTS);
-    assertThat(view.institution().priceCredits()).isEqualTo(50);
+    assertThat(view.institution()).isEqualTo(view.effective().rules());
     assertThat(view.uploadLimitBytes()).isEqualTo(NotebookCourseSettingsFixtures.UPLOAD_LIMIT);
     assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(24 * MB, 50));
     assertThat(view.ceilings().interactions()).isEqualTo(Map.of(InteractionPeriod.DAILY, 200,
@@ -88,14 +88,14 @@ class NotebookCourseSettingsServiceTest {
   void withTheInstitutionKeyWhatTheTeacherStoredIsIgnored() {
     var high = new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(25 * MB, 500),
         new NotebookInteractionRule.Overrides(5000, InteractionPeriod.WEEKLY),
-        new NotebookCourseExtras(3, 8, 30, false, false, 10L));
+        new NotebookCourseExtras(3, 8, 30, false, false));
     when(port.find(COURSE)).thenReturn(Optional.of(new Stored(high, TEACHER, null)));
 
     var effective = service.effective(COURSE);
 
     assertThat(effective.policy()).isEqualTo(DEFAULTS);
     assertThat(effective.rules()).isEqualTo(new NotebookCourseSettingsService.Rules(
-        NotebookResetTime.MIDNIGHT, true, true, 50));
+        NotebookResetTime.MIDNIGHT, true, true));
   }
 
   @Test
@@ -111,12 +111,11 @@ class NotebookCourseSettingsServiceTest {
     assertThat(view.effective().policy()).isEqualTo(new NotebookCoursePolicy(new NotebookFileLimits(5 * MB, 3),
         new NotebookInteractionRule(100, InteractionPeriod.WEEKLY)));
     assertThat(view.effective().rules().reset()).isEqualTo(new NotebookResetTime(1, 0, 0));
-    assertThat(view.effective().rules().priceCredits()).isEqualTo(50);
   }
 
   @Test
   void withTheTeacherKeyTheDayAndTimeOfTheResetAreTheCourses() {
-    var extras = new NotebookCourseExtras(3, 8, 30, false, false, null);
+    var extras = new NotebookCourseExtras(3, 8, 30, false, false);
 
     var view = teacherKey.update(COURSE, new Change(null, null, null, InteractionPeriod.WEEKLY, extras), TEACHER);
 
@@ -147,13 +146,12 @@ class NotebookCourseSettingsServiceTest {
   @Test
   void withTheTeacherKeyThereAreNoCeilingsButTheUploadLimit() {
     var view = teacherKey.update(COURSE, new Change(25 * MB, 500, 5000, InteractionPeriod.DAILY,
-        new NotebookCourseExtras(null, 7, null, null, null, 10L)), TEACHER);
+        new NotebookCourseExtras(null, 7, null, null, null)), TEACHER);
 
     assertThat(view.effective().teacherKey()).isTrue();
     assertThat(view.effective().policy()).isEqualTo(new NotebookCoursePolicy(new NotebookFileLimits(25 * MB, 500),
         new NotebookInteractionRule(5000, InteractionPeriod.DAILY)));
     assertThat(view.effective().rules().reset()).isEqualTo(new NotebookResetTime(null, 7, 0));
-    assertThat(view.effective().rules().priceCredits()).isEqualTo(10);
     assertRefused(teacherKey, new Change(25 * MB + 1, null, null, null), "max_file_mb");
     assertRefused(teacherKey, new Change(0L, null, null, null), "max_file_mb");
     assertRefused(teacherKey, new Change(null, 0, null, null), "max_files");
@@ -166,29 +164,29 @@ class NotebookCourseSettingsServiceTest {
 
     assertThat(effective.teacherKey()).isTrue();
     assertThat(effective.policy()).isEqualTo(DEFAULTS);
-    assertThat(effective.rules().priceCredits()).isEqualTo(50);
+    assertThat(effective.rules().notebookOn()).isTrue();
   }
 
   @Test
-  void withTheTeacherKeyThePriceIsSetByPatch() {
+  void withTheTeacherKeyTheNotebookIsTurnedOffByPatch() {
     var patch = new NotebookSettingsPatch(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
-        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.of(10L)));
+        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.of(false), Field.absent()));
 
     var view = teacherKey.patch(COURSE, patch, TEACHER);
 
     verify(port).lock(COURSE);
-    assertThat(view.stored().overrides().extras().priceCredits()).isEqualTo(10L);
-    assertThat(view.effective().rules().priceCredits()).isEqualTo(10);
+    assertThat(view.stored().overrides().extras().notebookEnabled()).isFalse();
+    assertThat(view.effective().rules().notebookOn()).isFalse();
   }
 
   @Test
   void theStudentKeyCannotBeTurnedOnIfTheInstitutionDoesNotAllowIt() {
     var closed = NotebookCourseSettingsFixtures.service(port,
-        NotebookCourseSettingsFixtures.institution(BOUNDS, false, 0), true);
+        NotebookCourseSettingsFixtures.institution(BOUNDS, false), true);
     var on = new NotebookSettingsPatch(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
-        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.of(true), Field.absent()));
+        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.of(true)));
     var off = new NotebookSettingsPatch(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
-        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.of(false), Field.absent()));
+        new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(), Field.of(false)));
 
     assertThatThrownBy(() -> closed.patch(COURSE, on, TEACHER)).isInstanceOf(CodedException.class);
     assertThat(closed.patch(COURSE, off, TEACHER).effective().rules().studentKeyOn()).isFalse();
@@ -199,7 +197,7 @@ class NotebookCourseSettingsServiceTest {
   void changingThePeriodDropsTheDayOfTheOtherPeriod() {
     var weekly = new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, null),
         new NotebookInteractionRule.Overrides(150, InteractionPeriod.WEEKLY),
-        new NotebookCourseExtras(5, 10, 0, null, null, null));
+        new NotebookCourseExtras(5, 10, 0, null, null));
     when(port.find(COURSE)).thenReturn(Optional.of(new Stored(weekly, TEACHER, null)));
     var patch = new NotebookSettingsPatch(Field.absent(), Field.absent(), Field.absent(),
         Field.of(InteractionPeriod.MONTHLY));
@@ -212,11 +210,9 @@ class NotebookCourseSettingsServiceTest {
 
   @Test
   void anExtraOutOfRangeIsRefused() {
-    assertThatThrownBy(() -> new NotebookCourseExtras(null, 24, null, null, null, null))
+    assertThatThrownBy(() -> new NotebookCourseExtras(null, 24, null, null, null))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new NotebookCourseExtras(null, null, 60, null, null, null))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new NotebookCourseExtras(null, null, null, null, null, -1L))
+    assertThatThrownBy(() -> new NotebookCourseExtras(null, null, 60, null, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -240,7 +236,7 @@ class NotebookCourseSettingsServiceTest {
   }
 
   private static NotebookCourseExtras extrasWithDay(int day) {
-    return new NotebookCourseExtras(day, null, null, null, null, null);
+    return new NotebookCourseExtras(day, null, null, null, null);
   }
 
   private void assertRefused(NotebookCourseSettingsService target, Change change, String field) {

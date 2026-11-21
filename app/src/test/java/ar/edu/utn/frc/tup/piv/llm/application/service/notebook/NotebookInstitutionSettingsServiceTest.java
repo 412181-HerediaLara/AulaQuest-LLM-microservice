@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionSettingsPort.Stored;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookInstitutionSettingsService.Change;
@@ -44,7 +43,7 @@ class NotebookInstitutionSettingsServiceTest {
   }
 
   static NotebookInstitutionDefaults serviceDefaults() {
-    return new NotebookInstitutionDefaults(courseBounds(), false, 0);
+    return new NotebookInstitutionDefaults(courseBounds(), false);
   }
 
   private final NotebookInstitutionSettingsPort port = mock(NotebookInstitutionSettingsPort.class);
@@ -59,9 +58,9 @@ class NotebookInstitutionSettingsServiceTest {
     return values;
   }
 
-  private static Change change(int limit, NotebookFileLimits files, long price, TeacherLimits teacher) {
+  private static Change change(int limit, NotebookFileLimits files, TeacherLimits teacher) {
     return new Change(new NotebookInstitutionPolicy.Switches(true, true),
-        new NotebookInteractionRule(limit, InteractionPeriod.WEEKLY), new NotebookResetTime(3, 8, 30), files, price,
+        new NotebookInteractionRule(limit, InteractionPeriod.WEEKLY), new NotebookResetTime(3, 8, 30), files,
         teacher);
   }
 
@@ -91,10 +90,10 @@ class NotebookInstitutionSettingsServiceTest {
         new Stored(call.getArgument(1), ADMIN, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
     when(port.customizedCourses(ORG)).thenReturn(List.of());
 
-    var view = service.update(ORG, change(250, new NotebookFileLimits(20 * MB, 10), 50, teacher()), ADMIN);
+    var view = service.update(ORG, change(250, new NotebookFileLimits(20 * MB, 10), teacher()), ADMIN);
 
     var saved = captor.getValue();
-    assertThat(saved.questionPriceCredits()).isEqualTo(50);
+    assertThat(saved.switches()).isEqualTo(new NotebookInstitutionPolicy.Switches(true, true));
     assertThat(saved.reset()).isEqualTo(new NotebookResetTime(3, 8, 30));
     // El período elegido toma el valor del ADMIN; los otros, el del servicio sin pasar el techo.
     assertThat(saved.bounds().interactionDefaults()).containsEntry(InteractionPeriod.WEEKLY, 250)
@@ -110,7 +109,7 @@ class NotebookInstitutionSettingsServiceTest {
         new Stored(call.getArgument(1), ADMIN, OffsetDateTime.now()));
     var low = new TeacherLimits(new NotebookFileLimits(24 * MB, 50), ceilings(10, 300, 500));
 
-    service.update(ORG, change(100, new NotebookFileLimits(MB, 1), 0, low), ADMIN);
+    service.update(ORG, change(100, new NotebookFileLimits(MB, 1), low), ADMIN);
 
     assertThat(captor.getValue().bounds().interactionDefaults()).containsEntry(InteractionPeriod.DAILY, 10)
         .containsEntry(InteractionPeriod.MONTHLY, 500);
@@ -118,20 +117,19 @@ class NotebookInstitutionSettingsServiceTest {
 
   @Test
   void valuesAboveTheTeacherCeilingsAre422WithTheField() {
-    assertField(change(301, new NotebookFileLimits(MB, 1), 0, teacher()), "questions.limit");
-    assertField(change(1, new NotebookFileLimits(MB, 51), 0, teacher()), "files.max_files");
-    assertField(change(1, new NotebookFileLimits(25 * MB, 1), 0, teacher()), "files.max_file_mb");
+    assertField(change(301, new NotebookFileLimits(MB, 1), teacher()), "questions.limit");
+    assertField(change(1, new NotebookFileLimits(MB, 51), teacher()), "files.max_files");
+    assertField(change(1, new NotebookFileLimits(25 * MB, 1), teacher()), "files.max_file_mb");
   }
 
   @Test
-  void ceilingsAndPriceAboveTheTechnicalLimitsAre422() {
+  void ceilingsAboveTheTechnicalLimitsAre422() {
     var files = new NotebookFileLimits(MB, 1);
-    assertField(change(1, files, 1_000_001, teacher()), "price_credits");
-    assertField(change(1, files, 0, new TeacherLimits(new NotebookFileLimits(25 * MB, 50), ceilings(1, 1, 1))),
+    assertField(change(1, files, new TeacherLimits(new NotebookFileLimits(25 * MB, 50), ceilings(1, 1, 1))),
         "teacher_limits.max_file_mb");
-    assertField(change(1, files, 0, new TeacherLimits(new NotebookFileLimits(MB, 501), ceilings(1, 1, 1))),
+    assertField(change(1, files, new TeacherLimits(new NotebookFileLimits(MB, 501), ceilings(1, 1, 1))),
         "teacher_limits.max_files");
-    assertField(change(1, files, 0, new TeacherLimits(new NotebookFileLimits(MB, 1), ceilings(1, 100_001, 1))),
+    assertField(change(1, files, new TeacherLimits(new NotebookFileLimits(MB, 1), ceilings(1, 100_001, 1))),
         "teacher_limits.questions.weekly");
   }
 
@@ -139,23 +137,5 @@ class NotebookInstitutionSettingsServiceTest {
     assertThatThrownBy(() -> service.update(ORG, change, ADMIN))
         .isInstanceOfSatisfying(CodedException.class, error -> assertThat(error.getMessage()).contains(field));
     verify(port, never()).save(any(), any(), any());
-  }
-
-  @Test
-  void thePriceComesFromTheInstitutionOfTheCourse() {
-    var institution = mock(NotebookInstitutionPolicyPort.class);
-    var policy = serviceDefaults().fallback();
-    when(institution.forCourse(COURSE)).thenReturn(new NotebookInstitutionPolicy(policy.switches(),
-        policy.defaults(), policy.reset(), policy.bounds(), 75));
-
-    var coursePort = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.class);
-    when(coursePort.find(COURSE)).thenReturn(java.util.Optional.empty());
-    var price = new NotebookQuestionPricing(NotebookCourseSettingsFixtures.service(coursePort, institution, false))
-        .priceFor(COURSE);
-
-    assertThat(price.credits()).isEqualTo(75);
-    assertThat(price.source()).isEqualTo(NotebookQuestionPricing.Source.INSTITUTION);
-    assertThat(price.free()).isFalse();
-    assertThat(new NotebookQuestionPricing.QuestionPrice(0, NotebookQuestionPricing.Source.COURSE).free()).isTrue();
   }
 }

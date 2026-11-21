@@ -48,15 +48,12 @@ interface NotebookStatusView {
 
   /** @param enforcement ENFORCE, OBSERVE u OFF
    * @param availableCredits créditos disponibles, sin pasar a float
-   * @param resetsAt siempre null: los créditos los recarga el docente
-   * @param pricePerQuestion créditos por pregunta, o null si no rige */
+   * @param resetsAt siempre null: los créditos los recarga el docente */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   record Credits(String enforcement, @JsonProperty("available_credits") String availableCredits,
-      @JsonProperty("resets_at") OffsetDateTime resetsAt,
-      @JsonProperty("price_per_question") Long pricePerQuestion) {
+      @JsonProperty("resets_at") OffsetDateTime resetsAt) {
     static Credits of(NotebookStatusService.Credits credits) {
-      return credits == null ? null : new Credits(credits.enforcement(), credits.availableCredits(), null,
-          credits.pricePerQuestion());
+      return credits == null ? null : new Credits(credits.enforcement(), credits.availableCredits(), null);
     }
   }
 

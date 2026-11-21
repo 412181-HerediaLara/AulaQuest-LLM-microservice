@@ -8,20 +8,16 @@ import java.util.Objects;
  * @param switches cuaderno y key del alumno
  * @param defaults archivos y preguntas por defecto
  * @param reset dia y hora del reinicio
- * @param bounds techos para docentes
- * @param questionPriceCredits precio; 0 es gratis */
+ * @param bounds techos para docentes */
 public record NotebookInstitutionPolicy(Switches switches, NotebookCoursePolicy defaults, NotebookResetTime reset,
-    Bounds bounds, long questionPriceCredits) {
+    Bounds bounds) {
 
-  /** Exige todas las partes, un precio no negativo y defaults dentro de los techos. */
+  /** Exige todas las partes y defaults dentro de los techos. */
   public NotebookInstitutionPolicy {
     Objects.requireNonNull(switches, "switches");
     Objects.requireNonNull(defaults, "defaults");
     Objects.requireNonNull(reset, "reset");
     Objects.requireNonNull(bounds, "bounds");
-    if (questionPriceCredits < 0) {
-      throw new IllegalArgumentException("El precio por pregunta no es negativo");
-    }
     if (!bounds.admits(defaults)) {
       throw new IllegalArgumentException("Los valores de la organización pasan los techos");
     }

@@ -78,24 +78,6 @@ class NotebookStatusServiceTest {
   }
 
   @Test
-  void withCreditsInUseTheStudentSeesThePricePerQuestion() {
-    var pricing = mock(NotebookQuestionPricing.class);
-    when(pricing.priceFor(COURSE)).thenReturn(
-        new NotebookQuestionPricing.QuestionPrice(50, NotebookQuestionPricing.Source.INSTITUTION));
-    var priced = new NotebookStatusService(settings, allowance, keys, budget, credits, pricing);
-    when(budgetSettings.enforces(COURSE)).thenReturn(true);
-    var snapshot = mock(IndividualBudgetPort.Snapshot.class);
-    when(snapshot.balance()).thenReturn(new ProviderCostLedgerPort.Balance(BigDecimal.ONE, BigDecimal.ZERO,
-        BigDecimal.ZERO, BigDecimal.ZERO, true));
-    when(budget.mine(COURSE, ACTOR)).thenReturn(snapshot);
-
-    assertThat(priced.status(COURSE, ACTOR).credits().pricePerQuestion()).isEqualTo(50L);
-
-    when(budgetSettings.enforces(COURSE)).thenReturn(false);
-    assertThat(priced.status(COURSE, ACTOR).credits()).isEqualTo(new NotebookStatusService.Credits("OFF", null));
-  }
-
-  @Test
   void theCosmeticBalanceIsShownEvenAtZeroWithNoLedgerLookup() {
     var account = CreditReadModel.studentAccount(COURSE, STUDENT);
     when(credits.cosmeticAvailableUsd(account)).thenReturn(Optional.of(new BigDecimal("0.01234567")), Optional.of(BigDecimal.ZERO));

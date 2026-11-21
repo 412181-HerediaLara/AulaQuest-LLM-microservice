@@ -27,8 +27,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** El ADMIN configura el cuaderno del alumno para toda su organización: si
- * está disponible, la key propia del alumno, preguntas y reinicio, archivos,
- * precio por pregunta y los techos de los docentes. */
+ * está disponible, la key propia del alumno, preguntas y reinicio, archivos
+ * y los techos de los docentes. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/notebook/settings")
 public class NotebookInstitutionSettingsController {
@@ -89,11 +89,9 @@ public class NotebookInstitutionSettingsController {
    * @param studentKeyEnabled si el alumno puede usar su propia key
    * @param questions preguntas y reinicio
    * @param files archivos
-   * @param priceCredits créditos por pregunta; 0 es gratis
    * @param teacherLimits techos de los docentes */
   public record Values(@JsonProperty("notebook_enabled") boolean notebookEnabled,
       @JsonProperty("student_key_enabled") boolean studentKeyEnabled, QuestionsView questions, FilesView files,
-      @JsonProperty("price_credits") long priceCredits,
       @JsonProperty("teacher_limits") TeacherLimitsView teacherLimits) {
     static Values of(NotebookInstitutionPolicy policy) {
       var rule = policy.defaults().interactions();
@@ -104,17 +102,16 @@ public class NotebookInstitutionSettingsController {
       }
       return new Values(policy.switches().notebookEnabled(), policy.switches().studentKeyAllowed(),
           new QuestionsView(rule.period().name(), rule.limit(), reset.day(), reset.hour(), reset.minute()),
-          FilesView.of(policy.defaults().files()), policy.questionPriceCredits(),
+          FilesView.of(policy.defaults().files()),
           new TeacherLimitsView(ceilings, FilesView.of(policy.bounds().fileCeiling())));
     }
   }
 
   /** @param maxFileMb tamaño más alto, por el multipart
    * @param maxFiles archivos más altos
-   * @param maxQuestions preguntas por período más altas
-   * @param maxPriceCredits precio más alto */
+   * @param maxQuestions preguntas por período más altas */
   public record TechnicalView(@JsonProperty("max_file_mb") long maxFileMb, @JsonProperty("max_files") int maxFiles,
-      @JsonProperty("max_questions") int maxQuestions, @JsonProperty("max_price_credits") long maxPriceCredits) { }
+      @JsonProperty("max_questions") int maxQuestions) { }
 
   /** @param values lo que rige en la organización
    * @param serviceDefaults lo que rige sin nada guardado
@@ -131,7 +128,7 @@ public class NotebookInstitutionSettingsController {
       var stored = view.stored();
       return new SettingsView(Values.of(view.current()), Values.of(view.serviceDefaults()),
           new TechnicalView(technical.maxFileBytes() / NotebookFileLimits.BYTES_PER_MB, technical.maxFiles(),
-              technical.maxQuestions(), technical.maxPrice()), view.customizedCourses(),
+              technical.maxQuestions()), view.customizedCourses(),
           stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy());
     }
   }

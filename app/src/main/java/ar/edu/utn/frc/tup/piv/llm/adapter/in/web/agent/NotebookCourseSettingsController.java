@@ -114,27 +114,24 @@ public class NotebookCourseSettingsController {
    * @param resetHour hora del reinicio, de Córdoba
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible
-   * @param studentKeyEnabled si el alumno puede usar su propia key
-   * @param priceCredits precio por pregunta */
+   * @param studentKeyEnabled si el alumno puede usar su propia key */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Extras(@JsonProperty("reset_day") Integer resetDay, @JsonProperty("reset_hour") Integer resetHour,
       @JsonProperty("reset_minute") Integer resetMinute, @JsonProperty("notebook_enabled") Boolean notebookEnabled,
-      @JsonProperty("student_key_enabled") Boolean studentKeyEnabled,
-      @JsonProperty("price_credits") Long priceCredits) {
+      @JsonProperty("student_key_enabled") Boolean studentKeyEnabled) {
     static Extras of(NotebookCourseSettingsService.Rules rules) {
       var reset = rules.reset();
-      return new Extras(reset.day(), reset.hour(), reset.minute(), rules.notebookOn(), rules.studentKeyOn(),
-          rules.priceCredits());
+      return new Extras(reset.day(), reset.hour(), reset.minute(), rules.notebookOn(), rules.studentKeyOn());
     }
 
     static Extras ofStored(NotebookCourseExtras stored) {
       return new Extras(stored.resetDay(), stored.resetHour(), stored.resetMinute(), stored.notebookEnabled(),
-          stored.studentKeyEnabled(), stored.priceCredits());
+          stored.studentKeyEnabled());
     }
   }
 
   /** @param limits topes y límite de preguntas
-   * @param extras reinicio, interruptores y precio */
+   * @param extras reinicio e interruptores */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Values(@JsonUnwrapped Limits limits, @JsonUnwrapped Extras extras) {
     static Values ofStored(NotebookCoursePolicy.Overrides stored) {

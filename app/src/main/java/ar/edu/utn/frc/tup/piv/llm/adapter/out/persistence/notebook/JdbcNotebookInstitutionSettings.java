@@ -27,7 +27,7 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
   /** Columnas que se leen. */
   private static final String COLUMNS = "s.notebook_enabled, s.student_key_enabled, s.interaction_period,"
       + " s.reset_day, s.reset_hour, s.reset_minute, s.interaction_limit, s.max_files, s.max_file_bytes,"
-      + " s.price_credits, s.ceiling_daily, s.ceiling_weekly, s.ceiling_monthly, s.ceiling_max_files,"
+      + " s.ceiling_daily, s.ceiling_weekly, s.ceiling_monthly, s.ceiling_max_files,"
       + " s.ceiling_file_bytes, s.updated_by, s.updated_at";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -68,21 +68,21 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
     var reset = policy.reset();
     return jdbc.query("insert into llm.notebook_platform_settings as s (organization_id, notebook_enabled,"
         + " student_key_enabled, interaction_period, reset_day, reset_hour, reset_minute, interaction_limit,"
-        + " max_files, max_file_bytes, price_credits, ceiling_daily, ceiling_weekly, ceiling_monthly,"
+        + " max_files, max_file_bytes, ceiling_daily, ceiling_weekly, ceiling_monthly,"
         + " ceiling_max_files, ceiling_file_bytes, updated_by, updated_at)"
-        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())"
+        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())"
         + " on conflict (organization_id) do update set notebook_enabled = excluded.notebook_enabled,"
         + " student_key_enabled = excluded.student_key_enabled, interaction_period = excluded.interaction_period,"
         + " reset_day = excluded.reset_day, reset_hour = excluded.reset_hour,"
         + " reset_minute = excluded.reset_minute, interaction_limit = excluded.interaction_limit,"
         + " max_files = excluded.max_files, max_file_bytes = excluded.max_file_bytes,"
-        + " price_credits = excluded.price_credits, ceiling_daily = excluded.ceiling_daily,"
+        + " ceiling_daily = excluded.ceiling_daily,"
         + " ceiling_weekly = excluded.ceiling_weekly, ceiling_monthly = excluded.ceiling_monthly,"
         + " ceiling_max_files = excluded.ceiling_max_files, ceiling_file_bytes = excluded.ceiling_file_bytes,"
         + " updated_by = excluded.updated_by, updated_at = excluded.updated_at returning " + COLUMNS,
         (rs, n) -> map(rs), organizationId, policy.switches().notebookEnabled(),
         policy.switches().studentKeyAllowed(), rule.period().name(), reset.day(), reset.hour(), reset.minute(),
-        rule.limit(), files.maxFiles(), files.maxFileBytes(), policy.questionPriceCredits(),
+        rule.limit(), files.maxFiles(), files.maxFileBytes(),
         ceilings.get(InteractionPeriod.DAILY), ceilings.get(InteractionPeriod.WEEKLY),
         ceilings.get(InteractionPeriod.MONTHLY), bounds.fileCeiling().maxFiles(),
         bounds.fileCeiling().maxFileBytes(), actor).getFirst();
@@ -107,7 +107,7 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
         new NotebookInstitutionPolicy.Switches(rs.getBoolean("notebook_enabled"), rs.getBoolean("student_key_enabled")),
         new NotebookCoursePolicy(new NotebookFileLimits(rs.getLong("max_file_bytes"), rs.getInt("max_files")), rule),
         new NotebookResetTime(rs.getObject("reset_day", Integer.class), rs.getInt("reset_hour"),
-            rs.getInt("reset_minute")), bounds, rs.getLong("price_credits"));
+            rs.getInt("reset_minute")), bounds);
     return new Stored(policy, rs.getObject("updated_by", UUID.class), rs.getObject("updated_at", OffsetDateTime.class));
   }
 }

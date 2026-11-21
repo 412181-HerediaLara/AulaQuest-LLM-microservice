@@ -29,9 +29,9 @@ class FlywayV302NotebookPlatformSettingsTest {
   private static final long MB = NotebookFileLimits.BYTES_PER_MB;
   private static final String INSERT = "insert into llm.notebook_platform_settings (organization_id,"
       + " notebook_enabled, student_key_enabled, interaction_period, reset_day, reset_hour, reset_minute,"
-      + " interaction_limit, max_files, max_file_bytes, price_credits, ceiling_daily, ceiling_weekly,"
+      + " interaction_limit, max_files, max_file_bytes, ceiling_daily, ceiling_weekly,"
       + " ceiling_monthly, ceiling_max_files, ceiling_file_bytes, updated_by)"
-      + " values (?, true, false, ?, ?, ?, 0, 10, 5, ?, 0, 100, 100, 100, ?, ?, ?)";
+      + " values (?, true, false, ?, ?, ?, 0, 10, 5, ?, 100, 100, 100, ?, ?, ?)";
 
   @Test
   void theTableKeepsTheAdminValuesAndRejectsInconsistentRows() {
@@ -61,28 +61,28 @@ class FlywayV302NotebookPlatformSettingsTest {
           new NotebookCourseBounds(new NotebookFileLimits(20 * MB, 10), new NotebookFileLimits(24 * MB, 50),
               Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 200, InteractionPeriod.MONTHLY, 800),
               Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000,
-                  InteractionPeriod.MONTHLY, 3000)), false, 0));
+                  InteractionPeriod.MONTHLY, 3000)), false));
       UUID org = UUID.randomUUID();
       UUID course = UUID.randomUUID();
       jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", course, org);
-      assertThat(settings.forCourse(course).questionPriceCredits()).isZero();
+      assertThat(settings.forCourse(course).switches().notebookEnabled()).isTrue();
 
       var policy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(false, true),
           new NotebookCoursePolicy(new NotebookFileLimits(10 * MB, 5), new NotebookInteractionRule(150,
               InteractionPeriod.WEEKLY)), new NotebookResetTime(3, 8, 30),
           new NotebookInstitutionPolicy.Bounds(new NotebookFileLimits(24 * MB, 20),
               Map.of(InteractionPeriod.DAILY, 50, InteractionPeriod.WEEKLY, 300, InteractionPeriod.MONTHLY, 900),
-              Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 150, InteractionPeriod.MONTHLY, 800)),
-          50);
+              Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 150, InteractionPeriod.MONTHLY, 800)));
       var saved = settings.save(org, policy, admin);
       assertThat(saved.policy()).isEqualTo(policy);
       assertThat(saved.updatedAt()).isNotNull();
       assertThat(settings.find(org)).hasValueSatisfying(found -> assertThat(found.policy()).isEqualTo(policy));
       assertThat(settings.forCourse(course)).isEqualTo(policy);
       // Guardar de nuevo reemplaza la fila.
-      var free = new NotebookInstitutionPolicy(policy.switches(), policy.defaults(), policy.reset(), policy.bounds(), 0);
-      settings.save(org, free, admin);
-      assertThat(settings.forCourse(course).questionPriceCredits()).isZero();
+      var open = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, true), policy.defaults(),
+          policy.reset(), policy.bounds());
+      settings.save(org, open, admin);
+      assertThat(settings.forCourse(course).switches().notebookEnabled()).isTrue();
       assertThat(jdbc.queryForObject("select count(*) from llm.notebook_platform_settings where organization_id = ?",
           Integer.class, org)).isEqualTo(1);
       assertThat(settings.customizedCourses(org)).isEmpty();

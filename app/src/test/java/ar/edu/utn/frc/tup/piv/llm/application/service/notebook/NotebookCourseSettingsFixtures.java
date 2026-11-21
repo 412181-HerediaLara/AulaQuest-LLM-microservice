@@ -30,7 +30,7 @@ public final class NotebookCourseSettingsFixtures {
    * @return el servicio */
   public static NotebookCourseSettingsService service(NotebookCourseSettingsPort port, NotebookCourseBounds bounds,
       boolean teacherKey) {
-    return service(port, institution(bounds, false, 0), teacherKey);
+    return service(port, institution(bounds, false), teacherKey);
   }
 
   /** @param port lo fijado por curso
@@ -46,13 +46,11 @@ public final class NotebookCourseSettingsFixtures {
 
   /** @param bounds defaults y máximos
    * @param studentKey si permite la key del alumno
-   * @param price precio por pregunta
    * @return la institución, con el cuaderno disponible y reinicio a las 00:00 */
-  public static NotebookInstitutionPolicyPort institution(NotebookCourseBounds bounds, boolean studentKey,
-      long price) {
+  public static NotebookInstitutionPolicyPort institution(NotebookCourseBounds bounds, boolean studentKey) {
     var policy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, studentKey),
         bounds.defaults(), NotebookResetTime.MIDNIGHT, new NotebookInstitutionPolicy.Bounds(bounds.fileCeilings(),
-            bounds.interactionCeilings(), bounds.interactionDefaults()), price);
+            bounds.interactionCeilings(), bounds.interactionDefaults()));
     return course -> policy;
   }
 }

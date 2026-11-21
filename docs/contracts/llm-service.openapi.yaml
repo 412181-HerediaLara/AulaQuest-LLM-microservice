@@ -8,9 +8,9 @@ info:
 
     ## Cambios de la 4.113.0 (cuaderno del alumno: configuración de la organización y del curso)
 
-    Aditiva. Nuevas rutas `GET`/`PUT /admin/notebook/settings` (ADMIN, `llm.catalog.read` / `llm.catalog.write`): lo que rige en el cuaderno del alumno para toda la organización. Si está disponible (`notebook_enabled`), si el alumno puede usar su propia key (`student_key_enabled`), preguntas por período con el día y la hora en que vuelven a cero (`questions`: `period`, `limit`, `reset_day`, `reset_hour`, `reset_minute`; hora de Córdoba), archivos por alumno y tamaño de cada uno (`files`), precio fijo por pregunta en créditos (`price_credits`, 0 es gratis) y los techos que un docente no puede pasar en su curso (`teacher_limits`, con un techo de preguntas por período: `daily`, `weekly`, `monthly`). El `PUT` reemplaza todo y rechaza campos desconocidos (400) y valores fuera de rango (422, campo en notación de puntos). Sin fila rigen los valores `llm.agent.notebook.*` del servicio (`service_defaults`); `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general. Nueva propiedad `llm.agent.notebook.question-price-credits` (default 0). Migración V302 (tabla nueva `llm.notebook_platform_settings`, una fila por organización). `GET /courses/{courseId}/agent/notebook` suma `credits.price_per_question` (créditos por pregunta, null si el curso no usa créditos). El cobro con el precio fijo llega en una versión siguiente: hoy se sigue cobrando por costo real.
+    Aditiva. Nuevas rutas `GET`/`PUT /admin/notebook/settings` (ADMIN, `llm.catalog.read` / `llm.catalog.write`): lo que rige en el cuaderno del alumno para toda la organización. Si está disponible (`notebook_enabled`), si el alumno puede usar su propia key (`student_key_enabled`), preguntas por período con el día y la hora en que vuelven a cero (`questions`: `period`, `limit`, `reset_day`, `reset_hour`, `reset_minute`; hora de Córdoba), archivos por alumno y tamaño de cada uno (`files`) y los techos que un docente no puede pasar en su curso (`teacher_limits`, con un techo de preguntas por período: `daily`, `weekly`, `monthly`). El `PUT` reemplaza todo y rechaza campos desconocidos (400) y valores fuera de rango (422, campo en notación de puntos). Sin fila rigen los valores `llm.agent.notebook.*` del servicio (`service_defaults`); `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general. Migración V302 (tabla nueva `llm.notebook_platform_settings`, una fila por organización).
 
-    Además, `GET`/`PUT /courses/{courseId}/agent/notebook/settings` (sección Cuaderno del docente) suman el día y la hora del reinicio (`reset_day`, `reset_hour`, `reset_minute`, los mismos nombres que la organización), `notebook_enabled`, `student_key_enabled` y `price_credits`. La regla depende de la key con la que responde el curso (`answers_with`: INSTITUTION o TEACHER, la key personal del uso agent): con la de la institución rige todo lo que fija el ADMIN, el docente no puede cambiar nada (`editable` en false y todo `PUT` responde 422 con `field=answers_with`) y `effective` es lo de la organización; con la del docente, él fija lo que quiera partiendo de lo de la organización (un `null` toma lo de la organización), sin más techo que el de subida (`upload_limit_mb`); `notebook_enabled` y `student_key_enabled` nunca prenden lo que el ADMIN apagó (`student_key_enabled: true` es 422 si no lo permite). `ceilings` queda como referencia de los máximos del ADMIN. Cambiar el período, el día o la hora del reinicio empieza a contar una ventana nueva. Migración V303 (columnas nuevas y nullables de `notebook_course_settings`).
+    Además, `GET`/`PUT /courses/{courseId}/agent/notebook/settings` (sección Cuaderno del docente) suman el día y la hora del reinicio (`reset_day`, `reset_hour`, `reset_minute`, los mismos nombres que la organización), `notebook_enabled` y `student_key_enabled`. La regla depende de la key con la que responde el curso (`answers_with`: INSTITUTION o TEACHER, la key personal del uso agent): con la de la institución rige todo lo que fija el ADMIN, el docente no puede cambiar nada (`editable` en false y todo `PUT` responde 422 con `field=answers_with`) y `effective` es lo de la organización; con la del docente, él fija lo que quiera partiendo de lo de la organización (un `null` toma lo de la organización), sin más techo que el de subida (`upload_limit_mb`); `notebook_enabled` y `student_key_enabled` nunca prenden lo que el ADMIN apagó (`student_key_enabled: true` es 422 si no lo permite). `ceilings` queda como referencia de los máximos del ADMIN. Cambiar el período, el día o la hora del reinicio empieza a contar una ventana nueva. Migración V303 (columnas nuevas y nullables de `notebook_course_settings`).
 
     ## Cambios de la 4.112.0 (créditos cosméticos del Cuaderno)
 
@@ -3418,13 +3418,13 @@ paths:
   /admin/notebook/settings:
     get:
       summary: Notebook settings of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). Lo que rige en el cuaderno del alumno para toda la organización: si está disponible, la key propia del alumno, preguntas por período con el día y la hora del reinicio (hora de Córdoba), archivos, precio fijo por pregunta en créditos (0 es gratis) y los techos que un docente no puede pasar en su curso. Sin fila guardada rigen los valores del servicio (`service_defaults`) y `updated_at`/`updated_by` vienen en null. `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general: con esa variable apagada el cuaderno no responde aunque `notebook_enabled` sea true.'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Lo que rige en el cuaderno del alumno para toda la organización: si está disponible, la key propia del alumno, preguntas por período con el día y la hora del reinicio (hora de Córdoba), archivos y los techos que un docente no puede pasar en su curso. Sin fila guardada rigen los valores del servicio (`service_defaults`) y `updated_at`/`updated_by` vienen en null. `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general: con esa variable apagada el cuaderno no responde aunque `notebook_enabled` sea true.'
       operationId: getNotebookInstitutionSettings
       security: [{gatewayUser: []}]
       responses: {'200': {description: The settings of the organization, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the notebook settings of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 28 con `MONTHLY` (0 = último día del mes). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` y `price_credits` no pueden pasar `technical` (422).'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 28 con `MONTHLY` (0 = último día del mes). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
       operationId: putNotebookInstitutionSettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}}}}
@@ -8361,23 +8361,21 @@ components:
     NotebookInstitutionSettingsInput:
       type: object
       additionalProperties: false
-      required: [notebook_enabled, student_key_enabled, questions, files, price_credits, teacher_limits]
+      required: [notebook_enabled, student_key_enabled, questions, files, teacher_limits]
       properties:
         notebook_enabled: {type: boolean, description: Si los alumnos de la organización ven el cuaderno.}
         student_key_enabled: {type: boolean, description: Si el alumno puede responder con su propia key.}
         questions: {$ref: '#/components/schemas/NotebookInstitutionQuestions'}
         files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
-        price_credits: {type: integer, format: int64, minimum: 0, description: Créditos que cuesta cada pregunta; 0 es gratis.}
         teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
     NotebookInstitutionSettingsBase:
       type: object
-      required: [notebook_enabled, student_key_enabled, questions, files, price_credits, teacher_limits]
+      required: [notebook_enabled, student_key_enabled, questions, files, teacher_limits]
       properties:
         notebook_enabled: {type: boolean, description: Si los alumnos de la organización ven el cuaderno.}
         student_key_enabled: {type: boolean, description: Si el alumno puede responder con su propia key.}
         questions: {$ref: '#/components/schemas/NotebookInstitutionQuestions'}
         files: {$ref: '#/components/schemas/NotebookInstitutionFiles'}
-        price_credits: {type: integer, format: int64, minimum: 0, description: Créditos que cuesta cada pregunta; 0 es gratis.}
         teacher_limits: {$ref: '#/components/schemas/NotebookInstitutionTeacherLimits'}
     NotebookInstitutionSettings:
       allOf:
@@ -8388,13 +8386,12 @@ components:
             service_defaults: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}
             technical:
               type: object
-              required: [max_file_mb, max_files, max_questions, max_price_credits]
+              required: [max_file_mb, max_files, max_questions]
               description: Topes técnicos del servicio; ni el ADMIN los pasa.
               properties:
                 max_file_mb: {type: integer, description: Tamaño más alto por el multipart.}
                 max_files: {type: integer}
                 max_questions: {type: integer}
-                max_price_credits: {type: integer, format: int64}
             customized_courses: {type: array, items: {type: string, format: uuid}, description: Cursos de la organización con valores propios del docente.}
             updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
             updated_by: {type: string, format: uuid, nullable: true, description: null sin fila.}
@@ -12073,7 +12070,6 @@ components:
         enforcement: {type: string, enum: [ENFORCE, OBSERVE, OFF]}
         available_credits: {type: string, nullable: true, description: 'Whole credits left, as text; null when OFF'}
         resets_at: {type: string, format: date-time, nullable: true, description: 'Always null: credits are topped up by the teacher'}
-        price_per_question: {type: integer, format: int64, nullable: true, description: 'Credits each question costs, as the ADMIN set it (0 is free); null when the course does not use credits. Since 4.113.0. Until the fixed charge ships, the question is still charged by its real cost.'}
     NotebookKey:
       type: object
       description: 'Which key answers the notebook. Since 4.107.0'
@@ -12274,7 +12270,6 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.113.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.113.0). Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only (since 4.113.0). Whether the student may answer with their own key'}
-        price_credits: {type: integer, format: int64, minimum: 0, description: 'Course settings only (since 4.113.0). Credits per question that rule in the course; 0 is free'}
     NotebookDefaults:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
@@ -12289,7 +12284,6 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.113.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.113.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.113.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
-        price_credits: {type: integer, format: int64, minimum: 0, description: 'Course settings only, what the institution sets (since 4.113.0). Credits per question; 0 is free'}
     NotebookCeilings:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_limits]
@@ -12310,10 +12304,9 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.113.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.113.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.113.0'}
-        price_credits: {type: integer, format: int64, nullable: true, minimum: 0, description: 'Credits per question (0 = free); null = the institution price. Since 4.113.0'}
     NotebookCourseSettings:
       type: object
-      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, price_credits, answers_with, editable, upload_limit_mb]
+      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
       properties:
         max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
         max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
@@ -12329,7 +12322,6 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'What the teacher set: minute of the reset; null = the institution. Since 4.113.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.113.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.113.0'}
-        price_credits: {type: integer, format: int64, nullable: true, description: 'What the teacher set; null = the institution. Since 4.113.0'}
         answers_with: {type: string, enum: [INSTITUTION, TEACHER], description: 'Key the course agent answers with (the personal key of use agent). Since 4.113.0'}
         editable: {type: boolean, description: 'Whether the teacher can change it: only with the teacher key. With the institution key everything the ADMIN sets rules and every PUT is a 422. Since 4.113.0'}
         upload_limit_mb: {type: integer, description: 'Technical limit per file (multipart), the only one with the teacher key. Since 4.113.0'}

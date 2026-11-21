@@ -13,7 +13,7 @@ import java.util.Map;
  * @param maxFiles cantidad de archivos
  * @param interactionLimit interacciones por período
  * @param interactionPeriod cada cuánto se restablecen
- * @param extras reinicio, interruptores y precio */
+ * @param extras reinicio e interruptores */
 public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFiles, Field<Integer> interactionLimit,
     Field<InteractionPeriod> interactionPeriod, Extras extras) {
 
@@ -40,8 +40,7 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
     Integer storedDay = periodChanges ? null : kept.resetDay();
     var mergedExtras = new NotebookCourseExtras(extras.resetDay().or(storedDay),
         extras.resetHour().or(kept.resetHour()), extras.resetMinute().or(kept.resetMinute()),
-        extras.notebookEnabled().or(kept.notebookEnabled()), extras.studentKeyEnabled().or(kept.studentKeyEnabled()),
-        extras.price().or(kept.priceCredits()));
+        extras.notebookEnabled().or(kept.notebookEnabled()), extras.studentKeyEnabled().or(kept.studentKeyEnabled()));
     return new Change(bytes, maxFiles.or(files.maxFiles()), interactionLimit.or(storedLimit),
         interactionPeriod.or(interactions == null ? null : interactions.period()), mergedExtras);
   }
@@ -64,13 +63,12 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
    * @param resetHour hora del reinicio
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible
-   * @param studentKeyEnabled si el alumno puede usar su key
-   * @param price precio por pregunta con la key del docente */
+   * @param studentKeyEnabled si el alumno puede usar su key */
   public record Extras(Field<Integer> resetDay, Field<Integer> resetHour, Field<Integer> resetMinute,
-      Field<Boolean> notebookEnabled, Field<Boolean> studentKeyEnabled, Field<Long> price) {
+      Field<Boolean> notebookEnabled, Field<Boolean> studentKeyEnabled) {
     /** Ninguno vino. */
     public static final Extras NONE = new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
-        Field.absent(), Field.absent());
+        Field.absent());
   }
 
   /** Un campo del pedido.

@@ -31,15 +31,13 @@ final class NotebookSettingsChange {
   private static final String NOTEBOOK_ENABLED = "notebook_enabled";
   /** Campo de la key del alumno. */
   private static final String STUDENT_KEY_ENABLED = "student_key_enabled";
-  /** Campo del precio por pregunta: el mismo nombre que en la del ADMIN. */
-  private static final String PRICE = "price_credits";
   /** Última hora del día. */
   private static final int MAX_HOUR = 23;
   /** Último minuto de la hora. */
   private static final int MAX_MINUTE = 59;
   /** Campos que se aceptan. */
   private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, INTERACTION_LIMIT, INTERACTION_PERIOD,
-      RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, PRICE);
+      RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED);
 
   private NotebookSettingsChange() { }
 
@@ -56,7 +54,7 @@ final class NotebookSettingsChange {
     });
     var extras = new NotebookSettingsPatch.Extras(integer(request, RESET_DAY),
         between(request, RESET_HOUR, MAX_HOUR), between(request, RESET_MINUTE, MAX_MINUTE),
-        bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED), priceField(request));
+        bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED));
     return new NotebookSettingsPatch(number(request, MAX_FILE_MB), integer(request, MAX_FILES),
         integer(request, INTERACTION_LIMIT), period(request), extras);
   }
@@ -81,14 +79,6 @@ final class NotebookSettingsChange {
       throw invalid(field, "tiene que ser true, false o null");
     }
     return Field.of(value.booleanValue());
-  }
-
-  private static Field<Long> priceField(JsonNode request) {
-    Field<Long> raw = number(request, PRICE);
-    if (raw.value() != null && raw.value() < 0) {
-      throw invalid(PRICE, "no puede ser negativo");
-    }
-    return raw;
   }
 
   private static Field<Long> number(JsonNode request, String field) {

@@ -25,8 +25,6 @@ final class NotebookInstitutionRequest {
   static final String QUESTIONS = "questions";
   /** Bloque de los archivos. */
   static final String FILES_FIELD = "files";
-  /** Campo del precio. */
-  static final String PRICE = "price_credits";
   /** Bloque de los techos del docente. */
   static final String TEACHER_LIMITS = "teacher_limits";
   /** Campo del período. */
@@ -59,7 +57,7 @@ final class NotebookInstitutionRequest {
   /** @param request cuerpo del pedido
    * @return lo pedido, con cada valor en su rango */
   static Change parse(JsonNode request) {
-    object(request, "body", Set.of(NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, QUESTIONS, FILES_FIELD, PRICE, TEACHER_LIMITS));
+    object(request, "body", Set.of(NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED, QUESTIONS, FILES_FIELD, TEACHER_LIMITS));
     var switches = new NotebookInstitutionPolicy.Switches(bool(request, NOTEBOOK_ENABLED),
         bool(request, STUDENT_KEY_ENABLED));
     JsonNode questions = request.get(QUESTIONS);
@@ -68,11 +66,10 @@ final class NotebookInstitutionRequest {
     var rule = new NotebookInteractionRule(positive(questions, QUESTIONS, LIMIT), period);
     var reset = reset(questions, period);
     var files = files(request.get(FILES_FIELD), FILES_FIELD);
-    long price = number(request, "", PRICE, 0);
     JsonNode teacher = request.get(TEACHER_LIMITS);
     object(teacher, TEACHER_LIMITS, Set.of(QUESTIONS, MAX_FILES, MAX_FILE_MB));
     var teacherFiles = files(teacher, TEACHER_LIMITS);
-    return new Change(switches, rule, reset, files, price,
+    return new Change(switches, rule, reset, files,
         new TeacherLimits(teacherFiles, ceilings(teacher.get(QUESTIONS))));
   }
 
@@ -148,10 +145,6 @@ final class NotebookInstitutionRequest {
 
   private static int positive(JsonNode node, String prefix, String field) {
     return (int) range(node, prefix + DOT + field, field, 1, Integer.MAX_VALUE);
-  }
-
-  private static long number(JsonNode node, String prefix, String field, long min) {
-    return range(node, prefix + field, field, min, Long.MAX_VALUE);
   }
 
   private static long range(JsonNode node, String path, String field, long min, long max) {
