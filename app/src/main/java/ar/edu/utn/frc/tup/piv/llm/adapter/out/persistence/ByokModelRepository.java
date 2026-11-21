@@ -294,8 +294,7 @@ public class ByokModelRepository implements ByokModelPort {
     if (!ByokProviderId.OPENAI_COMPATIBLE.equals(providerKey) || configured == null || configured.isBlank()) {
       return null;
     }
-    String trimmed = configured.trim().replaceFirst("/+$", "");
-    return trimmed;
+    return configured.trim().replaceFirst("/+$", "");
   }
 
   // Quién aceptó un modelo y cuándo.
