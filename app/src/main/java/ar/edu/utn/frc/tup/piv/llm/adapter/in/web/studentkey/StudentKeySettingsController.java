@@ -70,7 +70,7 @@ public class StudentKeySettingsController {
     }
     UUID organization = organizations.requireOrganizationId();
     var state = settings.switchTo(organization, request.enabled(), actor);
-    if (request.teachersCanAdd() != null) {
+    if (request.teachersCanAdd() != null && !state.locked()) {
       settings.setTeachersCanAdd(organization, request.teachersCanAdd(), actor);
     }
     return SettingsView.from(state, settings.teachersCanAdd(organization));
