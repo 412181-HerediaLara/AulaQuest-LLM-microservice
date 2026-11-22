@@ -544,6 +544,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
    * @param versionId versión en borrador a la que se agrega el caso.
    * @param input datos del caso a agregar.
    * @return el caso agregado, si la versión existe, es del curso y está */
+  @Override
   public Optional<GoldenSetCaseSummary> addDraftCase(
       UUID courseId, UUID versionId, GoldenSetCaseInput input) {
     UUID id = UUID.randomUUID();

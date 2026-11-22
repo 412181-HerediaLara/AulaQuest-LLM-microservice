@@ -273,8 +273,8 @@ public class CourseGoldenSetService {
   public CalibrationExpirationService.RecalibrationNotice publish(
       UUID courseId, UUID versionId, CallerIdentity actor) {
     boolean requireCoverage = !CORRECTING.get();
-    int cases = goldenSets.countCases(versionId);
-    if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
+    int caseCount = goldenSets.countCases(versionId);
+    if (caseCount < MIN_CASES_TO_PUBLISH || caseCount > MAX_CASES) {
       throw new GoldenSetSizeException(
           "Para publicar el Golden Set necesitás entre tres y doce casos");
     }
