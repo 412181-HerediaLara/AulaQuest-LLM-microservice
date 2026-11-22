@@ -185,6 +185,59 @@ class GatewayStudentKeyTest {
   }
 
   @Test
+  void theOwnerCallsFromTheirNotebookWithTheAgent() {
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, COURSE, ANA);
+
+    assertThat(inNotebook(COURSE, ANA, () -> revisions.resolve(spec(attribution, ModelFunction.AGENT)))).isNotNull();
+    verify(personalKeys, never()).admits(any(), any(), any(), any());
+  }
+
+  @Test
+  void theAgentOutsideTheNotebookOfThatStudentAndCourseIsRejected() {
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, COURSE, ANA);
+    var spec = spec(attribution, ModelFunction.AGENT);
+
+    // El agente del curso y las menciones llaman con AGENT sin abrir el cuaderno.
+    assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class);
+    assertThatThrownBy(() -> resolve(revisions, spec)).isInstanceOf(PersonalKeyNotAllowedException.class);
+    assertThatThrownBy(() -> inNotebook(UUID.randomUUID(), ANA, () -> revisions.resolve(spec)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+    assertThatThrownBy(() -> inNotebook(COURSE, BETO, () -> revisions.resolve(spec)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+    var tutor = spec(attribution, ModelFunction.TUTOR);
+    assertThatThrownBy(() -> inNotebook(COURSE, ANA, () -> revisions.resolve(tutor)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+    var assistant = spec(new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA), ModelFunction.AGENT);
+    assertThatThrownBy(() -> inNotebook(COURSE, ANA, () -> revisions.resolve(assistant)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+  }
+
+  @Test
+  void inTheNotebookTheKeyOfAnotherStudentOrWithoutOwnerIsRejected() {
+    var beto = spec(new AiCallAttribution(AiCallDomain.AGENT, COURSE, BETO), ModelFunction.AGENT);
+    assertThatThrownBy(() -> inNotebook(COURSE, BETO, () -> revisions.resolve(beto)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+
+    var ana = spec(new AiCallAttribution(AiCallDomain.AGENT, COURSE, ANA), ModelFunction.AGENT);
+    when(studentKeys.ownsCredential(ORGANIZATION, ANA, CREDENTIAL)).thenReturn(false);
+    assertThatThrownBy(() -> inNotebook(COURSE, ANA, () -> revisions.resolve(ana)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+
+    when(credentials.get(CREDENTIAL)).thenReturn(Optional.of(studentCredential(null)));
+    assertThatThrownBy(() -> inNotebook(COURSE, ANA, () -> revisions.resolve(ana)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
+  }
+
+  @Test
+  void theNotebookScopeIsRestoredWhenItEnds() {
+    var spec = spec(new AiCallAttribution(AiCallDomain.AGENT, COURSE, ANA), ModelFunction.AGENT);
+
+    inNotebook(COURSE, ANA, () -> inNotebook(COURSE, BETO,
+        () -> assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class)));
+    assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class);
+  }
+
+  @Test
   void theScopeLabelsAreTheOnesTheClientSees() {
     assertThat(revisions.scopeLabel(CREDENTIAL)).isEqualTo("STUDENT");
     when(credentials.get(CREDENTIAL)).thenReturn(Optional.of(globalCredential()));
@@ -197,6 +250,10 @@ class GatewayStudentKeyTest {
   private static GatewayExecutor.Spec<String> resolve(GatewayTargetRevision gate, GatewayExecutor.Spec<String> spec) {
     return GatewayTargetRevision.StudentTurn.with(new GatewayTargetRevision.StudentTurn("PRACTICE", ATTEMPT, ATTEMPT),
         () -> gate.resolve(spec));
+  }
+
+  private static <T> T inNotebook(UUID course, UUID student, java.util.function.Supplier<T> body) {
+    return GatewayTargetRevision.StudentNotebook.with(new GatewayTargetRevision.StudentNotebook(course, student), body);
   }
 
   private static String dispatch(GatewayTargetRevision gate, GatewayExecutor.Spec<String> spec,

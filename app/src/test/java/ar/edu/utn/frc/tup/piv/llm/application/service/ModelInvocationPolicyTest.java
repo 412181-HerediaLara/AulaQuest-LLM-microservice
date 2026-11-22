@@ -64,15 +64,18 @@ class ModelInvocationPolicyTest {
   private static final Instant NOW = Instant.parse("2026-11-10T12:00:00Z");
 
   private final AtomicReference<String> served = new AtomicReference<>();
+  private final AtomicReference<UUID> servedCredential = new AtomicReference<>();
   private final List<AiCallEntry> logged = new java.util.ArrayList<>();
   private final FunctionPolicyPort policies = mock(FunctionPolicyPort.class);
   private final FallbackSpendPort spend = mock(FallbackSpendPort.class);
   private boolean personalFails;
+  private UUID deploymentId;
 
   private ModelInvocationService service(Key key) {
     var adapter = mock(ModelInvocationPort.class);
     when(adapter.invoke(any(ResolvedModelInvocation.class))).thenAnswer(call -> {
       ResolvedModelInvocation invocation = call.getArgument(0);
+      servedCredential.set(invocation.credentialId());
       if (personalFails && PolicyTruthTable.PERSONAL_MODEL.equals(invocation.modelId())) {
         throw new InvalidModelResponseException("vacía");
       }
@@ -81,6 +84,7 @@ class ModelInvocationPolicyTest {
     });
     var org = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", PolicyTruthTable.ORG_MODEL, "1",
         "ENABLED");
+    deploymentId = org.id();
     var deployments = mock(ModelDeploymentPort.class);
     when(deployments.byId(org.id())).thenReturn(Optional.of(org));
     var configs = mock(FunctionModelAssignmentPort.class);
@@ -131,6 +135,36 @@ class ModelInvocationPolicyTest {
     var failure = org.junit.jupiter.api.Assertions.assertThrows(CodedException.class, () -> invoke(service));
     assertThat(served.get()).as("una función cortada no llama a ningún modelo").isNull();
     return failure.code();
+  }
+
+  @Test
+  void agentOffStopsStudentKeyBeforeResolvingDeployment() {
+    when(policies.find(ORG, ModelFunction.AGENT)).thenReturn(Optional.of(new FunctionAvailabilityPolicy(ORG,
+        ModelFunction.AGENT, FunctionMode.OFF, true, null, null, 72, null, 1, ACTOR, NOW)));
+    var service = service(Key.ABSENT);
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, COURSE, UUID.randomUUID());
+    var student = new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID());
+
+    var failure = org.junit.jupiter.api.Assertions.assertThrows(CodedException.class, () -> AiCallScope.with(
+        attribution, () -> service.invokeAgentWithStudentKey(ModelFunction.AGENT,
+            new ModelInvocationService.AgentPrompt("s", "p", Duration.ofSeconds(1)), student)));
+
+    assertThat(failure.code()).isEqualTo(CatalogCodes.LLM_FUNCTION_OFF);
+    assertThat(served.get()).isNull();
+  }
+
+  @Test
+  void agentEnabledStillInvokesStudentDeployment() {
+    var service = service(Key.ABSENT);
+    var attribution = new AiCallAttribution(AiCallDomain.AGENT, COURSE, UUID.randomUUID());
+    var student = new ModelInvocationService.StudentCall(UUID.randomUUID(), deploymentId);
+
+    var result = AiCallScope.with(attribution,
+        () -> service.invokeAgentWithStudentKey(ModelFunction.AGENT,
+            new ModelInvocationService.AgentPrompt("s", "p", Duration.ofSeconds(1)), student));
+    assertThat(result).isNotNull();
+    assertThat(served.get()).isEqualTo(PolicyTruthTable.ORG_MODEL);
+    assertThat(servedCredential.get()).isEqualTo(student.credentialId());
   }
 
   @Test

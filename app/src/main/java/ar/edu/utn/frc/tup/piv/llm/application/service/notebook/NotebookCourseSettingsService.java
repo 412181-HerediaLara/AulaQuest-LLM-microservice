@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
@@ -70,7 +74,7 @@ public class NotebookCourseSettingsService {
    * @return todo lo que rige hoy en el curso */
   public Effective effective(UUID courseCohortId) {
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
-    return resolve(institutions.forCourse(courseCohortId), stored, keys.personalFirst(courseCohortId));
+    return resolve(institutions.forCourse(courseCohortId), stored, teacherKey(courseCohortId));
   }
 
   /** @param courseCohortId curso
@@ -88,7 +92,7 @@ public class NotebookCourseSettingsService {
   /** @param courseCohortId curso
    * @return lo fijado, lo que rige, lo de la institución y los máximos */
   public CourseSettings view(UUID courseCohortId) {
-    return viewOf(courseCohortId, settings.find(courseCohortId).orElse(null));
+    return viewOf(courseCohortId, settings.find(courseCohortId).orElse(null), teacherKey(courseCohortId));
   }
 
   /** Reemplaza todo lo fijado; solo con la key del docente.
@@ -96,8 +100,14 @@ public class NotebookCourseSettingsService {
    * @param change lo nuevo; cada campo en {@code null} toma lo de la institución
    * @param actor docente que lo cambia
    * @return cómo queda */
+  @Transactional
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
-    requireTeacherKey(courseCohortId);
+    lockWithTeacherKey(courseCohortId);
+    return save(courseCohortId, change, actor);
+  }
+
+  // Valida y guarda; quien llama ya comprobó la key del docente.
+  private CourseSettings save(UUID courseCohortId, Change change, UUID actor) {
     requireRange(change.maxFileBytes(), uploadLimitBytes, MAX_FILE_MB, uploadLimitBytes / NotebookFileLimits.BYTES_PER_MB);
     requireRange(change.maxFiles(), Integer.MAX_VALUE, MAX_FILES, Integer.MAX_VALUE);
     requireRange(change.maxLinksAndNotes(), Integer.MAX_VALUE, MAX_LINKS_AND_NOTES, Integer.MAX_VALUE);
@@ -113,7 +123,7 @@ public class NotebookCourseSettingsService {
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles(), change.maxLinksAndNotes()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()), extras);
-    return viewOf(courseCohortId, settings.save(courseCohortId, overrides, actor));
+    return viewOf(courseCohortId, settings.save(courseCohortId, overrides, actor), true);
   }
 
   /** Lee, combina y guarda bajo el mismo lock: dos cambios a la vez no se pisan.
@@ -123,10 +133,9 @@ public class NotebookCourseSettingsService {
    * @return cómo queda */
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
-    requireTeacherKey(courseCohortId);
-    settings.lock(courseCohortId);
+    lockWithTeacherKey(courseCohortId);
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
-    return update(courseCohortId, patch.mergedWith(stored), actor);
+    return save(courseCohortId, patch.mergedWith(stored), actor);
   }
 
   /** @param courseCohortId curso que vuelve a los valores de la institución
@@ -135,19 +144,52 @@ public class NotebookCourseSettingsService {
   public CourseSettings reset(UUID courseCohortId) {
     settings.lock(courseCohortId);
     settings.delete(courseCohortId);
-    return viewOf(courseCohortId, null);
+    return viewOf(courseCohortId, null, teacherKey(courseCohortId));
+  }
+
+  /** Con qué key responde el curso, o si la política corta la función. */
+  private enum CourseKey { TEACHER, INSTITUTION, CUT }
+
+  private boolean teacherKey(UUID courseCohortId) {
+    return courseKey(courseCohortId) == CourseKey.TEACHER;
+  }
+
+  // Las reglas del cuaderno son del curso: la key del uso agent se busca
+  // siempre con la atribución del curso, sin alumno, dentro o fuera de una
+  // llamada. El tope de un alumno solo decide por qué key sale su llamada, no
+  // la ventana ni los topes. Un corte de la política no responde con la key
+  // del docente: lo informa el chat, no los límites del cuaderno.
+  private CourseKey courseKey(UUID courseCohortId) {
+    try {
+      return AiCallScope.with(new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, null),
+          () -> keys.personalFirst(courseCohortId)) ? CourseKey.TEACHER : CourseKey.INSTITUTION;
+    } catch (FunctionUnavailableException cut) {
+      return CourseKey.CUT;
+    }
+  }
+
+  // Antes del lock, para no tomarlo con la key de la institución; bajo el
+  // lock otra vez: si la key se desactivó mientras esperaba, no se guarda.
+  private void lockWithTeacherKey(UUID courseCohortId) {
+    requireTeacherKey(courseCohortId);
+    settings.lock(courseCohortId);
+    requireTeacherKey(courseCohortId);
   }
 
   private void requireTeacherKey(UUID courseCohortId) {
-    if (!keys.personalFirst(courseCohortId)) {
+    var key = courseKey(courseCohortId);
+    if (key == CourseKey.CUT) {
+      throw invalid(ANSWERS_WITH, "La política del curso tiene cortado el agente (apagado, o solo con la key"
+          + " del docente sin una activa): rige lo que fija el ADMIN y no se puede cambiar");
+    }
+    if (key == CourseKey.INSTITUTION) {
       throw invalid(ANSWERS_WITH,
           "El curso responde con la key de la institución: rige lo que fija el ADMIN y no se puede cambiar");
     }
   }
 
-  private CourseSettings viewOf(UUID courseCohortId, Stored stored) {
+  private CourseSettings viewOf(UUID courseCohortId, Stored stored, boolean teacherKey) {
     var institution = institutions.forCourse(courseCohortId);
-    boolean teacherKey = keys.personalFirst(courseCohortId);
     var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
     var bounds = institution.bounds();
     var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),

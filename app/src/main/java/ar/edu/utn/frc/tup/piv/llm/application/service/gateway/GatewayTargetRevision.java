@@ -126,18 +126,32 @@ public final class GatewayTargetRevision {
         spec.attribution()), personal);
   }
 
-  // La key de un alumno solo sale en el asistente, para ese alumno, con el tutor
-  // o el agente de código y mientras siga siendo su key en esta organización.
+  // La key de un alumno solo sale para ese alumno, mientras siga siendo su key
+  // en esta organización: en el asistente con el tutor o el agente de código, o
+  // en su cuaderno con el agente.
   private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, UUID owner) {
     AiCallAttribution attribution = spec.attribution();
-    boolean allowed = attribution != null && attribution.domain() == AiCallDomain.ASSISTANT
-        && owner.equals(attribution.userId()) && inPracticeOfPinnedAttempt()
-        && (spec.function() == ModelFunction.TUTOR || spec.function() == ModelFunction.CODE_AGENT);
+    boolean allowed = attribution != null && owner != null && owner.equals(attribution.userId())
+        && (inAssistant(attribution, spec.function()) || inStudentNotebook(attribution, spec.function()));
     if (!allowed || studentKeys == null || organizations == null) {
       return false;
     }
     return organizations.organizationId()
         .map(organization -> studentKeys.ownsCredential(organization, owner, spec.credentialId())).orElse(false);
+  }
+
+  private static boolean inAssistant(AiCallAttribution attribution, ModelFunction function) {
+    return attribution.domain() == AiCallDomain.ASSISTANT && inPracticeOfPinnedAttempt()
+        && (function == ModelFunction.TUTOR || function == ModelFunction.CODE_AGENT);
+  }
+
+  // Fail-closed: sin el cuaderno de ese alumno y curso abierto por quien llama,
+  // la key no sale; el agente del curso y las menciones usan AGENT sin abrirlo.
+  private static boolean inStudentNotebook(AiCallAttribution attribution, ModelFunction function) {
+    StudentNotebook notebook = StudentNotebook.ACTIVE.get();
+    return function == ModelFunction.AGENT && attribution.domain() == AiCallDomain.AGENT && notebook != null
+        && notebook.studentId().equals(attribution.userId())
+        && notebook.courseCohortId().equals(attribution.courseCohortId());
   }
 
   // Fail-closed: sin el intento del turno abierto por quien llama, la key del
@@ -165,6 +179,34 @@ public final class GatewayTargetRevision {
     public static <T> T with(StudentTurn turn, Supplier<T> body) {
       StudentTurn previous = ACTIVE.get();
       ACTIVE.set(turn);
+      try {
+        return body.get();
+      } finally {
+        if (previous == null) {
+          ACTIVE.remove();
+        } else {
+          ACTIVE.set(previous);
+        }
+      }
+    }
+  }
+
+  // Cuaderno del alumno en el que sale una llamada con su key. Lo abre el chat
+  // del cuaderno alrededor de la invocación; la compuerta lo lee y, sin él,
+  // rechaza la key con el agente.
+  // - courseCohortId: curso del cuaderno
+  // - studentId: alumno dueño del cuaderno y de la key
+  public record StudentNotebook(UUID courseCohortId, UUID studentId) {
+    /** Cuaderno vigente en este hilo. */
+    private static final ThreadLocal<StudentNotebook> ACTIVE = new ThreadLocal<>();
+
+    /** @param <T> resultado
+     * @param notebook curso y alumno del cuaderno
+     * @param body invocación que usa la key del alumno
+     * @return lo que devuelve el cuerpo; el valor previo del hilo se restaura */
+    public static <T> T with(StudentNotebook notebook, Supplier<T> body) {
+      StudentNotebook previous = ACTIVE.get();
+      ACTIVE.set(notebook);
       try {
         return body.get();
       } finally {

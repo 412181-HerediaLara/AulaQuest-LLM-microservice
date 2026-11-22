@@ -571,6 +571,7 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeAgentWithStudentKey(ModelFunction function, AgentPrompt prompt,
       StudentCall student) {
     Objects.requireNonNull(student, "student");
+    policyRouting.requireNotOff(personalQuery(function, PersonalKeyUse.AGENT));
     return GatewayPhysicalScope.operation(() -> AiCallScope.withCredentialScope(
         StudentKeyRouting.Scope.STUDENT.name(), () -> {
           var deployment = deployments.byId(student.deploymentId()).orElseThrow(
@@ -892,13 +893,15 @@ public class ModelInvocationService {
         request, deployment, null, null,
         extras != null ? extras.outputCapOverride() : null)
         .withInference(inferenceForPersonal(function, deployment, extras));
+    var resolvedInvocation = StudentKeyRouting.Scope.STUDENT.name().equals(AiCallScope.credentialScope())
+        ? invocation.withCredential(candidate.credentialId()) : invocation;
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var schema = schemaOf(extras);
     return executor.run(new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(function, providerKey, deployment.modelId(), candidate.credentialId()),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
-                () -> normalized(function, adapter.invoke(invocation), schema),
+                () -> normalized(function, adapter.invoke(resolvedInvocation), schema),
                 result -> ConversationInvocations.usageOf(result, estimatedIn),
                 result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "

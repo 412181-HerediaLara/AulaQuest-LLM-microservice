@@ -14,6 +14,8 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-22 | [cuaderno-key-del-alumno-en-el-gateway](2026-11-22-cuaderno-key-del-alumno-en-el-gateway.md) | Fix: el gateway deja salir la key del alumno con el agente solo dentro de su cuaderno; antes el cuaderno con key propia respondía 500 |
+| 2026-11-22 | [cuaderno-key-del-docente-fuera-del-chat](2026-11-22-cuaderno-key-del-docente-fuera-del-chat.md) | Fix: la configuración del cuaderno arma la atribución del curso al preguntar por la key del docente; sin ella respondía siempre con la key de la institución |
 | 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.118.0 |
 | 2026-11-21 | [cuaderno-tope-links-y-notas](2026-11-21-cuaderno-tope-links-y-notas.md) | El tope de links, videos y notas por alumno deja de ser fijo del servicio: lo fija el ADMIN con su techo y el docente con su key, como la cantidad de archivos. Migración V305, OpenAPI 4.118.0 |
 | 2026-11-18 | [alta-manual-limites-de-modelo](2026-11-18-alta-manual-limites-de-modelo.md) | `PUT`/`DELETE .../deployments/{id}/capability-limits`: el ADMIN declara a mano la ventana y el tokenizer de un modelo cuyo proveedor no la publica; auditado, sin pisar datos del proveedor. `limits_certified`/`limits_source` en el listado. Sin migración. OpenAPI 4.106.0 (aditivo) |
