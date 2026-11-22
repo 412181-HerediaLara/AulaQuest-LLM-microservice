@@ -40,6 +40,7 @@ AiConsumptionController.providers	llm.consumption.read	ADMIN
 AiConsumptionController.summary	llm.consumption.read	ADMIN
 AiConsumptionController.timeseries	llm.consumption.read	ADMIN
 AiConsumptionController.users	llm.consumption.read	ADMIN
+AiConsumptionController.courses	llm.consumption.read	ADMIN
 AiCredentialFundsController.credentials	llm.consumption.read	ADMIN
 AiCredentialFundsController.declare	llm.consumption.write	ADMIN
 AiCredentialFundsController.topUp	llm.consumption.write	ADMIN
@@ -67,6 +68,7 @@ CalibrationRunController.cancel	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFE
 CalibrationRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.groups	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationRunController.stabilityPage	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.getVerification	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.reactivateHistoricalCalibration	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -107,6 +109,7 @@ CourseConsumptionController.timeseries	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROF
 CourseCreditController.history	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.student	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.students	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseCreditController.roster	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.summary	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluatorNoticeController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluatorNoticeController.pending	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

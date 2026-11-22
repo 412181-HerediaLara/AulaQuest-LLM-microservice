@@ -75,6 +75,12 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(card.path("golden_set_case_count").asInt()).isEqualTo(2);
     assertThat(card.has("rubric_snapshot")).isFalse();
 
+    JsonNode farPage = body(mvc.perform(asUser(get(BASE).param("q", title)
+            .param("page", Integer.toString(Integer.MAX_VALUE)).param("size", "100"), OTHER_TEACHER, target))
+        .andExpect(status().isOk()));
+    assertThat(farPage.path("items")).isEmpty();
+    assertThat(farPage.path("total").asInt()).isEqualTo(1);
+
     mvc.perform(asUser(get(BASE + "/" + presetId), OTHER_TEACHER, target)).andExpect(status().isOk());
 
     String cloneUrl = BASE + "/" + presetId + "/clone-to-course/" + target;

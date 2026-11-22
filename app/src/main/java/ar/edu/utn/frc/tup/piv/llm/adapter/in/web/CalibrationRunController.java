@@ -35,6 +35,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort.StabilityGroupsQuery;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -43,10 +45,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibrations")
 public class CalibrationRunController {
+  /** Permiso de lectura de calibraciones. */
+  private static final String CALIBRATIONS_READ = "llm.calibrations.read";
+  /** Alcance de los clientes de servicio. */
+  private static final String SERVICE_CALIBRATION_READ = "llm.calibration.read";
+
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.golden-set.manage";
   /** Financiamiento de siempre: la organización paga la corrida. */
   private static final String ORGANIZATION_FUNDING = "ORGANIZATION";
+  /** Largest stability history page. */
+  private static final int MAX_STABILITY_PAGE_SIZE = 100;
 
   /**
    * Orquesta la creación y consulta de corridas de calibración.
@@ -163,9 +172,9 @@ public class CalibrationRunController {
    * @param courseId curso a consultar.
    * @return página con las corridas del curso. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
+      value = CALIBRATIONS_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
+      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
   @GetMapping
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -176,13 +185,36 @@ public class CalibrationRunController {
    * @param courseId curso a consultar.
    * @return página con los grupos de estabilidad. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
+      value = CALIBRATIONS_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
+      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
   @GetMapping("/stability-groups")
   public StabilityPage groups(@PathVariable UUID courseId) {
     authorize(courseId);
     return new StabilityPage(toStabilityGroupResponses(service.stabilityGroups(courseId)));
+  }
+
+  /** @param courseId owning course
+   * @param page zero-based page
+   * @param size requested page size
+   * @param runId optional run filter for opening one group
+   * @return filtered stability history page */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = CALIBRATIONS_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
+  @GetMapping("/stability-groups/page")
+  public PagedStabilityGroups stabilityPage(@PathVariable UUID courseId,
+      @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+      @RequestParam(name = "run_id", required = false) UUID runId) {
+    authorize(courseId);
+    if (page < 0 || size < 1 || size > MAX_STABILITY_PAGE_SIZE) {
+      throw ProblemDetailsFactory.invalidFields("Paginación fuera de rango",
+          ProblemDetailsFactory.pagingErrors(page, size, MAX_STABILITY_PAGE_SIZE));
+    }
+    var result = service.stabilityGroups(new StabilityGroupsQuery(courseId, page, size, runId));
+    return new PagedStabilityGroups(toStabilityGroupResponses(result.items()), result.total(), page, size,
+        result.hasRunning());
   }
 
   /** @param courseId curso propietario de la corrida.
@@ -269,9 +301,9 @@ public class CalibrationRunController {
    * @param runId corrida a consultar.
    * @return la corrida solicitada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
+      value = CALIBRATIONS_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
+      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
   @GetMapping("/{runId}")
   public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
@@ -405,4 +437,12 @@ public class CalibrationRunController {
    * @param items grupos de estabilidad del curso.
    */
   public record StabilityPage(List<StabilityGroupResponse> items) { }
+
+  /** @param items current page
+   * @param total matching groups
+   * @param page zero-based page
+   * @param size requested page size
+   * @param hasRunning whether any matching group is running */
+  public record PagedStabilityGroups(List<StabilityGroupResponse> items, long total, int page, int size,
+      @JsonProperty("has_running") boolean hasRunning) { }
 }

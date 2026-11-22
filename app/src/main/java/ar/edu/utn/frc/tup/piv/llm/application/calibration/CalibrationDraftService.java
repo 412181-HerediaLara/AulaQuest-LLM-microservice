@@ -342,7 +342,7 @@ public class CalibrationDraftService {
    */
   public AdminDraftPage listAdmin(int page, int size, String reason, CallerIdentity actor) {
     validateAdminQuery(page, size, reason);
-    int offset = Math.multiplyExact(page, size);
+    long offset = (long) page * size;
     List<CalibrationDraft> draftsPage = drafts.findPage(offset, size);
     long total = drafts.countAll();
     draftsPage.forEach(draft -> appendAdminRead(draft, actor, reason, "ADMIN_DRAFT_READ"));

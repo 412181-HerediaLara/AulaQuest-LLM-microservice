@@ -14,6 +14,38 @@ public interface CourseRosterPort {
    * @return rol de cada usuario según Cursos; vacío si la cohorte no está activa */
   Map<UUID, String> rolesOf(UUID courseCohortId, CallerIdentity caller);
 
+  /** @param course cohorte autorizada
+   * @param caller identidad para trazabilidad
+   * @return roles para un informe que requiere el padrón completo */
+  default Map<UUID, String> reportRoles(UUID course, CallerIdentity caller) {
+    return rolesOf(course, caller);
+  }
+
+  /** @param course cohorte autorizada
+   * @param caller identidad para trazabilidad
+   * @return nombres disponibles para ordenar durante la consulta */
+  default Map<UUID, String> memberNames(UUID course, CallerIdentity caller) {
+    return Map.of();
+  }
+
+  /** @param course cohorte autorizada
+   * @param caller identidad para trazabilidad
+   * @return etiqueta de cohorte, vacía cuando no está disponible */
+  default String courseName(UUID course, CallerIdentity caller) {
+    return "";
+  }
+
+  /** @param course cohorte autorizada
+   * @param caller identidad para trazabilidad
+   * @return estudiantes del padrón, con datos temporales de orden y búsqueda */
+  default Map<UUID, Student> students(UUID course, CallerIdentity caller) {
+    return Map.of();
+  }
+
+  /** @param name nombre resuelto por Cursos
+   * @param active si la matrícula está validada en Cursos */
+  record Student(String name, boolean active) { }
+
   // Sin implementación no pertenece a ningún grupo: una sección restringida
   // por grupo le queda cerrada.
   /** Grupos del usuario en la cohorte, de la misma lectura de participantes.

@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadMode
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditRosterQuery;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.PageInfo;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
@@ -72,6 +74,17 @@ public final class CourseCreditResponseMapper {
     return new CourseCreditResponses.Students(metadata(query.course(), result.asOf()),
         result.items().stream().map(row -> student(row, query)).toList(), result.unconfirmedCandidates(),
         result.nextCursor(), COVERAGE);
+  }
+
+  /** @param result filas con matrícula verificada
+   * @param query cohorte y período
+   * @param page opciones de la página
+   * @return alumnos y total del padrón filtrado, sin nombres */
+  public CourseCreditResponses.RosterPage roster(CourseCreditReadModel.RosterPage result,
+      CourseCreditQuery query, CourseCreditRosterQuery page) {
+    var rows = result.items().stream().map(row -> new CourseCreditResponses.RosterStudent(row.id(),
+        row.record() == null ? null : student(row.record(), query))).toList();
+    return new CourseCreditResponses.RosterPage(rows, PageInfo.of(page.page(), page.size(), result.total()));
   }
 
   /** @param result asientos o reservas

@@ -13,11 +13,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.UUID;
 import java.math.BigDecimal;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -39,6 +41,8 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   private UUID student;
   @MockitoBean
   private CourseMembershipPort memberships;
+  @MockitoBean
+  private CourseRosterPort roster;
   @MockitoSpyBean
   private AuditRepository audit;
 
@@ -248,6 +252,41 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void rosterPagesIncludeStudentsWithoutRecordsAndApplySearchAndCostBeforeLimiting() throws Exception {
+    UUID classmate = UUID.randomUUID();
+    UUID withoutRecords = UUID.randomUUID();
+    teacherMemberships(classmate);
+    when(roster.students(eq(course), any())).thenReturn(Map.of(
+        student, new CourseRosterPort.Student("Álvaro", true),
+        classmate, new CourseRosterPort.Student("Zoe", true),
+        withoutRecords, new CourseRosterPort.Student("Bruno", true)));
+    allocation("0.6");
+    physicalCost("tutor", student, 10, 5, new BigDecimal("0.03"));
+    physicalCost("tutor", classmate, 10, 5, new BigDecimal("0.20"));
+    String route = "/api/llm/courses/" + course + "/ai-consumption/credits/roster";
+
+    var first = response(human(get(route).param("size", "1").param("sort", "cost,desc"), TEACHER, "PROFESSOR"));
+    assertThat(first.path("page").path("total_items").asInt()).isEqualTo(3);
+    assertThat(first.path("items").get(0).path("student_id").asText()).isEqualTo(classmate.toString());
+    assertThat(first.path("items").get(0).path("record").isObject()).isTrue();
+    assertThat(first.toString()).doesNotContain("Zoe", "Álvaro", "Bruno");
+
+    var last = response(human(get(route).param("page", "2").param("size", "1").param("sort", "allocated,desc"),
+        TEACHER, "PROFESSOR"));
+    assertThat(last.path("items").get(0).path("student_id").asText()).isEqualTo(withoutRecords.toString());
+    assertThat(last.path("items").get(0).hasNonNull("record")).isFalse();
+
+    var matching = response(human(get(route).param("q", "alvaro"), TEACHER, "PROFESSOR"));
+    assertThat(matching.path("page").path("total_items").asInt()).isEqualTo(1);
+    assertThat(matching.path("items").get(0).path("student_id").asText()).isEqualTo(student.toString());
+    assertThat(call(human(get(route).param("size", "101"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(422);
+
+    when(roster.students(eq(course), any())).thenThrow(
+        ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable("Courses", "courses", null));
+    assertThat(call(human(get(route), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(503);
+  }
+
+  @Test
   void professorHistoryAndRowsAreScopedAndCannotBeOpenedByStudentsOrForeignTeachers() throws Exception {
     teacherMemberships(UUID.randomUUID());
     allocation("0.6");
@@ -262,7 +301,7 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     assertThat(response(human(get(route + "/history").param("view", "RESERVATIONS"), TEACHER, "PROFESSOR"))
         .path("items").size()).isZero();
     assertThat(call(human(get(route + "/history").param("view", "EVENTS"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(422);
-    for (String suffix : new String[] {"", "/students", "/students/" + student, "/history"}) {
+    for (String suffix : new String[] {"", "/students", "/students/" + student, "/roster", "/history"}) {
       assertThat(call(human(get(route + suffix), student, "STUDENT")).getStatus()).isEqualTo(403);
       assertThat(call(human(get(route + suffix), UUID.randomUUID(), "PROFESSOR")).getStatus()).isEqualTo(403);
     }

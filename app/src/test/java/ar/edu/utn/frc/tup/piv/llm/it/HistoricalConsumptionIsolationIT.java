@@ -16,6 +16,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,15 +60,15 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
 
     in(a, () -> {
       assertViews(1, "0.42", 200);
-      assertThat(reports.userCandidates(userQuery(courseA, false))).singleElement()
+      assertThat(userRows(userQuery(courseA, false))).singleElement()
           .satisfies(row -> assertUser(row, "0.42", 1));
-      assertThat(reports.userCandidates(userQuery(courseB, false))).isEmpty();
+      assertThat(userRows(userQuery(courseB, false))).isEmpty();
     });
     in(b, () -> {
       assertViews(1, "0.99", 900);
-      assertThat(reports.userCandidates(userQuery(courseB, false))).singleElement()
+      assertThat(userRows(userQuery(courseB, false))).singleElement()
           .satisfies(row -> assertUser(row, "0.99", 1));
-      assertThat(reports.userCandidates(userQuery(courseA, false))).isEmpty();
+      assertThat(userRows(userQuery(courseA, false))).isEmpty();
     });
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where model=? and organization_id is null",
         Long.class, model)).isEqualTo(2);
@@ -80,12 +82,12 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
 
     in(a, () -> {
       assertViews(1, "0.50", 22);
-      assertThat(reports.userCandidates(userQuery(courseA, false))).singleElement()
+      assertThat(userRows(userQuery(courseA, false))).singleElement()
           .satisfies(row -> assertUser(row, "0.50", 1));
     });
     in(b, () -> {
       assertViews(1, "0.25", 11);
-      assertThat(reports.userCandidates(userQuery(courseA, false))).singleElement()
+      assertThat(userRows(userQuery(courseA, false))).singleElement()
           .satisfies(row -> assertUser(row, "0.25", 1));
     });
   }
@@ -101,9 +103,9 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
     in(a, () -> {
       assertTotals(reports.totals(filter(false)), 1, "0.10");
       assertTotals(reports.totals(filter(true)), 2, "0.30");
-      assertThat(reports.userCandidates(userQuery(courseA, false))).singleElement()
+      assertThat(userRows(userQuery(courseA, false))).singleElement()
           .satisfies(row -> assertUser(row, "0.10", 1));
-      assertThat(reports.userCandidates(userQuery(courseA, true))).singleElement()
+      assertThat(userRows(userQuery(courseA, true))).singleElement()
           .satisfies(row -> assertUser(row, "0.30", 2));
     });
     in(b, () -> {
@@ -130,9 +132,13 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
 
     in(a, () -> {
       assertViews(1, "0.20", 20);
-      assertThat(reports.userCandidates(userQuery(null, true))).isEmpty();
+      assertThat(userRows(userQuery(null, true))).isEmpty();
     });
     in(b, () -> assertViews(0, "0", 0));
+  }
+
+  private List<UserConsumption> userRows(UserQuery query) {
+    return reports.userPage(query, Map.of(courseA, List.of(student), courseB, List.of(student))).items();
   }
 
   private void assertViews(long calls, String cost, long p50) {

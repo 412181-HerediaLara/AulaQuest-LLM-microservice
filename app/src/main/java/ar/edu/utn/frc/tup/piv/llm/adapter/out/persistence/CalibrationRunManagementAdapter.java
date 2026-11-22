@@ -46,6 +46,13 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
   }
 
   @Override
+  public StabilityGroupsResult stabilityGroups(StabilityGroupsQuery query) {
+    var result = runs.stabilityGroups(query);
+    return new StabilityGroupsResult(result.items().stream().map(this::toGroup).toList(),
+        result.total(), result.hasRunning());
+  }
+
+  @Override
   public void bindEffectiveProfile(UUID runId, UUID snapshotId) {
     runs.bindEffectiveProfile(runId, snapshotId);
   }

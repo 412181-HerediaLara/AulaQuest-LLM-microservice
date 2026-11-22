@@ -541,7 +541,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   @Override
   public List<ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary>
       findByCourse(UUID courseId, int limit, long offset) {
-    return jdbc.query(base() + " where r.course_id=? order by r.created_at desc limit ? offset ?",
+    return jdbc.query(base() + " where r.course_id=? order by r.created_at desc, r.id desc limit ? offset ?",
         (rs, row) -> summary(row(rs)), courseId, limit, offset);
   }
 
@@ -602,10 +602,39 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param course curso a consultar.
    * @return los grupos de estabilidad del curso, más recientes primero. */
   public List<StabilityGroup> stabilityGroups(UUID course) {
+    return readStabilityGroups(" where course_id=? order by created_at desc, id desc", course);
+  }
+
+  /** @param query course, page and optional run to match
+   * @return groups and metadata counted with the same scope */
+  public StabilityGroupPage stabilityGroups(
+      ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort.StabilityGroupsQuery query) {
+    String filter = " where course_id=?";
+    var parameters = new java.util.ArrayList<Object>();
+    parameters.add(query.courseId());
+    if (query.runId() != null) {
+      filter += " and id=(select r.stability_group_id from llm.calibration_runs r where r.id=? and r.course_id=?)";
+      parameters.add(query.runId());
+      parameters.add(query.courseId());
+    }
+    var counts = jdbc.queryForObject("select count(*) as total, coalesce(bool_or(state='RUNNING'), false) as running"
+            + " from llm.calibration_stability_groups" + filter,
+        (rs, row) -> new StabilityGroupPage(List.of(), rs.getLong("total"), rs.getBoolean("running")), parameters.toArray());
+    parameters.add(query.size());
+    parameters.add((long) query.page() * query.size());
+    var items = readStabilityGroups(filter + " order by created_at desc, id desc limit ? offset ?", parameters.toArray());
+    return new StabilityGroupPage(items, counts.total(), counts.hasRunning());
+  }
+
+  /** @param items requested groups
+   * @param total rows that match the query
+   * @param hasRunning whether a matching row is running */
+  public record StabilityGroupPage(List<StabilityGroup> items, long total, boolean hasRunning) { }
+
+  private List<StabilityGroup> readStabilityGroups(String clause, Object... parameters) {
     var groups =
         jdbc.query(
-            "select id,state,mae_spread,created_at,finished_at from"
-                + " llm.calibration_stability_groups where course_id=? order by created_at desc",
+            "select id,state,mae_spread,created_at,finished_at from llm.calibration_stability_groups" + clause,
             (rs, row) ->
                 new StabilityGroup(
                     rs.getObject("id", UUID.class),
@@ -616,7 +645,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                         ? null
                         : rs.getTimestamp(FINISHED_AT).toInstant(),
                     List.of()),
-            course);
+            parameters);
     return groups.stream()
         .map(
             g ->

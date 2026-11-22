@@ -17,7 +17,7 @@ public interface CalibrationDraftPort {
    * @param limit bounded page size
    * @return drafts ordered newest first
    */
-  List<CalibrationDraft> findPage(int offset, int limit);
+  List<CalibrationDraft> findPage(long offset, int limit);
 
   /** @return total draft count for administrative pagination */
   long countAll();

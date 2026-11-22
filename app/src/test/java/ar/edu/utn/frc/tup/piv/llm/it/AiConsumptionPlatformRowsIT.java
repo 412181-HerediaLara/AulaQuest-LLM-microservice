@@ -13,6 +13,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,10 +70,12 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
     var result = repository.totals(new ConsumptionFilter(DAY, DAY, false));
     assertThat(result.calls()).isEqualTo(1);
     assertThat(result.costUsd()).isEqualByComparingTo("1");
-    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, recovered, false, 0, 100)))
+    assertThat(repository.userPage(new UserQuery(ConsumptionRole.STUDENT, recovered, false, 0, 100),
+        Map.of(recovered, List.of(student))).items())
         .extracting(UserConsumption::userId)
         .containsExactly(student);
-    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, foreign, false, 0, 100)))
+    assertThat(repository.userPage(new UserQuery(ConsumptionRole.STUDENT, foreign, false, 0, 100),
+        Map.of(foreign, List.of(student))).items())
         .isEmpty();
     assertThat(jdbc.queryForObject(
         "select count(*) from llm.ai_call_log where occurred_at=? and organization_id is null",
@@ -85,9 +89,8 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
     call(platformUser, null, TestOrganization.ID);
 
     assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isEqualTo(1);
-    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
-        .extracting(UserConsumption::userId)
-        .doesNotContain(platformUser);
+    assertThat(repository.userCandidateCourses(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
+        .isEmpty();
   }
 
   @Test
@@ -101,9 +104,8 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
             Long.class, Timestamp.from(AT)))
         .isEqualTo(1);
     assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isZero();
-    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
-        .extracting(UserConsumption::userId)
-        .doesNotContain(platformUser);
+    assertThat(repository.userCandidateCourses(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
+        .isEmpty();
   }
 
   private static final String INSERT =

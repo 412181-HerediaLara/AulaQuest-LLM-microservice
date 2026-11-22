@@ -148,10 +148,26 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
     assertThat(history.path("items").get(0).path("runs").get(0).path("id").asText())
         .isEqualTo(run.toString());
 
+    assertPagedStabilityGroup(course, run, group);
     var again = body(confirm(course, key, body).andExpect(status().isCreated()));
     assertThat(again.path("calibration_run_id").asText()).isEqualTo(run.toString());
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
     assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(1);
+  }
+
+  private void assertPagedStabilityGroup(UUID course, UUID run, UUID group) throws Exception {
+    String path = "/api/llm/courses/" + course + "/calibrations/stability-groups/page";
+    var first = body(mvc.perform(asHumanTeacher(get(path).param("size", "1").param("run_id", run.toString()), course))
+        .andExpect(status().isOk()));
+    assertThat(first.path("total").asLong()).isEqualTo(1);
+    assertThat(first.path("items")).hasSize(1);
+    assertThat(first.path("items").get(0).path("id").asText()).isEqualTo(group.toString());
+    assertThat(first.path("items").get(0).path("runs")).hasSize(3);
+    var last = body(mvc.perform(asHumanTeacher(get(path).param("page", "1").param("size", "1"), course))
+        .andExpect(status().isOk()));
+    assertThat(last.path("items")).isEmpty();
+    assertThat(last.path("total").asLong()).isEqualTo(1);
+    mvc.perform(asHumanTeacher(get(path).param("size", "101"), course)).andExpect(status().isBadRequest());
   }
 
   @Test

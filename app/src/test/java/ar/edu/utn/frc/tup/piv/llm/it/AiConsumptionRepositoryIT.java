@@ -13,6 +13,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,8 +117,9 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
           + " values (?,?,?,?,'ADMIN_POOL',?,?,?)", UUID.fromString(allocation[0]), course, student,
           new BigDecimal(allocation[1]), UUID.randomUUID(), student, at);
     }
-    var report = consumption.userCandidates(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
-        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, course, true, 0, 100));
+    var report = consumption.userPage(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, course, true, 0, 100),
+        Map.of(course, List.of(student))).items();
     assertThat(report).hasSize(1);
     assertThat(report.getFirst().allocatedUsd()).isEqualByComparingTo("9");
     assertThat(report.getFirst().calls()).isZero();
@@ -131,8 +134,9 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
           + " values (clock_timestamp(),'TUTOR','synthetic','model','tutor',?,?,7,null,null,1,'UNKNOWN',1)",
           COURSE_AI, student);
     }
-    var result = consumption.userCandidates(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
-        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, COURSE_AI, true, 0, 100));
+    var result = consumption.userPage(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, COURSE_AI, true, 0, 100),
+        Map.of(COURSE_AI, List.of(student))).items();
     var user = result.stream().filter(item -> item.userId().equals(student)).findFirst().orElseThrow();
     assertThat(user.tokens()).isEqualTo(14);
     assertThat(user.calls()).isEqualTo(2);

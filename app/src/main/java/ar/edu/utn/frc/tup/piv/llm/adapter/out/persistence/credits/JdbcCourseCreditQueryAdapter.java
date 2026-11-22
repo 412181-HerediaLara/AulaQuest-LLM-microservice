@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Ba
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditRosterQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
@@ -109,6 +110,19 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
       String cursor = more ? CreditPageCursor.encode(binding, new CreditPageCursor.Position(position.watermark(),
           position.watermark(), page.getLast().toString())) : null;
       return new CourseCreditReadModel.Students(observed, List.copyOf(items), cursor, 0);
+    });
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CourseCreditReadModel.RosterPage rosterPage(CourseCreditQuery query, CourseCreditRosterQuery page,
+      List<CourseCreditReadModel.RosterMember> members) {
+    return reads.execute(status -> {
+      var result = new CourseCreditRosterReader(jdbc, cosmetic()).page(page, members, params(query), query.course());
+      var items = result.items().stream().map(row -> new CourseCreditReadModel.RosterEntry(row.id(),
+          row.hasRecord() ? studentWithin(new CourseCreditQuery(query.course(), row.id(), query.period(),
+              query.granularity(), query.view(), query.page())) : null)).toList();
+      return new CourseCreditReadModel.RosterPage(items, result.total());
     });
   }
 

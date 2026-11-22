@@ -40,18 +40,18 @@ class CohortRosterLookupTest {
   @Test
   void readsEachCohortOnceAndKeepsItsRoles() {
     List<UUID> courses = cohorts(12);
-    when(roster.rolesOf(any(), eq(ACTOR))).thenReturn(Map.of(USER, "STUDENT"));
+    when(roster.reportRoles(any(), eq(ACTOR))).thenReturn(Map.of(USER, "STUDENT"));
 
     Map<UUID, Map<UUID, String>> rosters = lookup.rolesOf(courses, ACTOR);
 
     assertThat(rosters).containsOnlyKeys(courses);
-    courses.forEach(course -> verify(roster).rolesOf(course, ACTOR));
+    courses.forEach(course -> verify(roster).reportRoles(course, ACTOR));
   }
 
   @Test
   void aSingleCohortKeepsItsRoles() {
     UUID course = UUID.randomUUID();
-    when(roster.rolesOf(course, ACTOR)).thenReturn(Map.of(USER, "STUDENT"));
+    when(roster.reportRoles(course, ACTOR)).thenReturn(Map.of(USER, "STUDENT"));
 
     assertThat(lookup.rolesOf(Set.of(course), ACTOR)).containsEntry(course, Map.of(USER, "STUDENT"));
   }
@@ -65,7 +65,7 @@ class CohortRosterLookupTest {
   void readsCoursesInParallelButNeverAboveTheCap() {
     AtomicInteger running = new AtomicInteger();
     AtomicInteger peak = new AtomicInteger();
-    when(roster.rolesOf(any(), eq(ACTOR)))
+    when(roster.reportRoles(any(), eq(ACTOR)))
         .thenAnswer(
             call -> {
               peak.accumulateAndGet(running.incrementAndGet(), Math::max);
@@ -87,9 +87,9 @@ class CohortRosterLookupTest {
   void withSeveralFailuresTheFirstCohortDecides() {
     List<UUID> courses = cohorts(10);
     CodedException first = LlmErrorCode.SERVICE_UNAVAILABLE.exception("first");
-    when(roster.rolesOf(any(), eq(ACTOR))).thenReturn(Map.of());
-    when(roster.rolesOf(courses.get(2), ACTOR)).thenThrow(first);
-    when(roster.rolesOf(courses.get(7), ACTOR))
+    when(roster.reportRoles(any(), eq(ACTOR))).thenReturn(Map.of());
+    when(roster.reportRoles(courses.get(2), ACTOR)).thenThrow(first);
+    when(roster.reportRoles(courses.get(7), ACTOR))
         .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("second"));
 
     assertThatThrownBy(() -> lookup.rolesOf(courses, ACTOR)).isSameAs(first);
@@ -97,7 +97,7 @@ class CohortRosterLookupTest {
 
   @Test
   void anUnexpectedErrorInAReadIsReportedAsCoursesUnavailable() {
-    when(roster.rolesOf(any(), eq(ACTOR))).thenThrow(new AssertionError("boom"));
+    when(roster.reportRoles(any(), eq(ACTOR))).thenThrow(new AssertionError("boom"));
 
     assertThatThrownBy(() -> lookup.rolesOf(cohorts(3), ACTOR))
         .satisfies(failure -> assertThat(status(failure)).isEqualTo(503));
@@ -106,7 +106,7 @@ class CohortRosterLookupTest {
   @Test
   void anInterruptedRequestStopsWaitingAndKeepsTheInterruptFlag() {
     CountDownLatch release = new CountDownLatch(1);
-    when(roster.rolesOf(any(), eq(ACTOR)))
+    when(roster.reportRoles(any(), eq(ACTOR)))
         .thenAnswer(
             call -> {
               release.await();

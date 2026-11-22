@@ -54,6 +54,7 @@ class GatewayCoursesRosterClientHttpTest {
   private final AtomicReference<String> traceparent = new AtomicReference<>();
   private volatile int status = 200;
   private volatile IntFunction<String> pages = page -> null;
+  private volatile String cohortDetails;
 
   @BeforeEach
   void startServer() throws IOException {
@@ -66,8 +67,8 @@ class GatewayCoursesRosterClientHttpTest {
           authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
           requestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
           traceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
-          int page = Integer.parseInt(uri.replaceAll(".*[?&]page=(\\d+).*", "$1"));
-          String body = pages.apply(page);
+          int page = uri.contains("page=") ? Integer.parseInt(uri.replaceAll(".*[?&]page=(\\d+).*", "$1")) : -1;
+          String body = page < 0 ? cohortDetails : pages.apply(page);
           byte[] payload = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(status, payload.length == 0 ? -1 : payload.length);
@@ -145,6 +146,25 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
+  void readsNamesOnlyDuringTheReportAndUsesTheCohortDisplayName() {
+    UUID student = UUID.randomUUID();
+    String first = participant(student, "STUDENT").replace("{", "{\"full_name\":\"Ana Pérez\",");
+    String renamed = first.replace("Ana Pérez", "Ana Ríos");
+    cohortDetails = "{\"course_base_name\":\"Programación\",\"settings\":{\"displayName\":\"Turno tarde\"}}";
+    pages = ignored -> page(1, first);
+
+    assertThat(client.reportRoles(COHORT, CALLER)).containsOnly(Map.entry(student, "STUDENT"));
+    assertThat(client.memberNames(COHORT, CALLER)).containsOnly(Map.entry(student, "Ana Pérez"));
+    pages = ignored -> page(1, renamed);
+    assertThat(client.students(COHORT, CALLER).get(student))
+        .isEqualTo(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort.Student("Ana Ríos", true));
+    assertThat(client.courseName(COHORT, CALLER)).isEqualTo("Turno tarde");
+    assertThat(requests.getLast()).isEqualTo("/api/course/course-cohorts/" + COHORT + "?organization_id=" + ORGANIZATION);
+    assertThat(authorization.get()).isEqualTo("Bearer service-token");
+    assertThat(traceparent.get()).isEqualTo(TRACEPARENT);
+  }
+
+  @Test
   void statesTheOrganizationOfTheCourseOnEveryPageRequest() {
     UUID organization = UUID.randomUUID();
     GatewayCoursesRosterClient stating = new GatewayCoursesRosterClient(
@@ -190,6 +210,9 @@ class GatewayCoursesRosterClientHttpTest {
 
     assertThat(client.rolesOf(COHORT, CALLER)).hasSize(100);
     assertThat(requests).hasSize(100);
+    assertThatThrownBy(() -> client.reportRoles(COHORT, CALLER))
+        .isInstanceOfSatisfying(CodedException.class,
+            unavailable -> assertThat(LlmErrorCode.statusOf(unavailable)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test

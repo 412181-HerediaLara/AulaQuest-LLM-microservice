@@ -220,4 +220,12 @@ public class CalibrationRunService {
   public List<CalibrationStabilityGroup> stabilityGroups(UUID courseId) {
     return runs.stabilityGroups(courseId);
   }
+
+  /** @param query course and pagination coordinates
+   * @return one page of its stability groups */
+  @Transactional(readOnly = true)
+  public CalibrationRunManagementPort.StabilityGroupsResult stabilityGroups(
+      CalibrationRunManagementPort.StabilityGroupsQuery query) {
+    return runs.stabilityGroups(query);
+  }
 }

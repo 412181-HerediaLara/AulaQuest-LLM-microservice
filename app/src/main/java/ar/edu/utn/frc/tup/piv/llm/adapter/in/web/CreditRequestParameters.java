@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseConsumptionQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditCallQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditRosterQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
@@ -162,6 +163,21 @@ record CreditRequestParameters(Map<String, String> values) {
     }
     return new CourseCreditQuery(cohort, student, period(clock, history), Granularity.parse(values.getOrDefault(GRANULARITY, "day")),
         view, new CreditHistoryQuery.Page(values.get(CURSOR), limit()));
+  }
+
+  CourseCreditQuery roster(UUID cohort, Clock clock) {
+    var allowed = Set.of(FROM, TO, "page", "size", "q", "sort");
+    values.keySet().forEach(key -> {
+      if (!allowed.contains(key)) {
+        throw invalid(key);
+      }
+    });
+    return new CourseCreditQuery(cohort, null, period(clock, false), Granularity.DAY,
+        CreditHistoryQuery.View.MOVEMENTS, new CreditHistoryQuery.Page(null, DEFAULT_LIMIT));
+  }
+
+  CourseCreditRosterQuery rosterPage() {
+    return CourseCreditRosterQuery.parse(values.get("page"), values.get("size"), values.get("q"), values.get("sort"));
   }
 
   PlatformCreditQuery platform(Clock clock) {

@@ -636,11 +636,17 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     fixTotal("10");
     call(assign(S1, "1", UUID.randomUUID().toString()));
     String path = BUDGET + "/students/" + S1;
+    var only = readBody(call(human(get(path + "/credits").param("limit", "1"), TEACHER, "ADMIN")));
+    assertThat(only.get("items").size()).isEqualTo(1);
+    assertThat(only.get("next_cursor").isNull()).isTrue();
+
+    call(assign(S1, "2", UUID.randomUUID().toString()));
     var first = readBody(call(human(get(path + "/credits").param("limit", "1"), TEACHER, "ADMIN")));
     assertThat(first.get("items").size()).isEqualTo(1);
     String cursor = first.get("next_cursor").asText();
-    var next = readBody(call(human(get(path + "/credits").param("cursor", cursor), TEACHER, "ADMIN")));
-    assertThat(next.get("items").size()).isZero();
+    assertThat(cursor).isEqualTo(first.get("items").get(0).path("id").asText());
+    var next = readBody(call(human(get(path + "/credits").param("cursor", cursor).param("limit", "1"), TEACHER, "ADMIN")));
+    assertThat(next.get("items")).isEqualTo(only.get("items"));
     assertThat(next.has("next_cursor")).isTrue();
     assertThat(next.get("next_cursor").isNull()).isTrue();
     assertThat(call(human(get(path + "/credits").param("limit", "101"), TEACHER, "ADMIN")).getStatus()).isEqualTo(422);

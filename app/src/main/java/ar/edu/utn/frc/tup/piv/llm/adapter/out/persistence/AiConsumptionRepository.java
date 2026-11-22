@@ -7,9 +7,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionOrder;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -28,12 +31,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
 /** Agregaciones de {@code llm.ai_call_log} resueltas en la base.
  * Nunca selecciona usuarios ni cursos: solo cifras agregadas. */
 @Repository
 public class AiConsumptionRepository implements AiConsumptionQueryPort {
+  /** Columna de usuario en el registro de consumo. */
+  private static final String USER_ID = "user_id";
+  /** Tipo PostgreSQL utilizado al enlazar arreglos. */
+  private static final String UUID_TYPE = "uuid";
+
   /** Cifras agregadas que comparten todas las lecturas. */
   private static final String MEASURES =
       "count(*) as calls, coalesce(sum(input_tokens), 0) as tokens_in,"
@@ -231,9 +240,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                   + " where l.credential_id = any(?::uuid[])"
                   + " and l.occurred_at >= coalesce(s.since, '-infinity'::timestamptz)"
                   + (includeNonAi ? "" : ONLY_AI) + " group by l.credential_id");
-          statement.setArray(SINCE_IDS_PARAM, connection.createArrayOf("uuid", sinceIds));
+          statement.setArray(SINCE_IDS_PARAM, connection.createArrayOf(UUID_TYPE, sinceIds));
           statement.setArray(SINCE_INSTANTS_PARAM, connection.createArrayOf("timestamptz", starts));
-          statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
+          statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf(UUID_TYPE, ids));
           return statement;
         },
         rs -> {
@@ -281,7 +290,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
           statement.setTimestamp(2, Timestamp.from(filter.toExclusiveInstant()));
           statement.setObject(ORGANIZATION_PARAM, organization);
           if (anyKey) {
-            statement.setArray(SPENT_CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
+            statement.setArray(SPENT_CREDENTIAL_IDS_PARAM, connection.createArrayOf(UUID_TYPE, ids));
           }
           return statement;
         },
@@ -306,7 +315,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             + " where course_cohort_id = ? and user_id is not null"
             + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + " group by user_id",
         rs -> {
-          consumed.put(rs.getObject("user_id", UUID.class), rs.getBigDecimal(COST_USD));
+          consumed.put(rs.getObject(USER_ID, UUID.class), rs.getBigDecimal(COST_USD));
         },
         courseCohortId);
     return consumed;
@@ -324,18 +333,94 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public List<UserConsumption> userCandidates(UserQuery query) {
-    List<Object> args = new ArrayList<>();
+  public List<UUID> userCandidateCourses(UserQuery query) {
+    var args = new ArrayList<Object>();
+    String usage = userUsage(query, args);
+    String allocation = userAllocation(query, args);
+    return jdbc.queryForList("select course_cohort_id" + usage
+        + " union select course_cohort_id" + allocation + " order by course_cohort_id",
+        UUID.class, args.toArray());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public UserConsumptionPage userPage(
+      UserQuery query, Map<UUID, ? extends Collection<UUID>> eligible, Map<UUID, Integer> ranks) {
+    var args = new ArrayList<Object>();
     String cte = usersCte(query, args);
-    return jdbc.query(
-        cte + " select user_id, course_cohort_id, allocated_usd, cost_usd, calls, tokens"
-            + " from merged order by cost_usd desc, user_id, course_cohort_id",
-        (rs, row) -> new UserConsumption(
-            rs.getObject("user_id", UUID.class),
-            rs.getObject("course_cohort_id", UUID.class),
+    var courses = new ArrayList<UUID>();
+    var users = new ArrayList<UUID>();
+    eligible.forEach((course, members) -> members.forEach(user -> {
+      courses.add(course);
+      users.add(user);
+    }));
+    if (users.isEmpty()) {
+      return new UserConsumptionPage(List.of(), 0);
+    }
+    args.add(new SqlArrayValue(UUID_TYPE, courses.toArray()));
+    args.add(new SqlArrayValue(UUID_TYPE, users.toArray()));
+    String reportRows = query.groupByCourse() ? """
+          select course_cohort_id as user_id, course_cohort_id, sum(allocated_usd) as allocated_usd,
+            sum(cost_usd) as cost_usd, sum(calls) as calls, sum(tokens) as tokens
+          from eligible group by course_cohort_id
+        """ : "select * from eligible";
+    String ranking = rankJoin(query.order(), ranks, args);
+    String direction = query.order().descending() ? " desc" : " asc";
+    String order = "order by sort_value" + direction + " nulls last, cost_usd desc, user_id, course_cohort_id";
+    args.add(query.size());
+    args.add(query.offset());
+    return jdbc.query(cte + """
+        , eligible as (
+          select merged.* from merged
+          join unnest(?::uuid[], ?::uuid[]) as roster(course_id, member_id)
+            on roster.course_id = merged.course_cohort_id and roster.member_id = merged.user_id
+        ), report as (
+        """ + reportRows + "), page as (select report.*, " + sortValue(query)
+        + " as sort_value from report" + ranking + " " + order + " limit ? offset ?) "
+        + "select page.*, total.items from (select count(*) as items from report) total "
+        + "left join page on true " + order, AiConsumptionRepository::readUserPage, args.toArray());
+  }
+
+  private static String rankJoin(ConsumptionOrder order, Map<UUID, Integer> ranks, List<Object> args) {
+    String column = switch (order.column()) {
+      case USER -> USER_ID;
+      case COURSE -> "course_cohort_id";
+      default -> null;
+    };
+    if (column == null) {
+      return "";
+    }
+    var entries = List.copyOf(ranks.entrySet());
+    args.add(new SqlArrayValue(UUID_TYPE, entries.stream().map(Map.Entry::getKey).toArray()));
+    args.add(new SqlArrayValue("integer", entries.stream().map(Map.Entry::getValue).toArray()));
+    return " left join unnest(?::uuid[], ?::integer[]) as ranks(id, position) on ranks.id = report." + column;
+  }
+
+  private static String sortValue(UserQuery query) {
+    boolean professor = query.role() == ConsumptionRole.PROFESSOR;
+    return switch (query.order().column()) {
+      case USER, COURSE -> "ranks.position";
+      case ALLOCATED -> professor ? "0::numeric" : "allocated_usd";
+      case CONSUMED -> COST_USD;
+      case REMAINING -> professor ? "0::numeric" : "allocated_usd - cost_usd";
+      case CALLS -> "calls";
+      case TOKENS -> "tokens";
+    };
+  }
+
+  private static UserConsumptionPage readUserPage(ResultSet rs) throws SQLException {
+    var items = new ArrayList<UserConsumption>();
+    long total = 0;
+    while (rs.next()) {
+      total = rs.getLong("items");
+      UUID user = rs.getObject(USER_ID, UUID.class);
+      if (user != null) {
+        items.add(new UserConsumption(user, rs.getObject("course_cohort_id", UUID.class),
             rs.getBigDecimal("allocated_usd"), rs.getBigDecimal(COST_USD),
-            rs.getLong("calls"), rs.getLong("tokens")),
-        args.toArray());
+            rs.getLong("calls"), rs.getLong("tokens")));
+      }
+    }
+    return new UserConsumptionPage(List.copyOf(items), total);
   }
 
   /** Une consumo y asignación sin inferir identidad por dominio ni dinero.
@@ -343,25 +428,13 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
    * @param args parámetros JDBC
    * @return CTE de candidatos agregados por usuario/cohorte */
   private String usersCte(UserQuery query, List<Object> args) {
-    args.add(organizations.organizationFilter());
-    String course = query.courseCohortId() == null ? "" : " and course_cohort_id = ?";
-    if (query.courseCohortId() != null) {
-      args.add(query.courseCohortId());
-    }
-    args.add(organizations.organizationFilter());
-    String allocationCourse = " where true" + ORGANIZATION_FILTER
-        + (query.courseCohortId() == null ? "" : " and course_cohort_id = ?");
-    if (query.courseCohortId() != null) {
-      args.add(query.courseCohortId());
-    }
     return "with usage as (select user_id, course_cohort_id, count(*) as calls,"
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd"
-        + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
-        + (query.includeNonAi() ? "" : ONLY_AI) + PLATFORM_SPEND + " and " + REPORT_ORGANIZATION + course
+        + userUsage(query, args)
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
-        + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse
+        + " student_id as user_id, allocated_usd" + userAllocation(query, args)
         + " order by course_cohort_id, student_id, created_at desc, id desc),"
         + " merged as (select coalesce(u.user_id, a.user_id) as user_id,"
         + " coalesce(u.course_cohort_id, a.course_cohort_id) as course_cohort_id,"
@@ -369,6 +442,35 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " coalesce(u.calls, 0) as calls, coalesce(u.tokens, 0) as tokens,"
         + " coalesce(u.cost_usd, 0) as cost_usd from usage u full outer join allocation a"
         + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id)";
+  }
+
+  private String userUsage(UserQuery query, List<Object> args) {
+    args.add(organizations.organizationFilter());
+    return " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
+        + (query.includeNonAi() ? "" : ONLY_AI) + PLATFORM_SPEND + " and " + REPORT_ORGANIZATION
+        + optionalCourse(query, args) + optionalUser(query, args, USER_ID);
+  }
+
+  private String userAllocation(UserQuery query, List<Object> args) {
+    args.add(organizations.organizationFilter());
+    return " from llm.student_ai_allocation where true" + ORGANIZATION_FILTER
+        + optionalCourse(query, args) + optionalUser(query, args, "student_id");
+  }
+
+  private static String optionalUser(UserQuery query, List<Object> args, String column) {
+    if (query.userId() == null) {
+      return "";
+    }
+    args.add(query.userId());
+    return " and " + column + " = ?";
+  }
+
+  private static String optionalCourse(UserQuery query, List<Object> args) {
+    if (query.courseCohortId() == null) {
+      return "";
+    }
+    args.add(query.courseCohortId());
+    return " and course_cohort_id = ?";
   }
 
   /**

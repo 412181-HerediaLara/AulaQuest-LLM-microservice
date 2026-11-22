@@ -72,9 +72,10 @@ public class EvaluationPresetRepository implements EvaluationPresetCatalogPort {
     String pattern = pattern(query);
     String sql = SUMMARY_COLUMNS + VISIBLE + (pattern == null ? "" : MATCHES)
         + " order by created_at desc, id limit ? offset ?";
+    long offset = (long) page * size;
     Object[] args = pattern == null
-        ? new Object[] {userId, courseIds.toArray(UUID[]::new), size, page * size}
-        : new Object[] {userId, courseIds.toArray(UUID[]::new), pattern, pattern, size, page * size};
+        ? new Object[] {userId, courseIds.toArray(UUID[]::new), size, offset}
+        : new Object[] {userId, courseIds.toArray(UUID[]::new), pattern, pattern, size, offset};
     return jdbc.query(
         sql,
         (rs, row) -> new PresetSummary(

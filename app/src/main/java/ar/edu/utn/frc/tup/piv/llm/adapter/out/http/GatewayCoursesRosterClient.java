@@ -2,38 +2,24 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Lee como servicio los participantes de una cohorte en Cursos, por el Gateway:
@@ -44,30 +30,19 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Component
 public class GatewayCoursesRosterClient implements CourseRosterPort {
-  /** Registro de diagnóstico; nunca incluye el token ni el cuerpo. */
-  private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesRosterClient.class);
-  /** Tope de página que acepta Cursos para participantes. */
-  private static final int PAGE_SIZE = 100;
-  /** Tope de páginas: corta una paginación que no termina. */
-  private static final int MAX_PAGES = 100;
-  /** Dependencia consultada, para {@code params.dependency}. */
-  private static final String COURSES = "courses";
-  /** Detalle cuando Courses no responde. */
-  private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
-
   /** Vigencia por defecto del roster cacheado, en segundos. */
   private static final long DEFAULT_TTL_SECONDS = 30;
   /** Timeout de conexión y de lectura por defecto, en milisegundos. */
   private static final long DEFAULT_TIMEOUT_MS = 5000;
+  /** Rol de alumnos devuelto por Cursos. */
+  private static final String STUDENT_ROLE = "STUDENT";
   /** Tope de cohortes en la caché; al llegar se desalojan entradas. */
   private static final int MAX_CACHED_COHORTS = 1000;
   /** Cantidad de candados: cohortes distintas pueden compartir uno. */
   private static final int LOCK_STRIPES = 64;
 
-  /** Cliente HTTP hacia courses-service, vía el API Gateway. */
-  private final RestClient client;
-  /** Token Bearer M2M, con la regla compartida por los clientes de Courses. */
-  private final OrganizationServiceToken bearerToken;
+  /** Transporte HTTP al padrón de Cursos. */
+  private final CoursesRosterHttp transport;
   /** Vigencia del roster cacheado. */
   private final Duration ttl;
   /** Reloj inyectable, para probar el vencimiento. */
@@ -76,8 +51,6 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   private final ConcurrentMap<UUID, CachedRoster> cache = new ConcurrentHashMap<>();
   /** Candados que dejan una sola lectura en vuelo por cohorte. */
   private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
-  /** Organización que la llamada M2M declara a Cursos como {@code organization_id}. */
-  private final CourseCallOrganization callOrganization;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
@@ -129,7 +102,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       @Value("${llm.courses.roster-timeout-ms:5000}") long timeoutMs,
       Clock clockParam,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder
+    RestClient client = builder
         .baseUrl(gatewayBaseUrl)
         .requestFactory(bounded(Duration.ofMillis(timeoutMs)))
         .build();
@@ -138,8 +111,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
     for (int i = 0; i < LOCK_STRIPES; i++) {
       locks[i] = new ReentrantLock();
     }
-    this.bearerToken = bearerTokenParam;
-    this.callOrganization = callOrganizationParam;
+    this.transport = new CoursesRosterHttp(client, bearerTokenParam, callOrganizationParam);
   }
 
   /** @param timeout límite de conexión y de lectura
@@ -163,6 +135,14 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
 
   /** {@inheritDoc} */
   @Override
+  public Map<UUID, String> reportRoles(UUID course, CallerIdentity caller) {
+    var current = roster(course, caller);
+    requireComplete(current.complete());
+    return current.roles();
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Set<UUID> groupsOf(UUID courseCohortId, UUID userId, CallerIdentity caller) {
     return roster(courseCohortId, caller).groups().getOrDefault(userId, Set.of());
   }
@@ -180,9 +160,9 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       if (isFresh(current)) {
         return current;
       }
-      Fetched fetched = fetch(courseCohortId, caller);
+      var fetched = transport.fetch(courseCohortId, caller, false);
       CachedRoster roster = new CachedRoster(Map.copyOf(fetched.roles()), Map.copyOf(fetched.groups()),
-          clock.instant().plus(ttl));
+          clock.instant().plus(ttl), fetched.complete());
       store(courseCohortId, roster);
       return roster;
     } finally {
@@ -213,146 +193,52 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
     cache.put(courseCohortId, value);
   }
 
-  private Fetched fetch(UUID courseCohortId, CallerIdentity caller) {
-    Optional<UUID> organization;
-    try {
-      organization = callOrganization.forCourse(courseCohortId);
-    } catch (RuntimeException exception) {
-      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
-    }
-    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
-    Fetched fetched = new Fetched(new HashMap<>(), new HashMap<>());
-    try {
-      for (int page = 0; page < MAX_PAGES; page++) {
-        ParticipantPage body = page(courseCohortId, page, caller, organizationId);
-        if (body == null || body.content() == null) {
-          return fetched;
-        }
-        collect(body.content(), fetched);
-        if (isLast(body, page)) {
-          return fetched;
-        }
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, String> memberNames(UUID course, CallerIdentity caller) {
+    var names = new HashMap<UUID, String>();
+    var fetched = transport.fetch(course, caller, true);
+    requireComplete(fetched.complete());
+    fetched.directory().forEach((id, participant) -> {
+      if (participant.fullName() != null && !participant.fullName().isBlank()) {
+        names.put(id, participant.fullName().trim());
       }
-    } catch (RestClientResponseException exception) {
-      return mapFailure(exception, courseCohortId);
-    } catch (RuntimeException exception) {
-      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
-    }
-    LOG.warn("Participantes de la cohorte cortados en {} páginas: course_cohort_id={}",
-        MAX_PAGES, courseCohortId);
-    return fetched;
+    });
+    return names;
   }
 
-  private static void collect(List<Participant> participants, Fetched fetched) {
-    for (Participant item : participants) {
-      if (item.userId() == null) {
-        continue;
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, CourseRosterPort.Student> students(UUID course, CallerIdentity caller) {
+    var students = new HashMap<UUID, CourseRosterPort.Student>();
+    var fetched = transport.fetch(course, caller, true);
+    requireComplete(fetched.complete());
+    fetched.directory().forEach((id, participant) -> {
+      if (STUDENT_ROLE.equals(participant.role())) {
+        String name = participant.fullName() == null ? "" : participant.fullName().trim();
+        students.put(id, new CourseRosterPort.Student(name, "VALIDATED".equals(participant.status())));
       }
-      if (item.role() != null && !item.role().isBlank()) {
-        fetched.roles().put(item.userId(), item.role());
-      }
-      Set<UUID> groups = item.groupIds();
-      if (!groups.isEmpty()) {
-        fetched.groups().put(item.userId(), groups);
-      }
-    }
+    });
+    return students;
   }
 
-  private static boolean isLast(ParticipantPage body, int page) {
-    return body.totalPages() == null
-        ? body.content().size() < PAGE_SIZE
-        : page + 1 >= body.totalPages();
+  /** {@inheritDoc} */
+  @Override
+  public String courseName(UUID course, CallerIdentity caller) {
+    return transport.courseName(course, caller);
   }
 
-  private ParticipantPage page(
-      UUID courseCohortId, int page, CallerIdentity caller, UUID organizationId) {
-    // The token carries the organization; organization_id is only compared by
-    // Courses against the header the Gateway writes from the token claim.
-    return client
-        .get()
-        .uri(uri -> {
-          uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
-              .queryParam("page", page).queryParam("size", PAGE_SIZE);
-          uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
-          return uri.build(courseCohortId);
-        })
-        .headers(headers -> propagateCorrelation(headers, caller, organizationId))
-        .accept(MediaType.APPLICATION_JSON)
-        .retrieve()
-        .body(ParticipantPage.class);
-  }
-
-  private static Fetched mapFailure(
-      RestClientResponseException exception, UUID courseCohortId) {
-    int status = exception.getStatusCode().value();
-    if (status == HttpStatus.NOT_FOUND.value()) {
-      // Cursos solo lista cohortes activas: una archivada o inexistente queda
-      // sin roles, y su consumo histórico fuera de ambas pestañas.
-      return new Fetched(Map.of(), Map.of());
-    }
-    if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
-      // Courses rechazó al servicio: es de configuración, no del administrador.
-      LOG.warn("Courses rechazó al servicio al listar participantes: status={}", status);
-      throw CatalogCodes.badGateway("Courses no autorizó al servicio", COURSES, exception)
-          .withHttpStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
-    }
-    LOG.warn("Courses falló al listar participantes: status={} course_cohort_id={}",
-        status, courseCohortId);
-    throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
-  }
-
-  private void propagateCorrelation(
-      MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.forCourses(organizationId));
-    headers.set(
-        "X-Request-Id",
-        caller != null && caller.requestId() != null
-            ? caller.requestId()
-            : UUID.randomUUID().toString());
-    if (caller != null && caller.traceparent() != null && !caller.traceparent().isBlank()) {
-      headers.set("traceparent", caller.traceparent());
+  private static void requireComplete(boolean complete) {
+    if (!complete) {
+      throw CatalogCodes.unavailable("Courses no devolvió el padrón completo", CoursesRosterHttp.COURSES, null);
     }
   }
 
   /** @param roles rol de cada usuario de la cohorte, inmutable
    * @param groups grupos de cada usuario que tiene alguno, inmutable
-   * @param expiresAt instante desde el que hay que volver a leerlo */
-  private record CachedRoster(Map<UUID, String> roles, Map<UUID, Set<UUID>> groups, Instant expiresAt) { }
+   * @param expiresAt instante desde el que hay que volver a leerlo
+   * @param complete si se recibieron todas las páginas */
+  private record CachedRoster(
+      Map<UUID, String> roles, Map<UUID, Set<UUID>> groups, Instant expiresAt, boolean complete) { }
 
-  /** @param roles rol de cada usuario leído
-   * @param groups grupos de cada usuario leído */
-  private record Fetched(Map<UUID, String> roles, Map<UUID, Set<UUID>> groups) { }
-
-  /** Página de participantes; el resto de los campos se ignora.
-   * @param content participantes de la página
-   * @param totalPages páginas totales */
-  @JsonIgnoreProperties(ignoreUnknown = true)
-  private record ParticipantPage(
-      List<Participant> content, @JsonProperty("total_pages") Integer totalPages) { }
-
-  /** Solo usuario, rol y grupos: nombre, email y demás datos personales se
-   * ignoran.
-   * @param userId usuario; ausente si el participante aún no tiene cuenta
-   * @param role rol en la cohorte
-   * @param groupId grupo principal, o {@code null}
-   * @param groups todos sus grupos, o {@code null} */
-  @JsonIgnoreProperties(ignoreUnknown = true)
-  private record Participant(@JsonProperty("user_id") UUID userId, String role,
-      @JsonProperty("group_id") UUID groupId, List<Group> groups) {
-    /** @return ids de sus grupos, sin repetir */
-    Set<UUID> groupIds() {
-      Set<UUID> ids = new HashSet<>();
-      if (groupId != null) {
-        ids.add(groupId);
-      }
-      if (groups != null) {
-        groups.stream().map(Group::id).filter(Objects::nonNull).forEach(ids::add);
-      }
-      return Set.copyOf(ids);
-    }
-  }
-
-  /** @param id grupo de la cohorte */
-  @JsonIgnoreProperties(ignoreUnknown = true)
-  private record Group(UUID id) { }
 }

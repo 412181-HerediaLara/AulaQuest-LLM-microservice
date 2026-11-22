@@ -62,6 +62,20 @@ public record CourseCreditReadModel(UUID course, Instant asOf, FinancialTotals f
       String nextCursor,
       int unconfirmedCandidates) { }
 
+  /** @param id identificador del alumno
+   * @param active matrícula validada por Cursos
+   * @param named si tiene etiqueta para mostrar
+   * @param rank posición por nombre en el padrón filtrado */
+  public record RosterMember(UUID id, boolean active, boolean named, int rank) { }
+
+  /** @param id identificador que se muestra en el padrón
+   * @param record datos existentes de un alumno activo, o null */
+  public record RosterEntry(UUID id, Student record) { }
+
+  /** @param items filas de la página
+   * @param total total de alumnos para la consulta */
+  public record RosterPage(List<RosterEntry> items, long total) { }
+
   /** @param student dato de consulta
    * @param domain dato de consulta
    * @param movement dato de consulta */

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CoursesResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
@@ -23,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -122,28 +124,41 @@ public class AiConsumptionController {
         filter, service.monthSummary(filter, today), funds.balance(filter.includeNonAi()));
   }
 
-  /**
-   * @param role {@code PROFESSOR} o {@code STUDENT}; obligatorio
-   * @param courseCohortId curso al que se acota; por defecto todos
-   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto
-   * @param page numero de pagina, desde cero
-   * @param size filas por pagina, hasta 100
-   * @return asignado, consumido y restante de cada usuario, solo UUID
-   */
+  /** @param parameters rol, filtros, orden y página del informe
+   * @return asignado, consumido y restante de cada usuario, sin nombres */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
       serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/users")
-  public UsersResponse users(
-      @RequestParam(name = "role", required = false) String role,
+  public UsersResponse users(@RequestParam Map<String, String> parameters) {
+    CallerIdentity actor = authorization.requirePermittedConsumptionActor();
+    var query = UserQuery.parse(parameters.get("role"), parameters.get("course_cohort_id"),
+        parameters.get(PARAM_INCLUDE_NON_AI), parameters.get("page"), parameters.get("size"))
+        .report(parameters.get("sort"), parameters.get("user_id"), false);
+    return UsersResponse.of(query, userConsumption.users(query, actor));
+  }
+
+  /** @param courseCohortId cohorte opcional
+   * @param includeNonAi si incluye consumo sin IA
+   * @param page página desde cero
+   * @param size filas por página
+   * @param sort columna y dirección
+   * @return consumo de estudiantes agregado por cohorte, sin identificar alumnos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
+  @GetMapping("/courses")
+  public CoursesResponse courses(
       @RequestParam(name = "course_cohort_id", required = false) String courseCohortId,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi,
       @RequestParam(name = "page", required = false) String page,
-      @RequestParam(name = "size", required = false) String size) {
+      @RequestParam(name = "size", required = false) String size,
+      @RequestParam(name = "sort", required = false) String sort) {
     CallerIdentity actor = authorization.requirePermittedConsumptionActor();
-    var query = UserQuery.parse(role, courseCohortId, includeNonAi, page, size);
-    return UsersResponse.of(query, userConsumption.users(query, actor));
+    var query = UserQuery.parse("STUDENT", courseCohortId, includeNonAi, page, size).report(sort, null, true);
+    return CoursesResponse.of(query, userConsumption.users(query, actor).page());
   }
 
   /** Saldo de cada proveedor con su uso y el gasto de sus keys en el período.
