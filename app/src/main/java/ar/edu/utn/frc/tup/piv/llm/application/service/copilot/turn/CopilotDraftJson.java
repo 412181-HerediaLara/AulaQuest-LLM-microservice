@@ -37,6 +37,12 @@ public final class CopilotDraftJson {
   /** Propuestas del modelo que esperan al docente, en {@code draft_meta}. */
   public static final String PENDING_PROPOSALS = "pending_proposals";
 
+  /**
+   * Casos que ya guardó cada turno de generación sin terminar, por id de turno,
+   * en {@code draft_meta}: el reintento sigue desde ahí y no los repite.
+   */
+  public static final String GENERATED_BY_TURN = "generated_by_turn";
+
   /** Fábrica de nodos JSON. */
   private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
 
@@ -76,6 +82,9 @@ public final class CopilotDraftJson {
    */
   public static ObjectNode toJson(CopilotDraftMeta meta, JsonNode previous, List<Map<String, Integer>> newCaseRequests) {
     ObjectNode out = CopilotCasesPolicy.keepCasesPolicy(JSON.objectNode(), previous);
+    if (previous != null && previous.path(GENERATED_BY_TURN).isObject()) {
+      out.set(GENERATED_BY_TURN, previous.get(GENERATED_BY_TURN).deepCopy());
+    }
     putCases(out.putArray("case_status"), meta.caseStatus());
     out.put("skills_decision", meta.skillsDecision().name());
     out.put("summary_approved", meta.summaryApproved());

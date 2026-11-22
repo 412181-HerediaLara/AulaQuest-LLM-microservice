@@ -139,6 +139,66 @@ class CopilotCaseRunnerTest {
   }
 
   @Test
+  void elReintentoDeUnTurnoQueFalloAMitadGeneraSoloLosCasosQueFaltan() {
+    Map<String, Integer> target = Map.of("claridad", 70, "autonomia", 40);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES,
+        requestPatch(target, target, target, target, target, target));
+    // Se piden 6 casos y el proveedor falla en el cuarto: quedan 3 guardados.
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON), reply(CASE_JSON), reply(CASE_JSON))
+        .thenThrow(new ModelUnavailableException("proveedor caído"));
+    var first = runner.run(session(CopilotStage.CASES, bundle(0), null, null), turn);
+    assertThat(first.succeeded()).isFalse();
+    ApplyTurnResult partial = applied();
+    assertThat(partial.bundleDraft().get("golden_cases")).hasSize(3);
+    assertThat(partial.draftMeta().path(CopilotDraftJson.GENERATED_BY_TURN).path(TURN.toString()).asInt())
+        .isEqualTo(3);
+
+    // El docente reintenta con la misma clave: el turno corre sobre el borrador que dejó el primer intento.
+    org.mockito.Mockito.reset(model);
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON));
+    CopilotSession afterFailure = new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER,
+        CopilotStage.CASES, partial.bundleDraft(), partial.draftMeta(), 5, 2, NOW, NOW,
+        NOW.plusSeconds(86_400L * 30));
+    var retry = runner.run(afterFailure, turn);
+
+    assertThat(retry.succeeded()).isTrue();
+    verify(model, times(3)).ask(anyString(), anyString());
+    ApplyTurnResult saved = applied();
+    assertThat(saved.requestTurnId()).isEqualTo(TURN);
+    assertThat(saved.bundleDraft().get("golden_cases")).hasSize(6);
+    assertThat(meta(saved).caseStatus()).hasSize(6);
+    assertThat(saved.draftMeta().has(CopilotDraftJson.GENERATED_BY_TURN)).isFalse();
+    // El progreso del reintento sigue la cuenta del pedido completo: arranca en el 4 de 6.
+    ArgumentCaptor<JsonNode> progress = ArgumentCaptor.forClass(JsonNode.class);
+    verify(store, org.mockito.Mockito.atLeastOnce()).markRunning(eq(TURN), eq("GENERATING_CASE"),
+        progress.capture());
+    assertThat(progress.getAllValues().get(progress.getAllValues().size() - 3))
+        .isEqualTo(mapper.createObjectNode().put("current", 4).put("total", 6));
+  }
+
+  @Test
+  void dosFallasSeguidasAcumulanLosCasosGuardadosDelTurno() {
+    Map<String, Integer> target = Map.of("claridad", 70, "autonomia", 40);
+    CopilotTurn turn = turn(CopilotTurnKind.GENERATE_CASES, requestPatch(target, target, target));
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON))
+        .thenThrow(new ModelUnavailableException("proveedor caído"));
+    runner.run(session(CopilotStage.CASES, bundle(0), null, null), turn);
+    ApplyTurnResult partial = applied();
+
+    org.mockito.Mockito.reset(model);
+    when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON))
+        .thenThrow(new ModelUnavailableException("proveedor caído"));
+    runner.run(new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER, CopilotStage.CASES,
+        partial.bundleDraft(), partial.draftMeta(), 5, 2, NOW, NOW, NOW.plusSeconds(86_400L * 30)), turn);
+
+    ApplyTurnResult saved = applied();
+    assertThat(saved.requestTurnId()).isNull();
+    assertThat(saved.bundleDraft().get("golden_cases")).hasSize(2);
+    assertThat(saved.draftMeta().path(CopilotDraftJson.GENERATED_BY_TURN).path(TURN.toString()).asInt())
+        .isEqualTo(2);
+  }
+
+  @Test
   void unCasoConFormaInvalidaFallaComoRespuestaInvalidaSinGuardarlo() {
     when(model.ask(anyString(), anyString())).thenReturn(reply("{\"transcript\":\"no es una lista\"}"));
     CopilotSession session = session(CopilotStage.CASES, bundle(0), null, null);

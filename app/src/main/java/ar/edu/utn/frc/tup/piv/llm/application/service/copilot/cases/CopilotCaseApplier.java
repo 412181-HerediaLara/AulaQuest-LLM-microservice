@@ -36,7 +36,8 @@ final class CopilotCaseApplier {
 
   // Aplica los casos nuevos: borrador, estado de cada caso (TO_REVIEW, sin
   // ensayo) y la revisión. No suma turn_count. Si la revisión cambió, reaplica
-  // una vez sobre la vigente si el borrador sigue igual.
+  // una vez sobre la vigente si el borrador sigue igual. Un turno que no
+  // terminó anota cuántos casos dejó, para que el reintento no los repita.
   boolean applyGenerated(CopilotSession session, CopilotTurn turn, List<JsonNode> produced,
       List<ProposedGoldenCase.Generation> generations, boolean complete, boolean retry) {
     JsonNode bundle = session.bundleDraft();
@@ -48,9 +49,11 @@ final class CopilotCaseApplier {
       statuses.add(new CaseStatus(initial.index(), initial.status(), initial.rehearsal(), initial.rehearsalScores(),
           generations.get(k)));
     }
+    ObjectNode metaJson = metaJson(meta, statuses, session);
+    CopilotCaseProgress.record(metaJson, turn.id(), produced.size(), complete);
     var outcome = store.applyTurnResult(new ApplyTurnResult(session.organizationId(), session.courseCohortId(),
         session.id(), session.revision(), complete ? turn.id() : null, null,
-        CopilotBundleView.withCases(bundle, produced), metaJson(meta, statuses, session), null, clock.instant()));
+        CopilotBundleView.withCases(bundle, produced), metaJson, null, clock.instant()));
     if (outcome instanceof ApplyOutcome.Applied) {
       return true;
     }

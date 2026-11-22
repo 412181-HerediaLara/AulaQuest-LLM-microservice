@@ -81,12 +81,20 @@ public class CopilotCaseService {
    * @return el turno de casos */
   public CopilotTurn generate(CopilotSession session, long revision, List<Map<String, Integer>> targets,
       CallerIdentity actor, UUID idempotencyKey) {
-    UUID turnId = replayOrNull(session, idempotencyKey, actor);
-    if (turnId == null) {
+    Optional<CopilotTurn> existing = existingTurn(session, idempotencyKey, actor);
+    if (existing.isEmpty()) {
       JsonNode patch = CopilotCaseRequestPatch.build(mapper, targets);
       return existingOrNew(session, revision, idempotencyKey, actor, patch, targets);
     }
-    return replayed(session, turnId);
+    if (existing.get().status() == CopilotTurnStatus.FAILED) {
+      requireRetryable(session, revision, actor);
+      List<Map<String, Integer>> missing = missingTargets(session, existing.get());
+      if (!missing.isEmpty()) {
+        CopilotCaseRequestValidator.validateCases(session, session.bundleDraft(), missing);
+      }
+      enqueuer.requeue(session, existing.get(), actor);
+    }
+    return replayed(session, existing.get().id());
   }
 
   // Pide el ensayo de un caso o de todos (operación 9).
@@ -98,8 +106,8 @@ public class CopilotCaseService {
    * @return el turno de ensayo */
   public CopilotTurn rehearse(CopilotSession session, long revision, Integer index, CallerIdentity actor,
       UUID idempotencyKey) {
-    UUID turnId = replayOrNull(session, idempotencyKey, actor);
-    if (turnId == null) {
+    Optional<CopilotTurn> existing = existingTurn(session, idempotencyKey, actor);
+    if (existing.isEmpty()) {
       requireOpen(session, actor);
       requireRevision(session, revision);
       requireNoTurnInFlight(session);
@@ -109,7 +117,12 @@ public class CopilotCaseService {
           new TurnDraft(CopilotTurnKind.REHEARSE, CopilotAuthor.TEACHER, null, focus,
               CopilotCaseRunner.PHASE_REHEARSING, rehearsalTotal(session, focus)), idempotencyKey, actor);
     }
-    return replayed(session, turnId);
+    if (existing.get().status() == CopilotTurnStatus.FAILED) {
+      requireRetryable(session, revision, actor);
+      CopilotCaseRequestValidator.validateRehearsal(session, index);
+      enqueuer.requeue(session, existing.get(), actor);
+    }
+    return replayed(session, existing.get().id());
   }
 
   /**
@@ -144,23 +157,29 @@ public class CopilotCaseService {
             CopilotCaseRunner.PHASE_GENERATING, targets.size()), null, actor);
   }
 
-  // Devuelve el turno del reintento si la clave ya existe; nulo si es un pedido
-  // nuevo.
-  private UUID replayOrNull(CopilotSession session, UUID idempotencyKey, CallerIdentity actor) {
+  // El turno que ya existe con esa clave; vacío si es un pedido nuevo.
+  private Optional<CopilotTurn> existingTurn(CopilotSession session, UUID idempotencyKey, CallerIdentity actor) {
     if (idempotencyKey == null) {
       throw new CopilotCaseException(VALIDATION, "Idempotency-Key es obligatoria");
     }
     requireOwner(session, actor);
-    UUID turnId = CopilotTurnEnqueuer.turnIdOf(session, idempotencyKey);
-    Optional<CopilotTurn> existing =
-        store.findTurn(session.organizationId(), session.courseCohortId(), session.id(), turnId);
-    if (existing.isEmpty()) {
-      return null;
-    }
-    if (existing.get().status() == CopilotTurnStatus.FAILED) {
-      enqueuer.requeue(session, existing.get(), actor);
-    }
-    return turnId;
+    return store.findTurn(session.organizationId(), session.courseCohortId(), session.id(),
+        CopilotTurnEnqueuer.turnIdOf(session, idempotencyKey));
+  }
+
+  // Reintentar un turno fallido vuelve a gastar modelo y a escribir el
+  // borrador: pasa por los mismos controles que un pedido nuevo.
+  private void requireRetryable(CopilotSession session, long revision, CallerIdentity actor) {
+    requireOpen(session, actor);
+    requireRevision(session, revision);
+    requireNoTurnInFlight(session);
+  }
+
+  // Los objetivos del turno que todavía no tienen caso guardado: son los que
+  // el reintento va a generar.
+  private static List<Map<String, Integer>> missingTargets(CopilotSession session, CopilotTurn failed) {
+    List<Map<String, Integer>> all = CopilotCaseRequestPatch.targetsOf(failed.patch());
+    return all.subList(CopilotCaseProgress.savedOf(session.draftMeta(), failed.id(), all.size()), all.size());
   }
 
   private CopilotTurn replayed(CopilotSession session, UUID turnId) {

@@ -114,9 +114,12 @@ public class CopilotCaseRunner {
   }
 
   // Un caso por objetivo, en orden. Los que se terminen antes de un fallo se
-  // guardan.
+  // guardan, y el reintento del turno sigue desde el primero que falta: así el
+  // borrador nunca queda con casos repetidos.
   private Outcome generate(CopilotSession session, CopilotTurn turn) {
-    List<Map<String, Integer>> requested = CopilotCaseRequestPatch.targetsOf(turn.patch());
+    List<Map<String, Integer>> all = CopilotCaseRequestPatch.targetsOf(turn.patch());
+    int saved = CopilotCaseProgress.savedOf(session.draftMeta(), turn.id(), all.size());
+    List<Map<String, Integer>> requested = all.subList(saved, all.size());
     JsonNode bundle = session.bundleDraft();
     List<String> keys = CopilotBundleView.keysOf(bundle);
     String data = GoldenCaseDrafter.data(CopilotBundleView.statementOf(session),
@@ -129,14 +132,14 @@ public class CopilotCaseRunner {
     List<ProposedGoldenCase.Generation> generations = new ArrayList<>();
     String failure = null;
     for (int i = 0; i < requested.size() && failure == null; i++) {
-      markRunning(turn, PHASE_GENERATING, i + 1, requested.size());
+      markRunning(turn, PHASE_GENERATING, saved + i + 1, all.size());
       try {
         GeneratedCase generated = caseFor(session, produced, requested.get(i), keys, data, scoring);
         produced.add(generated.golden());
         generations.add(generated.generation());
       } catch (RuntimeException e) {
         failure = CopilotCaseFailure.codeOf(e);
-        LOG.warn("Turno {} de casos: falló el caso {} de {} ({})", turn.id(), i + 1, requested.size(),
+        LOG.warn("Turno {} de casos: falló el caso {} de {} ({})", turn.id(), saved + i + 1, all.size(),
             e.getClass().getSimpleName());
       }
     }
@@ -147,7 +150,7 @@ public class CopilotCaseRunner {
       return Outcome.failed(REVISION_CONFLICT);
     }
     if (failure != null) {
-      markRunning(turn, PHASE_GENERATING, produced.size(), requested.size());
+      markRunning(turn, PHASE_GENERATING, saved + produced.size(), all.size());
       return Outcome.failed(failure);
     }
     LOG.info("Turno {} de casos: {} casos generados", turn.id(), produced.size());
