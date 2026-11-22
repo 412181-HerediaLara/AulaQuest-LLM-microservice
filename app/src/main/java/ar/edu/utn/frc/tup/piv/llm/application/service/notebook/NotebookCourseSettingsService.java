@@ -100,8 +100,9 @@ public class NotebookCourseSettingsService {
    * @param change lo nuevo; cada campo en {@code null} toma lo de la institución
    * @param actor docente que lo cambia
    * @return cómo queda */
+  @Transactional
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
-    requireTeacherKey(courseCohortId);
+    lockWithTeacherKey(courseCohortId);
     return save(courseCohortId, change, actor);
   }
 
@@ -132,11 +133,7 @@ public class NotebookCourseSettingsService {
    * @return cómo queda */
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
-    // Antes del lock, para no tomarlo con la key de la institución; bajo el
-    // lock otra vez: si la key se desactivó mientras esperaba, no se guarda.
-    requireTeacherKey(courseCohortId);
-    settings.lock(courseCohortId);
-    requireTeacherKey(courseCohortId);
+    lockWithTeacherKey(courseCohortId);
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
     return save(courseCohortId, patch.mergedWith(stored), actor);
   }
@@ -169,6 +166,14 @@ public class NotebookCourseSettingsService {
     } catch (FunctionUnavailableException cut) {
       return CourseKey.CUT;
     }
+  }
+
+  // Antes del lock, para no tomarlo con la key de la institución; bajo el
+  // lock otra vez: si la key se desactivó mientras esperaba, no se guarda.
+  private void lockWithTeacherKey(UUID courseCohortId) {
+    requireTeacherKey(courseCohortId);
+    settings.lock(courseCohortId);
+    requireTeacherKey(courseCohortId);
   }
 
   private void requireTeacherKey(UUID courseCohortId) {
