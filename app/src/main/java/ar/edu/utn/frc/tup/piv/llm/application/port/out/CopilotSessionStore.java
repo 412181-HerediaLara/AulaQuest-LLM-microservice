@@ -91,6 +91,16 @@ public interface CopilotSessionStore {
   boolean markFailed(UUID turnId, String errorCode);
 
   /**
+   * Asocia al turno el trabajo de la cola que lo va a correr. El turno se
+   * guarda antes de encolar, así que nace sin trabajo.
+   *
+   * @param turnId turno
+   * @param jobId trabajo de la cola
+   * @return si el turno existe
+   */
+  boolean attachJob(UUID turnId, UUID jobId);
+
+  /**
    * @param sessionId sesión
    * @return si la sesión tiene un turno PENDING o RUNNING
    */

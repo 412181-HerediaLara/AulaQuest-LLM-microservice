@@ -3,8 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
@@ -13,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -26,12 +23,12 @@ final class CopilotStageOpening {
 
   /** Sesiones y turnos. */
   private final CopilotSessionStore store;
-  /** Cola de autoría: encola los trabajos {@code COPILOT_TURN}. */
-  private final EvaluatorAuthoringService queue;
+  /** Encola el trabajo {@code COPILOT_TURN} de un turno ya guardado. */
+  private final CopilotTurnJobs jobs;
 
   CopilotStageOpening(CopilotSessionStore storeParam, EvaluatorAuthoringService queueParam) {
     this.store = storeParam;
-    this.queue = queueParam;
+    this.jobs = new CopilotTurnJobs(storeParam, queueParam);
   }
 
   /**
@@ -49,14 +46,13 @@ final class CopilotStageOpening {
   /**
    * Construye el turno del cambio de etapa: apertura encolada o cambio cerrado.
    * @param session sesión actual
-   * @param actor docente que pide el cambio
    * @param opening si abre la etapa con el modelo
    * @param now instante actual
    * @return turno listo para persistir
    */
-  CopilotTurn turnFor(CopilotSession session, CallerIdentity actor, boolean opening, Instant now) {
+  CopilotTurn turnFor(CopilotSession session, boolean opening, Instant now) {
     if (opening) {
-      return openingTurn(session, actor, now);
+      return openingTurn(session, now);
     }
     return new CopilotTurn(UUID.randomUUID(), session.id(), session.organizationId(),
         session.courseCohortId(), 0, CopilotAuthor.TEACHER, CopilotTurnKind.STAGE_CHANGE, null, null, null, null,
@@ -72,20 +68,35 @@ final class CopilotStageOpening {
    * @return la sesión actualizada, o la original si la escritura no aplicó
    */
   CopilotSession openInitial(CopilotSession session, CallerIdentity actor, Instant now) {
-    CopilotTurn opening = openingTurn(session, actor, now);
+    CopilotTurn opening = openingTurn(session, now);
     var outcome = store.applyTurnResult(new CopilotSessionStore.ApplyTurnResult(session.organizationId(),
         session.courseCohortId(), session.id(), session.revision(), null, opening, session.bundleDraft(),
         session.draftMeta(), null, now));
-    return outcome instanceof CopilotSessionStore.ApplyOutcome.Applied applied ? applied.session() : session;
+    if (outcome instanceof CopilotSessionStore.ApplyOutcome.Applied applied) {
+      enqueueIfOpening(applied.session(), opening, actor);
+      return applied.session();
+    }
+    return session;
   }
 
-  private CopilotTurn openingTurn(CopilotSession session, CallerIdentity actor, Instant now) {
+  /**
+   * Encola el trabajo de la apertura una vez que el turno está guardado. Un
+   * cambio de etapa cerrado (sin modelo) no lleva trabajo.
+   *
+   * @param session sesión ya actualizada
+   * @param change turno del cambio de etapa, ya guardado
+   * @param actor docente
+   */
+  void enqueueIfOpening(CopilotSession session, CopilotTurn change, CallerIdentity actor) {
+    if (change.status() == CopilotTurnStatus.PENDING) {
+      jobs.enqueue(session, change.id(), change.id(), actor);
+    }
+  }
+
+  private CopilotTurn openingTurn(CopilotSession session, Instant now) {
     UUID turnId = UUID.randomUUID();
-    Map<String, String> payload = Map.of("session_id", session.id().toString(), "turn_id", turnId.toString());
-    var job = queue.submit(new EvaluatorAuthoringService.Submission(session.courseCohortId(),
-        AuthoringJobKind.COPILOT_TURN, payload, turnId, AiCallDomain.CALIBRATION_COPILOT), actor);
     return new CopilotTurn(turnId, session.id(), session.organizationId(), session.courseCohortId(), 0,
         CopilotAuthor.COPILOT, CopilotTurnKind.STAGE_CHANGE, null, null, null, null, CopilotTurnStatus.PENDING,
-        null, null, null, null, job.id(), null, now, now);
+        null, null, null, null, null, null, now, now);
   }
 }

@@ -150,6 +150,7 @@ public class CopilotTurnTask implements AuthoringTask {
     }
     Optional<CopilotSession> session = store.find(organization, course, payload.sessionId());
     Optional<CopilotTurn> turn = store.findTurn(organization, course, payload.sessionId(), payload.turnId());
+    // El turno se guarda antes de encolar: si falta, la sesión se borró.
     if (session.isEmpty() || turn.isEmpty() || !turn.get().status().isInFlight()) {
       LOG.info("Turno {} del copiloto sin trabajo: ya terminó o no existe", payload.turnId());
       return result(STATUS_SKIPPED, payload.turnId(), null);

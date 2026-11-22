@@ -156,6 +156,12 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
 
   /** {@inheritDoc} */
   @Override
+  public boolean attachJob(UUID turnId, UUID jobId) {
+    return jdbc.update("update llm.calibration_copilot_turns set job_id = ? where id = ?", jobId, turnId) == 1;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean markFailed(UUID turnId, String errorCode) {
     return jdbc.update("update llm.calibration_copilot_turns set status = 'FAILED', error_code = ?,"
         + " phase = null, progress = null, updated_at = now() where id = ? and status in " + IN_FLIGHT,

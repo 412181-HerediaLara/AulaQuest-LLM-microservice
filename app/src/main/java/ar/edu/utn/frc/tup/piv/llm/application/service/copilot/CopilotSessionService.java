@@ -103,6 +103,8 @@ public class CopilotSessionService {
   private final CopilotCourseRubric courseRubric;
   /** Apertura de etapa sin mensaje del docente. */
   private final CopilotStageOpening stageOpening;
+  /** Encola el trabajo de un turno ya guardado. */
+  private final CopilotTurnJobs jobs;
 
   /**
    * @param storeParam sesiones y turnos
@@ -122,6 +124,7 @@ public class CopilotSessionService {
     this.clock = clockParam;
     this.skillCatalog = skillCatalogParam;
     this.stageOpening = new CopilotStageOpening(storeParam, queueParam);
+    this.jobs = new CopilotTurnJobs(storeParam, queueParam);
   }
 
   // Sesión del docente sobre la que se opera: curso, sesión y quien pide.
@@ -365,10 +368,13 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
       // Dos aperturas en vuelo se pisarían: la de la etapa anterior leería la nueva.
       requireNoTurnInFlight(session);
     }
-    CopilotTurn change = stageOpening.turnFor(session, actor, opening, now);
+    CopilotTurn change = stageOpening.turnFor(session, opening, now);
     var outcome = store.applyTurnResult(new CopilotSessionStore.ApplyTurnResult(session.organizationId(),
         session.courseCohortId(), session.id(), requireRevisionValue(revision), null, change, session.bundleDraft(), session.draftMeta(),
         target, now));
+    if (outcome instanceof CopilotSessionStore.ApplyOutcome.Applied done) {
+      stageOpening.enqueueIfOpening(done.session(), change, actor);
+    }
     return applied(outcome, session.id());
   }
 
@@ -411,14 +417,17 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
   // trabajo coinciden en el primer intento.
   private CopilotTurn enqueueMessage(CopilotSession session, UUID turnId, String message, String focus,
       CallerIdentity actor, UUID idempotencyKey) {
-    var job = queue.submit(new EvaluatorAuthoringService.Submission(session.courseCohortId(),
-        AuthoringJobKind.COPILOT_TURN, payload(session, turnId), turnId, AiCallDomain.CALIBRATION_COPILOT), actor);
     Instant now = clock.instant();
     var insert = store.addTeacherTurn(session.organizationId(), session.courseCohortId(), session.id(),
         new CopilotTurn(turnId, session.id(), session.organizationId(), session.courseCohortId(), 0,
             CopilotAuthor.TEACHER, CopilotTurnKind.MESSAGE, message, null, null, focus, CopilotTurnStatus.PENDING,
-            null, null, null, null, job.id(), idempotencyKey.toString(), now, now));
-    return insert.orElseThrow(() -> new NotFound(SESSION_NOT_FOUND, "La sesión no es de ese curso")).turn();
+            null, null, null, null, null, idempotencyKey.toString(), now, now));
+    var stored = insert.orElseThrow(() -> new NotFound(SESSION_NOT_FOUND, "La sesión no es de ese curso"));
+    if (stored.created()) {
+      // El turno ya está guardado: el worker lo encuentra apenas toma el trabajo.
+      jobs.enqueue(session, turnId, turnId, actor);
+    }
+    return stored.turn();
   }
 
   // Un turno fallido vuelve a la cola con un trabajo nuevo; la clave del

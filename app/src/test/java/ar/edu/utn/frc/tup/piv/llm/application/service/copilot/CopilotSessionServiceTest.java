@@ -287,7 +287,8 @@ class CopilotSessionServiceTest {
     assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
     assertThat(turn.text()).isEqualTo("Hola");
     assertThat(turn.focus()).isEqualTo("dimensions[claridad].description");
-    assertThat(turn.jobId()).isEqualTo(job.id());
+    assertThat(turn.jobId()).isNull();
+    verify(store).attachJob(turn.id(), job.id());
     assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
     var submission = ArgumentCaptor.forClass(Submission.class);
     verify(queue).submit(submission.capture(), eq(ACTOR));
@@ -745,7 +746,45 @@ class CopilotSessionServiceTest {
     assertThat(command.appended().kind()).isEqualTo(CopilotTurnKind.STAGE_CHANGE);
     assertThat(command.appended().status()).isEqualTo(CopilotTurnStatus.PENDING);
     assertThat(command.appended().text()).isNull();
-    assertThat(command.appended().jobId()).isEqualTo(job.id());
+    assertThat(command.appended().jobId()).isNull();
+    verify(store).attachJob(command.appended().id(), job.id());
+  }
+
+  @Test
+  void laAperturaGuardaElTurnoAntesDeEncolarElTrabajo() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+    stubApplied();
+
+    service.createOrResume(COURSE, null, ACTOR);
+
+    // Si el trabajo se encolara primero, el worker podría tomarlo sin turno y cerrarlo como omitido.
+    UUID jobId = job.id();
+    var order = org.mockito.Mockito.inOrder(store, queue);
+    order.verify(store).applyTurnResult(any());
+    order.verify(queue).submit(any(Submission.class), eq(ACTOR));
+    order.verify(store).attachJob(any(UUID.class), eq(jobId));
+  }
+
+  @Test
+  void elMensajeGuardaElTurnoAntesDeEncolarElTrabajoYLoCierraSiNoSePuedeEncolar() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class))).thenReturn(Optional.empty());
+    when(store.addTeacherTurn(eq(ORG), eq(COURSE), eq(SESSION), any(CopilotTurn.class)))
+        .thenAnswer(call -> Optional.of(new CopilotSessionStore.TurnInsert(call.getArgument(3), true)));
+
+    service.submitTurn(ref(), turn(0L, "Hola", "dimensions[claridad].description", KEY));
+    var order = org.mockito.Mockito.inOrder(store, queue);
+    order.verify(store).addTeacherTurn(eq(ORG), eq(COURSE), eq(SESSION), any(CopilotTurn.class));
+    order.verify(queue).submit(any(Submission.class), eq(ACTOR));
+
+    // Si la cola falla, el turno no queda PENDING sin trabajo: se cierra FAILED y el docente reintenta.
+    when(queue.submit(any(Submission.class), any(CallerIdentity.class)))
+        .thenThrow(new IllegalStateException("cola caída"));
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.submitTurn(ref(),
+        turn(0L, "Hola", "dimensions[claridad].description", UUID.randomUUID())))
+        .isInstanceOf(IllegalStateException.class);
+    verify(store).markFailed(any(UUID.class), eq("COPILOT_PROVIDER_UNAVAILABLE"));
   }
 
   @Test
@@ -772,7 +811,8 @@ class CopilotSessionServiceTest {
     assertThat(appended.status()).isEqualTo(CopilotTurnStatus.PENDING);
     assertThat(appended.kind()).isEqualTo(CopilotTurnKind.STAGE_CHANGE);
     assertThat(appended.text()).isNull();
-    assertThat(appended.jobId()).isEqualTo(job.id());
+    assertThat(appended.jobId()).isNull();
+    verify(store).attachJob(appended.id(), job.id());
     assertThat(snapshot.session().stage()).isEqualTo(CopilotStage.FOCUS);
   }
 

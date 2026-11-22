@@ -79,7 +79,11 @@ class CopilotCaseServiceTest {
     assertThat(turn.progress().path("total").asInt()).isEqualTo(1);
     assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
     assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
-    assertThat(turn.jobId()).isEqualTo(job.id());
+    assertThat(turn.jobId()).isNull();
+    var order = org.mockito.Mockito.inOrder(store, queue);
+    order.verify(store).addTeacherTurn(any(), any(), any(), any());
+    order.verify(queue).submit(any(), any());
+    order.verify(store).attachJob(turn.id(), job.id());
     assertThat(turn.patch().get(0).path("op").asText()).isEqualTo("request_cases");
     assertThat(turn.patch().get(0).path("cases").get(0).path("targets").path("claridad").asInt()).isEqualTo(80);
     assertThat(submittedKind()).isEqualTo(AuthoringJobKind.COPILOT_TURN);
@@ -190,6 +194,74 @@ class CopilotCaseServiceTest {
 
     UUID jobId = job.id();
     verify(queue).submit(any(), any());
+    verify(store).requeueFailedTurn(eq(TestOrganization.ID), eq(COURSE), eq(SESSION), eq(failed.id()), eq(jobId));
+  }
+
+  @Test
+  void elReintentoDeUnTurnoFallidoPasaPorLosControlesDeUnPedidoNuevo() {
+    CopilotTurn failed = turn(CopilotTurnKind.GENERATE_CASES, CopilotTurnStatus.FAILED);
+    when(store.findTurn(any(), any(), eq(SESSION), any())).thenReturn(Optional.of(failed));
+
+    // Revisión vieja: el borrador cambió desde que el docente lo vio.
+    assertRejected(() -> service.generate(session, 3, List.of(target(80, 30)), ACTOR, KEY),
+        CopilotCaseService.REVISION_CONFLICT);
+    // Otro turno en curso en la sesión.
+    when(store.hasInFlightTurn(SESSION)).thenReturn(true);
+    assertRejected(() -> service.generate(session, 4, List.of(target(80, 30)), ACTOR, KEY),
+        CopilotCaseService.TURN_IN_PROGRESS);
+    assertRejected(() -> service.rehearse(session, 4, null, ACTOR, KEY), CopilotCaseService.TURN_IN_PROGRESS);
+    when(store.hasInFlightTurn(SESSION)).thenReturn(false);
+    // Sesión entregada o vencida.
+    CopilotSession done = session(CopilotStage.DONE, bundle(3), 4, TEACHER);
+    assertRejected(() -> service.generate(done, 4, List.of(target(80, 30)), ACTOR, KEY),
+        CopilotCaseService.REVISION_CONFLICT);
+    CopilotSession expired = new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER,
+        CopilotStage.CASES, bundle(0), session.draftMeta(), 4, 2, NOW, NOW, NOW.minusSeconds(1));
+    assertRejected(() -> service.generate(expired, 4, List.of(target(80, 30)), ACTOR, KEY),
+        CopilotCaseService.SESSION_EXPIRED);
+
+    verify(queue, never()).submit(any(), any());
+    verify(store, never()).requeueFailedTurn(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void elReintentoValidaSoloLosCasosQueFaltanContraElTopeDelBorrador() {
+    JsonNode patch = CopilotCaseRequestPatch.build(mapper,
+        List.of(target(80, 30), target(20, 90), target(50, 50), target(10, 10)));
+    CopilotTurn failed = new CopilotTurn(UUID.fromString("00000000-0000-4000-8000-0000000000c1"), SESSION,
+        TestOrganization.ID, COURSE, 3, CopilotAuthor.TEACHER, CopilotTurnKind.GENERATE_CASES, null, patch, null,
+        null, CopilotTurnStatus.FAILED, "COPILOT_PROVIDER_UNAVAILABLE", null, null, null, job.id(), KEY.toString(),
+        NOW, NOW);
+    when(store.findTurn(any(), any(), eq(SESSION), any())).thenReturn(Optional.of(failed));
+    when(store.requeueFailedTurn(any(), any(), any(), any(), any())).thenReturn(true);
+    ObjectNode meta = CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of());
+    meta.putObject(CopilotDraftJson.GENERATED_BY_TURN).put(failed.id().toString(), 3);
+
+    // Faltan 1 de 4: con 11 casos en el borrador entra justo en el tope de 12.
+    CopilotSession fits = new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER,
+        CopilotStage.CASES, bundle(11), meta, 4, 2, NOW, NOW, NOW.plusSeconds(86_400L));
+    service.generate(fits, 4, List.of(), ACTOR, KEY);
+    verify(queue).submit(any(), any());
+
+    // Con 12 ya no entra ninguno más: el reintento se rechaza sin encolar.
+    CopilotSession full = new CopilotSession(SESSION, TestOrganization.ID, COURSE, null, TEACHER,
+        CopilotStage.CASES, bundle(12), meta, 4, 2, NOW, NOW, NOW.plusSeconds(86_400L));
+    assertRejected(() -> service.generate(full, 4, List.of(), ACTOR, KEY), CopilotCaseService.VALIDATION);
+    verify(queue).submit(any(), any());
+  }
+
+  @Test
+  void unEnsayoFallidoConLaMismaClaveSeVuelveAEncolarSiPasaLosControles() {
+    session = session(CopilotStage.CASES, bundle(2), 4, TEACHER);
+    CopilotTurn failed = turn(CopilotTurnKind.REHEARSE, CopilotTurnStatus.FAILED);
+    when(store.findTurn(any(), any(), eq(SESSION), any())).thenReturn(Optional.of(failed));
+    when(store.requeueFailedTurn(any(), any(), any(), any(), any())).thenReturn(true);
+
+    assertRejected(() -> service.rehearse(session, 3, null, ACTOR, KEY), CopilotCaseService.REVISION_CONFLICT);
+    verify(queue, never()).submit(any(), any());
+
+    service.rehearse(session, 4, null, ACTOR, KEY);
+    UUID jobId = job.id();
     verify(store).requeueFailedTurn(eq(TestOrganization.ID), eq(COURSE), eq(SESSION), eq(failed.id()), eq(jobId));
   }
 

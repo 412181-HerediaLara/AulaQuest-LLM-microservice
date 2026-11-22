@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotTurnJobs;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
@@ -28,6 +29,8 @@ final class CopilotTurnEnqueuer {
   private final EvaluatorAuthoringService queue;
   /** Sesiones y turnos. */
   private final CopilotSessionStore store;
+  /** Encola el trabajo de un turno ya guardado. */
+  private final CopilotTurnJobs jobs;
   /** Reloj del sistema. */
   private final Clock clock;
 
@@ -48,6 +51,7 @@ final class CopilotTurnEnqueuer {
     this.queue = queueParam;
     this.store = storeParam;
     this.clock = clockParam;
+    this.jobs = new CopilotTurnJobs(storeParam, queueParam);
   }
 
   // Clave determinista por sesión y clave de idempotencia: es el id del turno y
@@ -61,16 +65,19 @@ final class CopilotTurnEnqueuer {
   // la misma clave llega a este mismo turno.
   CopilotTurn enqueue(CopilotSession session, UUID turnId, TurnDraft draft, UUID idempotencyKey,
       CallerIdentity actor) {
-    var job = queue.submit(new EvaluatorAuthoringService.Submission(session.courseCohortId(),
-        AuthoringJobKind.COPILOT_TURN, payload(session, turnId), turnId, AiCallDomain.CALIBRATION_COPILOT), actor);
     Instant now = clock.instant();
     var insert = store.addTeacherTurn(session.organizationId(), session.courseCohortId(), session.id(),
         new CopilotTurn(turnId, session.id(), session.organizationId(), session.courseCohortId(), 0, draft.author(),
             draft.kind(), null, draft.patch(), null, draft.focus(), CopilotTurnStatus.PENDING, null, draft.phase(),
-            JsonNodeFactory.instance.objectNode().put("current", 0).put("total", draft.total()), null, job.id(),
+            JsonNodeFactory.instance.objectNode().put("current", 0).put("total", draft.total()), null, null,
             idempotencyKey == null ? null : idempotencyKey.toString(), now, now));
-    return insert.orElseThrow(() -> new CopilotCaseException(CopilotCaseService.SESSION_NOT_FOUND,
-        "La sesión no es de ese curso")).turn();
+    var stored = insert.orElseThrow(() -> new CopilotCaseException(CopilotCaseService.SESSION_NOT_FOUND,
+        "La sesión no es de ese curso"));
+    if (stored.created()) {
+      // El turno ya está guardado: el worker lo encuentra.
+      jobs.enqueue(session, turnId, turnId, actor);
+    }
+    return stored.turn();
   }
 
   // Un turno fallido vuelve a la cola con un trabajo nuevo: la clave del
