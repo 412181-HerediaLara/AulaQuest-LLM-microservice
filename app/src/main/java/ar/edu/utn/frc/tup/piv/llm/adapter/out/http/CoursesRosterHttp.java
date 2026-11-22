@@ -121,28 +121,33 @@ final class CoursesRosterHttp {
     int pageLimit = completeRead ? Integer.MAX_VALUE : LEGACY_MAX_PAGES;
     long deadline = System.nanoTime() + REPORT_BUDGET_NANOS;
     try {
-      for (int index = 0; index < pageLimit; index++) {
-        String token = bearerToken.forCourses(scope.organization());
-        long remaining = completeRead ? deadline - System.nanoTime() : requestTimeout.toNanos();
-        if (remaining <= 0) {
-          break;
-        }
-        ParticipantPage body = page(scope, index, caller, token, remaining);
-        if (completeRead && deadline - System.nanoTime() <= 0) {
-          break;
-        }
-        if (!matchesPage(body, index, completeRead)) {
-          return fetched.incomplete();
-        }
-        collect(body.content(), fetched, includeNames);
-        if (isLast(body, index)) {
-          return fetched;
-        }
-      }
+      return fetchPages(scope, caller, includeNames, completeRead, fetched, pageLimit, deadline);
     } catch (RestClientResponseException exception) {
       return mapFailure(exception, scope.course());
     } catch (RuntimeException exception) {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+    }
+  }
+
+  private Fetched fetchPages(ReadScope scope, CallerIdentity caller, boolean includeNames, boolean completeRead,
+      Fetched fetched, int pageLimit, long deadline) {
+    for (int index = 0; index < pageLimit; index++) {
+      String token = bearerToken.forCourses(scope.organization());
+      long remaining = completeRead ? deadline - System.nanoTime() : requestTimeout.toNanos();
+      if (remaining <= 0) {
+        break;
+      }
+      ParticipantPage body = page(scope, index, caller, token, remaining);
+      if (completeRead && deadline - System.nanoTime() <= 0) {
+        break;
+      }
+      if (!matchesPage(body, index, completeRead)) {
+        return fetched.incomplete();
+      }
+      collect(body.content(), fetched, includeNames);
+      if (isLast(body, index)) {
+        return fetched;
+      }
     }
     LOG.warn("Lectura de participantes incompleta: course_cohort_id={}", scope.course());
     return fetched.incomplete();
@@ -183,7 +188,7 @@ final class CoursesRosterHttp {
     RestClient pageClient = remainingNanos < requestTimeout.toNanos()
         ? client.mutate().requestFactory(requestFactory(Duration.ofNanos(remainingNanos))).build()
         : client;
-    // Courses compares the organization parameter with the header the Gateway derives from the token.
+    // Cursos compara la organizaci?n con la cabecera que el Gateway deriva del token.
     return pageClient
         .get()
         .uri(uri -> {

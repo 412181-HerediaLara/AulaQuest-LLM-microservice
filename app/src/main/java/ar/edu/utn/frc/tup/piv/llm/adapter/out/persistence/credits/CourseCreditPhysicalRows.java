@@ -20,7 +20,7 @@ final class CourseCreditPhysicalRows {
       new CourseCreditReadModel.PhysicalStats(NO_USAGE, BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, 0), List.of(), List.of());
 
   /** Total de todas las llamadas. */
-  private CourseCreditReadModel.PhysicalStats total = NO_ACTIVITY.totals();
+  private CourseCreditReadModel.PhysicalStats total;
   /** Desglose por dominio. */
   private final List<CourseCreditReadModel.Group> domains = new ArrayList<>();
   /** Desglose por período. */
@@ -28,7 +28,7 @@ final class CourseCreditPhysicalRows {
 
   /** Crea un acumulador para una cohorte o un alumno. */
   CourseCreditPhysicalRows() {
-    // Los acumuladores ya se inicializan al declarar los campos.
+    total = NO_ACTIVITY.totals();
   }
 
   /** @param row fila agrupada por el SQL

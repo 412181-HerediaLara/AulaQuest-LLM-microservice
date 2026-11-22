@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.Fetched;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.ReadScope;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.Participant;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort.ReportDirectory;
@@ -61,23 +62,33 @@ final class CoursesRosterReports {
     var cohort = transport.cohort(scope, caller);
     boolean cohortActive = cohort != null && (ACTIVE.equalsIgnoreCase(cohort.status())
         || "ACTIVO".equalsIgnoreCase(cohort.status()));
+    Set<UUID> staff = activeStaff(fetched);
+    var students = new HashMap<UUID, Student>();
+    for (var participant : fetched.directory()) {
+      if (STUDENT_ROLE.equals(participant.role())) {
+        addStudent(students, participant, cohortActive, staff);
+      }
+    }
+    return students;
+  }
+
+  private static Set<UUID> activeStaff(Fetched fetched) {
     Set<UUID> staff = new HashSet<>();
     for (var participant : fetched.directory()) {
       if (!STUDENT_ROLE.equals(participant.role()) && ACTIVE.equals(participant.status())) {
         staff.add(participant.userId());
       }
     }
-    var students = new HashMap<UUID, Student>();
-    for (var participant : fetched.directory()) {
-      if (STUDENT_ROLE.equals(participant.role())) {
-        String name = participant.fullName() == null ? "" : participant.fullName().trim();
-        UUID id = participant.userId();
-        boolean active = cohortActive && VALIDATED.equals(participant.status()) && !staff.contains(id);
-        students.merge(id, new Student(name, active), (previous, current) ->
-            current.active() || !previous.active() ? current : previous);
-      }
-    }
-    return students;
+    return staff;
+  }
+
+  private static void addStudent(Map<UUID, Student> students, Participant participant,
+      boolean cohortActive, Set<UUID> staff) {
+    String name = participant.fullName() == null ? "" : participant.fullName().trim();
+    UUID id = participant.userId();
+    boolean active = cohortActive && VALIDATED.equals(participant.status()) && !staff.contains(id);
+    students.merge(id, new Student(name, active), (previous, current) ->
+        current.active() || !previous.active() ? current : previous);
   }
 
   private Fetched namedRoster(ReadScope scope, CallerIdentity caller) {

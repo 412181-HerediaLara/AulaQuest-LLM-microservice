@@ -20,7 +20,7 @@ final class CourseCreditRosterDetails {
   /** IDs enviados a PostgreSQL como arreglos para la lectura financiera. */
   private static final String UUID_TYPE = "uuid";
   /** Saldo individual y evidencia para los alumnos elegidos por la página. */
-  private static final String LEDGER = """
+  private static final String LEDGER_SQL = """
       select selected.student_id, b.*, t.*
       from unnest(cast(:student_keys as uuid[]), cast(:account_keys as uuid[])) selected(student_id, account_id)
       cross join lateral (
@@ -51,23 +51,27 @@ final class CourseCreditRosterDetails {
     var usage = usage(params);
     var ledger = folds == null ? ledger(course, students, params) : Map.<UUID, CreditReadModel.Finance>of();
     var details = new HashMap<UUID, CourseCreditReadModel.Student>();
-    var empty = CosmeticCreditReads.empty();
     for (UUID id : students) {
-      var account = CreditReadModel.studentAccount(course, id);
-      var physical = activity.get(id);
-      var assistance = usage.getOrDefault(id, CourseCreditPhysicalRows.NO_USAGE);
-      CreditReadModel.Summary summary;
-      if (folds == null) {
-        summary = new CreditReadModel.Summary(account, asOf, ledger.get(id), assistance);
-      } else {
-        var balance = folds.getOrDefault(new CosmeticCreditReads.Key(course, id), empty);
-        summary = new CreditReadModel.Summary(account, asOf, CosmeticCreditReads.finance(balance),
-            assistance, CosmeticCreditReads.categories(balance));
-      }
-      details.put(id, new CourseCreditReadModel.Student(summary,
-          physical == null ? CourseCreditPhysicalRows.NO_ACTIVITY : physical.report()));
+      details.put(id, student(course, id, asOf, folds, ledger.get(id), activity.get(id),
+          usage.getOrDefault(id, CourseCreditPhysicalRows.NO_USAGE)));
     }
     return details;
+  }
+
+  private static CourseCreditReadModel.Student student(UUID course, UUID id, Instant asOf,
+      Map<CosmeticCreditReads.Key, CosmeticCreditFold.Result> folds, CreditReadModel.Finance finance,
+      CourseCreditPhysicalRows physical, CreditReadModel.Usage assistance) {
+    var account = CreditReadModel.studentAccount(course, id);
+    CreditReadModel.Summary summary;
+    if (folds == null) {
+      summary = new CreditReadModel.Summary(account, asOf, finance, assistance);
+    } else {
+      var balance = folds.getOrDefault(new CosmeticCreditReads.Key(course, id), CosmeticCreditReads.empty());
+      summary = new CreditReadModel.Summary(account, asOf, CosmeticCreditReads.finance(balance),
+          assistance, CosmeticCreditReads.categories(balance));
+    }
+    return new CourseCreditReadModel.Student(summary,
+        physical == null ? CourseCreditPhysicalRows.NO_ACTIVITY : physical.report());
   }
 
   private Map<UUID, CourseCreditPhysicalRows> activity(MapSqlParameterSource params) {
@@ -91,7 +95,7 @@ final class CourseCreditRosterDetails {
     params.addValue("student_keys", new SqlArrayValue(UUID_TYPE, students.toArray()))
         .addValue("account_keys", new SqlArrayValue(UUID_TYPE, ids));
     var amounts = new HashMap<UUID, CreditReadModel.Finance>();
-    jdbc.query(LEDGER, params, rs -> {
+    jdbc.query(LEDGER_SQL, params, rs -> {
       var finance = new CreditReadModel.Finance(JdbcCreditQueryAdapter.readBalance(rs), rs.getString("initialization"),
           JdbcCreditQueryAdapter.readEvidence(rs));
       amounts.put(rs.getObject("student_id", UUID.class), finance);
