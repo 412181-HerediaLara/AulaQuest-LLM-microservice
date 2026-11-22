@@ -12,7 +12,7 @@
 
 - **Capacidad:** Agente del curso / cuaderno del alumno. Extiende `/api/llm/courses/{courseId}/agent/notebook`.
 - **Rama sugerida:** `feature/cuaderno-resumen-pdf` → PR contra `develop` (y su par en el FE).
-- **Estado:** **Aprobado para implementar (2026-11-22).** No hay código todavía. La dueña del
+- **Estado:** **Backend implementado (2026-11-22)** en `feature/cuaderno-resumen-pdf`: F13 y F14, con las diferencias de §14. Falta la pantalla (F15). La dueña del
   servicio aprobó el 2026-11-22 las migraciones de §8, el contrato de §7, PDFBox como motor de render y el costo de
   D12; el mismo día se decidieron los límites del docente (D10, D13, D14) y que el diseño sea una **evolución del
   resumen**, con la nota y el PDF como acciones separadas y «Crear PDF» solo en el panel (D1–D4). Los puntos de la segunda ronda (Q9–Q14) también quedaron
@@ -329,3 +329,19 @@ de edición. Las filas existentes no cambian. Retención: el archivo vive lo que
 Imágenes, diagramas o tablas maquetadas dentro del PDF; plantillas de diseño elegibles; otros formatos (Word,
 presentación); editar el PDF ya generado (se genera otro desde un resumen); compartirlo con el docente u otros
 alumnos; generar desde la burbuja o las menciones; guardar el original de las fuentes subidas.
+
+## 14. Notas de implementación del backend (2026-11-22)
+
+Detalle y evidencia en el [registro](../../registro/2026-11-22-cuaderno-resumen-pdf.md). Diferencias con lo diseñado:
+
+| # | Diseño | Implementado | Por qué |
+|---|---|---|---|
+| 1 | Plan inválido → resumen sin plan | Plan de respaldo con los subtítulos del resumen; sin subtítulos, sin plan | El resumen casi siempre puede ir a PDF aunque el modelo falle el JSON |
+| 2 | Indexar el Markdown generado | Se indexa el propio PDF con la ingesta de siempre | Las citas apuntan a la página real y no se duplica el troceo ni el saneado |
+| 3 | Campos nuevos en `/settings` | Sub-recurso `/settings/pdf` y `/admin/notebook/settings/pdf` | Se editan con otra regla que el resto de la sección; `/settings` no cambia |
+| 4 | `files_editable` en `/settings` (Q11) | `max_files` en `/settings/pdf`; con la key de la institución, el valor más bajo del docente rige | Misma columna, una sola regla de edición para lo que limita el PDF |
+| 5 | Estado «generando» | `QUEUED` con `next_attempt_at = infinity` mientras se genera | Sin tocar el `CHECK` de estados de la fuente |
+| 6 | — | Con la política cortada, los límites del PDF tampoco se editan | Mismo criterio que el resto de la sección |
+
+Configuración (`application.yml`): `llm.agent.notebook.pdf.enabled` (apagado), `technical-max-pages` (100),
+`default-max-pages` (10), `invocation-timeout-ms` (60000), `worker-delay-ms` (5000).
