@@ -31,7 +31,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
@@ -512,7 +511,7 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void aFullProviderOnlyOffersItsRegisteredModels() {
+  void aProviderWithThreeRegisteredModelsOffersItsWholeCatalog() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(adapter.discoverModels(any())).thenReturn(List.of(
@@ -520,7 +519,7 @@ class ProviderCredentialAdminServiceTest {
         new ModelDescriptor("claude-haiku-5-5", "Haiku", null, CAPS, Map.of()),
         new ModelDescriptor("claude-opus-5-5", "Opus", null, CAPS, Map.of()),
         new ModelDescriptor("claude-fable-5-1", "Fable", null, CAPS, Map.of())));
-    when(admin.liveModels(ID)).thenReturn(List.of(
+    org.mockito.Mockito.lenient().when(admin.liveModels(ID)).thenReturn(List.of(
         new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat"),
         new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"),
         new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat")));
@@ -528,11 +527,11 @@ class ProviderCredentialAdminServiceTest {
     var result = service.testConnection(null, ID);
 
     assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::modelId)
-        .containsExactly("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5");
+        .containsExactly("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-1");
   }
 
   @Test
-  void aProviderWithRoomOffersItsWholeCatalogAndFreeingASlotNeedsNoNewProbe() {
+  void aProviderReusesItsWholeCatalogWithoutAnotherProbe() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(adapter.discoverModels(any())).thenReturn(List.of(
@@ -540,12 +539,7 @@ class ProviderCredentialAdminServiceTest {
         new ModelDescriptor("claude-haiku-5-5", "Haiku", null, CAPS, Map.of()),
         new ModelDescriptor("claude-opus-5-5", "Opus", null, CAPS, Map.of()),
         new ModelDescriptor("claude-fable-5-1", "Fable", null, CAPS, Map.of())));
-    var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
-    var haiku = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat");
-    var opus = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat");
-    when(admin.liveModels(ID)).thenReturn(List.of(sonnet, haiku, opus), List.of(sonnet, haiku));
-
-    assertThat(service.testConnection(null, ID).models()).hasSize(3);
+    assertThat(service.testConnection(null, ID).models()).hasSize(4);
     assertThat(service.testConnection(null, ID).models()).hasSize(4);
     verify(adapter, times(1)).discoverModels(any());
   }
@@ -635,7 +629,7 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void aProviderAcceptsUpToThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
+  void aProviderAcceptsMoreThanThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
     when(admin.liveModels(ID)).thenReturn(List.of(sonnet));
@@ -646,7 +640,9 @@ class ProviderCredentialAdminServiceTest {
     assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
 
     when(admin.liveModels(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
-    assertThatThrownBy(() -> service.registerModel(null, ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+    when(admin.register(ID, "anthropic", "claude-opus-5-5", "chat"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat"));
+    assertThat(service.registerModel(null, ID, "claude-opus-5-5", null).modelId()).isEqualTo("claude-opus-5-5");
   }
 
   @Test

@@ -119,7 +119,7 @@ public class ProviderCredentialAdminController {
     return response(service.testConnection(null, id));
   }
 
-  /** Registra un modelo del proveedor para asignarlo; hasta 3 por proveedor.
+  /** Registra un modelo del proveedor para asignarlo.
    * @param id proveedor
    * @param request modelo y tipo
    * @return el modelo registrado */

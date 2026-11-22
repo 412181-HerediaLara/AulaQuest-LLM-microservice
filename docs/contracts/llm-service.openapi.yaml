@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.124.0
+  version: 4.125.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.125.0 (catálogo de modelos por credencial)
+
+    El descubrimiento devuelve todos los modelos permitidos por el proveedor y la configuración, aunque la credencial ya tenga tres registrados. Se elimina el límite de tres registros por credencial; registrar el mismo modelo y tipo sigue siendo idempotente.
 
     ## Cambios de la 4.124.0 (paginación de consumo y créditos)
 
@@ -2198,14 +2202,13 @@ paths:
   /me/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test one of my stored keys with its key from the Vault
-      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testMyProviderConnection
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /me/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10); registering it again with the same kind returns the same one
+      summary: Register a model of one of my keys; the teacher or the admin is who enables models (decision of 16/10); registering it again with the same kind returns the same one
       operationId: registerMyProviderModel
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2766,13 +2769,12 @@ paths:
   /courses/{courseId}/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored course key with its key from the Vault
-      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testCourseProviderConnection
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of a course key (up to 3 per key); registering it again with the same kind returns the same one
+      summary: Register a model of a course key; registering it again with the same kind returns the same one
       operationId: registerCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
@@ -3123,17 +3125,16 @@ paths:
   /admin/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored provider with its key from the Vault
-      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testProviderConnection
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again with the same kind returns the same one
+      summary: Register a model of the provider so a function can use it; registering it again with the same kind returns the same one
       operationId: registerProviderModel
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/model-deployments/{deploymentId}:
     delete:
       summary: Remove a registered model no function uses
