@@ -39,6 +39,8 @@ public class NotebookCourseSettingsService {
   static final String RESET_DAY = "reset_day";
   /** Campo de la key del alumno en el pedido. */
   static final String STUDENT_KEY = "student_key_enabled";
+  /** Campo del tope diario con la key propia en el pedido. */
+  static final String STUDENT_KEY_DAILY_LIMIT = "student_key_daily_limit";
   /** Campo que dice con qué key responde el curso. */
   static final String ANSWERS_WITH = "answers_with";
 
@@ -120,6 +122,11 @@ public class NotebookCourseSettingsService {
         && !institutions.forCourse(courseCohortId).switches().studentKeyAllowed()) {
       throw invalid(STUDENT_KEY, "La institución no permite la key propia del alumno");
     }
+    if (extras.studentKeyDailyLimit() != null) {
+      int ceiling = Math.min(NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT,
+          institutions.forCourse(courseCohortId).switches().studentKeyDailyLimit());
+      requireRange(extras.studentKeyDailyLimit(), ceiling, STUDENT_KEY_DAILY_LIMIT, ceiling);
+    }
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles(), change.maxLinksAndNotes()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()), extras);
@@ -193,7 +200,7 @@ public class NotebookCourseSettingsService {
     var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
     var bounds = institution.bounds();
     var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),
-        institution.switches().studentKeyAllowed());
+        institution.switches().studentKeyAllowed(), institution.switches().studentKeyDailyLimit());
     return new CourseSettings(stored, effective, institution.defaults(),
         new Ceilings(bounds.fileCeiling(), bounds.interactionCeilings(), bounds.interactionDefaults()),
         institutionRules, uploadLimitBytes);
@@ -209,7 +216,8 @@ public class NotebookCourseSettingsService {
     var defaults = institution.defaults();
     var institutionPeriod = defaults.interactions().period();
     if (!teacherKey || stored == null) {
-      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed());
+      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed(),
+          switches.studentKeyDailyLimit());
       return new Effective(defaults, rules, teacherKey);
     }
     var extras = stored.extras();
@@ -220,7 +228,8 @@ public class NotebookCourseSettingsService {
     var files = defaults.files().overriddenBy(stored.files());
     files = files.withMaxFileBytes(Math.min(files.maxFileBytes(), uploadLimitBytes));
     var rules = new Rules(extras.reset(institution.reset(), institutionPeriod, period),
-        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()));
+        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()),
+        extras.ownKeyDailyOn(switches.studentKeyDailyLimit()));
     return new Effective(new NotebookCoursePolicy(files, new NotebookInteractionRule(limit, period)), rules, true);
   }
 
@@ -278,8 +287,18 @@ public class NotebookCourseSettingsService {
 
   /** @param reset día y hora en que vuelven a cero las preguntas
    * @param notebookOn si el cuaderno está disponible
-   * @param studentKeyOn si el alumno puede usar su propia key */
-  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn) { }
+   * @param studentKeyOn si el alumno puede usar su propia key
+   * @param studentKeyDailyLimit tope diario de interacciones con la key propia */
+  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn, int studentKeyDailyLimit) {
+    /** Con el tope diario por defecto con la key propia.
+     * @param resetParam día y hora en que vuelven a cero las preguntas
+     * @param notebookParam si el cuaderno está disponible
+     * @param studentKeyParam si el alumno puede usar su propia key */
+    public Rules(NotebookResetTime resetParam, boolean notebookParam, boolean studentKeyParam) {
+      this(resetParam, notebookParam, studentKeyParam,
+          NotebookInstitutionPolicy.Switches.DEFAULT_STUDENT_KEY_DAILY_LIMIT);
+    }
+  }
 
   /** @param policy topes y límite que rigen
    * @param rules reinicio e interruptores que rigen

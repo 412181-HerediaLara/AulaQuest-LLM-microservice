@@ -128,14 +128,15 @@ class NotebookControllerTest {
     when(status.status(eq(COURSE), any())).thenReturn(new NotebookStatusService.Status(
         new NotebookKeyChoice(use, null, List.of("openai"), true),
         new AgentChatAllowance.Usage(300, 12, "DAILY", AT.plusDays(1),
-            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY), null));
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY), null, 300));
 
     String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(controller.info(COURSE));
 
     // Sin límite del curso ni créditos, pero con el techo antiabuso a la vista.
     assertThat(json).contains("\"remaining_questions\":null", "\"daily_quota\":null", "\"unlimited\":true",
         "\"lane\":\"STUDENT_KEY\"", "\"limit\":300", "\"remaining\":288",
-        "\"credits\":null", "\"source\":\"student\"", "\"applicable\":true", "\"course_providers\":[\"openai\"]");
+        "\"credits\":null", "\"source\":\"student\"", "\"applicable\":true", "\"course_providers\":[\"openai\"]",
+        "\"choice\":\"student\"", "\"student_daily_limit\":300");
   }
 
   @Test
@@ -146,7 +147,7 @@ class NotebookControllerTest {
 
     assertThat(json).contains("\"unlimited\":false", "\"limit\":40", "\"used\":7", "\"remaining\":33",
         "\"period\":\"DAILY\"", "\"resets_at\"", "\"enforcement\":\"OFF\"", "\"source\":\"course\"",
-        "\"reason\":\"SWITCH_OFF\"");
+        "\"reason\":\"SWITCH_OFF\"", "\"choice\":\"course\"", "\"student_daily_limit\":null");
   }
 
   @Test

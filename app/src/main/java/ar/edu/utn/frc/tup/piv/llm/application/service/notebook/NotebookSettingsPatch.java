@@ -52,7 +52,8 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
     Integer storedDay = periodChanges ? null : kept.resetDay();
     var mergedExtras = new NotebookCourseExtras(extras.resetDay().or(storedDay),
         extras.resetHour().or(kept.resetHour()), extras.resetMinute().or(kept.resetMinute()),
-        extras.notebookEnabled().or(kept.notebookEnabled()), extras.studentKeyEnabled().or(kept.studentKeyEnabled()));
+        extras.notebookEnabled().or(kept.notebookEnabled()), extras.studentKeyEnabled().or(kept.studentKeyEnabled()),
+        extras.studentKeyDailyLimit().or(kept.studentKeyDailyLimit()));
     return new Change(bytes, maxFiles.or(files.maxFiles()), interactionLimit.or(storedLimit),
         interactionPeriod.or(interactions == null ? null : interactions.period()), mergedExtras,
         maxLinksAndNotes.or(files.maxLinksAndNotes()));
@@ -76,12 +77,24 @@ public record NotebookSettingsPatch(Field<Long> maxFileMb, Field<Integer> maxFil
    * @param resetHour hora del reinicio
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible
-   * @param studentKeyEnabled si el alumno puede usar su key */
+   * @param studentKeyEnabled si el alumno puede usar su key
+   * @param studentKeyDailyLimit tope diario con la key propia */
   public record Extras(Field<Integer> resetDay, Field<Integer> resetHour, Field<Integer> resetMinute,
-      Field<Boolean> notebookEnabled, Field<Boolean> studentKeyEnabled) {
+      Field<Boolean> notebookEnabled, Field<Boolean> studentKeyEnabled, Field<Integer> studentKeyDailyLimit) {
     /** Ninguno vino. */
     public static final Extras NONE = new Extras(Field.absent(), Field.absent(), Field.absent(), Field.absent(),
-        Field.absent());
+        Field.absent(), Field.absent());
+
+    /** Sin el tope diario con la key propia: lo fijado se conserva.
+     * @param dayParam día del reinicio
+     * @param hourParam hora del reinicio
+     * @param minuteParam minutos del reinicio
+     * @param notebookParam si el cuaderno está disponible
+     * @param studentKeyParam si el alumno puede usar su key */
+    public Extras(Field<Integer> dayParam, Field<Integer> hourParam, Field<Integer> minuteParam,
+        Field<Boolean> notebookParam, Field<Boolean> studentKeyParam) {
+      this(dayParam, hourParam, minuteParam, notebookParam, studentKeyParam, Field.absent());
+    }
   }
 
   /** Un campo del pedido.

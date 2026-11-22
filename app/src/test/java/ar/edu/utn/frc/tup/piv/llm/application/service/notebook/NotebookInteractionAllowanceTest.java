@@ -52,7 +52,7 @@ class NotebookInteractionAllowanceTest {
         new NotebookFileLimits(20, 50),
         Map.of(InteractionPeriod.DAILY, 200, InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
     allowance = new NotebookInteractionAllowance(NotebookCourseSettingsFixtures.service(settings, bounds, true), usage, CLOCK,
-        new NotebookInteractionAllowance.Window(CORDOBA, 300));
+        CORDOBA);
     when(settings.find(COURSE)).thenReturn(Optional.empty());
   }
 

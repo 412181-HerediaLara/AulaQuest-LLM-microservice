@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyFailures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -140,9 +141,17 @@ public class NotebookRuntime {
 
   /** @param courseCohortId curso
    * @param student alumno autenticado
-   * @return la key del alumno con la que responde, o {@code null} si es la del curso */
+   * @return la key del alumno, o {@code null} si responde la del curso;
+   *     si eligió la suya y no sirve, corta con 424 sin caer al curso */
   public StudentKeyUse studentKey(UUID courseCohortId, CallerIdentity student) {
-    return keyResolver == null ? null : keyResolver.resolve(courseCohortId, student).use();
+    if (keyResolver == null) {
+      return null;
+    }
+    var choice = keyResolver.resolve(courseCohortId, student);
+    if (choice.blocked()) {
+      throw StudentKeyFailures.failed(choice.courseProviders().getFirst(), choice.failure(), null);
+    }
+    return choice.use();
   }
 
   /** @param text pregunta del alumno

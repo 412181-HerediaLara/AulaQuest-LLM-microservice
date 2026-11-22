@@ -21,15 +21,25 @@ public class NotebookInstitutionDefaults {
   private final long fileByteLimit;
 
   /** @param boundsParam defaults y techos del servicio
-   * @param studentKeyParam si la key propia del alumno está permitida */
+   * @param studentKeyParam si la key propia del alumno está permitida
+   * @param ownKeyDailyParam tope diario antiabuso con la key propia */
   @Autowired
   public NotebookInstitutionDefaults(NotebookCourseBounds boundsParam,
-      @Value("${llm.agent.notebook.student-key-default:false}") boolean studentKeyParam) {
+      @Value("${llm.agent.notebook.student-key-default:false}") boolean studentKeyParam,
+      @Value("${llm.agent.notebook.student-key-daily-ceiling:300}") int ownKeyDailyParam) {
     this.fileByteLimit = boundsParam.fileCeilings().maxFileBytes();
-    this.fallbackPolicy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, studentKeyParam),
+    this.fallbackPolicy = new NotebookInstitutionPolicy(
+        new NotebookInstitutionPolicy.Switches(true, studentKeyParam, ownKeyDailyParam),
         boundsParam.defaults(), NotebookResetTime.MIDNIGHT,
         new NotebookInstitutionPolicy.Bounds(boundsParam.fileCeilings(), boundsParam.interactionCeilings(),
             boundsParam.interactionDefaults()));
+  }
+
+  /** Con el tope diario por defecto con la key propia.
+   * @param boundsParam defaults y techos del servicio
+   * @param studentKeyParam si la key propia del alumno está permitida */
+  public NotebookInstitutionDefaults(NotebookCourseBounds boundsParam, boolean studentKeyParam) {
+    this(boundsParam, studentKeyParam, NotebookInstitutionPolicy.Switches.DEFAULT_STUDENT_KEY_DAILY_LIMIT);
   }
 
   /** @return lo que rige sin nada guardado */

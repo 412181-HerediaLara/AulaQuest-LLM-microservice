@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 public class NotebookInstitutionSettingsService {
   /** Campo de las preguntas por período. */
   static final String QUESTIONS_LIMIT = "questions.limit";
+  /** Campo del tope diario con la key propia. */
+  static final String STUDENT_KEY_DAILY_LIMIT = "questions.student_key_daily_limit";
   /** Campo de los archivos por alumno. */
   static final String MAX_FILES = "files.max_files";
   /** Campo del tamaño de cada archivo. */
@@ -87,9 +89,24 @@ public class NotebookInstitutionSettingsService {
         teacher.files().maxLinksAndNotes());
     var bounds = new NotebookInstitutionPolicy.Bounds(teacher.files(), teacher.questions(),
         defaults.interactionDefaults(rule, teacher.questions()));
-    var policy = new NotebookInstitutionPolicy(change.switches(), new NotebookCoursePolicy(change.files(), rule),
-        change.reset(), bounds);
+    var policy = new NotebookInstitutionPolicy(switchesOf(organizationId, change),
+        new NotebookCoursePolicy(change.files(), rule), change.reset(), bounds);
     return viewOf(organizationId, settings.save(organizationId, policy, actor));
+  }
+
+  // Sin tope diario en el pedido se conserva el que rige: un cliente que no lo
+  // conoce no lo vuelve al default.
+  private NotebookInstitutionPolicy.Switches switchesOf(UUID organizationId, Change change) {
+    var asked = change.switches();
+    Integer daily = change.studentKeyDailyLimit();
+    if (daily != null) {
+      requireAtMost(daily, NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT, STUDENT_KEY_DAILY_LIMIT,
+          NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT);
+    }
+    int kept = settings.find(organizationId).map(Stored::policy).orElseGet(defaults::fallback).switches()
+        .studentKeyDailyLimit();
+    return new NotebookInstitutionPolicy.Switches(asked.notebookEnabled(), asked.studentKeyAllowed(),
+        daily != null ? daily : kept);
   }
 
   private InstitutionSettings viewOf(UUID organizationId, Stored stored) {
@@ -114,9 +131,21 @@ public class NotebookInstitutionSettingsService {
    * @param questions preguntas por período
    * @param reset día y hora del reinicio
    * @param files archivos por alumno y tamaño de cada uno
-   * @param teacherLimits techos de los docentes */
+   * @param teacherLimits techos de los docentes
+   * @param studentKeyDailyLimit tope con key propia; null lo conserva */
   public record Change(NotebookInstitutionPolicy.Switches switches, NotebookInteractionRule questions,
-      NotebookResetTime reset, NotebookFileLimits files, TeacherLimits teacherLimits) { }
+      NotebookResetTime reset, NotebookFileLimits files, TeacherLimits teacherLimits, Integer studentKeyDailyLimit) {
+    /** Sin tope diario: se conserva el que rige.
+     * @param switchesParam cuaderno y key propia del alumno
+     * @param questionsParam preguntas por período
+     * @param resetParam día y hora del reinicio
+     * @param filesParam archivos por alumno y tamaño de cada uno
+     * @param teacherParam techos de los docentes */
+    public Change(NotebookInstitutionPolicy.Switches switchesParam, NotebookInteractionRule questionsParam,
+        NotebookResetTime resetParam, NotebookFileLimits filesParam, TeacherLimits teacherParam) {
+      this(switchesParam, questionsParam, resetParam, filesParam, teacherParam, null);
+    }
+  }
 
   /** @param files techo de archivos
    * @param questions techo de preguntas de cada período */

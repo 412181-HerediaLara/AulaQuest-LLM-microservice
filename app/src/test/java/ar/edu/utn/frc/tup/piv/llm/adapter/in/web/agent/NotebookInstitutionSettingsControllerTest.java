@@ -216,4 +216,30 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("body"));
   }
+
+  @Test
+  void theOwnKeyDailyCeilingIsOptionalInsideQuestions() throws Exception {
+    when(port.find(ORG)).thenReturn(Optional.empty());
+    mvc.perform(get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(300))
+        .andExpect(jsonPath("$.service_defaults.questions.student_key_daily_limit").value(300));
+
+    var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
+    when(port.save(eq(ORG), captor.capture(), eq(ADMIN))).thenAnswer(call ->
+        new Stored(call.getArgument(1), ADMIN, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
+    // Sin el campo (un cliente viejo) se conserva el que rige.
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(300));
+    String withCeiling = BODY.replace("\"reset_minute\":30}", "\"reset_minute\":30,\"student_key_daily_limit\":1000}");
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(withCeiling)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(1000));
+    assertThat(captor.getValue().switches().studentKeyDailyLimit()).isEqualTo(1000);
+
+    for (String wrong : new String[] {"1001", "0", "null", "\"diez\""}) {
+      String body = BODY.replace("\"reset_minute\":30}", "\"reset_minute\":30,\"student_key_daily_limit\":" + wrong + "}");
+      mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[0].field").value("questions.student_key_daily_limit"));
+    }
+  }
 }

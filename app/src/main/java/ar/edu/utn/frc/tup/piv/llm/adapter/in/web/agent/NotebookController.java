@@ -95,7 +95,7 @@ public class NotebookController {
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
         NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),
-        NotebookStatusView.Key.of(current.key()));
+        NotebookStatusView.Key.of(current.key(), current.studentDailyLimit()));
   }
 
   /** @param courseId cohorte

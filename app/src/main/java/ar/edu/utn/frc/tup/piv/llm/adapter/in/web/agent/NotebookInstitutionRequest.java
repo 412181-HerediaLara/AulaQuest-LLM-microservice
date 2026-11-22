@@ -37,6 +37,8 @@ final class NotebookInstitutionRequest {
   static final String RESET_HOUR = "reset_hour";
   /** Campo de los minutos del reinicio. */
   static final String RESET_MINUTE = "reset_minute";
+  /** Campo del tope diario con la key propia, optativo. */
+  static final String STUDENT_KEY_DAILY_LIMIT = "student_key_daily_limit";
   /** Campo de la cantidad de archivos. */
   static final String MAX_FILES = "max_files";
   /** Campo del tamaño de cada archivo. */
@@ -63,7 +65,8 @@ final class NotebookInstitutionRequest {
     var switches = new NotebookInstitutionPolicy.Switches(bool(request, NOTEBOOK_ENABLED),
         bool(request, STUDENT_KEY_ENABLED));
     JsonNode questions = request.get(QUESTIONS);
-    object(questions, QUESTIONS, Set.of(PERIOD_FIELD, LIMIT, RESET_DAY, RESET_HOUR, RESET_MINUTE));
+    object(questions, QUESTIONS, Set.of(PERIOD_FIELD, LIMIT, RESET_DAY, RESET_HOUR, RESET_MINUTE,
+        STUDENT_KEY_DAILY_LIMIT));
     InteractionPeriod period = period(questions.get(PERIOD_FIELD), QUESTIONS + DOT + PERIOD_FIELD);
     var rule = new NotebookInteractionRule(positive(questions, QUESTIONS, LIMIT), period);
     var reset = reset(questions, period);
@@ -72,7 +75,16 @@ final class NotebookInstitutionRequest {
     object(teacher, TEACHER_LIMITS, Set.of(QUESTIONS, MAX_FILES, MAX_FILE_MB, MAX_LINKS_AND_NOTES));
     var teacherFiles = files(teacher, TEACHER_LIMITS);
     return new Change(switches, rule, reset, files,
-        new TeacherLimits(teacherFiles, ceilings(teacher.get(QUESTIONS))));
+        new TeacherLimits(teacherFiles, ceilings(teacher.get(QUESTIONS))), ownKeyDaily(questions));
+  }
+
+  // Optativo: si no viene, se conserva el que rige.
+  private static Integer ownKeyDaily(JsonNode questions) {
+    if (!questions.has(STUDENT_KEY_DAILY_LIMIT)) {
+      return null;
+    }
+    return (int) range(questions, QUESTIONS + DOT + STUDENT_KEY_DAILY_LIMIT, STUDENT_KEY_DAILY_LIMIT, 1,
+        NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT);
   }
 
   private static NotebookResetTime reset(JsonNode questions, InteractionPeriod period) {
