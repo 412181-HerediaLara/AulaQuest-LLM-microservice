@@ -90,6 +90,10 @@ class RealCalibrationExecutorTeamTest {
     boolean arbiterDown;
   }
 
+  /** Lo que cada respuesta de B y del árbitro informó al cerrar su intento físico (VALID o INVALID). */
+  private final List<Boolean> validationsOfB = new CopyOnWriteArrayList<>();
+  private final List<Boolean> validationsOfArbiter = new CopyOnWriteArrayList<>();
+
   private final java.util.Set<String> failedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
   private static String reading(String level, int score) {
@@ -143,7 +147,7 @@ class RealCalibrationExecutorTeamTest {
             throw new ProviderException("PROVIDER_DOWN", "caído", null,
                 ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
           }
-          return reply(script.b.get(markerOf(prompt)), "fp-b");
+          return reply(script.b.get(markerOf(prompt)), "fp-b", validationsOfB);
         }
         promptsOfArbiter.add(prompt);
         if (script.arbiterDown || script.arbiterFlaky && failedOnce.add("ARBITER")) {
@@ -151,7 +155,7 @@ class RealCalibrationExecutorTeamTest {
               ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
         }
         // El árbitro responde lo mismo sin importar el prompt: cada test tiene un solo desacuerdo.
-        return reply(script.arbiter.values().iterator().next(), "fp-arbiter");
+        return reply(script.arbiter.values().iterator().next(), "fp-arbiter", validationsOfArbiter);
       }
 
       @Override
@@ -164,6 +168,10 @@ class RealCalibrationExecutorTeamTest {
 
   private static CalibrationProviderReply reply(String text, String fingerprint) {
     return new CalibrationProviderReply(text, 100, 50, fingerprint);
+  }
+
+  private static CalibrationProviderReply reply(String text, String fingerprint, List<Boolean> validations) {
+    return new CalibrationProviderReply(text, 100, 50, fingerprint, validations::add);
   }
 
   private static CalibrationCredential credential(UUID id) {
@@ -502,6 +510,50 @@ class RealCalibrationExecutorTeamTest {
     run(List.of(caseOf("case-dispute", 60)));
 
     assertThat(promptsOfArbiter).hasSize(2);
+    assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("DOUBT");
+  }
+
+  @Test
+  void validRepliesOfBAndTheArbiterCloseTheirPhysicalAttemptAsValid() throws Exception {
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", arbiterChoosing("B"));
+
+    run(List.of(caseOf("case-dispute", 60)));
+
+    assertThat(validationsOfB).containsExactly(true);
+    assertThat(validationsOfArbiter).containsExactly(true);
+    assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("ARBITER_B");
+  }
+
+  @Test
+  void aBWithAnInvalidFormatClosesEachAttemptAsInvalidIsRetriedAndLeavesTheCaseInDoubt() throws Exception {
+    completeTeam();
+    script.a.put("case-agree", team("high:90", Map.of()));
+    script.b.put("case-agree", "no soy json");
+
+    run(List.of(caseOf("case-agree", 90)));
+
+    assertThat(promptsOfB).hasSize(2);
+    assertThat(validationsOfB).containsExactly(false, false);
+    var autonomy = outcome(savedEvidence().get(0), "AUTONOMY");
+    assertThat(autonomy.path("resolution").asText()).isEqualTo("DOUBT");
+    assertThat(autonomy.path("arbiter").path("reason").asText()).isEqualTo(CalibrationTeamEvaluator.B_UNAVAILABLE);
+  }
+
+  @Test
+  void anArbiterWithAnInvalidFormatClosesEachAttemptAsInvalidIsRetriedAndLeavesTheDisagreementInDoubt()
+      throws Exception {
+    completeTeam();
+    script.a.put("case-dispute", team("medium:60", Map.of("autonomy", "high:90")));
+    script.b.put("case-dispute", team("medium:60", Map.of()));
+    script.arbiter.put("case-dispute", "no soy json");
+
+    run(List.of(caseOf("case-dispute", 60)));
+
+    assertThat(promptsOfArbiter).hasSize(2);
+    assertThat(validationsOfArbiter).containsExactly(false, false);
     assertThat(outcome(savedEvidence().get(0), "AUTONOMY").path("resolution").asText()).isEqualTo("DOUBT");
   }
 
