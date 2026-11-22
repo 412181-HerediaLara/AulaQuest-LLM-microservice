@@ -172,6 +172,23 @@ class NotebookCourseSettingsTeacherKeyTest {
   }
 
   @Test
+  void putAlsoChecksTheTeacherKeyUnderTheLockAndSavesNothingWhenItIsNoLongerActive() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+    // Activa al pedir; desactivada mientras el pedido esperaba el lock.
+    when(activations.find(COURSE, PersonalKeyUse.AGENT, null)).thenReturn(teacherActivation(), Optional.empty());
+    var change = new Change(null, 3, null, InteractionPeriod.WEEKLY);
+
+    assertThatThrownBy(() -> service.update(COURSE, change, TEACHER)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.errors()).anySatisfy(error -> assertThat(error).containsValue("answers_with")));
+
+    var order = inOrder(port, activations);
+    order.verify(activations).find(COURSE, PersonalKeyUse.AGENT, null);
+    order.verify(port).lock(COURSE);
+    order.verify(activations).find(COURSE, PersonalKeyUse.AGENT, null);
+    verify(port, never()).save(any(), any(), any());
+  }
+
+  @Test
   void withTheFunctionCutTheCourseKeepsTheInstitutionAndTheEditSaysWhy() {
     when(port.find(COURSE)).thenReturn(Optional.empty());
     // La política (OFF, o solo key del docente sin una activa) corta la función.
