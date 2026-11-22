@@ -141,7 +141,7 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt,
             CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
-        // Como A: leerla por parsed() deja el intento físico VALID o INVALID en vez de UNKNOWN.
+        // Como A: parsed() deja el intento VALID o INVALID, no UNKNOWN.
         return reply.parsed(() -> parse(reply.text(), keys, turns, bands, ruleIds, "B"));
       } catch (ProviderException failure) {
         LOG.warn("El evaluador B no respondió en la calibración {} (intento {} de {}) [código={}]",
