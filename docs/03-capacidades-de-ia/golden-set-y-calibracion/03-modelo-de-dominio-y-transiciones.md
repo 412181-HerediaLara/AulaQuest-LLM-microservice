@@ -1,5 +1,7 @@
 # Modelo de dominio y transiciones — Golden Set
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > Estado: propuesta de contrato v2; pendiente de revisión con cursos, desafíos y práctica.
 
 > **Nota de evolución (2026-09-22).** Las decisiones D-07 a D-11, D-49, D-57, D-64 y D-161 introducen skills adjuntables,

@@ -85,6 +85,22 @@ class CredentialFlowIT extends AbstractIntegrationIT {
     assertThat(usage.path("input_tokens").asLong()).isEqualTo(11);
     assertThat(usage.path("admin_tests").asLong()).isEqualTo(1);
     assertThat(usage.path("evaluations").asLong()).isEqualTo(1);
+    // Ningún curso tiene todavía una calibración activa con este modelo.
+    var calibrated =
+        body(
+            mvc.perform(asTeacher(get(ADMIN + "/evaluator-models/" + id + "/calibrated-courses"), c))
+                .andExpect(status().isOk()));
+    assertThat(calibrated.path("courses").asLong()).isZero();
+    // Un curso cuya calibración activa corrió con ese proveedor y modelo lo cuenta.
+    activateCalibrationWith(UUID.fromString(id), credentialId);
+    assertThat(
+            body(
+                    mvc.perform(
+                            asTeacher(get(ADMIN + "/evaluator-models/" + id + "/calibrated-courses"), c))
+                        .andExpect(status().isOk()))
+                .path("courses")
+                .asLong())
+        .isEqualTo(1);
 
     mvc.perform(asTeacher(get(ADMIN + "/model-adapters"), c)).andExpect(status().isOk());
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/model-deployments"), c))
@@ -134,6 +150,59 @@ class CredentialFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isNotFound());
     mvc.perform(asTeacher(get(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/usage"), c))
         .andExpect(status().isNotFound());
+    mvc.perform(
+            asTeacher(
+                get(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/calibrated-courses"), c))
+        .andExpect(status().isNotFound());
     mvc.perform(get(ADMIN + "/provider-credentials")).andExpect(status().isUnauthorized());
+  }
+
+  private void activateCalibrationWith(UUID deployment, String credentialId) {
+    UUID user = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    UUID organization =
+        jdbc.queryForObject(
+            "select organization_id from llm.provider_credentials where id = ?::uuid",
+            UUID.class,
+            credentialId);
+    UUID rubricFamily = UUID.randomUUID();
+    UUID rubric = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id,"
+            + " organization_id) values (?, 'COURSE', ?, ?, ?, ?)",
+        rubricFamily, course, "RF-" + rubricFamily, user, organization);
+    jdbc.update(
+        "insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind,"
+            + " created_by_user_id) values (?, ?, 1, 'Rúbrica', 'MODULAR_CUSTOM', ?)",
+        rubric, rubricFamily, user);
+    jdbc.update(
+        "insert into llm.rubric_custom_dimensions (rubric_version_id, dimension_key, label,"
+            + " criterion, weight, anchors) values (?, 'design', 'Diseño', 'criterio', 100,"
+            + " '{}'::jsonb)",
+        rubric);
+    jdbc.update(
+        "update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?",
+        rubric);
+    UUID goldenFamily = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id,"
+            + " organization_id) values (?, 'COURSE', ?, ?, ?, ?)",
+        goldenFamily, course, "GF-" + goldenFamily, user, organization);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id,"
+            + " published_at) values (?, ?, 1, 'PUBLISHED', ?, now())",
+        golden, goldenFamily, user);
+    UUID run = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.calibration_runs (id, course_id, rubric_version_id,"
+            + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
+            + " finished_at, organization_id) values (?, ?, ?, ?, ?, 'PASSED', 'MANUAL', ?, now(), ?)",
+        run, course, rubric, golden, deployment, user, organization);
+    jdbc.update(
+        "insert into llm.active_calibrations (course_id, calibration_run_id,"
+            + " activated_by_user_id, deployment_provider, deployment_model)"
+            + " values (?, ?, ?, 'fake', 'claude-x')",
+        course, run, user);
   }
 }

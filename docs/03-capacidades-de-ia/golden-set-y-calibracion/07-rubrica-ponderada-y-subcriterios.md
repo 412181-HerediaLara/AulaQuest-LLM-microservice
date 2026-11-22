@@ -1,5 +1,7 @@
 # Rúbrica jerárquica: pesos por dimensión, subcriterios ponderables y Golden Set derivado
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** vigente para diseño; **evolución material del dominio** — requiere
 > [ADR-021](../../00-gobierno-y-evolucion/adr/ADR-021-rubrica-jerarquica-dimensiones-extendidas-y-subcriterios-ponderables.md),
 > contrato y migración aprobados antes de implementar. No se ha tocado código ni persistencia por este

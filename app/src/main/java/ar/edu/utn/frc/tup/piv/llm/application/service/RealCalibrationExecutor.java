@@ -2,35 +2,42 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibrationScope;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFundingPort;
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseFailure;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.CaseSlot;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.EvaluationRun;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationCaseEvaluator.RepeatedScores;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationEvaluationPrompts.PromptPackage;
+import ar.edu.utn.frc.tup.piv.llm.application.service.baseguide.BaseGuideService;
+import ar.edu.utn.frc.tup.piv.llm.domain.baseguide.BaseGuideContext;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationDeviations;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,8 +49,6 @@ import org.springframework.stereotype.Service;
 public class RealCalibrationExecutor {
   /** Logger para fallas de ejecución de una corrida. */
   private static final Logger LOG = LoggerFactory.getLogger(RealCalibrationExecutor.class);
-  /** Timeout de cada invocación al proveedor, en segundos. */
-  private static final int EVALUATION_TIMEOUT_SECONDS = 90;
   /** Escala para expresar el progreso de la corrida como porcentaje entero. */
   private static final int PROGRESS_SCALE = 100;
   /** Etapa de corrida que habilita/excluye el deployment de la plataforma. */
@@ -81,20 +86,79 @@ public class RealCalibrationExecutor {
   private final CalibrationEvaluationPrompts prompts;
   /** Cuota agregada del evaluador. */
   private final CalibrationQuotaReservation quota;
-  /** Cierra la corrida y publica su resultado PAR-14 en el outbox. */
+  /** Cierra la corrida y publica su resultado de calibración en el outbox. */
   private final CalibrationResultPublisher publisher;
   /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
   private final CalibratedEvaluatorPromotion promotion;
-  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm).
+   */
   private final CourseAiGuard guard;
-  /** Umbrales de PAR-14 con los que se decide si la corrida aprueba. */
-  private final Par14Thresholds limits;
+  /** Activa sola la calibración de curso aprobada; nulo cuando no hay
+   * activación automática. */
+  private final CalibrationAutoActivationPort activation;
+  /** Activa la corrida propia de un desafío aprobada, para ese desafío; nulo
+   * cuando no hay activación automática. */
+  private final ChallengeRunActivationService challengeActivation;
+  /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide
+   * si la corrida aprueba. */
+  private final CalibrationThresholds limits;
+  /** Llamadas extra por caso de un equipo completo en el peor caso: 1 de B y 1
+   * del árbitro. */
+  private static final int TEAM_EXTRA_CALLS = 2;
+  /** Tope de tiempo de la corrida desde la primera llamada
+   * (`llm.calibration.time-budget-ms`). */
+  private final Duration timeBudget;
+  /** Evalúa cada caso contra el proveedor, con sus repeticiones. */
+  private final CalibrationCaseEvaluator evaluator;
+  /** Reloj que mide el tope de tiempo y la duración de la corrida. */
+  private final Clock clock;
   /** Quién paga cada corrida, o {@code null}: paga la organización. */
   private CalibrationRunFundingPort funding;
-  /** Pagador de la corrida en curso, para las llamadas de {@code invokeCase}. */
-  private final ThreadLocal<TeacherKeyCalibrationScope.Run> teacherRun = new ThreadLocal<>();
+  /** Resuelve cada caso con el equipo completo (A, B y el árbitro). */
+  private final CalibrationTeamCases teams;
+  /** Guía base de cada corrida; nulo si no está disponible. */
+  private BaseGuideService guides;
+  /** Efecto del paquete docente (corrida "sin"); nulo cuando no se mide. */
+  private CalibrationEffectMeasurer effect;
 
   @Autowired
+  RealCalibrationExecutor(
+      CalibrationRunExecutionPort runsParam,
+      CalibrationCredentialPort usageParam,
+      CalibrationProviderPort providerParam,
+      CalibrationExecutorDependencies dependenciesParam,
+      CalibrationOutcomeHandlers handlersParam,
+      CourseAiGuard guardParam) {
+    CalibrationOutcomeHandlers handlers = Objects.requireNonNull(handlersParam, "handlers es obligatorio");
+    this.promotion = handlers.promotion();
+    this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
+    this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
+    this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
+    this.publisher = handlers.publisher();
+    CalibrationExecutorDependencies dependencies =
+        Objects.requireNonNull(dependenciesParam, "dependencies es obligatorio");
+    this.limits = Objects.requireNonNull(dependencies.limits(), "limits es obligatorio");
+    this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
+    this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
+    Objects.requireNonNull(dependencies.repetitions(), "repetitions es obligatorio");
+    CalibrationTimingProperties timing =
+        Objects.requireNonNull(dependencies.timing(), "timing es obligatorio");
+    this.timeBudget = timing.timeBudget();
+    this.clock = Objects.requireNonNull(dependencies.clock(), "clock es obligatorio");
+    this.quota = new CalibrationQuotaReservation(
+        Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
+        this.publisher);
+    this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
+        Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
+    this.evaluator = new CalibrationCaseEvaluator(provider, usage, json, policy,
+        dependencies.repetitions(), timing.callTimeout());
+    this.prompts = new CalibrationEvaluationPrompts(json, policy.transcriptMaxChars());
+    this.teams = new CalibrationTeamCases(evaluator, prompts, json, runsParam);
+    this.guard = guardParam;
+    this.activation = handlers.activation();
+    this.challengeActivation = handlers.challengeActivation();
+  }
+
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
@@ -103,23 +167,8 @@ public class RealCalibrationExecutor {
       CalibrationResultPublisher publisherParam,
       CalibratedEvaluatorPromotion promotionParam,
       CourseAiGuard guardParam) {
-    this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
-    this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
-    this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
-    this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
-    this.publisher = Objects.requireNonNull(publisherParam, "publisher es obligatorio");
-    CalibrationExecutorDependencies dependencies =
-        Objects.requireNonNull(dependenciesParam, "dependencies es obligatorio");
-    this.limits = Objects.requireNonNull(dependencies.limits(), "limits es obligatorio");
-    this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
-    this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
-    this.quota = new CalibrationQuotaReservation(
-        Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
-        this.publisher);
-    this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
-        Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
-    this.prompts = new CalibrationEvaluationPrompts(json);
-    this.guard = guardParam;
+    this(runsParam, usageParam, providerParam, dependenciesParam,
+        new CalibrationOutcomeHandlers(publisherParam, promotionParam, null, null), guardParam);
   }
 
   RealCalibrationExecutor(
@@ -129,8 +178,39 @@ public class RealCalibrationExecutor {
       CalibrationExecutorDependencies dependenciesParam,
       CalibrationResultPublisher publisherParam,
       CalibratedEvaluatorPromotion promotionParam) {
-    this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam,
-        promotionParam, null);
+    this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam, promotionParam, null);
+  }
+
+  /** Libera los hilos de las repeticiones al apagar la aplicación. */
+  @jakarta.annotation.PreDestroy
+  void shutdown() {
+    teams.close();
+    evaluator.close();
+  }
+
+  /** @param resolverParam B y árbitro asignados al curso */
+  @Autowired(required = false)
+  void setTeamResolver(CalibrationTeamResolver resolverParam) {
+    teams.useResolver(resolverParam);
+  }
+
+  /** @param rulesParam reglas del docente congeladas con cada corrida */
+  @Autowired(required = false)
+  void setTeacherRules(CourseEvaluatorRulesPort rulesParam) {
+    teams.useRules(rulesParam);
+  }
+
+  /** @param guidesParam guía base congelada con cada corrida */
+  @Autowired(required = false)
+  void setBaseGuides(BaseGuideService guidesParam) {
+    this.guides = guidesParam;
+    teams.useGuides(guidesParam);
+  }
+
+  /** @param effectParam corrida "sin paquete" que mide el efecto de la calibración */
+  @Autowired(required = false)
+  void setEffect(CalibrationEffectMeasurer effectParam) {
+    this.effect = effectParam;
   }
 
   /** @param fundingParam quién paga cada corrida (fase 4c) */
@@ -145,9 +225,13 @@ public class RealCalibrationExecutor {
     CalibrationRunExecution execution = null;
     UUID reservationId = null;
     boolean executionCompleted = false;
-    var measuredUsage = new CalibrationUsage();
+    Instant runStart = clock.instant();
+    var measuredUsage = new CalibrationUsage(clock, timeBudget);
     try {
       execution = runs.loadExecution(runId);
+      // Una derivada reutiliza las salidas guardadas de su original; solo los
+      // casos no reutilizados llaman al proveedor (y consumen cupo).
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused = runs.loadReusedCases(runId);
       if (execution.content().cases().isEmpty()) {
         throw new IllegalStateException("El Golden Set publicado no contiene casos");
       }
@@ -155,7 +239,6 @@ public class RealCalibrationExecutor {
         CalibrationPermission permission = guard.calibrationPermission(execution.courseId());
         if (permission != CalibrationPermission.ALLOWED) {
           failForPermission(runId, execution.courseId(), permission);
-          runs.refreshStability(runId);
           return;
         }
       }
@@ -169,36 +252,62 @@ public class RealCalibrationExecutor {
           policy.resolve(
               provider.capabilitiesFor(
                   execution.run().deployment().providerKey(), execution.run().deployment().modelId()),
-              execution.inference().seed() == null ? 0L : execution.inference().seed());
+              CalibrationCaseEvaluator.seedOf(execution));
 
-      boolean paidByTeacher = bindTeacherFunding(runId, execution, credential);
-      // PAR-14 es una precondición para poder juzgar la corrida. Resolverlo
+      var teacherRun = teacherFunding(runId, execution, credential);
+      // Los umbrales son una precondición para poder juzgar la corrida. Resolverlos
       // antes de reservar o invocar evita gastar en una corrida sin veredicto.
       var thresholds = thresholdsOf(execution);
+      // La cuota se reserva por llamadas: cada caso se invoca `repetitions`
+      // veces. Sin llamadas (corrección o re-veredicto) no hay que reservar.
       // La paga el docente con su key: no consume la cuota de la organización.
-      if (quota != null && !paidByTeacher) {
-        CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), execution.content().cases().size());
+      // K7: cada caso puede llamar a A hasta el máximo de su regla, a B una vez y al
+      // árbitro una vez; se reserva el peor caso y se liquida lo que se usó.
+      CalibrationTeam team = teams.teamOf(execution);
+      int callsPerCase = evaluator.maxCalls() + (team.complete() ? TEAM_EXTRA_CALLS : 0);
+      // La corrida "sin paquete" duplica las llamadas: se reserva la cuota
+      // para ella, salvo los casos con respuesta "sin" ya guardada.
+      var effectPlan = effectPlanOf(runId, execution, settings, team, callsPerCase);
+      int calls = (execution.content().cases().size() - reusedCount(execution, reused)) * callsPerCase
+          + effectPlan.pendingCalls();
+      if (quota != null && calls > 0 && teacherRun == null) {
+        CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), calls);
         if (!attempt.proceed()) {
           return;
         }
         reservationId = attempt.reservationId();
       }
 
-      boolean passed = executeRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+      var evaluationRun = new EvaluationRun(execution, credential, settings, measuredUsage, teacherRun);
+      boolean passed = executeRubric(runId, evaluationRun, thresholds, reused, team, effectPlan);
       executionCompleted = true;
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
       // liquidación que falla tampoco impide promover al modelo aprobado.
       RuntimeException billingFailure = consumeReservation(reservationId, measuredUsage);
       settlePlatformOutcome(execution, passed);
+      activateCoursePassed(runId, execution, passed);
       if (billingFailure != null) {
         throw billingFailure;
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, measuredUsage, failure);
     } finally {
-      teacherRun.remove();
+      logRunSummary(runId, execution, runStart, measuredUsage);
     }
+  }
+
+  /** Deja en el log la duración total de la corrida, sus llamadas y sus casos,
+   * al terminar con éxito o con falla. Sin prompts ni respuestas.
+   * @param runId corrida que terminó
+   * @param execution datos de la corrida, o nulo si no se pudieron cargar
+   * @param runStart instante en que empezó la ejecución
+   * @param measuredUsage llamadas hechas por la corrida */
+  private void logRunSummary(UUID runId, CalibrationRunExecution execution, Instant runStart,
+      CalibrationUsage measuredUsage) {
+    int cases = execution == null ? 0 : execution.content().cases().size();
+    LOG.info("Corrida de calibración {} terminada en {} ms: {} llamadas al proveedor, {} casos",
+        runId, Duration.between(runStart, clock.instant()).toMillis(), measuredUsage.invocationCount(), cases);
   }
 
   // Liquida la reserva, si hay; devuelve la falla sin lanzarla.
@@ -214,17 +323,17 @@ public class RealCalibrationExecutor {
     }
   }
 
-  // Si la paga la key de un docente, deja esa key admitida para sus llamadas.
-  private boolean bindTeacherFunding(UUID runId, CalibrationRunExecution execution,
+  // Si la paga la key de un docente, devuelve esa key para sus llamadas.
+  private TeacherKeyCalibrationScope.Run teacherFunding(UUID runId, CalibrationRunExecution execution,
       CalibrationCredential credential) {
     var paid = funding == null ? Optional.<CalibrationRunFundingPort.TeacherFunding>empty()
         : funding.teacherFunding(runId);
-    paid.ifPresent(found -> teacherRun.set(new TeacherKeyCalibrationScope.Run(execution.courseId(),
-        credential.identity().id(), found.owner())));
-    return paid.isPresent();
+    return paid.map(found -> new TeacherKeyCalibrationScope.Run(execution.courseId(),
+        credential.identity().id(), found.owner())).orElse(null);
   }
 
-  /** Cierra la corrida con el código que corresponde al permiso informado por Cursos.
+  /** Cierra la corrida con el código que corresponde al permiso informado por
+   * Cursos.
    * @param runId corrida rechazada
    * @param courseId cohorte de la corrida
    * @param permission permiso informado por la guarda */
@@ -268,7 +377,6 @@ public class RealCalibrationExecutor {
     var diagnostic = CalibrationFailureReport.diagnose(failure, modelIdOf(execution));
     publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
         diagnostic.code(), diagnostic.detail());
-    runs.refreshStability(runId);
     // Solo una respuesta mal formada saca al modelo del destino: un límite, una
     // credencial o una dependencia caída no dicen nada de él y dejarían a los
     // cursos sin modelo para calibrar.
@@ -292,59 +400,109 @@ public class RealCalibrationExecutor {
     }
   }
 
+  /** Un caso evaluado: sus notas y, con equipo, lo que leyó cada miembro.
+   * @param repeated notas del caso, o el caso fallido
+   * @param outcomes resultado del equipo por dimensión; vacío sin equipo
+   * @param prompts lo que leyó el equipo, o nulo sin equipo
+   * @param <K> tipo de la clave de dimensión */
+  private record CaseResult<K>(RepeatedScores<K> repeated, List<TeamDimensionOutcome> outcomes,
+      CalibrationRunExecutionPort.TeamPrompts prompts) {
+    /** Sin el registro de prompts del equipo.
+     * @param repeatedParam notas del caso
+     * @param outcomesParam resultado del equipo por dimensión */
+    CaseResult(RepeatedScores<K> repeatedParam, List<TeamDimensionOutcome> outcomesParam) {
+      this(repeatedParam, outcomesParam, null);
+    }
+
+    /** @return el caso como evaluado sin el paquete, para medir el efecto */
+    CalibrationEffectMeasurer.Without withoutPackage() {
+      return CalibrationEffectMeasurer.Without.of(repeated, outcomes);
+    }
+  }
+
   private boolean executeRubric(
       UUID runId,
-      CalibrationRunExecution execution,
-      CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings,
+      EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team,
+      CalibrationEffectMeasurer.Plan effectPlan)
       throws com.fasterxml.jackson.core.JsonProcessingException {
-    if (execution.content().rubricKind() == null
-        || "DEFAULT_INSTITUTIONAL".equalsIgnoreCase(execution.content().rubricKind())) {
-      return executeStandardRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+    String kind = run.execution().content().rubricKind();
+    if (kind == null || "DEFAULT_INSTITUTIONAL".equalsIgnoreCase(kind)) {
+      return executeStandardRubric(runId, run, thresholds, reused, team, effectPlan);
     }
-    return executeModularRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+    return executeModularRubric(runId, run, thresholds, reused, team, effectPlan);
+  }
+
+  // Guarda con el caso lo que leyó el equipo; devuelve si el caso quedó en duda.
+  private boolean saveTeam(UUID runId, CalibrationCase item, CaseResult<?> result)
+      throws com.fasterxml.jackson.core.JsonProcessingException {
+    return teams.save(runId, item, result.outcomes());
+  }
+
+  private void recordInference(UUID runId, EvaluationRun run, String fingerprint, CalibrationTeam team,
+      int doubtfulCases) throws com.fasterxml.jackson.core.JsonProcessingException {
+    runs.recordInference(runId, teams.policyJson(run, team, doubtfulCases), fingerprint);
   }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
   private boolean executeStandardRubric(
       UUID runId,
-      CalibrationRunExecution execution,
-      CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings,
+      EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team,
+      CalibrationEffectMeasurer.Plan effectPlan)
       throws com.fasterxml.jackson.core.JsonProcessingException {
+    CalibrationRunExecution execution = run.execution();
     int total = execution.content().cases().size();
     int completed = 0;
     String fingerprint = null;
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
-    String profileHash = profileHash(execution);
-    for (var item : execution.content().cases()) {
-      var reply = invokeCase(execution, credential,
-          prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt()),
-          settings);
-      measuredUsage.record(reply);
-      Map<Dimension, Integer> model;
-      try {
-        model = reply.parsed(() -> parseScores(reply.text(), profileHash));
-      } catch (IllegalArgumentException invalid) {
-        throw malformed(runId, completed + 1, total, reply.text(), invalid);
+    List<CaseFailure> failed = new ArrayList<>();
+    java.util.Set<Integer> doubtful = new java.util.TreeSet<>();
+    ModularProfile profile = modularProfile(runId, execution);
+    var cases = execution.content().cases();
+    var results = evaluator.<CaseResult<Dimension>>startCases(total, index -> standardScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id()), team,
+        PromptPackage.of(true)));
+    try {
+      for (var item : cases) {
+        CaseSlot slot = slotOf(runId, completed + 1, total);
+        CaseResult<Dimension> result = results.await(completed);
+        teams.savePrompts(runId, item, completed == 0, result.prompts());
+        RepeatedScores<Dimension> repeated = result.repeated();
+        if (repeated.failed()) {
+          failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
+        } else {
+          fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
+          Map<Dimension, Integer> model = repeated.median();
+          runs.saveCase(runId, item, model, execution.scoring().weights(), repeated.repetitions());
+          if (saveTeam(runId, item, result)) {
+            doubtful.add(completed + 1);
+          }
+          all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
+        }
+        runs.progress(runId, ++completed * PROGRESS_SCALE / total);
       }
-      if (reply.providerFingerprint() != null) {
-        fingerprint = reply.providerFingerprint();
-      }
-      runs.saveCase(runId, item, model, execution.scoring().weights());
-      usage.recordUsage(
-          execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
-      all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
-      runs.progress(runId, ++completed * PROGRESS_SCALE / total);
+    } finally {
+      results.cancel();
     }
-    var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
-    runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    publisher.completeAndPublish(runId, execution.courseId(), metrics,
-        CalibrationDeviations.maxPerDimension(all));
+    CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
+    var metrics = CalibrationMetrics.assess(
+        all, execution.scoring().weights(), thresholds, execution.scoring().anchorScores(), doubtful);
+    recordInference(runId, run, fingerprint, team, doubtful.size());
+    measureEffect(runId, new CalibrationEffectMeasurer.Request(execution, thresholds, true, effectPlan,
+        new CalibrationEffectMeasurer.Side(all.stream().map(item -> named(item.humanScores())).toList(),
+            all.stream().map(item -> named(item.modelScores())).toList(), doubtful),
+        index -> {
+          var base = standardScores(slotOf(runId, index + 1, total), run, cases.get(index), profile, null, team,
+              PromptPackage.of(false));
+          return base.withoutPackage();
+        }));
+    boolean outdated = skillsChanged(runId, execution);
+    closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(all), outdated);
     recordVerdict(
         runId,
         execution.run().deployment().modelId(),
@@ -352,38 +510,126 @@ public class RealCalibrationExecutor {
         thresholds,
         all.stream().map(item -> named(item.humanScores())).toList(),
         all.stream().map(item -> named(item.modelScores())).toList());
-    runs.refreshStability(runId);
-    return metrics.passed();
+    return metrics.passed() && !outdated;
   }
 
-  private CalibrationProviderReply invokeCase(
-      CalibrationRunExecution execution,
-      CalibrationCredential credential,
-      String prompt,
-      CalibrationInferencePolicy.EffectiveSettings settings) {
-    Supplier<CalibrationProviderReply> call = () -> AiCallScope.with(
-        new AiCallAttribution(AiCallDomain.PLATFORM, execution.courseId(), null), () -> provider.invoke(
-        execution.run().deployment().id(),
-        credential,
-        new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
-            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
-    var paidByTeacher = teacherRun.get();
-    // C13: la key del docente se admite solo para las llamadas de esta corrida.
-    return paidByTeacher == null ? call.get() : TeacherKeyCalibrationScope.with(paidByTeacher, call);
+  // Plan de la corrida "sin paquete"; sin medidor o sin poder armarlo, la
+  // calibración corre sin ella.
+  private CalibrationEffectMeasurer.Plan effectPlanOf(UUID runId, CalibrationRunExecution execution,
+      CalibrationInferencePolicy.EffectiveSettings settings, CalibrationTeam team, int callsPerCase) {
+    return CalibrationEffectMeasurer.planOrNone(effect, runId, execution, settings, team, callsPerCase);
   }
+
+  // Mide el efecto del paquete: evalúa los casos sin él y compara.
+  private void measureEffect(UUID runId, CalibrationEffectMeasurer.Request request) {
+    if (effect != null) {
+      effect.measureAndStore(runId, evaluator, request);
+    }
+  }
+
+  private static CaseSlot slotOf(UUID runId, int caseNumber, int total) {
+    return new CaseSlot(runId, caseNumber, total);
+  }
+
+  private CaseResult<Dimension> standardScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase, CalibrationTeam team,
+      PromptPackage promptPackage) {
+    if (reusedCase != null) {
+      return new CaseResult<>(RepeatedScores.reused(dimensionScores(reusedCase.median()),
+          reusedCase.repetitions()), teams.read(reusedCase.team()));
+    }
+    CalibrationRunExecution execution = run.execution();
+    if (team.complete()) {
+      List<String> keys = java.util.Arrays.stream(Dimension.values()).map(Dimension::name).toList();
+      var resolved = teams.resolve(slot, run, item,
+          new CalibrationTeamCases.ProfileInputs(profile.skills(), profile.effective(), keys, profile.guide()), team,
+          named(item.humanScores()), promptPackage);
+      RepeatedScores<String> repeated = resolved.repeated();
+      return new CaseResult<>(repeated.failed() ? RepeatedScores.<Dimension>failed(repeated.failure())
+          : new RepeatedScores<>(dimensionScores(repeated.median()), repeated.fingerprint(), null,
+              repeated.repetitions()), resolved.outcomes(), resolved.prompts());
+    }
+    String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt(),
+        profile.skills(), profile.effective(), promptPackage, profile.guide());
+    return new CaseResult<>(evaluator.repeatCase(slot, run, prompt, text -> parseScores(text, profile.hash())),
+        List.of());
+  }
+
+
+  /** Perfil con el que se evalúa una corrida modular.
+   * @param skills skills activas de la corrida; vacío si hay perfil compilado
+   * @param effective contenido canónico del perfil compilado, o nulo
+   * @param hash hash del perfil con el que se valida la respuesta
+   * @param guide guía base congelada con la corrida */
+  private record ModularProfile(List<CalibrationEvaluatorSkill> skills, String effective, String hash,
+      BaseGuideContext guide) { }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
   private boolean executeModularRubric(
       UUID runId,
-      CalibrationRunExecution execution,
-      CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings,
+      EvaluationRun run,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused,
+      CalibrationTeam team,
+      CalibrationEffectMeasurer.Plan effectPlan)
       throws com.fasterxml.jackson.core.JsonProcessingException {
+    CalibrationRunExecution execution = run.execution();
     int total = execution.content().cases().size();
     int completed = 0;
     String fingerprint = null;
+    ModularProfile profile = modularProfile(runId, execution);
+    List<Map<String, Integer>> allHuman = new ArrayList<>();
+    List<Map<String, Integer>> allModel = new ArrayList<>();
+    List<CaseFailure> failed = new ArrayList<>();
+    java.util.Set<Integer> doubtful = new java.util.TreeSet<>();
+    var cases = execution.content().cases();
+    var results = evaluator.<CaseResult<String>>startCases(total, index -> modularScores(
+        slotOf(runId, index + 1, total), run, cases.get(index), profile, reused.get(cases.get(index).id()), team,
+        PromptPackage.of(true)));
+    try {
+      for (var item : cases) {
+        CaseSlot slot = slotOf(runId, completed + 1, total);
+        CaseResult<String> result = results.await(completed);
+        teams.savePrompts(runId, item, completed == 0, result.prompts());
+        RepeatedScores<String> repeated = result.repeated();
+        if (repeated.failed()) {
+          failed.add(CalibrationCaseEvaluator.caseFailed(slot, repeated.failure()));
+        } else {
+          fingerprint = repeated.fingerprint() == null ? fingerprint : repeated.fingerprint();
+          Map<String, Integer> dynamicScores = repeated.median();
+          runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights(),
+              repeated.repetitions());
+          if (saveTeam(runId, item, result)) {
+            doubtful.add(completed + 1);
+          }
+          allHuman.add(item.dynamicHumanScores());
+          allModel.add(dynamicScores);
+        }
+        runs.progress(runId, ++completed * PROGRESS_SCALE / total);
+      }
+    } finally {
+      results.cancel();
+    }
+    CalibrationCaseEvaluator.failIfCasesUnresolved(total, failed);
+    var metrics = CalibrationMetrics.assessDynamic(
+        new CalibrationMetrics.DynamicCases(allHuman, allModel, doubtful),
+        execution.scoring().dynamicWeights(), thresholds, execution.scoring().anchorScores());
+    recordInference(runId, run, fingerprint, team, doubtful.size());
+    measureEffect(runId, new CalibrationEffectMeasurer.Request(execution, thresholds, false, effectPlan,
+        new CalibrationEffectMeasurer.Side(allHuman, allModel, doubtful),
+        index -> {
+          var base = modularScores(slotOf(runId, index + 1, total), run, cases.get(index), profile, null, team,
+              PromptPackage.of(false));
+          return base.withoutPackage();
+        }));
+    boolean outdated = skillsChanged(runId, execution);
+    closeCourseRun(runId, execution, metrics, CalibrationDeviations.maxPerDimension(allHuman, allModel), outdated);
+    recordVerdict(runId, execution.run().deployment().modelId(), metrics,
+        thresholds, allHuman, allModel);
+    return metrics.passed() && !outdated;
+  }
+
+  private ModularProfile modularProfile(UUID runId, CalibrationRunExecution execution) {
     CalibrationRunExecution.EffectiveProfile compiledProfile =
         runs.loadEffectiveProfile(runId).orElse(null);
     String effectiveProfile = compiledProfile == null ? null : compiledProfile.canonicalContent();
@@ -392,47 +638,44 @@ public class RealCalibrationExecutor {
         ? List.of()
         : skillsVersions.map(versions -> versions.beginRun(runId, execution.courseId()))
             .orElseGet(List::of);
-    List<Map<String, Integer>> allHuman = new ArrayList<>();
-    List<Map<String, Integer>> allModel = new ArrayList<>();
-    for (var item : execution.content().cases()) {
-      String prompt =
-          promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
-              effectiveProfile);
-      var reply = invokeCase(execution, credential, prompt, settings);
-      measuredUsage.record(reply);
-      Map<String, Integer> dynamicScores;
-      try {
-        dynamicScores = reply.parsed(() -> parseScoresModular(reply.text(), execution.content().dimensionKeys(), profileHash));
-      } catch (IllegalArgumentException invalid) {
-        throw malformed(runId, completed + 1, total, reply.text(), invalid);
-      }
-      if (reply.providerFingerprint() != null) {
-        fingerprint = reply.providerFingerprint();
-      }
-      runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights());
-      usage.recordUsage(
-          execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
-      allHuman.add(item.dynamicHumanScores());
-      allModel.add(dynamicScores);
-      runs.progress(runId, ++completed * PROGRESS_SCALE / total);
+    BaseGuideContext guide = guides == null || execution.courseId() == null ? BaseGuideContext.NONE
+        : guides.forRun(runId);
+    return new ModularProfile(activeSkills, effectiveProfile, profileHash, guide);
+  }
+
+  private CaseResult<String> modularScores(CaseSlot slot, EvaluationRun run, CalibrationCase item,
+      ModularProfile profile, CalibrationRunExecutionPort.ReusedCase reusedCase, CalibrationTeam team,
+      PromptPackage promptPackage) {
+    if (reusedCase != null) {
+      return new CaseResult<>(RepeatedScores.reused(reusedCase.median(), reusedCase.repetitions()),
+          teams.read(reusedCase.team()));
     }
-    var metrics = CalibrationMetrics.assessDynamic(
-        allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
-    runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    boolean outdated = skillsChanged(runId, execution);
+    CalibrationRunExecution execution = run.execution();
+    if (team.complete()) {
+      var resolved = teams.resolve(slot, run, item, new CalibrationTeamCases.ProfileInputs(profile.skills(),
+          profile.effective(), execution.content().dimensionKeys(), profile.guide()), team, item.dynamicHumanScores(),
+          promptPackage);
+      return new CaseResult<>(resolved.repeated(), resolved.outcomes(), resolved.prompts());
+    }
+    String prompt = prompts.promptModular(execution.content().rubric(), item, profile.skills(),
+        execution.content().userPrompt(), profile.effective(), promptPackage, profile.guide());
+    return new CaseResult<>(evaluator.repeatCase(slot, run, prompt,
+        text -> parseScoresModular(text, execution.content().dimensionKeys(), profile.hash())), List.of());
+  }
+
+  // Si las skills cambiaron mientras corría, el resultado se guarda pero no se
+  // anuncia: Cursos habilitaría IA con una corrida que ya no se puede activar.
+  // La corrida no expira: queda marcada como desactualizada (skills_outdated
+  // en la lectura del curso) y el docente recalibra desde su borrador.
+  private void closeCourseRun(UUID runId, CalibrationRunExecution execution, CalibrationMetrics.Result metrics,
+      Map<String, BigDecimal> deviations, boolean outdated) {
     if (outdated) {
-      // Se cierra y expira sin evento: anunciar su resultado haría que Cursos
-      // habilite IA con una corrida que ya no se puede activar.
       runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
-      runs.expire(runId, "SKILLS_CHANGED");
+      LOG.warn("Las skills del curso {} cambiaron durante la calibración {}: no se anuncia, hay que recalibrar",
+          execution.courseId(), runId);
     } else {
-      publisher.completeAndPublish(runId, execution.courseId(), metrics,
-          CalibrationDeviations.maxPerDimension(allHuman, allModel));
+      publisher.completeAndPublish(runId, execution.courseId(), metrics, deviations);
     }
-    recordVerdict(runId, execution.run().deployment().modelId(), metrics,
-        thresholds, allHuman, allModel);
-    runs.refreshStability(runId);
-    return metrics.passed() && !outdated;
   }
 
   /** Indica si el curso cambió sus skills mientras corría la calibración.
@@ -455,11 +698,13 @@ public class RealCalibrationExecutor {
       CalibrationMetrics.Thresholds thresholds,
       List<Map<String, Integer>> human,
       List<Map<String, Integer>> model) {
-    String detail =
-        CalibrationVerdict.explain(
+    String detail = metrics.levels() != null
+        ? CalibrationVerdict.explainLevels(modelId, metrics, thresholds.levels())
+        : CalibrationVerdict.explain(
             modelId,
             metrics.maeFinal(),
             metrics.maxIndividualError(),
+            metrics.maxCaseFinalError(),
             CalibrationVerdict.worst(human, model),
             thresholds);
     if (detail != null) {
@@ -471,32 +716,34 @@ public class RealCalibrationExecutor {
     return execution == null ? null : execution.run().deployment().modelId();
   }
 
+  /** Cuenta los casos de la corrida que se reutilizan de la original.
+   * @param execution datos de la corrida
+   * @param reused casos reutilizables por id de caso
+   * @return cantidad de casos sin llamada al proveedor */
+  private static int reusedCount(CalibrationRunExecution execution,
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused) {
+    return (int) execution.content().cases().stream().filter(item -> reused.containsKey(item.id())).count();
+  }
+
+  /** @param named notas por nombre de dimensión, como se guardan
+   * @return notas por dimensión */
+  private static Map<Dimension, Integer> dimensionScores(Map<String, Integer> named) {
+    Map<Dimension, Integer> scores = new java.util.EnumMap<>(Dimension.class);
+    named.forEach((name, score) -> scores.put(Dimension.valueOf(name), score));
+    return scores;
+  }
+
   private static Map<String, Integer> named(Map<Dimension, Integer> scores) {
     var byName = new java.util.LinkedHashMap<String, Integer>();
     scores.forEach((dimension, score) -> byName.put(dimension.name(), score));
     return byName;
   }
 
-  // Registra la forma (no el contenido) de una respuesta inválida y arma la
-  // excepción con el caso que falló. La respuesta cruda nunca se registra.
-  private MalformedCaseResponseException malformed(
-      UUID runId, int caseNumber, int total, String raw, IllegalArgumentException cause) {
-    LOG.warn(
-        "Respuesta con formato inválido en la corrida {}, caso {} de {}: {}",
-        runId,
-        caseNumber,
-        total,
-        ResponseShape.describe(json, raw));
-    return new MalformedCaseResponseException(caseNumber, total, cause);
-  }
-
-  /**
-   * PAR-14 de una corrida: la institucional no tiene curso y lee el de su
-   *     organización; las demás lo leen de la organización dueña de su
-   *     curso.
+  /** Umbrales de calibración de una corrida (`llm.calibration.verdict`): son
+   * los mismos para todas las corridas, pero la institucional y las de curso
+   * piden su propio método.
    * @param execution corrida ya ejecutada
-   * @return los umbrales con los que se juzga la corrida
-   */
+   * @return los umbrales con los que se juzga la corrida */
   private CalibrationMetrics.Thresholds thresholdsOf(CalibrationRunExecution execution) {
     return STAGE_PLATFORM.equals(execution.run().identity().stage())
         ? limits.forInstitutionalRun()
@@ -506,7 +753,8 @@ public class RealCalibrationExecutor {
   /** T-658: una corrida institucional aprobada pasa a ser el modelo de
    * EVALUATOR; desaprobada, sale del target de calibración.
    * @param execution corrida ya ejecutada
-   * @param passed true si la corrida pasó los umbrales de PAR-14 */
+   * @param passed true si la corrida pasó los umbrales de calibración
+   *     (`llm.calibration.verdict`) */
   private void settlePlatformOutcome(CalibrationRunExecution execution, boolean passed) {
     if (STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       if (passed) {
@@ -514,6 +762,29 @@ public class RealCalibrationExecutor {
       } else {
         usage.excludeFromCalibrationTarget(execution.run().deployment().id());
       }
+    }
+  }
+
+  /** Activa sola la corrida aprobada: la de curso, para el curso; la de un
+   * desafío, solo para ese desafío (nunca reemplaza la del curso). Si falla
+   * queda aprobada y el docente puede activarla a mano.
+   * @param runId corrida que terminó
+   * @param execution datos de la corrida
+   * @param passed true si aprobó (descontada la desactualización por skills) */
+  private void activateCoursePassed(UUID runId, CalibrationRunExecution execution, boolean passed) {
+    if (!passed || activation == null || execution.courseId() == null
+        || STAGE_PLATFORM.equals(execution.run().identity().stage())) {
+      return;
+    }
+    try {
+      if (challengeActivation != null && challengeActivation.handles(execution.courseId(), runId)) {
+        challengeActivation.activateApproved(execution.courseId(), runId);
+        return;
+      }
+      activation.activateIfCurrent(execution.courseId(), runId);
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudo activar sola la calibración aprobada {} [tipo={}]",
+          runId, failure.getClass().getSimpleName());
     }
   }
 
@@ -534,11 +805,6 @@ public class RealCalibrationExecutor {
     return prompts.promptModular(rubric, item, skills, userPrompt);
   }
 
-  private String promptModular(String rubric, CalibrationCase item,
-      List<CalibrationEvaluatorSkill> skills, String userPrompt, String effectiveProfile) {
-    return prompts.promptModular(rubric, item, skills, userPrompt, effectiveProfile);
-  }
-
   private Map<Dimension, Integer> parseScores(String value, String profileHash) {
     return prompts.parseScoresWithServerHash(value, profileHash);
   }
@@ -556,29 +822,12 @@ public class RealCalibrationExecutor {
    * @param dimensionKeys claves de dimensión esperadas
    * @param profileHash hash del perfil activo, calculado por el servidor
    * @return puntaje entero por dimensión
-   * @throws IllegalArgumentException si la respuesta no cumple el formato requerido */
+   * @throws IllegalArgumentException si la respuesta no cumple el formato
+   *     requerido */
   Map<String, Integer> parseScoresModular(
       String value, List<String> dimensionKeys, String profileHash) {
     return profileHash == null
         ? prompts.parseScoresModular(value, dimensionKeys)
         : prompts.parseScoresModularWithServerHash(value, dimensionKeys, profileHash);
   }
-
-  /** Respuestas recibidas, incluidas las que luego fallan al validar el formato. */
-  private static final class CalibrationUsage {
-    /** Cantidad de respuestas recibidas del proveedor. */
-    private int calls;
-    /** Tokens reportados en las respuestas. */
-    private long tokens;
-
-    private void record(CalibrationProviderReply reply) {
-      calls++;
-      tokens += (long) reply.inputTokens() + reply.outputTokens();
-    }
-
-    private GatewayBudgetPort.Usage total() {
-      return new GatewayBudgetPort.Usage(calls, tokens, CalibrationQuotaReservation.costOf(calls));
-    }
-  }
-
 }

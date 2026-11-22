@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ParkedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import java.time.Instant;
@@ -26,6 +27,11 @@ public final class EvaluationOutcomePersistenceAdapter
       EvaluatorIncidentRepository incidentsParam) {
     this.deferred = deferredParam;
     this.incidents = incidentsParam;
+  }
+
+  @Override
+  public Optional<Instant> deferredSince(UUID attemptId) {
+    return deferred.createdAtOf(attemptId);
   }
 
   @Override
@@ -103,5 +109,15 @@ public final class EvaluationOutcomePersistenceAdapter
   private OpenEvaluatorIncident toModel(EvaluatorIncidentRepository.EvaluatorIncident incident) {
     return new OpenEvaluatorIncident(
         incident.id(), incident.deploymentId(), incident.reasonCode(), incident.openedAt());
+  }
+
+  @Override
+  public List<ParkedAttempt> parkedAttemptsAfter(String reason, UUID after, int limit) {
+    return deferred.parkedAttemptsAfter(reason, after, limit);
+  }
+
+  @Override
+  public boolean wakeParkedAttempt(UUID attemptId, String reason) {
+    return deferred.wakeParkedAttempt(attemptId, reason);
   }
 }

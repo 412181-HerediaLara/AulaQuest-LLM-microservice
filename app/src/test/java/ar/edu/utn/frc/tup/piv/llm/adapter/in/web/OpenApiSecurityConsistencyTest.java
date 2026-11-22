@@ -62,7 +62,6 @@ class OpenApiSecurityConsistencyTest {
       "HumanPrincipalSupport",
       "requireUserWithRole",
       "requireInstitutionalReader",
-      "requireInstitutionalWriter",
       "requirePermittedUserOrService",
       "requirePermittedUserOrTemplateManager"
   );
@@ -73,7 +72,6 @@ class OpenApiSecurityConsistencyTest {
       "requirePermittedUserOrTemplateManager",
       "requirePermittedUserOrInstitutionalManager",
       "requireInstitutionalReader",
-      "requireInstitutionalWriter",
       "requirePermittedUserOrService",
       "requirePermittedUserOrTemplateManager",
       "requireLearner",

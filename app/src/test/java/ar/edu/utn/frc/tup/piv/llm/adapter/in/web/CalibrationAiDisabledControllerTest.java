@@ -21,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationIdempotency;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationQueryService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeSubcalibrationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
@@ -34,7 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
@@ -81,10 +80,10 @@ class CalibrationAiDisabledControllerTest {
         });
   }
 
-  private static HttpHeaders headers() {
-    HttpHeaders headers = new HttpHeaders();
-    headers.add("Idempotency-Key", KEY.toString());
-    headers.add("X-Request-Id", "req-1");
+  private static MockHttpServletRequest headers() {
+    MockHttpServletRequest headers = new MockHttpServletRequest();
+    headers.addHeader("Idempotency-Key", KEY.toString());
+    headers.addHeader("X-Request-Id", "req-1");
     return headers;
   }
   @Test
@@ -204,49 +203,7 @@ class CalibrationAiDisabledControllerTest {
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 
-  // --- 3. ChallengeSubcalibrationController.run ---
-
-  @ParameterizedTest
-  @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
-  @DisplayName("ChallengeSubcalibrationController.run lanza CourseAiDisabledException si curso no tiene IA")
-  void challengeSubcalibrationControllerLanzaSiCursoSinIa(CourseAiMode mode) {
-    CourseAiGuard guard = new CourseAiGuard(id -> mode);
-    var controller = new ChallengeSubcalibrationController(
-        mock(ChallengeSubcalibrationService.class),
-        mock(GoldenSetAuthorization.class),
-        mock(CourseAuthorization.class),
-        guard);
-
-    assertThatThrownBy(() -> controller.run(COURSE_ID, CHALLENGE_ID, KEY))
-        .isInstanceOf(CourseAiDisabledException.class)
-        .satisfies(ex -> {
-          CourseAiDisabledException e = (CourseAiDisabledException) ex;
-          assertThat(e.courseCohortId()).isEqualTo(COURSE_ID);
-          assertThat(e.domain()).isEqualTo(AiCallDomain.PLATFORM);
-        });
-  }
-
-  @Test
-  @DisplayName("ChallengeSubcalibrationController.run no lanza CourseAiDisabledException si curso tiene AI_ENABLED")
-  void challengeSubcalibrationControllerPermiteConAiEnabled() {
-    CourseAiGuard guard = new CourseAiGuard(
-        id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
-    var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requirePermittedUser())
-        .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
-
-    var controller = new ChallengeSubcalibrationController(
-        mock(ChallengeSubcalibrationService.class),
-        identity,
-        mock(CourseAuthorization.class),
-        guard);
-
-    // No lanza CourseAiDisabledException
-    assertThatThrownBy(() -> controller.run(COURSE_ID, CHALLENGE_ID, KEY))
-        .isNotInstanceOf(CourseAiDisabledException.class);
-  }
-
-  // --- 4. CalibrationDraftController.startRun ---
+  // --- 3. CalibrationDraftController.startRun ---
 
   @ParameterizedTest
   @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
@@ -324,22 +281,6 @@ class CalibrationAiDisabledControllerTest {
 
     assertThatThrownBy(() -> controller.triggerManualVerification(
         COURSE_ID, body, KEY, "req-1", null))
-        .isNotInstanceOf(CourseAiDisabledException.class);
-  }
-
-  @Test
-  @DisplayName("ChallengeSubcalibrationController acepta una cohorte con pedido de IA vigente")
-  void challengeSubcalibrationControllerPermiteConPedidoDeIa() {
-    var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requirePermittedUser())
-        .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
-    var controller = new ChallengeSubcalibrationController(
-        mock(ChallengeSubcalibrationService.class),
-        identity,
-        mock(CourseAuthorization.class),
-        pendingRequestGuard());
-
-    assertThatThrownBy(() -> controller.run(COURSE_ID, CHALLENGE_ID, KEY))
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 
@@ -422,31 +363,6 @@ class CalibrationAiDisabledControllerTest {
             .header("X-Request-Id", "req-456")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"reason\":\"Verificación manual requerida\"}"))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.status").value(409))
-        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
-        .andExpect(jsonPath("$.error").value("ai_disabled"))
-        .andExpect(jsonPath("$.course_cohort_id").value(COURSE_ID.toString()));
-  }
-
-  @Test
-  @DisplayName("POST challenge calibrations runs responde 409 AI_DISABLED con ProblemDetail")
-  void postChallengeSubcalibrationResponde409ProblemDetail() throws Exception {
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.NO_AI);
-    var controller = new ChallengeSubcalibrationController(
-        mock(ChallengeSubcalibrationService.class),
-        mock(GoldenSetAuthorization.class),
-        mock(CourseAuthorization.class),
-        guard);
-
-    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
-        .setControllerAdvice(new ApiExceptionHandler())
-        .addPlaceholderValue("app.api.private-path", "/api/llm")
-        .build();
-
-    mvc.perform(post("/api/llm/courses/" + COURSE_ID + "/challenge-calibrations/"
-            + CHALLENGE_ID + "/runs")
-            .header("Idempotency-Key", KEY.toString()))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.status").value(409))
         .andExpect(jsonPath("$.code").value("AI_DISABLED"))

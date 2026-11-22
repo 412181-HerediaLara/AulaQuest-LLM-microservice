@@ -2,48 +2,42 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Directivas de las skills activas del curso que entran en el prompt del
- * evaluador de intentos (US #7638). Apagado, sin curso o sin skills, no
- * agrega nada: el prompt queda igual. Solo lee; un fallo degrada a ninguna. */
+ * evaluador de intentos (US #7638). Sin curso o sin skills, no
+ * agrega nada: el prompt queda igual. Solo lee; un fallo degrada a ninguna.
+ * Cada skill entra con su Markdown, entre etiquetas propias y tratada como
+ * dato (ver {@link SkillPromptSection}). */
 @Component
 public class EvaluatorSkillDirectives {
   /** Encabezado de la sección de directivas dentro del prompt de sistema. */
-  static final String HEADING = "\nPAUTAS DEL CURSO PARA ESTA EVALUACIÓN:\n";
-  /** Control y formato Unicode, más los separadores de línea y párrafo:
-   * \p{Cntrl} solo cubre ASCII y deja pasar U+0085, U+2028 y U+2029. */
-  private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}\\p{Cf}]");
+  static final String HEADING = SkillPromptSection.EVALUATOR_HEADING;
   /** Logger para las directivas omitidas y los fallos de lectura. */
   private static final Logger LOG = LoggerFactory.getLogger(EvaluatorSkillDirectives.class);
 
   /** Catálogo y activación de skills por curso. */
   private final EvaluatorSkillDirectivePort skills;
-  /** Si las skills entran en la evaluación de intentos. */
-  private final boolean enabled;
   /** Tope de caracteres de la instrucción de una skill. */
   private final int maxCharsPerSkill;
-  /** Tope de caracteres de todas las instrucciones juntas. */
+  /** Tope de caracteres de la sección completa de skills. */
   private final int maxTotalChars;
 
   /** @param skillsParam catálogo y activación de skills por curso
-   * @param enabledParam si las skills entran en la evaluación de intentos
    * @param maxCharsPerSkillParam tope de caracteres por instrucción
-   * @param maxTotalCharsParam tope de caracteres de todas las instrucciones */
+   * @param maxTotalCharsParam tope de caracteres de la sección completa */
   public EvaluatorSkillDirectives(
       EvaluatorSkillDirectivePort skillsParam,
-      @Value("${llm.evaluation.skills.enabled:false}") boolean enabledParam,
-      @Value("${llm.evaluation.skills.max-chars-per-skill:500}") int maxCharsPerSkillParam,
-      @Value("${llm.evaluation.skills.max-total-chars:2000}") int maxTotalCharsParam) {
+      @Value("${llm.evaluation.skills.max-chars-per-skill:4000}") int maxCharsPerSkillParam,
+      @Value("${llm.evaluation.skills.max-total-chars:12000}") int maxTotalCharsParam) {
     this.skills = skillsParam;
-    this.enabled = enabledParam;
     this.maxCharsPerSkill = maxCharsPerSkillParam;
     this.maxTotalChars = maxTotalCharsParam;
   }
@@ -51,12 +45,23 @@ public class EvaluatorSkillDirectives {
   /** @param courseCohortId curso/cohorte del intento evaluado
    * @return las directivas que entran, ordenadas por clave; vacías si no hay */
   public Resolved resolve(UUID courseCohortId) {
-    if (!enabled || courseCohortId == null) {
+    return resolve(courseCohortId, null);
+  }
+
+  /** Skills de la misma calibración que rige la rúbrica (la del desafío si está
+   * aprobada o congelada, si no la del curso); sin foto vigente, los adjuntos
+   * actuales del curso.
+   * @param courseCohortId curso/cohorte del intento evaluado
+   * @param challengeId desafío del intento; null si es de curso
+   * @return las directivas que entran, por orden de ejecución; vacías si no hay */
+  public Resolved resolve(UUID courseCohortId, UUID challengeId) {
+    if (courseCohortId == null) {
       return Resolved.NONE;
     }
     List<EvaluatorSkillDirective> active;
     try {
-      active = skills.findActiveDirectives(courseCohortId);
+      active = skills.findGovernedDirectives(courseCohortId, challengeId)
+          .orElseGet(() -> skills.findActiveDirectives(courseCohortId));
     } catch (RuntimeException failure) {
       // Sin skills se sigue evaluando con la rúbrica: no se frena la nota.
       LOG.warn("No se pudieron leer las skills del curso {}; se evalúa sin ellas [error={}]",
@@ -69,55 +74,47 @@ public class EvaluatorSkillDirectives {
     return withinLimits(courseCohortId, active);
   }
 
-  /** Topes en code points; el total cuenta la sección entera tal como entra
-   * al prompt: encabezado, nombre de cada skill y su instrucción.
+  private static SkillPromptSection.Entry entryOf(EvaluatorSkillDirective skill, String markdown) {
+    return new SkillPromptSection.Entry(skill.name(), markdown);
+  }
+
+  private boolean exceedsLimits(List<SkillPromptSection.Entry> included, SkillPromptSection.Entry entry) {
+    List<SkillPromptSection.Entry> candidate = new ArrayList<>(included);
+    candidate.add(entry);
+    return SkillPromptSection.codePoints(entry.markdown()) > maxCharsPerSkill
+        || SkillPromptSection.sectionChars(candidate) > maxTotalChars;
+  }
+
+  /** Topes en code points sobre la sección entera del prompt. Una skill que
+   * no entra se omite entera (cortada cambia de sentido): defensa para datos
+   * anteriores a la regla de alta.
    * @param courseCohortId curso/cohorte, solo para el aviso de omitidas
    * @param active skills activas del curso, ordenadas por clave
    * @return las directivas que entran; vacías si no entra ninguna */
   private Resolved withinLimits(UUID courseCohortId, List<EvaluatorSkillDirective> active) {
-    List<String> lines = new ArrayList<>();
-    List<String> instructions = new ArrayList<>();
+    List<SkillPromptSection.Entry> included = new ArrayList<>();
     List<String> omitted = new ArrayList<>();
-    int total = codePoints(HEADING);
     for (EvaluatorSkillDirective skill : active) {
-      String instruction = singleLine(skill.systemInstruction());
-      if (instruction.isEmpty()) {
+      String markdown = SkillPromptSection.normalize(skill.systemInstruction());
+      if (markdown.isEmpty()) {
         continue;
       }
-      String line = "- [" + singleLine(skill.name()) + "]: " + instruction + "\n";
-      // Una directiva entra entera o no entra: cortada puede cambiar de
-      // sentido.
-      if (codePoints(instruction) > maxCharsPerSkill || total + codePoints(line) > maxTotalChars) {
+      SkillPromptSection.Entry entry = entryOf(skill, markdown);
+      if (exceedsLimits(included, entry)) {
         omitted.add(skill.skillKey());
         continue;
       }
-      total += codePoints(line);
-      instructions.add(instruction);
-      lines.add(line);
+      included.add(entry);
     }
     if (!omitted.isEmpty()) {
       LOG.warn("Skills del curso {} omitidas del prompt por superar el límite de contexto: {}",
           courseCohortId, omitted);
     }
-    if (lines.isEmpty()) {
+    if (included.isEmpty()) {
       return Resolved.NONE;
     }
-    return new Resolved(HEADING + String.join("", lines), List.copyOf(instructions));
-  }
-
-  /** Saltos de línea y control pasan a espacio: una directiva no puede abrir
-   * otra sección ni imitar la estructura del prompt.
-   * @param text nombre o instrucción de la skill; puede ser null
-   * @return el texto en una sola línea, sin espacios repetidos */
-  static String singleLine(String text) {
-    if (text == null) {
-      return "";
-    }
-    return CONTROL.matcher(text).replaceAll(" ").replaceAll(" {2,}", " ").strip();
-  }
-
-  private static int codePoints(String text) {
-    return text.codePointCount(0, text.length());
+    List<String> instructions = included.stream().map(SkillPromptSection.Entry::markdown).toList();
+    return new Resolved(SkillPromptSection.evaluatorSection(included), instructions);
   }
 
   /** @param section texto que se agrega al prompt de sistema; vacío si no hay

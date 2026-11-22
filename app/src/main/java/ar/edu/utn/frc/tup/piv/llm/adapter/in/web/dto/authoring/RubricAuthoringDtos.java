@@ -43,9 +43,19 @@ public final class RubricAuthoringDtos {
    * @return 422 con un error por ruta */
   public static CodedException coded(InvalidRubricBundleException invalid) {
     List<Map<String, Object>> errors = invalid.violations().stream()
-        .map(v -> CatalogCodes.fieldError(v.path(), v.code(), Map.of("message", v.message()))).toList();
+        .map(v -> CatalogCodes.fieldError(v.path(), v.code(), fieldParams(v))).toList();
     return LlmErrorCode.from(invalid.code()).orElse(LlmErrorCode.RUBRIC_BUNDLE_INVALID)
         .exception(invalid.getMessage(), Map.of(), errors);
+  }
+
+  // El mensaje y los parámetros del error, si los trae.
+  private static Map<String, Object> fieldParams(BundleViolation violation) {
+    Map<String, Object> params = new java.util.LinkedHashMap<>();
+    if (violation.params() != null) {
+      params.putAll(violation.params());
+    }
+    params.put("message", violation.message());
+    return params;
   }
 
   /** @param key clave estable, en minúscula
@@ -60,7 +70,7 @@ public final class RubricAuthoringDtos {
   }
 
   /** @param dimensions dimensiones
-   * @param caseCount casos de golden set, de 3 a 5 (por defecto, el configurado) */
+   * @param caseCount casos de golden set, de 3 a 12 (por defecto, el configurado) */
   public record PromptPreviewRequest(List<DimensionRequest> dimensions,
       @JsonProperty("case_count") Integer caseCount) { }
 
@@ -73,7 +83,7 @@ public final class RubricAuthoringDtos {
 
   /** @param dimensions dimensiones
    * @param userPrompt user prompt aceptado
-   * @param caseCount casos de golden set, de 3 a 5 */
+   * @param caseCount casos de golden set, de 3 a 12 */
   public record ExternalTemplateRequest(List<DimensionRequest> dimensions,
       @JsonProperty("user_prompt") String userPrompt,
       @JsonProperty("case_count") Integer caseCount) { }

@@ -103,9 +103,8 @@ public final class SkillMarkdownImportParser {
       }
       return raw.substring(1, raw.length() - 1);
     }
-    if (raw.contains("[") || raw.contains("{") || raw.contains("&") || raw.contains("*")) {
-      throw invalid(INVALID_FRONT_MATTER);
-    }
+    // Sin comillas el valor es texto plano: &, [, {, * y similares no son
+    // sintaxis de YAML aquí, así que un nombre con ellos se acepta tal cual.
     return raw;
   }
 

@@ -44,9 +44,9 @@ class AdminRouteOrganizationCoverageTest {
       entry("ProviderCredentialAdminController", "AdminProviderOrganizationIsolationIT"),
       entry("AiConsumptionController", "AdminProviderOrganizationIsolationIT"),
       entry("AdminPersonalKeyController", "PersonalKeyActivationLifecycleIT"),
-      entry("AdminCalibrationDraftController", "AdministrativeOrganizationIsolationIT"),
       entry("ModelAssignmentController", "ModelOrganizationIsolationIT"),
       entry("CourseModelAssignmentController#overrides", "ModelOrganizationIsolationIT"),
+      entry("EvaluationTeamController", "ModelOrganizationIsolationIT"),
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
@@ -56,12 +56,9 @@ class AdminRouteOrganizationCoverageTest {
       entry("InstitutionalCalibrationMetricsController", "InstitutionalOrganizationIsolationIT"),
       entry("AdminGoldenSetController", "InstitutionalOrganizationIsolationIT"),
       entry("InstitutionalCalibrationController", "InstitutionalOrganizationIsolationIT"),
-      entry("AdminGoldenSetAuthoringController", "InstitutionalRubricAuthoringIT"),
-      entry("AdminGoldenSetConfirmationController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAssistController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
       entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),
-      entry("CalibrationManualVerificationController", "WorkerOrganizationIsolationIT"),
       entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"),
       entry("ModerationCorpusAdminController", "PolicyOrganizationIsolationIT"),
       entry("ModerationGoldenAdminController", "PolicyOrganizationIsolationIT"),
@@ -80,7 +77,9 @@ class AdminRouteOrganizationCoverageTest {
 
   /** Handlers that are the same for every organization, by design, each with its reason. */
   private static final Map<String, String> GLOBAL = Map.ofEntries(
-      entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"));
+      entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"),
+      entry("CalibrationPackageController#platformCalibrationPackage",
+          "Global por diseño: paquete genérico sin datos de curso ni de organización"));
 
   private static final Map<String, Set<String>> ROUTES = new HashMap<>();
   private static final Set<String> HANDLERS = new TreeSet<>();
@@ -92,8 +91,7 @@ class AdminRouteOrganizationCoverageTest {
     env.getPropertySources().addFirst(new MapPropertySource("test", Map.of(
         "app.api.private-path", "/api/llm",
         "app.api.public-path", "/api/llm/public",
-        "llm.generator.jobs.enabled", "true",
-        "llm.evaluation.detailed-prompt.enabled", "true")));
+        "llm.generator.jobs.enabled", "true")));
     var scanner = new ClassPathScanningCandidateComponentProvider(false);
     scanner.setEnvironment(env);
     scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));

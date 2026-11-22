@@ -3,8 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeSubcalibrationRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService.CalibrationWorkflowStore;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,8 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
  * acepta, recalibrar el curso no la pisa y volver a heredar deja la del curso (D-07 a D-11). */
 class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
   @Autowired private ChallengeSubcalibrationRepository subcalibrations;
+  @Autowired private CalibrationRunRepository calibrationRuns;
   @Autowired private ChallengeCalibrationAssignmentRepository assignments;
-  @Autowired private CalibrationWorkflowStore gate;
 
   private final UUID course = UUID.randomUUID();
   private final UUID own = UUID.randomUUID();
@@ -25,7 +26,7 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
   private UUID golden;
   private UUID deployment;
   private UUID courseRun;
-  private UUID overlay;
+  private UUID draft;
 
   @BeforeEach
   void seed() {
@@ -53,14 +54,20 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
     // Los dos desafíos heredan la calibración del curso al habilitarse.
     assignments.assignActive(own, course);
     assignments.assignActive(other, course);
-    UUID baseline = UUID.randomUUID();
-    jdbc.update("insert into llm.calibration_course_baselines (baseline_id, course_id, calibration_run_id,"
-        + " rubric_version_id, golden_set_version_id, snapshot, created_by_user_id)"
-        + " values (?,?,?,?,?,'{}'::jsonb,?)", baseline, course, courseRun, rubric, golden, TEACHER);
-    overlay = UUID.randomUUID();
-    jdbc.update("insert into llm.challenge_calibration_overlays (overlay_id, course_id, challenge_id, baseline_id,"
-        + " golden_set_version_id, created_by_user_id, updated_by_user_id) values (?,?,?,?,?,?,?)",
-        overlay, course, own, baseline, golden, TEACHER, TEACHER);
+    draft = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_drafts (draft_id, course_id, challenge_id, target_type,"
+        + " created_by_user_id) values (?,?,?,'CHALLENGE',?)", draft, course, own, TEACHER);
+  }
+
+  private Optional<UUID> assignedRun(UUID challenge) {
+    return jdbc.query("select calibration_run_id from llm.challenge_calibration_assignments where course_id = ?"
+        + " and challenge_id = ?", (rs, row) -> rs.getObject(1, UUID.class), course, challenge).stream().findFirst();
+  }
+
+  private Optional<UUID> activeRun(UUID challenge) {
+    return jdbc.query("select calibration_run_id from llm.challenge_subcalibration_runs where course_id = ?"
+        + " and challenge_id = ? and active_slot", (rs, row) -> rs.getObject(1, UUID.class), course, challenge)
+        .stream().findFirst();
   }
 
   private UUID passedRun() {
@@ -73,27 +80,23 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
 
   private UUID ownRunActivated() {
     UUID run = passedRun();
-    subcalibrations.markChallengeScope(run);
-    subcalibrations.recordRun(course, own, overlay, run, TEACHER);
-    assertThat(subcalibrations.runState(course, own, run)).contains("PASSED");
+    calibrationRuns.registerChallengeRun(run, course, own, draft, TEACHER);
     assertThat(subcalibrations.govern(course, own, run)).isTrue();
     subcalibrations.activeSlot(course, own, run);
     return run;
   }
 
   @Test
-  void anOwnCalibrationGovernsOnlyItsChallengeAndTheGateAcceptsIt() {
+  void anOwnCalibrationGovernsOnlyItsChallenge() {
     UUID run = ownRunActivated();
 
-    assertThat(subcalibrations.governingRun(course, own)).contains(run);
-    assertThat(subcalibrations.activeRun(course, own)).contains(run);
-    assertThat(subcalibrations.governingRun(course, other)).contains(courseRun);
-    assertThat(gate.hasValidCalibration(own)).isTrue();
-    assertThat(gate.hasValidCalibration(other)).isTrue();
+    assertThat(assignedRun(own)).contains(run);
+    assertThat(activeRun(own)).contains(run);
+    assertThat(assignedRun(other)).contains(courseRun);
     assertThat(jdbc.queryForObject("select effective_scope from llm.calibration_runs where id = ?",
         String.class, run)).isEqualTo("CHALLENGE");
-    assertThat(jdbc.queryForObject("select state from llm.challenge_calibration_overlays where overlay_id = ?",
-        String.class, overlay)).isEqualTo("PASSED");
+    assertThat(jdbc.queryForObject("select draft_id from llm.challenge_subcalibration_runs"
+        + " where calibration_run_id = ?", UUID.class, run)).isEqualTo(draft);
   }
 
   @Test
@@ -104,8 +107,8 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
     int migrated = assignments.migrate(course, next, Set.of(own, other));
 
     assertThat(migrated).isEqualTo(1);
-    assertThat(subcalibrations.governingRun(course, own)).contains(run);
-    assertThat(subcalibrations.governingRun(course, other)).contains(next);
+    assertThat(assignedRun(own)).contains(run);
+    assertThat(assignedRun(other)).contains(next);
   }
 
   @Test
@@ -115,9 +118,8 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
     assertThat(subcalibrations.govern(course, own, courseRun)).isTrue();
     subcalibrations.activeSlot(course, own, null);
 
-    assertThat(subcalibrations.governingRun(course, own)).contains(courseRun);
-    assertThat(subcalibrations.activeRun(course, own)).isEmpty();
-    assertThat(gate.hasValidCalibration(own)).isTrue();
+    assertThat(assignedRun(own)).contains(courseRun);
+    assertThat(activeRun(own)).isEmpty();
   }
 
   @Test
@@ -126,8 +128,8 @@ class ChallengeSubcalibrationIT extends AbstractIntegrationIT {
         + " where challenge_id = ?", UUID.randomUUID(), own);
 
     assertThat(subcalibrations.govern(course, own, passedRun())).isFalse();
-    assertThat(subcalibrations.governingRun(course, own)).contains(courseRun);
-    assertThat(subcalibrations.runState(course, other, courseRun)).isEmpty();
+    assertThat(assignedRun(own)).contains(courseRun);
+    assertThat(subcalibrations.challengeOfRun(courseRun)).isEmpty();
     assertThat(subcalibrations.activeCourseRun(course)).contains(courseRun);
   }
 }

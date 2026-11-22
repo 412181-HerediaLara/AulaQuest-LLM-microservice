@@ -7,7 +7,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -18,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -35,8 +33,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort.StabilityGroupsQuery;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -45,17 +41,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibrations")
 public class CalibrationRunController {
-  /** Permiso de lectura de calibraciones. */
-  private static final String CALIBRATIONS_READ = "llm.calibrations.read";
-  /** Alcance de los clientes de servicio. */
-  private static final String SERVICE_CALIBRATION_READ = "llm.calibration.read";
-
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.golden-set.manage";
   /** Financiamiento de siempre: la organización paga la corrida. */
   private static final String ORGANIZATION_FUNDING = "ORGANIZATION";
-  /** Largest stability history page. */
-  private static final int MAX_STABILITY_PAGE_SIZE = 100;
 
   /**
    * Orquesta la creación y consulta de corridas de calibración.
@@ -110,8 +99,7 @@ public class CalibrationRunController {
    * @param authorizationParam caller identity resolver
    * @param courseAuthorizationParam compatibility course authorization
    * @param deploymentsParam candidate deployment repository
-   * @param resourceAuthorizationParam centralized policy
-   */
+   * @param resourceAuthorizationParam centralized policy */
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
@@ -166,55 +154,6 @@ public class CalibrationRunController {
   @org.springframework.beans.factory.annotation.Autowired
   void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
     this.courseAiGuard = courseAiGuardParam;
-  }
-
-  /** Lista las corridas de calibración del curso.
-   * @param courseId curso a consultar.
-   * @return página con las corridas del curso. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = CALIBRATIONS_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
-  @GetMapping
-  public CalibrationPage list(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return new CalibrationPage(toRunResponses(service.list(courseId)));
-  }
-
-  /** Lista los grupos de estabilidad de las corridas del curso.
-   * @param courseId curso a consultar.
-   * @return página con los grupos de estabilidad. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = CALIBRATIONS_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
-  @GetMapping("/stability-groups")
-  public StabilityPage groups(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return new StabilityPage(toStabilityGroupResponses(service.stabilityGroups(courseId)));
-  }
-
-  /** @param courseId owning course
-   * @param page zero-based page
-   * @param size requested page size
-   * @param runId optional run filter for opening one group
-   * @return filtered stability history page */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = CALIBRATIONS_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
-  @GetMapping("/stability-groups/page")
-  public PagedStabilityGroups stabilityPage(@PathVariable UUID courseId,
-      @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-      @RequestParam(name = "run_id", required = false) UUID runId) {
-    authorize(courseId);
-    if (page < 0 || size < 1 || size > MAX_STABILITY_PAGE_SIZE) {
-      throw ProblemDetailsFactory.invalidFields("Paginación fuera de rango",
-          ProblemDetailsFactory.pagingErrors(page, size, MAX_STABILITY_PAGE_SIZE));
-    }
-    var result = service.stabilityGroups(new StabilityGroupsQuery(courseId, page, size, runId));
-    return new PagedStabilityGroups(toStabilityGroupResponses(result.items()), result.total(), page, size,
-        result.hasRunning());
   }
 
   /** @param courseId curso propietario de la corrida.
@@ -272,38 +211,15 @@ public class CalibrationRunController {
     return ResponseEntity.accepted().body(toRunResponse(run));
   }
 
-  /** Rejects cancellation without changing the current run state.
-   * @param courseId course scope
-   * @param runId run identifier
-   * @param requestId request correlation
-   * @param traceparent distributed trace correlation
-   * @return RFC 7807 conflict response
-   */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
-  @PostMapping("/{runId}/cancellation")
-  public ResponseEntity<Void> cancel(
-      @PathVariable UUID courseId,
-      @PathVariable UUID runId,
-      @RequestHeader("X-Request-Id") String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent) {
-    authorizeHumanMutation(courseId);
-    service.get(courseId, runId);
-    throw LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED.exception(
-        "CALIBRATION_CANCELLATION_UNSUPPORTED");
-  }
-
 
   /** Obtiene una corrida de calibración puntual.
    * @param courseId curso propietario de la corrida.
    * @param runId corrida a consultar.
    * @return la corrida solicitada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = CALIBRATIONS_READ,
+      value = "llm.calibrations.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_CALIBRATION_READ, SERVICE_SCOPE})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/{runId}")
   public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
@@ -351,16 +267,6 @@ public class CalibrationRunController {
     return actor;
   }
 
-  private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    var actor = authorization.requirePermittedUser();
-    if (resourceAuthorization != null) {
-      resourceAuthorization.requireCourseMutation(courseId, actor);
-    } else {
-      courseAuthorization.requireCourseMutation(courseId, actor);
-    }
-    return actor;
-  }
-
   static CalibrationRunResponse toRunResponse(CalibrationRunView run) {
     return new CalibrationRunResponse(
         run.id(),
@@ -378,26 +284,10 @@ public class CalibrationRunController {
         run.finishedAt(),
         run.failureCode(),
         run.failureDetail(),
-        run.expirationReason());
-  }
-
-  private static List<CalibrationRunResponse> toRunResponses(List<CalibrationRunView> runs) {
-    return runs.stream().map(CalibrationRunController::toRunResponse).toList();
-  }
-
-  private static StabilityGroupResponse toStabilityGroupResponse(CalibrationStabilityGroup group) {
-    return new StabilityGroupResponse(
-        group.id(),
-        group.state(),
-        group.maeSpread(),
-        group.createdAt(),
-        group.finishedAt(),
-        toRunResponses(group.runs()));
-  }
-
-  private static List<StabilityGroupResponse> toStabilityGroupResponses(
-      List<CalibrationStabilityGroup> groups) {
-    return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
+        run.expirationReason(),
+        run.identity().draftId(),
+        run.identity().parentRunId(),
+        run.skillsOutdated());
   }
 
   /** @param rubricVersionId versión de rúbrica a calibrar.
@@ -427,22 +317,4 @@ public class CalibrationRunController {
       this(rubricParam, goldenSetParam, deploymentParam, null, null, null);
     }
   }
-
-  /**
-   * @param items corridas del curso.
-   */
-  public record CalibrationPage(List<CalibrationRunResponse> items) { }
-
-  /**
-   * @param items grupos de estabilidad del curso.
-   */
-  public record StabilityPage(List<StabilityGroupResponse> items) { }
-
-  /** @param items current page
-   * @param total matching groups
-   * @param page zero-based page
-   * @param size requested page size
-   * @param hasRunning whether any matching group is running */
-  public record PagedStabilityGroups(List<StabilityGroupResponse> items, long total, int page, int size,
-      @JsonProperty("has_running") boolean hasRunning) { }
 }

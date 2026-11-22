@@ -44,7 +44,7 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
         "select c.table_name from information_schema.columns c join information_schema.tables t"
             + " on t.table_schema=c.table_schema and t.table_name=c.table_name and t.table_type='BASE TABLE'"
             + " where c.table_schema='llm' and c.column_name='organization_id' and c.is_nullable='YES'"
-            + " and c.table_name not in ('rubric_families','evaluator_skills','evaluator_skill_catalog_courses',"
+            + " and c.table_name not in ('rubric_families','evaluator_skill_artifacts','evaluator_skill_catalog_courses',"
             + "'evaluator_skill_catalog_tags','evaluator_skill_attachments','provider_credentials','ai_call_log',"
             + "'audit_events','event_outbox','model_deployments','calibration_runs','calibration_policies',"
             + "'moderation_incidents','moderation_decisions','moderation_remoderation_queue','evaluator_skill_clone_audits',"

@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "terms": [
+    {
+      "id": "calibracion",
+      "es": {
+        "name": "Calibración",
+        "brief": "Lo que le enseñás al evaluador automático sobre cómo corregir a tus alumnos.",
+        "extended": "Qué es: el conjunto de criterios, niveles y casos de ejemplo con los que el evaluador automático aprende a corregir como vos.\nPor qué importa: sin calibración, el evaluador usa criterios generales; con ella, corrige según lo que vos esperás.\nEjemplo: tu calibración dice que \"Autonomía\" vale más que \"Claridad\" y muestra cómo se ve cada nivel.\nSi no lo decidís: el curso se corrige con la rúbrica general de la plataforma."
+      },
+      "en": {
+        "name": "Calibration",
+        "brief": "What you teach the automatic evaluator about how to grade your students.",
+        "extended": "What it is: the set of criteria, levels and example cases the automatic evaluator uses to learn how to grade like you.\nWhy it matters: without calibration the evaluator uses general criteria; with it, it grades what you expect.\nExample: your calibration says \"Autonomy\" weighs more than \"Clarity\" and shows what each level looks like.\nIf you don't decide: the course is graded with the platform's general rubric."
+      },
+      "pt": {
+        "name": "Calibração",
+        "brief": "O que você ensina ao avaliador automático sobre como corrigir seus alunos.",
+        "extended": "O que é: o conjunto de critérios, níveis e casos de exemplo com os quais o avaliador automático aprende a corrigir como você.\nPor que importa: sem calibração, o avaliador usa critérios gerais; com ela, corrige conforme o que você espera.\nExemplo: sua calibração diz que \"Autonomia\" vale mais que \"Clareza\" e mostra como é cada nível.\nSe você não decidir: o curso é corrigido com a rubrica geral da plataforma."
+      }
+    },
+    {
+      "id": "criterio",
+      "es": {
+        "name": "Criterio",
+        "brief": "Un aspecto concreto que se mira en la conversación del alumno, como la autonomía.",
+        "extended": "Qué es: una cosa puntual que querés valorar en lo que el alumno escribe.\nPor qué importa: cada criterio recibe su propia nota; con pocos criterios claros el evaluador es más parejo.\nEjemplo: \"Autonomía\": si el alumno intenta resolver antes de pedir la solución.\nSi no lo decidís: se proponen entre 2 y 5 criterios y los confirmás antes de seguir."
+      },
+      "en": {
+        "name": "Criterion",
+        "brief": "A specific aspect looked at in the student's conversation, such as autonomy.",
+        "extended": "What it is: one specific thing you want to assess in what the student writes.\nWhy it matters: each criterion gets its own grade; with a few clear criteria the evaluator is more consistent.\nExample: \"Autonomy\": whether the student tries to solve it before asking for the solution.\nIf you don't decide: 2 to 5 criteria are proposed and you confirm them before moving on."
+      },
+      "pt": {
+        "name": "Critério",
+        "brief": "Um aspecto concreto que se observa na conversa do aluno, como a autonomia.",
+        "extended": "O que é: uma coisa pontual que você quer avaliar no que o aluno escreve.\nPor que importa: cada critério recebe sua própria nota; com poucos critérios claros o avaliador é mais consistente.\nExemplo: \"Autonomia\": se o aluno tenta resolver antes de pedir a solução.\nSe você não decidir: são propostos de 2 a 5 critérios e você os confirma antes de seguir."
+      }
+    },
+    {
+      "id": "peso",
+      "es": {
+        "name": "Peso",
+        "brief": "Cuánto cuenta un criterio en el resultado final frente a los demás.",
+        "extended": "Qué es: la importancia relativa de un criterio, expresada como porcentaje.\nPor qué importa: un criterio con más peso mueve más la nota final.\nEjemplo: Autonomía 50, Claridad 30 y Precisión 20: lo primero que mirás es si el alumno intenta por su cuenta.\nSi no lo decidís: todos los criterios pesan lo mismo."
+      },
+      "en": {
+        "name": "Weight",
+        "brief": "How much a criterion counts toward the final result compared with the others.",
+        "extended": "What it is: the relative importance of a criterion, expressed as a percentage.\nWhy it matters: a criterion with more weight moves the final grade more.\nExample: Autonomy 50, Clarity 30 and Precision 20: the first thing you look at is whether the student tries alone.\nIf you don't decide: all criteria weigh the same."
+      },
+      "pt": {
+        "name": "Peso",
+        "brief": "Quanto um critério conta no resultado final em relação aos demais.",
+        "extended": "O que é: a importância relativa de um critério, expressa em porcentagem.\nPor que importa: um critério com mais peso move mais a nota final.\nExemplo: Autonomia 50, Clareza 30 e Precisão 20: a primeira coisa que você olha é se o aluno tenta por conta própria.\nSe você não decidir: todos os critérios pesam o mesmo."
+      }
+    },
+    {
+      "id": "niveles",
+      "es": {
+        "name": "Niveles (bajo, medio y alto)",
+        "brief": "Tres formas de desempeño por criterio: bajo, medio y alto, cada una bien distinta.",
+        "extended": "Qué es: para cada criterio, tres descripciones de cómo se ve un desempeño bajo, uno medio y uno alto.\nPor qué importa: los tres evaluadores automáticos deciden comparando la conversación con tus niveles; si se parecen entre sí, discrepan.\nEjemplo: en Autonomía, bajo es pedir la solución sin intentar y alto es proponer una solución y pedir que se la validen.\nSi no lo decidís: no hay valor por defecto; cada criterio necesita sus tres niveles y te ayudamos a redactarlos."
+      },
+      "en": {
+        "name": "Levels (low, medium and high)",
+        "brief": "Three kinds of performance per criterion: low, medium and high, clearly different.",
+        "extended": "What it is: for each criterion, three descriptions of what low, medium and high performance look like.\nWhy it matters: the three automatic evaluators decide by comparing the conversation with your levels; if the levels look alike, they disagree.\nExample: in Autonomy, low is asking for the solution without trying and high is proposing a solution and asking for it to be checked.\nIf you don't decide: there is no default; every criterion needs its three levels and we help you write them."
+      },
+      "pt": {
+        "name": "Níveis (baixo, médio e alto)",
+        "brief": "Três formas de desempenho por critério: baixo, médio e alto, bem distintas.",
+        "extended": "O que é: para cada critério, três descrições de como é um desempenho baixo, um médio e um alto.\nPor que importa: os três avaliadores automáticos decidem comparando a conversa com seus níveis; se forem parecidos entre si, divergem.\nExemplo: em Autonomia, baixo é pedir a solução sem tentar e alto é propor uma solução e pedir que a validem.\nSe você não decidir: não há valor padrão; cada critério precisa dos três níveis e ajudamos a redigi-los."
+      }
+    },
+    {
+      "id": "conducta",
+      "es": {
+        "name": "Conducta",
+        "brief": "Lo que el alumno hace y se puede ver en lo que escribe en ese nivel.",
+        "extended": "Qué es: la descripción de lo que hace el alumno en un nivel, algo observable en su texto.\nPor qué importa: el evaluador no puede juzgar opiniones como \"entiende bien\"; sí puede ver conductas.\nEjemplo: \"Explica con sus palabras por qué descarta una opción\", en lugar de \"entiende bien\".\nSi no lo decidís: no hay valor por defecto; la redactás con el docente antes de seguir."
+      },
+      "en": {
+        "name": "Behavior",
+        "brief": "What the student does, visible in what they write, at that level.",
+        "extended": "What it is: the description of what the student does at a level, something observable in their text.\nWhy it matters: the evaluator can't judge opinions such as \"understands well\"; it can see behaviors.\nExample: \"Explains in their own words why they discard an option\", instead of \"understands well\".\nIf you don't decide: there is no default; it is written together with you before moving on."
+      },
+      "pt": {
+        "name": "Conduta",
+        "brief": "O que o aluno faz e se vê no que escreve nesse nível.",
+        "extended": "O que é: a descrição do que o aluno faz em um nível, algo observável no seu texto.\nPor que importa: o avaliador não consegue julgar opiniões como \"entende bem\"; consegue ver condutas.\nExemplo: \"Explica com suas palavras por que descarta uma opção\", em vez de \"entende bem\".\nSe você não decidir: não há valor padrão; ela é redigida com você antes de seguir."
+      }
+    },
+    {
+      "id": "ejemplo_de_nivel",
+      "es": {
+        "name": "Ejemplo de nivel",
+        "brief": "Una frase realista de un alumno que muestra ese nivel y no se confunde con otro.",
+        "extended": "Qué es: una frase que un alumno podría escribir y que deja claro en qué nivel está.\nPor qué importa: el evaluador la usa como punto de comparación junto con la conducta.\nEjemplo: nivel bajo de Autonomía: \"¿Me das el código de factorial?\".\nSi no lo decidís: no hay valor por defecto; cada nivel necesita su ejemplo y te ayudamos a escribirlo."
+      },
+      "en": {
+        "name": "Level example",
+        "brief": "A realistic student sentence that shows that level and can't be mistaken for another.",
+        "extended": "What it is: a sentence a student could write that makes clear which level they are at.\nWhy it matters: the evaluator uses it as a reference point together with the behavior.\nExample: low level of Autonomy: \"Can you give me the code for factorial?\".\nIf you don't decide: there is no default; every level needs its example and we help you write it."
+      },
+      "pt": {
+        "name": "Exemplo de nível",
+        "brief": "Uma frase realista de um aluno que mostra esse nível e não se confunde com outro.",
+        "extended": "O que é: uma frase que um aluno poderia escrever e que deixa claro em que nível ele está.\nPor que importa: o avaliador a usa como ponto de comparação junto com a conduta.\nExemplo: nível baixo de Autonomia: \"Você me dá o código do fatorial?\".\nSe você não decidir: não há valor padrão; cada nível precisa do seu exemplo e ajudamos a escrevê-lo."
+      }
+    },
+    {
+      "id": "caso_de_referencia",
+      "es": {
+        "name": "Caso de referencia",
+        "brief": "Una conversación de ejemplo entre un alumno y un tutor, con la nota que le darías.",
+        "extended": "Qué es: una conversación ficticia (o real, anonimizada) entre un alumno y el tutor de IA, con tu nota para cada criterio.\nPor qué importa: es el material con el que se comprueba que el evaluador corrige como vos.\nEjemplo: un alumno que pide el código sin intentar, con nota baja en Autonomía.\nSi no lo decidís: se arman 6 casos, con al menos 2 de cada nivel por criterio, que revisás antes de usarlos."
+      },
+      "en": {
+        "name": "Reference case",
+        "brief": "A sample conversation between a student and a tutor, with the grade you would give it.",
+        "extended": "What it is: a fictional (or real, anonymized) conversation between a student and the AI tutor, with your grade for each criterion.\nWhy it matters: it is the material used to check that the evaluator grades like you.\nExample: a student who asks for the code without trying, with a low Autonomy grade.\nIf you don't decide: 6 cases are created, with at least 2 of each level per criterion, and you review them before using them."
+      },
+      "pt": {
+        "name": "Caso de referência",
+        "brief": "Uma conversa de exemplo entre um aluno e um tutor, com a nota que você daria.",
+        "extended": "O que é: uma conversa fictícia (ou real, anonimizada) entre um aluno e o tutor de IA, com sua nota para cada critério.\nPor que importa: é o material com o qual se confirma que o avaliador corrige como você.\nExemplo: um aluno que pede o código sem tentar, com nota baixa em Autonomia.\nSe você não decidir: são criados 6 casos, com pelo menos 2 de cada nível por critério, e você os revisa antes de usá-los."
+      }
+    },
+    {
+      "id": "nota_de_referencia",
+      "es": {
+        "name": "Nota de referencia",
+        "brief": "La nota de 0 a 100 que un caso debería recibir en cada criterio.",
+        "extended": "Qué es: la nota esperada de un caso en un criterio, de 0 a 100. La de cada nivel es su centro típico, no la única nota posible: dentro del nivel, un caso más firme saca más y uno más justo saca menos.\nPor qué importa: la calibración compara lo que el evaluador pone contra estas notas; cada nota cuenta para el nivel cuya nota de referencia le queda más cerca (con 25, 60 y 90: bajo de 0 a 42, medio de 43 a 75 y alto de 76 a 100).\nEjemplo: un caso de nivel bajo en Autonomía tiene nota de referencia 20; otro de nivel bajo, pero más flojo todavía, 15.\nSi no lo decidís: se usan 25 para bajo, 60 para medio y 90 para alto."
+      },
+      "en": {
+        "name": "Reference grade",
+        "brief": "The 0-to-100 grade a case should get on each criterion.",
+        "extended": "What it is: the expected grade of a case on a criterion, from 0 to 100. The one for each level is its typical center, not the only possible grade: within a level, a firmer case scores higher and a barely-there one scores lower.\nWhy it matters: calibration compares what the evaluator gives against these grades; each grade counts for the level whose reference grade is closest (with 25, 60 and 90: low is 0 to 42, medium 43 to 75 and high 76 to 100).\nExample: a low-level case on Autonomy has reference grade 20; another low-level case, but even weaker, 15.\nIf you don't decide: 25 is used for low, 60 for medium and 90 for high."
+      },
+      "pt": {
+        "name": "Nota de referência",
+        "brief": "A nota de 0 a 100 que um caso deveria receber em cada critério.",
+        "extended": "O que é: a nota esperada de um caso em um critério, de 0 a 100. A de cada nível é o seu centro típico, não a única nota possível: dentro do nível, um caso mais firme tira mais e um mais justo tira menos.\nPor que importa: a calibração compara o que o avaliador dá com essas notas; cada nota conta para o nível cuja nota de referência fica mais perto (com 25, 60 e 90: baixo vai de 0 a 42, médio de 43 a 75 e alto de 76 a 100).\nExemplo: um caso de nível baixo em Autonomia tem nota de referência 20; outro de nível baixo, mas ainda mais fraco, 15.\nSe você não decidir: usam-se 25 para baixo, 60 para médio e 90 para alto."
+      }
+    },
+    {
+      "id": "nota_propuesta_y_del_docente",
+      "es": {
+        "name": "Nota propuesta y nota del docente",
+        "brief": "La propuesta sale del objetivo del caso; si la cambiás, queda la tuya.",
+        "extended": "Qué es: cada caso trae una nota propuesta, que sale del nivel que se buscaba mostrar. Si la cambiás, esa nota pasa a ser del docente.\nPor qué importa: tu nota manda siempre sobre la propuesta; si cambia de nivel (por ejemplo de media a alta), conviene revisar que el conjunto de casos siga cubriendo todos los niveles.\nEjemplo: se propone 60 y vos ponés 75: queda 75, marcada como tuya.\nSi no lo decidís: se mantienen las notas propuestas."
+      },
+      "en": {
+        "name": "Proposed grade and teacher grade",
+        "brief": "The proposal comes from the case's goal; if you change it, yours is kept.",
+        "extended": "What it is: every case comes with a proposed grade, taken from the level it was meant to show. If you change it, that grade becomes the teacher's.\nWhy it matters: your grade always overrides the proposal; if it changes level (say from medium to high), check that the set of cases still covers every level.\nExample: 60 is proposed and you enter 75: 75 is kept, marked as yours.\nIf you don't decide: the proposed grades are kept."
+      },
+      "pt": {
+        "name": "Nota proposta e nota do docente",
+        "brief": "A proposta sai do objetivo do caso; se você a mudar, vale a sua.",
+        "extended": "O que é: cada caso vem com uma nota proposta, que sai do nível que se buscava mostrar. Se você a mudar, essa nota passa a ser do docente.\nPor que importa: sua nota sempre prevalece sobre a proposta; se mudar de nível (por exemplo de média para alta), convém revisar se o conjunto de casos continua cobrindo todos os níveis.\nExemplo: propõe-se 60 e você coloca 75: fica 75, marcada como sua.\nSe você não decidir: as notas propostas são mantidas."
+      }
+    },
+    {
+      "id": "caso_mixto",
+      "es": {
+        "name": "Caso mixto",
+        "brief": "Un caso que es alto en un criterio y bajo en otro, como pasa con los alumnos reales.",
+        "extended": "Qué es: un caso donde los niveles cambian de un criterio a otro.\nPor qué importa: si todos los casos fueran \"todo bajo\" o \"todo alto\", el evaluador podría acertar sin distinguir criterios; los mixtos lo obligan a mirar cada uno por separado.\nEjemplo: un alumno que razona muy bien (alto en Autonomía) pero escribe confuso (bajo en Claridad).\nSi no lo decidís: se completan los casos con mezclas de niveles."
+      },
+      "en": {
+        "name": "Mixed case",
+        "brief": "A case that is high on one criterion and low on another, as real students often are.",
+        "extended": "What it is: a case where the levels change from one criterion to another.\nWhy it matters: if every case were \"all low\" or \"all high\", the evaluator could get it right without telling criteria apart; mixed cases force it to look at each one separately.\nExample: a student who reasons very well (high on Autonomy) but writes confusingly (low on Clarity).\nIf you don't decide: the cases are completed with mixtures of levels."
+      },
+      "pt": {
+        "name": "Caso misto",
+        "brief": "Um caso alto em um critério e baixo em outro, como acontece com alunos reais.",
+        "extended": "O que é: um caso em que os níveis mudam de um critério para outro.\nPor que importa: se todos os casos fossem \"tudo baixo\" ou \"tudo alto\", o avaliador poderia acertar sem distinguir critérios; os mistos o obrigam a olhar cada um separadamente.\nExemplo: um aluno que raciocina muito bem (alto em Autonomia) mas escreve de forma confusa (baixo em Clareza).\nSe você não decidir: os casos são completados com misturas de níveis."
+      }
+    },
+    {
+      "id": "grilla_de_casos",
+      "es": {
+        "name": "Grilla de casos",
+        "brief": "Una tabla con un caso por fila y un criterio por columna, con el nivel de cada celda.",
+        "extended": "Qué es: una tabla para planificar los casos antes de escribirlos: qué nivel va a mostrar cada caso en cada criterio.\nPor qué importa: asegura que cada criterio tenga al menos 2 casos bajos, 2 medios y 2 altos, que es lo que pide la plataforma desde 6 casos. Además, los dos casos de un mismo nivel conviene que sean uno más justo y otro más sólido, para que el evaluador aprenda a distinguir dentro del nivel.\nEjemplo: el caso 1 es bajo en Autonomía y alto en Claridad; el caso 2, al revés.\nSi no lo decidís: se arma la grilla y te la mostramos para que la confirmes."
+      },
+      "en": {
+        "name": "Case grid",
+        "brief": "A table with one case per row and one criterion per column, with the level in each cell.",
+        "extended": "What it is: a table to plan the cases before writing them: which level each case will show on each criterion.\nWhy it matters: it ensures each criterion has at least 2 low, 2 medium and 2 high cases, which the platform requires from 6 cases. It also helps if the two cases of the same level are one more borderline and one more solid, so the evaluator learns to tell them apart within the level.\nExample: case 1 is low on Autonomy and high on Clarity; case 2, the opposite.\nIf you don't decide: the grid is built and shown to you to confirm."
+      },
+      "pt": {
+        "name": "Grade de casos",
+        "brief": "Uma tabela com um caso por linha e um critério por coluna, com o nível de cada célula.",
+        "extended": "O que é: uma tabela para planejar os casos antes de escrevê-los: que nível cada caso vai mostrar em cada critério.\nPor que importa: garante que cada critério tenha pelo menos 2 casos baixos, 2 médios e 2 altos, que é o que a plataforma pede a partir de 6 casos. Convém também que os dois casos de um mesmo nível sejam um mais justo e outro mais sólido, para que o avaliador aprenda a distinguir dentro do nível.\nExemplo: o caso 1 é baixo em Autonomia e alto em Clareza; o caso 2, o contrário.\nSe você não decidir: a grade é montada e mostrada a você para confirmar."
+      }
+    },
+    {
+      "id": "pauta",
+      "es": {
+        "name": "Pauta",
+        "brief": "Una regla numerada y corta (D1, D2...) que ajusta cómo se corrige; es opcional.",
+        "extended": "Qué es: una regla propia, corta y citable, que agrega o cambia un criterio de corrección. Se numeran D1, D2, D3...\nPor qué importa: cuando una pauta choca con la guía base, manda la tuya; sirve para decisiones que la guía general no conoce.\nEjemplo: \"D1. Probar la idea con un ejemplo propio antes de pedir ayuda cuenta como intento\".\nSi no lo decidís: no se agregan pautas."
+      },
+      "en": {
+        "name": "Guideline",
+        "brief": "A short numbered rule (D1, D2...) that adjusts how grading works; it is optional.",
+        "extended": "What it is: your own short, quotable rule that adds or changes a grading criterion. They are numbered D1, D2, D3...\nWhy it matters: when a guideline conflicts with the base guide, yours wins; it covers decisions the general guide doesn't know.\nExample: \"D1. Trying the idea with an example of one's own before asking for help counts as an attempt\".\nIf you don't decide: no guidelines are added."
+      },
+      "pt": {
+        "name": "Diretriz",
+        "brief": "Uma regra numerada e curta (D1, D2...) que ajusta como se corrige; é opcional.",
+        "extended": "O que é: uma regra própria, curta e citável, que acrescenta ou altera um critério de correção. São numeradas D1, D2, D3...\nPor que importa: quando uma diretriz conflita com o guia base, a sua prevalece; serve para decisões que o guia geral não conhece.\nExemplo: \"D1. Testar a ideia com um exemplo próprio antes de pedir ajuda conta como tentativa\".\nSe você não decidir: nenhuma diretriz é adicionada."
+      }
+    },
+    {
+      "id": "guia_base",
+      "es": {
+        "name": "Guía base",
+        "brief": "La guía de lectura que la plataforma ya trae y que no tenés que escribir.",
+        "extended": "Qué es: la guía general con la que el evaluador lee cada conversación: mira lo que escribió el alumno, elige el nivel que mejor lo describe y cita una frase suya.\nPor qué importa: tiene reglas que no se pueden pisar, como acreditar solo lo que dijo el alumno y no lo que dijo el tutor. Tus criterios y pautas la ajustan, y si chocan, manda lo tuyo.\nEjemplo: si el tutor da una pista, no suma puntos al alumno.\nSi no lo decidís: se usa tal cual viene."
+      },
+      "en": {
+        "name": "Base guide",
+        "brief": "The reading guide the platform already includes and you don't have to write.",
+        "extended": "What it is: the general guide the evaluator reads each conversation with: it looks at what the student wrote, picks the level that best describes it and quotes one of their sentences.\nWhy it matters: it has rules that can't be overridden, such as crediting only what the student said, not what the tutor said. Your criteria and guidelines adjust it, and if they conflict, yours win.\nExample: if the tutor gives a hint, the student gets no points for it.\nIf you don't decide: it is used as it comes."
+      },
+      "pt": {
+        "name": "Guia base",
+        "brief": "O guia de leitura que a plataforma já traz e que você não precisa escrever.",
+        "extended": "O que é: o guia geral com o qual o avaliador lê cada conversa: olha o que o aluno escreveu, escolhe o nível que melhor o descreve e cita uma frase dele.\nPor que importa: tem regras que não podem ser alteradas, como creditar só o que o aluno disse e não o que o tutor disse. Seus critérios e diretrizes o ajustam e, se conflitarem, vale o seu.\nExemplo: se o tutor dá uma dica, o aluno não ganha pontos por ela.\nSe você não decidir: é usado como vem."
+      }
+    },
+    {
+      "id": "tres_evaluadores",
+      "es": {
+        "name": "Los tres evaluadores",
+        "brief": "Tres evaluadores automáticos: uno principal, un segundo que lo contrasta y un árbitro.",
+        "extended": "Qué es: cada conversación la leen tres evaluadores automáticos. El principal y el segundo corrigen por separado; el árbitro entra cuando no coinciden.\nPor qué importa: que decidan en conjunto vuelve más confiable la nota y detecta los casos dudosos. Todos se guían por tus niveles.\nEjemplo: el principal y el segundo coinciden en nivel medio: esa es la nota. Si discrepan, el árbitro decide o marca la duda.\nSi no lo decidís: no hay nada que elegir; el equipo lo define la organización."
+      },
+      "en": {
+        "name": "The three evaluators",
+        "brief": "Three automatic evaluators: a main one, a second one that cross-checks it, and a referee.",
+        "extended": "What it is: each conversation is read by three automatic evaluators. The main one and the second grade separately; the referee steps in when they disagree.\nWhy it matters: deciding together makes the grade more reliable and flags doubtful cases. All of them follow your levels.\nExample: the main and second evaluators agree on medium level: that is the grade. If they disagree, the referee decides or flags the doubt.\nIf you don't decide: there is nothing to choose; your organization defines the team."
+      },
+      "pt": {
+        "name": "Os três avaliadores",
+        "brief": "Três avaliadores automáticos: um principal, um segundo que o confere e um árbitro.",
+        "extended": "O que é: cada conversa é lida por três avaliadores automáticos. O principal e o segundo corrigem separadamente; o árbitro entra quando não coincidem.\nPor que importa: decidirem em conjunto torna a nota mais confiável e detecta casos duvidosos. Todos se guiam pelos seus níveis.\nExemplo: o principal e o segundo coincidem no nível médio: essa é a nota. Se divergirem, o árbitro decide ou marca a dúvida.\nSe você não decidir: não há nada a escolher; a equipe é definida pela organização."
+      }
+    },
+    {
+      "id": "en_revision",
+      "es": {
+        "name": "En revisión",
+        "brief": "Una nota dudosa que queda retenida, sin número, hasta que un docente la revise.",
+        "extended": "Qué es: cuando los evaluadores no se ponen de acuerdo, la nota no se muestra con un número: queda \"En revisión\".\nPor qué importa: evita que el alumno reciba una nota poco confiable; vos la confirmás o la corregís.\nEjemplo: el principal pone medio, el segundo alto y el árbitro tampoco decide: el intento queda en revisión.\nSi no lo decidís: pasado el plazo (unas 20 horas) la nota se libera marcada como \"sin revisar\"."
+      },
+      "en": {
+        "name": "Under review",
+        "brief": "A doubtful grade that is held back, without a number, until a teacher reviews it.",
+        "extended": "What it is: when the evaluators don't agree, the grade isn't shown with a number: it stays \"Under review\".\nWhy it matters: it prevents the student from receiving an unreliable grade; you confirm or correct it.\nExample: the main evaluator says medium, the second says high and the referee can't decide either: the attempt stays under review.\nIf you don't decide: after the deadline (about 20 hours) the grade is released marked as \"not reviewed\"."
+      },
+      "pt": {
+        "name": "Em revisão",
+        "brief": "Uma nota duvidosa que fica retida, sem número, até um docente revisá-la.",
+        "extended": "O que é: quando os avaliadores não chegam a um acordo, a nota não é mostrada com número: fica \"Em revisão\".\nPor que importa: evita que o aluno receba uma nota pouco confiável; você a confirma ou corrige.\nExemplo: o principal dá médio, o segundo alto e o árbitro também não decide: a tentativa fica em revisão.\nSe você não decidir: passado o prazo (cerca de 20 horas) a nota é liberada marcada como \"não revisada\"."
+      }
+    },
+    {
+      "id": "borrador",
+      "es": {
+        "name": "Borrador",
+        "brief": "Una calibración guardada que todavía no se usa: podés revisarla y cambiarla.",
+        "extended": "Qué es: la calibración cargada pero sin efecto sobre las correcciones.\nPor qué importa: te deja revisar y corregir con calma antes de que cambie cómo se corrige a tus alumnos.\nEjemplo: cargás el archivo, aparece como borrador y recién cuando calibrás y activás se aplica.\nSi no lo decidís: el borrador queda guardado y no afecta a nadie."
+      },
+      "en": {
+        "name": "Draft",
+        "brief": "A saved calibration that isn't in use yet: you can review and change it.",
+        "extended": "What it is: the calibration is loaded but has no effect on grading.\nWhy it matters: it lets you review and fix things calmly before it changes how your students are graded.\nExample: you upload the file, it shows up as a draft and only applies once you calibrate and activate it.\nIf you don't decide: the draft stays saved and affects no one."
+      },
+      "pt": {
+        "name": "Rascunho",
+        "brief": "Uma calibração salva que ainda não está em uso: você pode revisá-la e alterá-la.",
+        "extended": "O que é: a calibração carregada, mas sem efeito sobre as correções.\nPor que importa: permite revisar e corrigir com calma antes que mude a forma de corrigir seus alunos.\nExemplo: você carrega o arquivo, ele aparece como rascunho e só se aplica quando você calibra e ativa.\nSe você não decidir: o rascunho fica salvo e não afeta ninguém."
+      }
+    },
+    {
+      "id": "validar",
+      "es": {
+        "name": "Validar",
+        "brief": "Comprobar que el archivo está completo y bien armado, sin guardar nada todavía.",
+        "extended": "Qué es: una revisión del archivo de calibración que te avisa qué falta o qué está mal, indicando dónde.\nPor qué importa: encontrás los errores antes de cargar; los avisos (por ejemplo, pesos que se ajustaron a 100) no bloquean.\nEjemplo: te dice que a un criterio le falta un nivel y en qué parte del archivo.\nSi no lo decidís: conviene validar siempre antes de cargar."
+      },
+      "en": {
+        "name": "Validate",
+        "brief": "Check that the file is complete and well formed, without saving anything yet.",
+        "extended": "What it is: a check of the calibration file that tells you what is missing or wrong, and where.\nWhy it matters: you find errors before loading; warnings (for example, weights adjusted to 100) don't block.\nExample: it tells you a criterion is missing a level and in which part of the file.\nIf you don't decide: it is best to always validate before loading."
+      },
+      "pt": {
+        "name": "Validar",
+        "brief": "Conferir se o arquivo está completo e bem montado, sem salvar nada ainda.",
+        "extended": "O que é: uma revisão do arquivo de calibração que avisa o que falta ou está errado, indicando onde.\nPor que importa: você encontra os erros antes de carregar; os avisos (por exemplo, pesos ajustados para 100) não bloqueiam.\nExemplo: informa que a um critério falta um nível e em que parte do arquivo.\nSe você não decidir: convém sempre validar antes de carregar."
+      }
+    },
+    {
+      "id": "cargar",
+      "es": {
+        "name": "Cargar",
+        "brief": "Subir el archivo a la plataforma para que quede guardado como borrador.",
+        "extended": "Qué es: subir tu archivo de calibración a la plataforma.\nPor qué importa: es el paso que guarda tu trabajo; queda como borrador y no cambia nada hasta que calibres.\nEjemplo: subís calibracion.json, la plataforma lo guarda y lo muestra para revisar.\nSi no lo decidís: sin cargar, la plataforma no sabe nada de tu trabajo."
+      },
+      "en": {
+        "name": "Load",
+        "brief": "Upload the file to the platform so it is saved as a draft.",
+        "extended": "What it is: uploading your calibration file to the platform.\nWhy it matters: it is the step that saves your work; it stays as a draft and changes nothing until you calibrate.\nExample: you upload calibracion.json, the platform saves it and shows it for review.\nIf you don't decide: without loading, the platform knows nothing about your work."
+      },
+      "pt": {
+        "name": "Carregar",
+        "brief": "Enviar o arquivo à plataforma para que fique salvo como rascunho.",
+        "extended": "O que é: enviar seu arquivo de calibração à plataforma.\nPor que importa: é o passo que salva seu trabalho; fica como rascunho e não muda nada até você calibrar.\nExemplo: você envia calibracion.json, a plataforma o salva e o mostra para revisão.\nSe você não decidir: sem carregar, a plataforma não sabe nada do seu trabalho."
+      }
+    },
+    {
+      "id": "calibrar",
+      "es": {
+        "name": "Calibrar",
+        "brief": "Poner a prueba al evaluador con tus casos y ver si corrige como vos.",
+        "extended": "Qué es: la plataforma hace que los evaluadores corrijan tus casos de referencia y compara sus notas con las tuyas.\nPor qué importa: si coinciden lo suficiente, la calibración se puede activar y empieza a usarse con tus alumnos; si no, te muestra dónde ajustar.\nEjemplo: el evaluador acierta el nivel en la mayoría de los casos y la calibración queda lista.\nSi no lo decidís: el borrador no se usa y el curso se sigue corrigiendo con la rúbrica general."
+      },
+      "en": {
+        "name": "Calibrate",
+        "brief": "Test the evaluator with your cases and see whether it grades like you.",
+        "extended": "What it is: the platform has the evaluators grade your reference cases and compares their grades with yours.\nWhy it matters: if they match closely enough, the calibration can be activated and starts being used with your students; if not, it shows you where to adjust.\nExample: the evaluator gets the level right in most cases and the calibration is ready.\nIf you don't decide: the draft isn't used and the course keeps being graded with the general rubric."
+      },
+      "pt": {
+        "name": "Calibrar",
+        "brief": "Pôr o avaliador à prova com seus casos e ver se ele corrige como você.",
+        "extended": "O que é: a plataforma faz os avaliadores corrigirem seus casos de referência e compara as notas deles com as suas.\nPor que importa: se coincidirem o suficiente, a calibração pode ser ativada e passa a ser usada com seus alunos; se não, mostra onde ajustar.\nExemplo: o avaliador acerta o nível na maioria dos casos e a calibração fica pronta.\nSe você não decidir: o rascunho não é usado e o curso continua sendo corrigido com a rubrica geral."
+      }
+    }
+  ]
+}

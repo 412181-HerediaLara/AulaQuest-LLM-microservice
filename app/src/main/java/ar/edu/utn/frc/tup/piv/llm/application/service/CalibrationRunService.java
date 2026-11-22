@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
@@ -43,6 +42,8 @@ public class CalibrationRunService {
   private final CalibrationSkillProfileSnapshotService skillProfileSnapshots;
   /** Pagada por el docente (fase 4c), o {@code null}. */
   private TeacherKeyCalibration teacherKeys;
+  /** Detecta skills cambiadas, o {@code null}. */
+  private CalibrationSkillsVersions skillsVersions;
   /** Generador de semillas para las corridas de estabilidad. */
   private final SecureRandom random = new SecureRandom();
 
@@ -95,6 +96,12 @@ public class CalibrationRunService {
     this.teacherKeys = teacherKeysParam;
   }
 
+  /** @param skillsVersionsParam detecta si las skills del curso cambiaron */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setSkillsVersions(CalibrationSkillsVersions skillsVersionsParam) {
+    this.skillsVersions = skillsVersionsParam;
+  }
+
   /** Quién paga una corrida con la key del docente.
    * @param owner docente dueño de la key
    * @param termsVersion términos que aceptó al lanzarla */
@@ -141,17 +148,13 @@ public class CalibrationRunService {
     // Provider SDKs accept a 32-bit seed (Gemini converts it to int
     // internally). Persist only that portable range so a calibration
     // never fails before its first invocation.
-    var created =
-        runs.createStability(
+    var run =
+        runs.createCourseRun(
             courseId,
             new CalibrationRunTarget(rubricVersionId, goldenSetVersionId, modelDeploymentId),
             idempotencyKey,
             actor.delegatedUserId(),
-            List.of(
-                (long) random.nextInt(Integer.MAX_VALUE),
-                (long) random.nextInt(Integer.MAX_VALUE),
-                (long) random.nextInt(Integer.MAX_VALUE)));
-    var run = created.getFirst();
+            random.nextInt(Integer.MAX_VALUE));
     UUID existingModel = run.targets().modelDeploymentId();
     if (existingModel != null && !existingModel.equals(modelDeploymentId)) {
       // Clave repetida con otro modelo: la corrida que ya existe queda intacta (sin
@@ -159,16 +162,14 @@ public class CalibrationRunService {
       return run;
     }
     if (funding != null) {
-      teacherKeys.mark(created.stream().map(CalibrationRunView::id).toList(), funding.owner(), funding.termsVersion());
+      teacherKeys.mark(List.of(run.id()), funding.owner(), funding.termsVersion());
     }
     var reproducibilitySnapshot = java.util.Map.of("policyVersion", "v1", "seed", "stored");
-    for (var item : created) {
-      artifacts.snapshot(item.id(), json.valueToTree(reproducibilitySnapshot), "");
-      if (skillProfileSnapshots != null) {
-        UUID profileSnapshotId = captureProfile(
-            item.id(), courseId, modelDeploymentId, rubricVersionId, goldenSetVersionId, actor);
-        runs.bindEffectiveProfile(item.id(), profileSnapshotId);
-      }
+    artifacts.snapshot(run.id(), json.valueToTree(reproducibilitySnapshot), "");
+    if (skillProfileSnapshots != null) {
+      UUID profileSnapshotId = captureProfile(
+          run.id(), courseId, modelDeploymentId, rubricVersionId, goldenSetVersionId, actor);
+      runs.bindEffectiveProfile(run.id(), profileSnapshotId);
     }
     audit.record(
         "calibration.queued",
@@ -203,29 +204,21 @@ public class CalibrationRunService {
   @Transactional(readOnly = true)
   public CalibrationRunView get(UUID courseId, UUID runId) {
     return runs.find(courseId, runId)
+        .map(this::markSkillsOutdated)
         .orElseThrow(() -> new ResourceNotFoundException("La calibración no existe en el curso"));
   }
 
-  /** @param courseId id del curso/cohorte
-   * @return todas las corridas de calibración del curso */
-  @Transactional(readOnly = true)
-  public List<CalibrationRunView> list(UUID courseId) {
-    return runs.list(courseId);
+  /** Avisa que la calibración que rige al curso quedó detrás de sus skills: la
+   * evaluación sigue con la foto de la corrida y hay que recalibrar.
+   * @param run corrida a marcar
+   * @return la corrida, con la marca si corresponde */
+  private CalibrationRunView markSkillsOutdated(CalibrationRunView run) {
+    if (skillsVersions == null || run.courseId() == null || !"PASSED".equals(run.state())) {
+      return run;
+    }
+    return skillsVersions.isGoverningOutdated(run.id(), run.courseId())
+        ? run.withSkillsOutdated(true)
+        : run;
   }
 
-  /** @param courseId id del curso/cohorte
-   * @return corridas agrupadas por grupo de estabilidad (misma config,
-   *     distinta semilla) */
-  @Transactional(readOnly = true)
-  public List<CalibrationStabilityGroup> stabilityGroups(UUID courseId) {
-    return runs.stabilityGroups(courseId);
-  }
-
-  /** @param query course and pagination coordinates
-   * @return one page of its stability groups */
-  @Transactional(readOnly = true)
-  public CalibrationRunManagementPort.StabilityGroupsResult stabilityGroups(
-      CalibrationRunManagementPort.StabilityGroupsQuery query) {
-    return runs.stabilityGroups(query);
-  }
 }

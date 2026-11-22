@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVi
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetPublicationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import java.net.URI;
@@ -150,16 +151,15 @@ public class AdminGoldenSetController {
   }
 
   /** @param versionId borrador institucional
-   * @return 200 cuando quedó publicado */
+   * @return 200 con el aviso de si hay que recalibrar; no expira nada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/publish")
-  public ResponseEntity<Void> publish(@PathVariable UUID versionId) {
+  public ResponseEntity<GoldenSetPublicationResponse> publish(@PathVariable UUID versionId) {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
-    service.publish(versionId, actor);
-    return ResponseEntity.ok().build();
+    return ResponseEntity.ok(GoldenSetPublicationResponse.from(service.publish(versionId, actor)));
   }
 
   /** @param versionId versión institucional publicada

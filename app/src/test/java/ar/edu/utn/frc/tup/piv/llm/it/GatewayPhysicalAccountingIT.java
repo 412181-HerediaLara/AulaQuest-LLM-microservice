@@ -709,7 +709,7 @@ class GatewayPhysicalAccountingIT {
   }
 
   private GatewayEconomicExecutor logicalCore(ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort port) {
-    return new GatewayEconomicExecutor(port, ledger, new EconomicTelemetry(new SimpleMeterRegistry()), true, true);
+    return new GatewayEconomicExecutor(port, new EconomicTelemetry(new SimpleMeterRegistry()), true, true);
   }
 
   @org.junit.jupiter.params.ParameterizedTest

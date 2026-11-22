@@ -50,10 +50,11 @@ public class InstitutionalCalibrationMetricsController {
     authorization.requireInstitutionalReader();
     var subcriteria = calibrationMetrics.findPlatform(runId).stream()
         .map(m -> new CalibrationMetricsResponse.MetricItem(m.runId(), m.caseId(), m.subcriterionId(),
-            m.humanScore(), m.modelScore(), m.absoluteError(), m.threshold(), null));
+            m.humanScore(), m.modelScore(), m.absoluteError(), m.threshold(), null, null, null));
     var dimensions = calibrationMetrics.findPlatformDimensions(runId).stream()
         .map(m -> new CalibrationMetricsResponse.MetricItem(m.runId(), m.caseId(), null,
-            m.humanScore(), m.modelScore(), m.absoluteError(), m.threshold(), m.dimension()));
+            m.humanScore(), m.modelScore(), m.absoluteError(), m.threshold(), m.dimension(), m.unstable(),
+            CalibrationMetricsResponse.TeamView.of(m.team())));
     return new CalibrationMetricsResponse(runId, Stream.concat(subcriteria, dimensions).toList());
   }
 }

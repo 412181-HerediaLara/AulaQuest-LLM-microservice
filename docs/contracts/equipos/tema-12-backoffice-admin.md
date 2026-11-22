@@ -104,7 +104,6 @@ Respuesta: `RubricVersion` (agrega `id`, `familyId`, `version`, `state`: `DRAFT|
 | `POST /courses/{courseId}/calibrations/{runId}/activate` | Path, `Idempotency-Key`, `previewToken` + `challengeIds`. | `200 ActiveCalibration` o `409`. |
 | `GET /courses/{courseId}/active-calibration` | Path. | `ActiveCalibration` o `404`. |
 | `GET /courses/{courseId}/challenge-calibration-assignments` | Path. | `AssignmentPage`. |
-| `GET /courses/{courseId}/pending-evaluations` | Path. | `PendingEvaluationPage`. |
 
 **Ejemplo — crear una corrida:**
 

@@ -1,5 +1,7 @@
 # 08 — Límites, seguridad de skills y modelo evaluador
 
+> **Antecedente:** las decisiones sobre evaluador único fueron superadas por el equipo certificado. Para el comportamiento actual ver [recorrido vigente](../03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md); el resto debe contrastarse con el código.
+
 > **Decisiones:** D-27 a D-38 y D-88 a D-91. D-28 conserva la brecha de cuota como referencia
 > futura del punto 2; D-31 a D-38 conservan reglas de dominio, sin adelantar el
 > pipeline de sanitización del punto 4, ambos fuera del sprint actual.
@@ -150,15 +152,9 @@ afectada por otra versión. El docente elige explícitamente el reemplazo.
 requiere confirmación del docente y crea una configuración/corrida nueva,
 auditada e inmutable.
 
-### D-88 — Un único modelo activo para el evaluador
+### D-88 — Equipo evaluador certificado
 
-**Decisión de Producto:** el evaluador opera con un único deployment activo y
-no admite fallback, pool ni enrutamiento entre modelos.
-
-**Implicancia de diseño:** todos los scores comparables se producen con el mismo
-modelo evaluador. Si éste no está disponible o pierde vigencia, no se sustituye
-por otro: las nuevas entregas se aceptan y su evaluación de IA se difiere,
-conforme a RF-IA-25 y RF-IA-27.
+La decisión anterior de un solo modelo fue reemplazada. El equipo certificado, su fijación al activar y el tratamiento de dudas se describen en el [recorrido vigente](../03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md). El texto original se conserva en el [plan histórico](../03-capacidades-de-ia/golden-set-y-calibracion/deprecado/plan-skills-calibracion.md).
 
 ### D-89 — Prioridad administrativa de fallback fuera del evaluador
 
@@ -168,7 +164,7 @@ proveedores fallback para las funciones de IA que admiten más de un modelo.
 **Implicancia de diseño:** ni el docente ni el modelo seleccionan libremente el
 proveedor de respaldo. La selección recorre la prioridad administrativa y sólo
 considera deployments habilitados para la función solicitada. Esta prioridad no
-se aplica al evaluador ni altera su modelo activo único.
+reemplaza al equipo certificado al evaluar intentos.
 
 ### D-90 — Conmutación automática en funciones no evaluadoras
 

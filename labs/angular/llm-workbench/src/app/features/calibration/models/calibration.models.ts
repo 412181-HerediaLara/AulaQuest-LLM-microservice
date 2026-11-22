@@ -12,7 +12,6 @@
 import type {
   CalibrationRunState,
   IsoDateTime,
-  JsonValue,
   Uuid
 } from '../../../shared/models/api.models';
 
@@ -77,7 +76,7 @@ export interface CalibrationMetric {
  * Aprueba cuando `maeFinal <= 5` y `maxIndividualError <= 10`.
  *
  * **El backend NO emite esta forma.** `GET .../calibrations/{runId}/metrics`
- * (`HierarchicalCalibrationController`, DTO `CalibrationMetricsResponse.java`)
+ * (`CalibrationRunMetricsController`, DTO `CalibrationMetricsResponse.java`)
  * responde solo `{ run_id, metrics: [...] }` sin agregados: ver
  * `RawCalibrationMetrics` abajo. `aggregateMetrics()` convierte uno en el otro;
  * `CalibrationStore.loadMetrics` debe llamarlo, nunca asignar la respuesta cruda
@@ -205,16 +204,6 @@ export interface ActiveCalibration {
  * `calibrationRunId`, `lockedAt`. `challengeName`/`isOverlay`/`active` NO
  * vienen del backend; `AssignmentsPanelComponent` los deriva (ver ese archivo).
  */
-/**
- * Desafío de la cohorte tal como lo informa Desafíos (vía `GET /courses/{courseId}/challenges`).
- * La lista incluye todos los estados; calibrar o no un desafío es decisión del docente.
- */
-export interface CourseChallenge {
-  readonly id: Uuid;
-  readonly title: string;
-  readonly status: string;
-}
-
 export interface ChallengeAssignment {
   readonly challengeId: Uuid;
   readonly calibrationRunId: Uuid;
@@ -245,76 +234,6 @@ export interface PendingEvaluation {
   readonly createdAt?: IsoDateTime;
 }
 
-/** Estado del overlay de subcalibración jerárquica. */
-export type ChallengeOverlayState = 'REVIEW_REQUIRED' | 'CONFLICTED' | 'READY';
-
-/** Modo de Golden Set de un overlay jerárquico. */
-export type GoldenSetMode = 'INHERITED' | 'DERIVED' | 'REPLACED';
-
-/** Acción de una skill del desafío respecto de las de la calibración global. */
-export type OverlaySkillAction = 'KEEP' | 'REMOVE' | 'REPLACE' | 'ADD';
-
-/** Skill de una subcalibración: referencia una versión concreta del catálogo. */
-export interface OverlaySkill {
-  readonly skillVersionId: Uuid;
-  readonly action: OverlaySkillAction;
-  readonly replacesSkillVersionId?: Uuid | null;
-}
-
-/** Peso de una dimensión que la subcalibración cambia respecto de la rúbrica global. */
-export interface OverlayDimension {
-  readonly key: string;
-  readonly weight: number;
-}
-
-/**
- * Subcalibración de un desafío: lo que cambia respecto de la calibración global del curso.
- *
- * Es la forma que devuelve el backend (`id`, `baselineId`, `dimensions`, `skills`,
- * `goldenSetVersionId`). `baselineRunId`, `rubricOverrides` y `skillActions` son de los datos
- * de demostración (modo MOCK) y el servicio real no los envía.
- */
-export interface ChallengeOverlay {
-  readonly id?: Uuid;
-  readonly challengeId: Uuid;
-  readonly courseId: Uuid;
-  readonly baselineId?: Uuid;
-  readonly baselineRunId?: Uuid;
-  readonly revision: number;
-  readonly state: ChallengeOverlayState;
-  readonly goldenSetMode: GoldenSetMode;
-  /** Golden Set con el que se calibra el desafío: el heredado o el que el docente eligió. */
-  readonly goldenSetVersionId?: Uuid | null;
-  readonly dimensions?: readonly OverlayDimension[];
-  readonly skills?: readonly OverlaySkill[];
-  readonly rubricOverrides?: JsonValue;
-  readonly skillActions?: readonly JsonValue[];
-}
-
-/** Cuerpo de `PUT /courses/{courseId}/challenge-calibrations/{challengeId}/draft`. */
-export interface ChallengeDraftRequest {
-  /** Skills de la subcalibración; si se omite, se conservan las actuales. */
-  readonly skills?: readonly OverlaySkill[];
-  /** Pesos que cambian respecto de la rúbrica global; vacío = sin cambios, omitido = se conservan. */
-  readonly dimensions?: readonly OverlayDimension[];
-  /** Golden Set elegido (publicado y del curso); si se omite, se conserva el actual. */
-  readonly goldenSetVersionId?: Uuid;
-}
-
-/** Cuerpo de `POST /courses/{courseId}/challenge-calibrations/{challengeId}/rebase`. */
-export interface RebaseRequest {
-  readonly baselineRunId: Uuid;
-  readonly expectedRevision: number;
-}
-
-/** Resultado de un rebase jerárquico. */
-export type RebaseStatus = 'APPLIED' | 'CONFLICTED';
-
-export interface RebaseResult {
-  readonly status: RebaseStatus;
-  readonly conflicts?: readonly string[];
-}
-
 /**
  * Proyección local de un error RFC 7807 para el estado del store.
  *
@@ -326,34 +245,4 @@ export interface CalibrationProblem {
   readonly detail?: string;
   readonly code?: string;
   readonly requestId?: string;
-}
-
-/** Borrador privado de calibración (`CalibrationDraft` del contrato); con `challengeId` es de un desafío. */
-export interface CalibrationDraft {
-  readonly draftId: Uuid;
-  readonly courseId: Uuid;
-  readonly challengeId?: Uuid | null;
-  readonly targetType: 'COURSE' | 'CHALLENGE';
-  readonly revision: number;
-  readonly state: 'DRAFT' | 'CONSUMED' | 'ABANDONED';
-  /** JSON serializado como texto: es lo que exige el backend. */
-  readonly baseline: string;
-  readonly createdAt: IsoDateTime;
-  readonly updatedAt: IsoDateTime;
-}
-
-/** Recursos que un borrador referencia (`GET .../calibration-drafts/{id}/resources`). */
-export interface CalibrationDraftResources {
-  readonly rubricVersionId?: Uuid | null;
-  readonly goldenSetVersionId?: Uuid | null;
-  readonly challengeId?: Uuid | null;
-  readonly skillVersionIds?: readonly Uuid[];
-}
-
-/** Lo que el docente elige en el asistente de una subcalibración. */
-export interface ChallengeDraftSelection {
-  readonly rubricVersionId: Uuid | null;
-  readonly goldenSetVersionId: Uuid | null;
-  /** Skills elegidas por clave: el asistente las trata igual que el de la calibración global. */
-  readonly skillKeys: readonly string[];
 }

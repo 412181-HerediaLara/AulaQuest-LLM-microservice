@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class CalibrationMetricsThresholdsTest {
   private static final Map<Dimension, Integer> WEIGHTS = Map.of(Dimension.AUTONOMY, 20, Dimension.CLARITY, 20,
       Dimension.PROGRESSION, 20, Dimension.COMPLIANCE, 20, Dimension.EFFICIENCY, 20);
-  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10);
+  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10, 10);
 
   private static Map<Dimension, Integer> all(int value) {
     var scores = new EnumMap<Dimension, Integer>(Dimension.class);
@@ -36,14 +36,14 @@ class CalibrationMetricsThresholdsTest {
 
   @Test
   void aStricterAverageFailsWhatTheDefaultAccepts() {
-    var strict = new Thresholds(new BigDecimal("2"), 10);
+    var strict = new Thresholds(new BigDecimal("2"), 10, 10);
 
     assertThat(CalibrationMetrics.assess(offBy(4), WEIGHTS, strict).passed()).isFalse();
   }
 
   @Test
   void aLooserAverageAcceptsWhatTheDefaultRejects() {
-    var loose = new Thresholds(new BigDecimal("20"), 20);
+    var loose = new Thresholds(new BigDecimal("20"), 20, 20);
 
     assertThat(CalibrationMetrics.assess(offBy(15), WEIGHTS, loose).passed()).isTrue();
   }
@@ -55,9 +55,9 @@ class CalibrationMetricsThresholdsTest {
     model.put(Dimension.AUTONOMY, 78);
     var cases = List.of(new CaseScores(human, model));
 
-    assertThat(CalibrationMetrics.assess(cases, WEIGHTS, new Thresholds(new BigDecimal("5"), 7)).passed())
+    assertThat(CalibrationMetrics.assess(cases, WEIGHTS, new Thresholds(new BigDecimal("5"), 10, 7)).passed())
         .isFalse();
-    assertThat(CalibrationMetrics.assess(cases, WEIGHTS, new Thresholds(new BigDecimal("5"), 8)).passed())
+    assertThat(CalibrationMetrics.assess(cases, WEIGHTS, new Thresholds(new BigDecimal("5"), 10, 8)).passed())
         .isTrue();
   }
 
@@ -68,9 +68,9 @@ class CalibrationMetricsThresholdsTest {
     var model = List.of(Map.of("A", 74));
 
     assertThat(CalibrationMetrics.assessDynamic(human, model, weights, TEST_THRESHOLDS).passed()).isTrue();
-    assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("3"), 10))
+    assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("3"), 10, 10))
         .passed()).isFalse();
-    assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("5"), 3))
+    assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("5"), 10, 3))
         .passed()).isFalse();
   }
 }

@@ -3,10 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRateLimits;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,10 +36,7 @@ import org.springframework.stereotype.Component;
  * si tiene uno, si no el global.
  */
 @Component
-@DetailedPromptEnabled
 public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPort {
-  /** Espera máxima por llamada. */
-  static final Duration TIMEOUT = Duration.ofSeconds(60);
   /** Reintentos por llamada cuando el proveedor limita (429). */
   static final int RATE_LIMIT_RETRIES = 3;
   /** Primera espera ante un límite; después se duplica. */
@@ -58,25 +56,65 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   private final GatewayExecutor executor;
   /** Espera entre reintentos por límite. */
   private final Pause pause;
+  /** Espera máxima por llamada (`llm.generator.call-timeout`). */
+  private final Duration timeout;
+  /** Función de IA de esta instancia: GENERATOR salvo {@link #forFunction}. */
+  private final ModelFunction function;
 
-  /** @param configsParam modelo asignado por función
+  /** Instancia del bean: atiende a GENERATOR, como siempre.
+   * @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
    * @param adapterParam puerto runtime del proveedor
-   * @param executorParam decorador del AI Gateway */
+   * @param executorParam decorador del AI Gateway
+   * @param callParam espera máxima por llamada */
   @Autowired
   public GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      GeneratorCallProperties callParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep, callParam.callTimeout());
+  }
+
+  GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam) {
-    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep);
+    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep,
+        GeneratorCallProperties.DEFAULT_TIMEOUT);
   }
 
   GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
       Pause pauseParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, pauseParam,
+        GeneratorCallProperties.DEFAULT_TIMEOUT);
+  }
+
+  GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      Pause pauseParam, Duration timeoutParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, pauseParam, timeoutParam,
+        ModelFunction.GENERATOR);
+  }
+
+  private GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      Pause pauseParam, Duration timeoutParam, ModelFunction functionParam) {
+    this.timeout = timeoutParam;
     this.configs = configsParam;
     this.deployments = deploymentsParam;
     this.adapter = adapterParam;
     this.executor = executorParam;
     this.pause = pauseParam;
+    this.function = functionParam;
+  }
+
+  /** Mismo cableado para otra función de IA (ej. el copiloto de calibración).
+   * Sin llamarlo, sigue siendo GENERATOR y los llamadores no cambian.
+   * @param target función que atenderá la nueva instancia
+   * @return esta instancia si ya es esa función; si no, otra igual */
+  public GatewayEvaluatorAuthoringModel forFunction(ModelFunction target) {
+    if (target == function) {
+      return this;
+    }
+    return new GatewayEvaluatorAuthoringModel(configs, deployments, adapter, executor, pause, timeout, target);
   }
 
   /** {@inheritDoc}
@@ -97,22 +135,22 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     var scope = AiCallScope.current();
     var deployment = deploymentOf(scope.courseCohortId());
     var invocation = new ResolvedModelInvocation(new ModelInvocationRequest(
-        ModelFunction.GENERATOR, systemPrompt, userPrompt, TIMEOUT, deployment.modelId()), deployment, null,
+        function, systemPrompt, userPrompt, timeout, deployment.modelId()), deployment, null,
         maxOutputTokens);
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.GENERATOR,
+        new GatewayExecutor.Target(function,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId(),
             deployments.credentialOf(deployment.id()).orElse(null)),
-        new GatewayExecutor.Execution<>(estimatedIn, TIMEOUT, new GatewayExecutor.Callbacks<>(
+        new GatewayExecutor.Execution<>(estimatedIn, timeout, new GatewayExecutor.Callbacks<>(
             () -> adapter.invoke(invocation),
             result -> new int[] {
               result.inputTokens() != null ? result.inputTokens() : estimatedIn,
               result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text())
             },
-            GatewayEvaluatorAuthoringModel::requireText)),
+            result -> requireText(result))),
         new GatewayExecutor.FailurePolicy(
-            "El modelo del asistente superó el timeout de " + TIMEOUT.toMillis() + "ms",
+            "El modelo del asistente superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo del asistente del evaluador",
             ModelTimeoutException::new,
             true),
@@ -120,21 +158,22 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     return runWithRetries(spec, deployment.modelId());
   }
 
-  // El modelo elegido manda; sin elección rige el del generador (curso o
-  // global). Ambos caminos terminan en el mismo AI Gateway.
+  // El modelo elegido manda (solo para GENERATOR); sin elección rige el de la
+  // función (curso o global). Ambos caminos terminan en el mismo AI Gateway.
   private ModelDeploymentSummary deploymentOf(UUID courseCohortId) {
+    var name = function.name().toLowerCase(Locale.ROOT);
     var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
-            ModelFunction.GENERATOR, null, () -> configs.find(ModelFunction.GENERATOR, courseCohortId)
+            function, null, () -> configs.find(function, courseCohortId)
                 .map(FunctionModelConfigRepository.Config::toConfiguration)))
         .organizationConfig()
-        .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
-    var chosen = AuthoringModelScope.current();
+        .orElseThrow(() -> new IllegalStateException("La función " + name + " no tiene modelo habilitado"));
+    var chosen = function == ModelFunction.GENERATOR ? AuthoringModelScope.current() : Optional.<UUID>empty();
     if (chosen.isPresent()) {
       return deployments.byId(chosen.get())
           .orElseThrow(() -> new IllegalStateException("El modelo elegido para generar ya no existe"));
     }
     return deployments.byId(config.modelDeploymentId())
-        .orElseThrow(() -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
+        .orElseThrow(() -> new IllegalStateException("El despliegue asignado a " + name + " ya no existe"));
   }
 
   // Una propuesta hace varias llamadas seguidas (niveles y un caso por nivel):

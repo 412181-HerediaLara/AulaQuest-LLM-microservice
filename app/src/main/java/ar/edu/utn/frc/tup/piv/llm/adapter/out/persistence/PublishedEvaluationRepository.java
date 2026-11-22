@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForRelease;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
@@ -39,8 +40,8 @@ public class PublishedEvaluationRepository
         id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
         provider, model_version_id, prompt_version, policy_version,
         evaluated_content_hash, score, created_at, confidence, effective_prompt,
-        request_id, traceparent, organization_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        request_id, traceparent, organization_id, calibration_run_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (attempt_id) DO NOTHING
       """;
 
@@ -144,8 +145,19 @@ public class PublishedEvaluationRepository
    * @return el id asignado, o vacío si el intento ya tenía evaluación */
   @Transactional
   public Optional<UUID> append(EvaluationRow row, EvaluationExplanation explanation) {
+    return append(row, explanation, null);
+  }
+
+  /** Persiste la evaluación con la calibración con que se evaluó (E3).
+   * @param row evaluación con su cabecera y dimensiones
+   * @param explanation confianza, prompt, justificaciones y transcripción
+   * @param calibrationRunId calibración vigente al evaluar, o {@code null}
+   * @return el id asignado, o vacío si el intento ya tenía evaluación */
+  @Transactional
+  public Optional<UUID> append(
+      EvaluationRow row, EvaluationExplanation explanation, UUID calibrationRunId) {
     UUID evaluationId = row.id() != null ? row.id() : UUID.randomUUID();
-    if (!insertHeader(evaluationId, row, explanation)) {
+    if (!insertHeader(evaluationId, row, explanation, calibrationRunId)) {
       return Optional.empty();
     }
     if (row.dimensions() != null) {
@@ -166,6 +178,7 @@ public class PublishedEvaluationRepository
   public Optional<UUID> publish(
       ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation evaluation,
       ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation explanation) {
+    UUID calibrationRunId = evaluation.versions().calibrationRunId();
     EvaluationRow row =
         new EvaluationRow(
             evaluation.id(),
@@ -201,10 +214,11 @@ public class PublishedEvaluationRepository
             explanation.justifications(),
             explanation.transcriptJson(),
             new Trace(explanation.trace().requestId(), explanation.trace().traceparent()));
-    return append(row, persistedExplanation);
+    return append(row, persistedExplanation, calibrationRunId);
   }
 
-  private boolean insertHeader(UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation) {
+  private boolean insertHeader(
+      UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation, UUID calibrationRunId) {
     Instant createdAt = row.createdAt() != null ? row.createdAt() : Instant.now();
     EvaluatedAttempt attempt = row.attempt();
     EvaluationVersions versions = row.versions();
@@ -228,7 +242,8 @@ public class PublishedEvaluationRepository
         explained.map(EvaluationExplanation::effectivePrompt).orElse(null),
         explained.map(EvaluationExplanation::trace).map(Trace::requestId).orElse(null),
         explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null),
-        organizationScope.organizationForWrite());
+        organizationScope.organizationForWrite(),
+        calibrationRunId);
     return inserted > 0;
   }
 
@@ -377,8 +392,44 @@ public class PublishedEvaluationRepository
             row.score(),
             row.dimensions().stream()
                 .map(dimension -> new PublishedEvaluationForCorrection.DimensionScore(
-                    dimension.dimensionKey(), dimension.displayOrder(), dimension.score()))
+                    dimension.dimensionKey(),
+                    dimension.displayOrder(),
+                    dimension.score(),
+                    dimension.weight()))
                 .toList()));
+  }
+
+  /** Reads what releasing a held score needs: versions, scores, weights
+   * and justifications.
+   * @param attemptId evaluated attempt identifier
+   * @return the evaluation when it exists in the current scope */
+  @Override
+  public Optional<PublishedEvaluationForRelease> findForRelease(UUID attemptId) {
+    return findByAttempt(attemptId)
+        .map(row -> new PublishedEvaluationForRelease(
+            row.learnerId(),
+            new PublishedEvaluationForRelease.Rubric(
+                row.versions().rubricVersionId(),
+                row.versions().rubricKind(),
+                row.versions().provider(),
+                row.versions().modelVersionId()),
+            row.score(),
+            row.dimensions().stream()
+                .map(dimension -> new PublishedEvaluationForRelease.Dimension(
+                    dimension.dimensionKey(), dimension.weight(), dimension.score()))
+                .toList(),
+            findExplanation(row.id())
+                .map(EvaluationExplanation::justifications)
+                .orElse(Map.of()),
+            withoutCalibrationRun(row.id())));
+  }
+
+  private boolean withoutCalibrationRun(UUID evaluationId) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT calibration_run_id IS NULL FROM llm.published_evaluations WHERE id = ?",
+            Boolean.class,
+            evaluationId));
   }
 
   /** Finds the published score and explanation visible to the learner.

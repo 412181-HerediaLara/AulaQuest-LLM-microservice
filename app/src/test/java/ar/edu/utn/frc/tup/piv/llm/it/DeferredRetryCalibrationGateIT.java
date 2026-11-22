@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.util.UUID;
@@ -14,9 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /** US #4463 (tarea #761): el reintento de un intento diferido vuelve a consultar la
  * calibración de su desafío antes de invocar al modelo, contra la base real. */
@@ -25,22 +22,19 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   @Autowired private AttemptEvaluationService evaluation;
   @Autowired private DeferredEvaluationRetryWorker worker;
   @Autowired private DeferredEvaluationRepository deferred;
-  @Autowired private EvaluationAvailabilityService availability;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @BeforeEach
-  void cleanStateAndTurnTheGateOn() {
+  void cleanState() {
     jdbc.update("DELETE FROM llm.event_outbox");
     jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
     jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
-    ReflectionTestUtils.setField(availability, "gateEnabled", true);
   }
 
   @AfterEach
-  void turnTheGateOffAndRestoreTheEvaluator() {
-    ReflectionTestUtils.setField(availability, "gateEnabled", false);
+  void restoreTheEvaluator() {
     seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
   }
 
@@ -51,71 +45,6 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
 
     assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().attempt().challengeId())
         .isEqualTo(challengeId);
-  }
-
-  @Test
-  void aRetryWhoseCalibrationIsNoLongerValidDoesNotScoreAndWaitsInTheCalibrationQueue() {
-    UUID challengeId = UUID.randomUUID();
-    UUID courseId = seedAssignedCalibration(challengeId);
-    ClosedAttempt attempt = deferredAttempt(challengeId);
-    jdbc.update("DELETE FROM llm.active_calibrations WHERE course_id = ?", courseId);
-    evaluatorUpAndDue(attempt);
-
-    worker.retryDue();
-
-    var row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
-    assertThat(row.state()).isEqualTo("COMPLETED");
-    assertThat(row.attempt().transcript()).as("la transcripción se purga al cerrar").isNull();
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT idempotency_key FROM llm.pending_evaluations WHERE attempt_id = ?",
-                UUID.class,
-                attempt.attemptId()))
-        .isEqualTo(attempt.attemptId());
-    assertThat(outboxCount("SCORE_DEFERRED", attempt)).as("solo el de la primera pasada").isEqualTo(1);
-    assertThat(outboxCount("SCORE_CALCULATED", attempt)).isZero();
-    assertThat(publishedCount(attempt)).isZero();
-  }
-
-  @Test
-  void anAttemptResolvedBeforeTheRetryIsNotQueuedForCalibration() {
-    UUID challengeId = UUID.randomUUID();
-    UUID courseId = seedAssignedCalibration(challengeId);
-    ClosedAttempt attempt = deferredAttempt(challengeId);
-    // Un propietario válido lo resuelve antes de una reentrega/reintento tardío.
-    seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
-    evaluatorUpAndDue(attempt);
-    worker.retryDue();
-    assertThat(publishedCount(attempt)).isEqualTo(1);
-    jdbc.update("DELETE FROM llm.active_calibrations WHERE course_id = ?", courseId);
-    jdbc.update(
-        "UPDATE llm.deferred_evaluations SET state = 'DEFERRED', transcript = ?::jsonb,"
-            + " next_retry_at = now() - interval '1 second',"
-            + " next_attempt_at = now() - interval '1 second' WHERE attempt_id = ?",
-        "[{\"role\":\"user\",\"content\":\"hola\"}]",
-        attempt.attemptId());
-
-    worker.retryDue();
-
-    assertThat(queuedForCalibration(attempt)).as("no se encola lo ya resuelto").isZero();
-    assertThat(publishedCount(attempt)).isEqualTo(1);
-  }
-
-  @Test
-  void aRetryWhoseChallengeHasNoCalibrationAssignedCountsAsFailedAndKeepsTheTranscript() {
-    ClosedAttempt attempt = deferredAttempt(UUID.randomUUID());
-    evaluatorUpAndDue(attempt);
-
-    worker.retryDue();
-
-    var row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
-    assertThat(row.state()).isEqualTo("DEFERRED");
-    assertThat(row.retryCount()).isEqualTo(1);
-    assertThat(row.lastReason()).isEqualTo("CALIBRATION_NOT_ASSIGNED");
-    assertThat(row.attempt().transcript()).isEqualTo(attempt.transcript());
-    assertThat(queuedForCalibration(attempt)).isZero();
-    assertThat(outboxCount("SCORE_CALCULATED", attempt)).isZero();
-    assertThat(publishedCount(attempt)).isZero();
   }
 
   @Test
@@ -131,7 +60,6 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
         .isEqualTo("COMPLETED");
     assertThat(outboxCount("SCORE_CALCULATED", attempt)).isEqualTo(1);
     assertThat(publishedCount(attempt)).isEqualTo(1);
-    assertThat(queuedForCalibration(attempt)).isZero();
   }
 
   /** Difiere el intento en su primera pasada, con el evaluador caído. */
@@ -169,13 +97,6 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   private int publishedCount(ClosedAttempt attempt) {
     return jdbc.queryForObject(
         "SELECT count(*) FROM llm.published_evaluations WHERE attempt_id = ?",
-        Integer.class,
-        attempt.attemptId());
-  }
-
-  private int queuedForCalibration(ClosedAttempt attempt) {
-    return jdbc.queryForObject(
-        "SELECT count(*) FROM llm.pending_evaluations WHERE attempt_id = ?",
         Integer.class,
         attempt.attemptId());
   }

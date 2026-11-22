@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
@@ -13,7 +14,7 @@ class CalibrationInferencePolicyCharacterizationTest {
     CalibrationModelCapabilities capabilities =
         new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false), new CalibrationModelCapabilities.Features(false, false, false, false));
 
-    var auditView = new CalibrationInferencePolicy(2048).resolve(capabilities, 19L).auditView();
+    var auditView = new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)).resolve(capabilities, 19L).auditView();
 
     assertThat(new ArrayList<>(auditView.keySet()))
         .containsExactly(
@@ -24,7 +25,8 @@ class CalibrationInferencePolicyCharacterizationTest {
             "seed",
             "structuredJson",
             "maxOutputTokens",
-            "capabilities");
+            "capabilities",
+            "profile");
     assertThat(auditView)
         .containsEntry("version", "v2")
         .containsEntry("temperature", null)
@@ -32,7 +34,7 @@ class CalibrationInferencePolicyCharacterizationTest {
         .containsEntry("topK", null)
         .containsEntry("seed", null)
         .containsEntry("structuredJson", false)
-        .containsEntry("maxOutputTokens", 2048)
+        .containsEntry("maxOutputTokens", 8192)
         .containsEntry("capabilities", capabilities);
   }
 }

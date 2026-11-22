@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationCorrectionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationDoubtReleaseService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.math.BigDecimal;
@@ -43,6 +44,7 @@ class EvaluationCorrectionServiceTest {
   private final EvaluationAppealPort appeals = mock(EvaluationAppealPort.class);
   private final EvaluationCorrectionPort corrections = mock(EvaluationCorrectionPort.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final EvaluationDoubtReleaseService releases = mock(EvaluationDoubtReleaseService.class);
   private final UUID course = UUID.randomUUID();
   private final UUID attempt = UUID.randomUUID();
   private final UUID learner = UUID.randomUUID();
@@ -63,7 +65,8 @@ class EvaluationCorrectionServiceTest {
                 new PublishedEvaluationForCorrection.DimensionScore("efficiency", 2, 55)));
     when(published.findPublishedForCorrection(attempt)).thenReturn(Optional.of(evaluation));
     when(corrections.insert(any())).thenAnswer(call -> Optional.of(call.getArgument(0)));
-    return new EvaluationCorrectionService(published, appeals, corrections, events, eventEnabled);
+    return new EvaluationCorrectionService(
+        published, appeals, corrections, events, releases, eventEnabled);
   }
 
   private static CorrectionCommand corrected(CorrectionOrigin origin, int score, int clarity, int efficiency) {

@@ -8,6 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ContextBudgetEstimator;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort.DeploymentRef;
@@ -45,6 +47,7 @@ class DeploymentCapabilityServiceTest {
   private ProviderCatalogPort registry;
   private ContextBudgetEstimator estimator;
   private DeploymentCapabilityPort deployments;
+  private AuditLoggingPort audit;
   private AiProviderAdapter adapter;
 
   private final UUID credentialId = UUID.randomUUID();
@@ -61,8 +64,9 @@ class DeploymentCapabilityServiceTest {
     estimator = mock(ContextBudgetEstimator.class);
     deployments = mock(DeploymentCapabilityPort.class);
     adapter = mock(AiProviderAdapter.class);
+    audit = mock(AuditLoggingPort.class);
     service = new DeploymentCapabilityService(credentials, secrets, registry, estimator,
-        deployments, Clock.fixed(NOW, ZoneId.of("UTC")));
+        deployments, audit, Clock.fixed(NOW, ZoneId.of("UTC")));
   }
 
   private void credentialIsActive() {
@@ -100,8 +104,58 @@ class DeploymentCapabilityServiceTest {
         .containsEntry("context_window_tokens", CONTEXT_WINDOW)
         .containsEntry("tokenizer_id", "jtokkit:cl100k_base")
         .containsEntry("snapshot_version", "deployment-capabilities/1")
-        .containsEntry("observed_at", "2026-10-22T05:30:00Z");
+        .containsEntry("observed_at", "2026-10-22T05:30:00Z")
+        .containsEntry("source", "PROVIDER");
     assertThat(snapshot.get("signature")).isEqualTo(expectedChecksum());
+  }
+
+  @Test
+  void aSkippedManualSnapshotIsLeftUntouched() {
+    credentialIsActive();
+    catalogPublishes(null);
+    var manual = new DeploymentRef(deployment.id(), PROVIDER_KEY, MODEL_ID, "provider-managed",
+        credentialId, "MANUAL");
+
+    var outcome = service.certifyAll(List.of(manual));
+
+    assertThat(outcome.skipped()).containsExactly(manual.id());
+    verify(deployments, never()).mergeSnapshot(any(), any());
+    verify(deployments, never()).clearSnapshot(any());
+    verify(audit, never()).record(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void theProviderValueReplacesAManualSnapshotWithAuditTrail() {
+    credentialIsActive();
+    catalogPublishes(CONTEXT_WINDOW);
+    when(estimator.tokenizerIdFor(MODEL_ID)).thenReturn("jtokkit:cl100k_base");
+    var manual = new DeploymentRef(deployment.id(), PROVIDER_KEY, MODEL_ID, "provider-managed",
+        credentialId, "MANUAL");
+
+    var outcome = service.certifyAll(List.of(manual));
+
+    assertThat(outcome.certified()).containsExactly(manual.id());
+    assertThat(captureSnapshot()).containsEntry("source", "PROVIDER")
+        .containsEntry("context_window_tokens", CONTEXT_WINDOW);
+    var actor = ArgumentCaptor.forClass(CallerIdentity.class);
+    var details = ArgumentCaptor.forClass(String.class);
+    verify(audit).record(eq("DEPLOYMENT_LIMITS_REPLACED_BY_PROVIDER"), eq("MODEL_DEPLOYMENT"),
+        eq(manual.id()), actor.capture(), details.capture());
+    assertThat(actor.getValue().serviceId()).isEqualTo("llm-service");
+    assertThat(actor.getValue().delegatedUserId()).isNotNull();
+    assertThat(details.getValue()).contains("\"previous_source\":\"MANUAL\"")
+        .contains("\"source\":\"PROVIDER\"").contains("131072");
+  }
+
+  @Test
+  void aProviderSnapshotRefreshIsNotAudited() {
+    credentialIsActive();
+    catalogPublishes(CONTEXT_WINDOW);
+    when(estimator.tokenizerIdFor(MODEL_ID)).thenReturn("jtokkit:cl100k_base");
+
+    service.certifyAll(List.of(deployment));
+
+    verify(audit, never()).record(any(), any(), any(), any(), any());
   }
 
   @Test

@@ -7,7 +7,6 @@
  */
 
 import {
-  DEFAULT_CHALLENGE_ID,
   DEFAULT_COURSE_COHORTE_ID,
   DEFAULT_GOLDEN_SET_ID,
   DEFAULT_RUBRIC_ID,
@@ -21,10 +20,7 @@ import type {
   CalibrationProblem,
   CalibrationRun,
   ChallengeAssignment,
-  CourseChallenge,
-  ChallengeOverlay,
   PendingEvaluation,
-  RebaseResult,
   StabilityGroup
 } from '../../features/calibration/models/calibration.models';
 
@@ -32,7 +28,6 @@ export const FIXTURE_COURSE_ID = DEFAULT_COURSE_COHORTE_ID;
 export const FIXTURE_ACTOR_ID = DEFAULT_TEACHER_ACTOR_ID;
 export const FIXTURE_RUBRIC_VERSION_ID = DEFAULT_RUBRIC_ID;
 export const FIXTURE_GOLDEN_SET_VERSION_ID = DEFAULT_GOLDEN_SET_ID;
-export const FIXTURE_CHALLENGE_ID = DEFAULT_CHALLENGE_ID;
 
 /** Corrida principal de la semilla (la que `activate` puede activar). */
 export const FIXTURE_RUN_ID = '55555555-5555-5555-5555-555555555555';
@@ -203,14 +198,6 @@ export const FIXTURE_ACTIVE_CALIBRATION: ActiveCalibration = {
   activatedBy: FIXTURE_ACTOR_ID
 };
 
-/** Desafíos de la cohorte que LLM pide a Desafíos: todos los estados, sin filtrar. */
-export const FIXTURE_COURSE_CHALLENGES: readonly CourseChallenge[] = [
-  { id: 'ch-pila-01', title: 'Pilas con arreglos', status: 'PUBLISHED' },
-  { id: 'ch-tree-02', title: 'Árboles binarios de búsqueda', status: 'PUBLISHED' },
-  { id: 'ch-rec-01', title: 'Recursión', status: 'DRAFT' },
-  { id: 'ch-old-09', title: 'Listas enlazadas (versión anterior)', status: 'ARCHIVED' }
-];
-
 export const FIXTURE_CHALLENGE_ASSIGNMENTS: readonly ChallengeAssignment[] = [
   {
     challengeId: 'ch-pila-01',
@@ -255,22 +242,6 @@ export const FIXTURE_PENDING_EVALUATIONS: readonly PendingEvaluation[] = [
     queuedAt: FIXTURE_UPDATED_AT
   }
 ];
-
-export const FIXTURE_CHALLENGE_OVERLAY: ChallengeOverlay = {
-  challengeId: FIXTURE_CHALLENGE_ID,
-  courseId: FIXTURE_COURSE_ID,
-  baselineRunId: FIXTURE_RUN_ID,
-  revision: 3,
-  state: 'READY',
-  goldenSetMode: 'INHERITED',
-  skillActions: []
-};
-
-/** Resultado de rebase con conflictos que bloquean la corrida (D-74). */
-export const FIXTURE_REBASE_RESULT: RebaseResult = {
-  status: 'CONFLICTED',
-  conflicts: ['AUTONOMY', 'EFFICIENCY']
-};
 
 /** RFC 7807 para el 409 de preview de activación obsoleto. */
 export const FIXTURE_PROBLEM_409: CalibrationProblem = {

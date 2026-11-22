@@ -1,5 +1,7 @@
 # Skills — formato, catálogo, visibilidad, versionado y clonado
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** vigente para diseño e implementación (directivas de Producto).
 > **Decisiones:** D-01 a D-06, D-39 a D-44, D-120 a D-127. Donde una decisión posterior (D-39 en
 > adelante) precisa o amplía una decisión anterior (D-01 a D-06), se indica explícitamente.

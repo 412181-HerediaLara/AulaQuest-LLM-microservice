@@ -49,6 +49,8 @@ public class VersionedSkillRepository
   private static final int CATALOG_ORDER = 9;
   /** Catalog tags column. */
   private static final int CATALOG_TAGS = 10;
+  /** Column of the version number in the catalog query. */
+  private static final int CATALOG_VERSION_NUMBER = 11;
   /** Tag identifier column. */
   private static final int TAG_ID = 1;
   /** Tag normalized name column. */
@@ -61,9 +63,8 @@ public class VersionedSkillRepository
    * Joins the skill of artifact {@code a} only when it is the caller's or
    *     catalog content (parameter: the organization).
    */
-  private static final String SKILL_IN_SCOPE = " join llm.evaluator_skills s_scope"
-      + " on s_scope.skill_key = a.skill_key"
-      + " and (s_scope.organization_id = ? or s_scope.organization_id is null)";
+  private static final String ORG_SCOPE =
+      "(a.organization_id = ? or a.organization_id is null)";
   /** JDBC access to the service-owned schema. */
   private final JdbcTemplate jdbc;
   /**
@@ -83,31 +84,31 @@ public class VersionedSkillRepository
   @Override
   public List<CatalogEntry> search(CatalogQuery query) {
     String sql = "select v.skill_version_id,a.artifact_id,a.skill_key,"
-        + "s.name,s.description,s.visibility,v.state,v.created_by_user_id,"
+        + "a.name,a.description,a.visibility,v.state,v.created_by_user_id,"
         + "coalesce(c.execution_order,0) execution_order,"
         + "coalesce((select string_agg(distinct t.normalized_name, ',' order by t.normalized_name)"
         + " from llm.evaluator_skill_version_tags vt"
         + " join llm.evaluator_skill_catalog_tags t on t.tag_id=vt.tag_id"
-        + " where vt.skill_version_id=v.skill_version_id), '') catalog_tags "
+        + " where vt.skill_version_id=v.skill_version_id), '') catalog_tags,"
+        + "v.version_number "
         + "from llm.evaluator_skill_versions v join llm.evaluator_skill_artifacts a "
         + "on a.artifact_id=v.artifact_id "
-        + "join llm.evaluator_skills s on s.skill_key=a.skill_key "
         + "left join llm.evaluator_skill_catalog_courses c "
         + "on c.skill_version_id=v.skill_version_id and cast(? as uuid) is not null "
         + "and c.course_id=cast(? as uuid) "
         + "where v.state='AVAILABLE' and (cast(? as uuid) is null or c.course_id is not null) "
-        + "and (cast(? as varchar) <> 'GLOBAL_PUBLIC' or s.visibility='PUBLIC') "
-        + "and (cast(? as varchar) is null or s.visibility=cast(? as varchar)) "
+        + "and (cast(? as varchar) <> 'GLOBAL_PUBLIC' or a.visibility='PUBLIC') "
+        + "and (cast(? as varchar) is null or a.visibility=cast(? as varchar)) "
         + "and (cast(? as uuid) is null or v.created_by_user_id=cast(? as uuid)) "
-        + "and (cast(? as varchar) is null or lower(s.name||' '||coalesce(s.description,'')) "
+        + "and (cast(? as varchar) is null or lower(a.name||' '||coalesce(a.description,'')) "
         + "like lower('%'||cast(? as varchar)||'%')) "
         + "and (cast(? as varchar) is null or exists (select 1"
         + " from llm.evaluator_skill_version_tags filter_vt"
         + " join llm.evaluator_skill_catalog_tags filter_t on filter_t.tag_id=filter_vt.tag_id"
         + " where filter_vt.skill_version_id=v.skill_version_id"
         + " and filter_t.normalized_name=lower(cast(? as varchar)))) "
-        + "and (s.organization_id=? or s.organization_id is null) "
-        + "order by coalesce(c.execution_order,0),s.name,v.skill_version_id";
+        + "and (a.organization_id=? or a.organization_id is null) "
+        + "order by coalesce(c.execution_order,0),a.name,v.skill_version_id";
     Object course = query.courseId();
     Object visibility = query.visibility();
     Object author = query.authorId();
@@ -118,7 +119,7 @@ public class VersionedSkillRepository
         rs.getString(CATALOG_KEY), rs.getString(CATALOG_NAME), rs.getString(CATALOG_DESCRIPTION),
         rs.getString(CATALOG_VISIBILITY), rs.getString(CATALOG_STATE),
         rs.getObject(CATALOG_AUTHOR, UUID.class), rs.getInt(CATALOG_ORDER),
-        splitTags(rs.getString(CATALOG_TAGS))),
+        splitTags(rs.getString(CATALOG_TAGS)), rs.getInt(CATALOG_VERSION_NUMBER)),
         course, course, course, query.scope(), visibility, visibility, author, author, text, text,
         tag, tag, organizations.organizationFilter());
   }
@@ -179,13 +180,12 @@ public class VersionedSkillRepository
             + " join llm.evaluator_skill_version_tags vt on vt.tag_id=t.tag_id"
             + " join llm.evaluator_skill_versions v on v.skill_version_id=vt.skill_version_id"
             + " join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id"
-            + " join llm.evaluator_skills s on s.skill_key=a.skill_key"
             + " where v.state='AVAILABLE' and ((cast(? as varchar)='GLOBAL_PUBLIC'"
-            + " and s.visibility='PUBLIC') or (cast(? as varchar)='COURSE'"
+            + " and a.visibility='PUBLIC') or (cast(? as varchar)='COURSE'"
             + " and exists (select 1 from llm.evaluator_skill_catalog_courses c"
             + " where c.skill_version_id=v.skill_version_id and c.course_id=cast(? as uuid))))"
             + " and (t.organization_id=? or t.organization_id is null)"
-            + " and (s.organization_id=? or s.organization_id is null)"
+            + " and (a.organization_id=? or a.organization_id is null)"
             + " order by t.normalized_name",
         (rs, row) -> new SkillCatalogTag(rs.getObject(TAG_ID, UUID.class),
             rs.getString(TAG_NAME), rs.getString(TAG_DISPLAY),
@@ -257,7 +257,7 @@ public class VersionedSkillRepository
   public Optional<SkillArtifact> findArtifact(String skillKey) {
     return jdbc.query(
             "select a.artifact_id, a.skill_key, a.artifact_type, a.created_at"
-                + " from llm.evaluator_skill_artifacts a" + SKILL_IN_SCOPE + " where a.skill_key = ?",
+                + " from llm.evaluator_skill_artifacts a where " + ORG_SCOPE + " and a.skill_key = ?",
             (rs, row) -> new SkillArtifact(
                 rs.getObject("artifact_id", UUID.class),
                 rs.getString("skill_key"),
@@ -274,7 +274,7 @@ public class VersionedSkillRepository
   @Override
   public Optional<SkillVersion> findVersion(UUID skillVersionId) {
     return jdbc.query(
-            versionSelect() + " where v.skill_version_id = ?",
+            versionSelect() + " and v.skill_version_id = ?",
             (rs, row) -> mapVersion(rs),
             organizations.organizationFilter(), skillVersionId)
         .stream()
@@ -285,7 +285,7 @@ public class VersionedSkillRepository
   @Override
   public boolean keyInUse(String skillKey) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
-        "select exists(select 1 from llm.evaluator_skills where skill_key = ?)", Boolean.class, skillKey));
+        "select exists(select 1 from llm.evaluator_skill_artifacts where skill_key = ?)", Boolean.class, skillKey));
   }
 
   /** {@inheritDoc} */
@@ -295,7 +295,7 @@ public class VersionedSkillRepository
             "select a.artifact_id, a.skill_key, a.artifact_type, a.created_at"
                 + " from llm.evaluator_skill_artifacts a"
                 + " join llm.evaluator_skill_versions v on v.artifact_id = a.artifact_id"
-                + SKILL_IN_SCOPE + " where v.skill_version_id = ?",
+                + " where " + ORG_SCOPE + " and v.skill_version_id = ?",
             (rs, row) -> new SkillArtifact(
                 rs.getObject("artifact_id", UUID.class),
                 rs.getString("skill_key"),
@@ -313,11 +313,10 @@ public class VersionedSkillRepository
     return jdbc.query(
         "select v.skill_version_id, v.artifact_id, v.version_number, v.content_markdown,"
             + " v.content_hash, v.state, v.created_by_user_id, v.created_at, v.published_at,"
-            + " v.source_skill_version_id, s.name,s.description,s.visibility "
+            + " v.source_skill_version_id, a.name,a.description,a.visibility "
             + "from llm.evaluator_skill_versions v "
             + "join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id "
-            + "join llm.evaluator_skills s on s.skill_key=a.skill_key "
-            + "where v.skill_version_id=? and (s.organization_id=? or s.organization_id is null)",
+            + "where v.skill_version_id=? and (a.organization_id=? or a.organization_id is null)",
         (rs, row) -> new SkillVersionPort.SkillVersionWithMetadata(mapVersion(rs),
             rs.getString("name"), rs.getString("description"), rs.getString("visibility"),
             rs.getObject("created_by_user_id", UUID.class)), skillVersionId,
@@ -332,7 +331,7 @@ public class VersionedSkillRepository
   @Override
   public Optional<SkillVersion> findVersion(String skillKey, int versionNumber) {
     return jdbc.query(
-            versionSelect() + " where a.skill_key = ? and v.version_number = ?",
+            versionSelect() + " and a.skill_key = ? and v.version_number = ?",
             (rs, row) -> mapVersion(rs),
             organizations.organizationFilter(),
             skillKey,
@@ -347,7 +346,7 @@ public class VersionedSkillRepository
   @Override
   public List<SkillVersion> findVersions(String skillKey) {
     return jdbc.query(
-        versionSelect() + " where a.skill_key = ? order by v.version_number, v.skill_version_id",
+        versionSelect() + " and a.skill_key = ? order by v.version_number, v.skill_version_id",
         (rs, row) -> mapVersion(rs), organizations.organizationFilter(), skillKey);
   }
 
@@ -356,7 +355,7 @@ public class VersionedSkillRepository
   @Override
   public Optional<SkillVersion> findLatestVersion(String skillKey) {
     return jdbc.query(
-            versionSelect() + " where a.skill_key = ? order by v.version_number desc,"
+            versionSelect() + " and a.skill_key = ? order by v.version_number desc,"
                 + " v.skill_version_id desc limit 1",
             (rs, row) -> mapVersion(rs), organizations.organizationFilter(), skillKey)
         .stream()
@@ -378,7 +377,7 @@ public class VersionedSkillRepository
   @Override
   public Optional<SkillVersionPort.SkillMetadata> findMetadata(String skillKey) {
     return jdbc.query(
-            "select name, description, visibility from llm.evaluator_skills"
+            "select name, description, visibility from llm.evaluator_skill_artifacts"
                 + " where skill_key = ? and (organization_id = ? or organization_id is null)",
             (rs, row) -> new SkillVersionPort.SkillMetadata(
                 rs.getString("name"), rs.getString("description"), rs.getString("visibility")),
@@ -405,7 +404,7 @@ public class VersionedSkillRepository
   public Optional<SkillVersionPort.SkillMetadata> updateMetadata(String skillKey,
       SkillVersionPort.SkillMetadata metadata) {
     int updated = jdbc.update(
-        "update llm.evaluator_skills set name = ?, description = ?, visibility = ?"
+        "update llm.evaluator_skill_artifacts set name = ?, description = ?, visibility = ?"
             + " where skill_key = ? and organization_id = ?",
         metadata.name(), metadata.description(), metadata.visibility(), skillKey,
         organizations.organizationFilter());
@@ -418,18 +417,19 @@ public class VersionedSkillRepository
   @Override
   @Transactional
   public SkillArtifact saveArtifact(SkillArtifact artifact) {
-    jdbc.update("insert into llm.evaluator_skills "
-        + "(skill_key,name,description,tool_type,system_instruction,enabled_by_default,organization_id) "
-        + "values (?,?,?,'SKILL','',false,?) on conflict (skill_key) do nothing",
-        artifact.skillKey(), artifact.skillKey(), "", organizations.organizationForWrite());
+    // Nombre y descripción provisorios: updateMetadata los fija después.
     jdbc.update(
         "insert into llm.evaluator_skill_artifacts"
-            + " (artifact_id, skill_key, artifact_type, created_at) values (?, ?, ?, ?)"
+            + " (artifact_id, skill_key, artifact_type, created_at, name, description, tool_type,"
+            + " organization_id) values (?, ?, ?, ?, ?, ?, 'SKILL', ?)"
             + " on conflict (skill_key) do nothing",
         artifact.artifactId(),
         artifact.skillKey(),
         artifact.artifactType(),
-        Timestamp.from(artifact.createdAt()));
+        Timestamp.from(artifact.createdAt()),
+        artifact.skillKey(),
+        "",
+        organizations.organizationForWrite());
     return findArtifact(artifact.skillKey()).orElseThrow();
   }
 
@@ -505,6 +505,18 @@ public class VersionedSkillRepository
         snapshot.executionOrder(),
         Timestamp.from(snapshot.capturedAt()));
     return snapshot;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean hasCalibratedAttachment(UUID artifactId) {
+    Boolean found = jdbc.queryForObject(
+        "select exists (select 1 from llm.evaluator_skill_attachments att"
+            + " join llm.evaluator_skill_versions av on av.skill_version_id = att.skill_version_id"
+            + " join llm.active_calibrations ac on ac.course_id = att.course_id"
+            + " where av.artifact_id = ? and att.is_active = true and att.challenge_id is null)",
+        Boolean.class, artifactId);
+    return Boolean.TRUE.equals(found);
   }
 
   /** @param calibrationRunId calibration run identifier
@@ -616,9 +628,8 @@ public class VersionedSkillRepository
       String requestId, String traceparent) {
     int inserted = jdbc.update("insert into llm.evaluator_skill_version_favorites "
         + "(user_id, skill_version_id, migrated_from_v44, visibility_at_favorite, availability) "
-        + "select ?, ?, ?, s.visibility, 'AVAILABLE' from llm.evaluator_skill_versions v "
+        + "select ?, ?, ?, a.visibility, 'AVAILABLE' from llm.evaluator_skill_versions v "
         + "join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id "
-        + "join llm.evaluator_skills s on s.skill_key=a.skill_key "
         + "where v.skill_version_id=? "
         + "on conflict (user_id, skill_version_id) do nothing",
         userId, skillVersionId, migratedFromV44, skillVersionId);
@@ -727,7 +738,7 @@ public class VersionedSkillRepository
     return "select v.skill_version_id, v.artifact_id, v.version_number, v.content_markdown,"
         + " v.content_hash, v.state, v.created_by_user_id, v.created_at, v.published_at,"
         + " v.source_skill_version_id from llm.evaluator_skill_versions v"
-        + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id" + SKILL_IN_SCOPE;
+        + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id where " + ORG_SCOPE;
   }
 
   private SkillVersion mapVersion(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorTranscriptBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ScoreBands;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -43,11 +45,34 @@ public final class EvaluatorPrompt {
 
   /** El prompt de sistema y los pesos por dimensión.
    * @param systemPrompt prompt de sistema
-   * @param weights peso por dimensión */
-  public record Rendered(String systemPrompt, Map<String, BigDecimal> weights) {
+   * @param weights peso por dimensión
+   * @param bands rangos de puntaje por nivel; vacío si no hay
+   * @param baseContext contexto que leen igual A, B y el árbitro (rúbrica,
+   *     rangos, guía, instrucciones y pautas); vacío si no es del equipo */
+  public record Rendered(String systemPrompt, Map<String, BigDecimal> weights,
+      Map<String, ScoreBands> bands, String baseContext) {
     /** Constructor de Rendered. */
     public Rendered {
       weights = Collections.unmodifiableMap(new LinkedHashMap<>(weights));
+      bands = Collections.unmodifiableMap(new LinkedHashMap<>(
+          java.util.Objects.requireNonNullElse(bands, Map.of())));
+      java.util.Objects.requireNonNull(baseContext, "baseContext");
+    }
+
+    /** Sin contexto base del equipo.
+     * @param systemPromptParam prompt de sistema
+     * @param weightsParam peso por dimensión
+     * @param bandsParam rangos de puntaje por nivel */
+    public Rendered(String systemPromptParam, Map<String, BigDecimal> weightsParam,
+        Map<String, ScoreBands> bandsParam) {
+      this(systemPromptParam, weightsParam, bandsParam, "");
+    }
+
+    /** Sin rangos de puntaje.
+     * @param systemPromptParam prompt de sistema
+     * @param weightsParam peso por dimensión */
+    public Rendered(String systemPromptParam, Map<String, BigDecimal> weightsParam) {
+      this(systemPromptParam, weightsParam, Map.of());
     }
 
     /** @return las claves */
@@ -112,20 +137,32 @@ public final class EvaluatorPrompt {
 
     for (var dimension : dimensions) {
       weights.put(dimension.key(), dimension.weight());
-      prompt
+    }
+    prompt.append(dimensionLines(dimensions));
+
+    return new Rendered(prompt.toString(), weights);
+  }
+
+  /** Una línea por dimensión con su clave, peso, criterio y anclas: el bloque de
+   * la rúbrica que comparten el evaluador de siempre y los del equipo.
+   * @param dimensions dimensiones efectivas de la rúbrica
+   * @return las líneas, cada una terminada en salto de línea */
+  public static String dimensionLines(List<EffectiveRubricResolver.EffectiveDimension> dimensions) {
+    StringBuilder lines = new StringBuilder(PROMPT_INITIAL_CAPACITY);
+    for (var dimension : dimensions) {
+      lines
           .append("- ")
           .append(dimension.key().toLowerCase(Locale.ROOT))
           .append(" (peso ")
           .append(dimension.weight())
           .append("): ")
           .append(dimension.criterion());
-      if (dimension.anchors() != null) {
-        prompt.append(" Anclas: ").append(dimension.anchors());
+      if (dimension.anchors() != null && !dimension.anchors().absent()) {
+        lines.append(" Anclas: ").append(dimension.anchors());
       }
-      prompt.append('\n');
+      lines.append('\n');
     }
-
-    return new Rendered(prompt.toString(), weights);
+    return lines.toString();
   }
 
   /**
@@ -133,6 +170,16 @@ public final class EvaluatorPrompt {
    * @param transcript transcripcion
    * @return prompt de usuario con contexto y transcripcion */
   public static String userPrompt(JsonNode challengeContext, JsonNode transcript) {
+    return userPrompt(challengeContext, transcript, EvaluatorTranscriptBudget.DEFAULT_MAX_CHARS);
+  }
+
+  /** Igual que {@link #userPrompt(JsonNode, JsonNode)} con el tope de la
+   * transcripción: lo que lo pasa se recorta con {@link EvaluatorTranscriptBudget}.
+   * @param challengeContext contexto del desafío
+   * @param transcript transcripcion
+   * @param maxChars tope de caracteres de la transcripcion
+   * @return prompt de usuario con contexto y transcripcion */
+  public static String userPrompt(JsonNode challengeContext, JsonNode transcript, int maxChars) {
     String assistedNotice = challengeContext != null && challengeContext.has(AssistedTranscriptProfile.CONTEXT_KEY)
         ? "\n\n" + ASSISTED_NOTICE : "";
     return "CONTEXTO DEL DESAFÍO:\n"
@@ -141,7 +188,7 @@ public final class EvaluatorPrompt {
         + "\n\n"
         + TRANSCRIPT_NOTICE
         + "\n"
-        + UntrustedText.transcript(String.valueOf(transcript));
+        + UntrustedText.transcript(String.valueOf(EvaluatorTranscriptBudget.apply(transcript, maxChars).transcript()));
   }
 
   /** Extrae las dimensiones de un JSON de puntajes validando contra claves.

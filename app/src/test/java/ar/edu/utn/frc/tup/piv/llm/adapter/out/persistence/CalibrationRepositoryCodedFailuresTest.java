@@ -5,15 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -31,56 +29,18 @@ class CalibrationRepositoryCodedFailuresTest {
   private final CallerIdentity caller = new CallerIdentity("it", UUID.randomUUID(), "req", "trace");
 
   @Test
-  void overlayRevisionConflictIsCodedAs409() {
-    var repository = new CalibrationHierarchyRepository(jdbc, new ObjectMapper());
-    ChallengeOverlay overlay = overlay();
-    doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
-    doReturn(true).when(jdbc).queryForObject(anyString(), eq(Boolean.class), any(Object[].class));
-
-    assertThatThrownBy(() -> repository.saveOverlay(overlay, caller))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(e.code()).isEqualTo("CALIBRATION_OVERLAY_REVISION_CONFLICT");
-          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);
-          assertThat(e.getMessage()).isEqualTo(CALIBRATION_DETAIL);
-          assertThat(e.params()).containsEntry("overlayId", overlay.id());
-        });
-  }
-
-  @Test
-  void missingBaselineIsCodedAs409() {
-    var repository = new CalibrationHierarchyRepository(jdbc, new ObjectMapper());
-    ChallengeOverlay overlay = overlay();
-    doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
-    doReturn(false).when(jdbc).queryForObject(anyString(), eq(Boolean.class), any(Object[].class));
-
-    assertThatThrownBy(() -> repository.saveOverlay(overlay, caller))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(e.code()).isEqualTo("CALIBRATION_BASELINE_NOT_FOUND");
-          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);
-          assertThat(e.getMessage()).isEqualTo(CALIBRATION_DETAIL);
-          assertThat(e.params()).containsEntry("baselineId", overlay.baselineId());
-        });
-  }
-
-  @Test
   void missingDelegatedUserIsCodedAs409() {
     var repository = new CalibrationHierarchyRepository(jdbc, new ObjectMapper());
     var withoutUser = new CallerIdentity("it", null, "req", "trace");
 
     for (CallerIdentity anonymous : new CallerIdentity[] {null, withoutUser}) {
-      assertThatThrownBy(() -> repository.saveOverlay(overlay(), anonymous))
+      assertThatThrownBy(() -> repository.saveBaseline(baseline(), anonymous))
           .isInstanceOfSatisfying(CodedException.class, e -> {
             assertThat(e.code()).isEqualTo("CALIBRATION_CALLER_NOT_FOUND");
             assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);
+            assertThat(e.getMessage()).isEqualTo(CALIBRATION_DETAIL);
           });
     }
-    var port = mock(CalibrationHierarchyPort.class, CALLS_REAL_METHODS);
-    assertThatThrownBy(() -> port.saveOverlay(overlay()))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(e.code()).isEqualTo("CALIBRATION_CALLER_NOT_FOUND");
-          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);
-          assertThat(e.getMessage()).isEqualTo(CALIBRATION_DETAIL);
-        });
   }
 
   @Test
@@ -136,8 +96,8 @@ class CalibrationRepositoryCodedFailuresTest {
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
   }
 
-  private static ChallengeOverlay overlay() {
-    return new ChallengeOverlay(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-        UUID.randomUUID(), "REVIEW_REQUIRED", 2, "INHERITED");
+  private static CourseBaseline baseline() {
+    return new CourseBaseline(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), UUID.randomUUID(), null);
   }
 }

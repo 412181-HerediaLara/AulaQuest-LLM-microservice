@@ -1,0 +1,86 @@
+{
+  "schema_version": 2,
+  "kind": "CHALLENGE",
+  "challenge_id": "b3c1f0a2-6d4e-4f8a-9b7c-2e5d1a3f4c60",
+  "context": {
+    "statement": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+    "course_name": "Algoritmos y Estructuras de Datos"
+  },
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Hice un for que recorre toda la lista, ¿sirve?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Funciona, pero el enunciado pide aprovechar que la lista está ordenada."
+        }
+      ],
+      "reference_scores": {
+        "razonamiento": 20,
+        "casos_borde": 25,
+        "estilo": 60
+      },
+      "score_source": {
+        "razonamiento": "TEACHER",
+        "casos_borde": "TEACHER",
+        "estilo": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "El caso base es cuando low es mayor que high, ¿está bien?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Sí. ¿Qué pasa si la lista está vacía?"
+        }
+      ],
+      "reference_scores": {
+        "razonamiento": 60,
+        "casos_borde": 55,
+        "estilo": 70
+      },
+      "score_justifications": {
+        "razonamiento": "Identifica el caso base pero no lo justifica del todo."
+      },
+      "score_source": {
+        "razonamiento": "TARGET",
+        "casos_borde": "MODEL_ACCEPTED",
+        "estilo": "TEACHER"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Calculo el medio con low + (high - low) / 2 para evitar desbordes."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Muy bien. ¿Cómo garantizás que cada llamada reduce el rango?"
+        }
+      ],
+      "reference_scores": {
+        "razonamiento": 90,
+        "casos_borde": 85,
+        "estilo": 80
+      },
+      "score_source": {
+        "razonamiento": "TEACHER",
+        "casos_borde": "TEACHER",
+        "estilo": "MODEL_ACCEPTED"
+      }
+    }
+  ]
+}

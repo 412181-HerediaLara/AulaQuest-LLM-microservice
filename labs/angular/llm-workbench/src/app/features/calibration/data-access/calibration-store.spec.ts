@@ -12,18 +12,13 @@ import type {
   CalibrationHistoryPage,
   CalibrationRun,
   ChallengeAssignment,
-  CourseChallenge,
-  ChallengeDraftRequest,
-  ChallengeOverlay,
   PendingEvaluation,
   RawCalibrationMetrics,
-  RebaseRequest,
-  RebaseResult,
   StabilityGroup,
   StartCalibrationRequest
 } from '../models/calibration.models';
 import { CalibrationApiService } from './calibration-api.service';
-import { CalibrationStore, friendlyStatusMessage, isOverlayMissing } from './calibration-store';
+import { CalibrationStore, friendlyStatusMessage } from './calibration-store';
 
 describe('CalibrationStore', () => {
   let store: CalibrationStore;
@@ -111,8 +106,6 @@ describe('CalibrationStore', () => {
     expect(store.pendingEvaluations()).toEqual([]);
     expect(store.stabilityGroups()).toEqual([]);
     expect(store.preview()).toBeNull();
-    expect(store.overlay()).toBeNull();
-    expect(store.rebaseResult()).toBeNull();
     expect(store.loading()).toBe(false);
     expect(store.error()).toBeNull();
     expect(store.isTerminal()).toBe(false);
@@ -321,38 +314,6 @@ describe('CalibrationStore', () => {
     expect(store.preview()).toBeNull();
   });
 
-  it('loadCourseChallenges carga todos los desafíos y reset() los vacía', async () => {
-    const challenges: readonly CourseChallenge[] = [
-      { id: 'ch-1', title: 'Publicado', status: 'PUBLISHED' },
-      { id: 'ch-2', title: 'Archivado', status: 'ARCHIVED' }
-    ];
-    expect(store.challenges()).toEqual([]);
-
-    const promise = firstValueFrom(store.loadCourseChallenges('course-calib-101'));
-    controller
-      .expectOne((r) => r.url.endsWith('/courses/course-calib-101/challenges'))
-      .flush({ items: challenges });
-    await promise;
-    expect(store.challenges()).toEqual(challenges);
-
-    store.reset();
-    expect(store.challenges()).toEqual([]);
-  });
-
-  it('loadCourseChallenges expone el error si Desafíos no está disponible (503)', async () => {
-    const promise = firstValueFrom(store.loadCourseChallenges('course-calib-101')).catch(() => undefined);
-    controller
-      .expectOne((r) => r.url.endsWith('/courses/course-calib-101/challenges'))
-      .flush(
-        { type: 'about:blank', title: 'Service Unavailable', status: 503, detail: 'Desafíos no está disponible' },
-        { status: 503, statusText: 'Service Unavailable' }
-      );
-    await promise;
-
-    expect(store.challenges()).toEqual([]);
-    expect(store.error()?.detail).toBe('Desafíos no está disponible');
-  });
-
   it('loadChallengeAssignments y loadPendingEvaluations consultan estado', async () => {
     const asg: readonly ChallengeAssignment[] = [{ challengeId: 'ch-1', calibrationRunId: 'run-1' }];
     const pending: readonly PendingEvaluation[] = [
@@ -398,50 +359,6 @@ describe('CalibrationStore', () => {
     expect(store.currentRun()).toEqual(mockRun);
   });
 
-  it('loadChallengeOverlay, saveChallengeDraft, rebaseChallenge y getReviews manejan jerarquía', async () => {
-    const overlay: ChallengeOverlay = {
-      challengeId: 'ch-1',
-      courseId: 'course-calib-101',
-      baselineRunId: 'run-1',
-      revision: 1,
-      state: 'READY',
-      goldenSetMode: 'INHERITED'
-    };
-
-    const promiseOver = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'));
-    const reqOver = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-calib-101/challenge-calibrations/ch-1/reviews')
-    );
-    reqOver.flush(overlay);
-    await promiseOver;
-    expect(store.overlay()).toEqual(overlay);
-
-    const draftBody: ChallengeDraftRequest = { goldenSetVersionId: 'gs-2' };
-    const promiseDraft = firstValueFrom(store.saveChallengeDraft('course-calib-101', 'ch-1', draftBody));
-    const reqDraft = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-calib-101/challenge-calibrations/ch-1/draft')
-    );
-    reqDraft.flush(overlay);
-    await promiseDraft;
-
-    const rebaseBody: RebaseRequest = { baselineRunId: 'run-2', expectedRevision: 1 };
-    const rebaseRes: RebaseResult = { status: 'APPLIED' };
-    const promiseRebase = firstValueFrom(store.rebaseChallenge('course-calib-101', 'ch-1', rebaseBody));
-    const reqRebase = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-calib-101/challenge-calibrations/ch-1/rebase')
-    );
-    reqRebase.flush(rebaseRes);
-    await promiseRebase;
-    expect(store.rebaseResult()).toEqual(rebaseRes);
-
-    const promiseRev = firstValueFrom(store.getReviews('course-calib-101', 'ch-1'));
-    const reqRev = controller.expectOne((r) =>
-      r.url.endsWith('/courses/course-calib-101/challenge-calibrations/ch-1/reviews')
-    );
-    reqRev.flush(overlay);
-    await promiseRev;
-  });
-
   it('reset limpia el estado completo del store', async () => {
     // Ponemos estado
     const promise = firstValueFrom(store.loadRuns('course-calib-101'));
@@ -461,110 +378,6 @@ describe('CalibrationStore', () => {
     expect(store.activeCalibration()).toBeNull();
     expect(store.assignments()).toEqual([]);
     expect(store.loading()).toBe(false);
-  });
-
-  describe('subcalibración de un desafío', () => {
-    const overlay = {
-      challengeId: 'ch-1',
-      courseId: 'course-calib-101',
-      baselineRunId: 'run-1',
-      revision: 1,
-      state: 'DRAFT',
-      goldenSetMode: 'INHERITED'
-    } as unknown as ChallengeOverlay;
-    const overlayUrl = (request: { url: string }) => request.url.endsWith('/courses/course-calib-101/challenge-calibrations/ch-1/reviews');
-
-    it('el 409 del backend CALIBRATION_CHALLENGE_NOT_ELIGIBLE no es un error: el desafío todavía no tiene subcalibración', async () => {
-      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'), { defaultValue: null });
-      controller.expectOne(overlayUrl).flush(
-        { status: 409, code: 'CALIBRATION_CHALLENGE_NOT_ELIGIBLE' },
-        { status: 409, statusText: 'Conflict' }
-      );
-      await done;
-
-      expect(store.overlayMissing()).toBe(true);
-      expect(store.overlay()).toBeNull();
-      expect(store.error()).toBeNull();
-      expect(store.loading()).toBe(false);
-    });
-
-    it('un 404 (como responden los mocks) también significa que todavía no existe', async () => {
-      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'), { defaultValue: null });
-      controller.expectOne(overlayUrl).flush(null, { status: 404, statusText: 'Not Found' });
-      await done;
-
-      expect(store.overlayMissing()).toBe(true);
-      expect(store.error()).toBeNull();
-    });
-
-    it('un 409 con otro código es un conflicto real y sí se informa', async () => {
-      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1')).catch(() => null);
-      controller.expectOne(overlayUrl).flush(
-        { status: 409, code: 'CALIBRATION_REBASE_CONFLICT' },
-        { status: 409, statusText: 'Conflict' }
-      );
-      await done;
-
-      expect(store.overlayMissing()).toBe(false);
-      expect(store.error()?.status).toBe(409);
-    });
-
-    it('un error real sí se informa, en español y sin la URL interna', async () => {
-      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1')).catch(() => null);
-      controller.expectOne(overlayUrl).flush('boom', { status: 500, statusText: 'Server Error' });
-      await done;
-
-      expect(store.overlayMissing()).toBe(false);
-      expect(store.error()?.status).toBe(500);
-      expect(store.error()?.detail).toBe('El servicio tuvo un error temporal. Reintentá en unos instantes.');
-      expect(store.error()?.detail).not.toContain('http');
-    });
-
-    it('conserva el código y el requestId del ProblemDetail al informar el error', async () => {
-      const done = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1')).catch(() => null);
-      controller.expectOne(overlayUrl).flush(
-        { detail: 'Algo falló', code: 'CALIBRATION_ERROR', requestId: 'req-1' },
-        { status: 500, statusText: 'Server Error' }
-      );
-      await done;
-
-      expect(store.error()?.code).toBe('CALIBRATION_ERROR');
-      expect(store.error()?.requestId).toBe('req-1');
-    });
-
-    it('un error que no es HTTP no se considera una subcalibración faltante', () => {
-      expect(isOverlayMissing(new Error('boom'))).toBe(false);
-      expect(isOverlayMissing({ status: 404 })).toBe(false);
-    });
-
-    it('al cargar bien guarda la subcalibración y limpia el aviso de inexistente', async () => {
-      const first = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'), { defaultValue: null });
-      controller.expectOne(overlayUrl).flush(null, { status: 404, statusText: 'Not Found' });
-      await first;
-      expect(store.overlayMissing()).toBe(true);
-
-      const second = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'));
-      expect(store.overlayMissing()).toBe(false);
-      controller.expectOne(overlayUrl).flush(overlay);
-      await second;
-
-      expect(store.overlay()).toEqual(overlay);
-    });
-
-    it('crear la subcalibración envía el desafío y la calibración base, y deja de estar "inexistente"', async () => {
-      const missing = firstValueFrom(store.loadChallengeOverlay('course-calib-101', 'ch-1'), { defaultValue: null });
-      controller.expectOne(overlayUrl).flush(null, { status: 404, statusText: 'Not Found' });
-      await missing;
-
-      const created = firstValueFrom(store.createChallengeOverlay('course-calib-101', 'ch-1', 'run-9'));
-      const request = controller.expectOne((r) => r.url.endsWith('/courses/course-calib-101/challenge-calibrations') && r.method === 'POST');
-      expect(request.request.body).toEqual({ challengeId: 'ch-1', baselineRunId: 'run-9' });
-      request.flush(overlay);
-      await created;
-
-      expect(store.overlay()).toEqual(overlay);
-      expect(store.overlayMissing()).toBe(false);
-    });
   });
 
   describe('friendlyStatusMessage', () => {

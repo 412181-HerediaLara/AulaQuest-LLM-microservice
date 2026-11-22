@@ -14,7 +14,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.GetCalibrationStatusUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ListRequiredResourcesUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.SynchronizeRequiredResourceSnapshotUseCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import jakarta.validation.Valid;
@@ -26,7 +25,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Course-scoped read API and Courses-service synchronization endpoint. */
@@ -34,8 +32,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class RequiredResourceController {
   /** Scope that identifies the Courses registry writer. */
   private static final String REGISTRY_SCOPE = "llm:required-resources:write";
-  /** Lists the active registered projection. */
-  private final ListRequiredResourcesUseCase list;
   /** Reads registration and calibration status. */
   private final GetCalibrationStatusUseCase status;
   /** Applies the Courses snapshot. */
@@ -47,58 +43,23 @@ public class RequiredResourceController {
   /** Trusted Courses service allowed to read registration status. */
   private final String trustedCoursesService;
 
-  /** @param listParam list use case
-   * @param statusParam status use case
+  /** @param statusParam status use case
    * @param syncParam sync use case
    * @param identityParam caller identity resolver
    * @param coursesParam course membership authorization
    * @param trustedCoursesServiceParam Courses identity allowed to read status */
   public RequiredResourceController(
-      ListRequiredResourcesUseCase listParam,
       GetCalibrationStatusUseCase statusParam,
       SynchronizeRequiredResourceSnapshotUseCase syncParam,
       GoldenSetAuthorization identityParam,
       CourseAuthorization coursesParam,
       @Value("${llm.required-resources.trusted-service:course-service}")
           String trustedCoursesServiceParam) {
-    this.list = listParam;
     this.status = statusParam;
     this.synchronize = syncParam;
     this.identity = identityParam;
     this.courses = coursesParam;
     this.trustedCoursesService = trustedCoursesServiceParam;
-  }
-
-  /** Lists registered active resources of a course grouped by kind.
-   * @param courseId course cohort id
-   * @param calibration calibration filter
-   * @return grouped registered resources */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {REGISTRY_SCOPE})
-  @GetMapping("${app.api.private-path}/courses/{courseId}/required-resources")
-  public RequiredResourceDtos.CourseResourcesResponse resources(
-      @PathVariable UUID courseId,
-      @RequestParam(defaultValue = "ANY") ListRequiredResourcesUseCase.Filter calibration) {
-    authorize(courseId);
-    var result = list.execute(courseId, calibration);
-    return new RequiredResourceDtos.CourseResourcesResponse(result.courseCohortId(),
-        result.courses().stream().map(row -> new RequiredResourceDtos.ResourceResponse(
-            row.resourceId(), row.calibrationState())).toList(),
-        result.challenges().stream().map(row -> new RequiredResourceDtos.ResourceResponse(
-            row.resourceId(), row.calibrationState())).toList());
-  }
-
-  /** Reads the course registration status.
-   * @param courseId course cohort id
-   * @return read-only status */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {REGISTRY_SCOPE})
-  @GetMapping("${app.api.private-path}/courses/{courseId}/calibration-status")
-  public RequiredResourceDtos.StatusResponse courseStatus(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return toResponse(status.course(courseId));
   }
 
   /** Reads the challenge registration status.

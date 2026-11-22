@@ -9,14 +9,17 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCapabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import java.time.Clock;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,13 +45,32 @@ public class CalibrationBudgetService {
   private final Clock clock;
   /** Skill content lookup used to enforce aggregate upload limits. */
   private final SkillManagementUseCase skills;
+  /** Topes de contexto de las skills del borrador (sección total). */
+  private final SkillContextLimits skillLimits;
+
+  /** @param draftsParam drafts
+   * @param limitsParam policies
+   * @param capabilitiesParam metadata
+   * @param gatewayBudgetParam quota
+   * @param skillsParam skills
+   * @param skillLimitsParam topes de contexto de las skills */
+  @Autowired
+  public CalibrationBudgetService(
+      CalibrationDraftPort draftsParam,
+      CalibrationLimitPolicyPort limitsParam,
+      ProviderCapabilityPort capabilitiesParam,
+      GatewayBudgetPort gatewayBudgetParam,
+      SkillManagementUseCase skillsParam,
+      SkillContextLimits skillLimitsParam) {
+    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, skillsParam,
+        Clock.systemUTC(), skillLimitsParam);
+  }
 
   /** @param draftsParam drafts
    * @param limitsParam policies
    * @param capabilitiesParam metadata
    * @param gatewayBudgetParam quota
    * @param skillsParam skills */
-  @Autowired
   public CalibrationBudgetService(
       CalibrationDraftPort draftsParam,
       CalibrationLimitPolicyPort limitsParam,
@@ -56,7 +78,7 @@ public class CalibrationBudgetService {
       GatewayBudgetPort gatewayBudgetParam,
       SkillManagementUseCase skillsParam) {
     this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, skillsParam,
-        Clock.systemUTC());
+        Clock.systemUTC(), SkillContextLimits.DEFAULTS);
   }
 
   /** @param draftsParam drafts
@@ -70,28 +92,29 @@ public class CalibrationBudgetService {
       ProviderCapabilityPort capabilitiesParam,
       GatewayBudgetPort gatewayBudgetParam,
       Clock clockParam) {
-    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, null, clockParam);
+    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, null, clockParam,
+        SkillContextLimits.DEFAULTS);
   }
 
-  /** @param draftsParam drafts
-   * @param limitsParam policies
-   * @param capabilitiesParam metadata
-   * @param gatewayBudgetParam quota
-   * @param skillsParam skill content lookup; may be null in tests
-   * @param clockParam clock */
+  // @param draftsParam drafts @param limitsParam policies
+  // @param capabilitiesParam metadata @param gatewayBudgetParam quota
+  // @param skillsParam skill lookup; may be null in tests
+  // @param clockParam clock @param skillLimitsParam topes de skills
   private CalibrationBudgetService(
       CalibrationDraftPort draftsParam,
       CalibrationLimitPolicyPort limitsParam,
       ProviderCapabilityPort capabilitiesParam,
       GatewayBudgetPort gatewayBudgetParam,
       SkillManagementUseCase skillsParam,
-      Clock clockParam) {
+      Clock clockParam,
+      SkillContextLimits skillLimitsParam) {
     this.drafts = draftsParam;
     this.limits = limitsParam;
     this.capabilities = capabilitiesParam;
     this.gatewayBudget = gatewayBudgetParam;
     this.clock = clockParam;
     this.skills = skillsParam;
+    this.skillLimits = skillLimitsParam;
   }
 
   /** Returns the current policy, if configured.
@@ -110,7 +133,7 @@ public class CalibrationBudgetService {
   public long effectiveContextLimit(UUID draftId, UUID deploymentId) {
     CalibrationDraft draft = requireDraft(draftId);
     ProviderCapabilityPort.CapabilitySnapshot provider = capabilities.findByDeployment(deploymentId)
-        .orElseThrow(CalibrationBudgetService::providerLimitsUnavailable);
+        .orElseThrow(() -> providerLimitsUnavailable());
     long providerLimit = provider.contextWindowTokens();
     long institutionalLimit = limits.findEffective(draft.courseId(), Instant.now(clock))
         .map(CalibrationLimitPolicyPort.LimitPolicy::maxContextTokens)
@@ -140,6 +163,7 @@ public class CalibrationBudgetService {
     CalibrationLimitPolicyPort.LimitPolicy policy = limits.findEffective(courseId, Instant.now(clock))
         .orElse(null);
     if (policy == null) {
+      requireSelectionSectionFits(selectedSkillVersionIds, markdown);
       return;
     }
     Integer maxCount = policy.maxSkillCount();
@@ -166,6 +190,32 @@ public class CalibrationBudgetService {
           "Calibration skill size limit exceeded",
           Map.of("limitBytes", maxBytes));
     }
+    requireSelectionSectionFits(selectedSkillVersionIds, markdown);
+  }
+
+  /** Mide la sección de skills del borrador y la rechaza si supera el tope.
+   * Se llama al subir una skill y al cambiar la selección.
+   * @param skillVersionIds skills seleccionadas, sin la subida
+   * @param uploadedMarkdown Markdown recién subido, o null si no hay subida */
+  private void requireSelectionSectionFits(List<UUID> skillVersionIds, String uploadedMarkdown) {
+    if (skills == null || skillVersionIds == null) {
+      return;
+    }
+    List<SkillPromptSection.Entry> entries = new ArrayList<>();
+    for (UUID skillVersionId : skillVersionIds) {
+      SkillManagementUseCase.Result selected = skills.content(skillVersionId);
+      entries.add(new SkillPromptSection.Entry(selected.name(), selected.contentMarkdown()));
+    }
+    if (uploadedMarkdown != null) {
+      entries.add(new SkillPromptSection.Entry(null, uploadedMarkdown));
+    }
+    skillLimits.requireSectionFits(entries);
+  }
+
+  /** Valida la selección de skills de un borrador que se reemplaza.
+   * @param skillVersionIds skills que quedarían seleccionadas */
+  public void validateSkillSelection(List<UUID> skillVersionIds) {
+    requireSelectionSectionFits(skillVersionIds, null);
   }
 
   /** Validates a tokenized draft profile against context limits.

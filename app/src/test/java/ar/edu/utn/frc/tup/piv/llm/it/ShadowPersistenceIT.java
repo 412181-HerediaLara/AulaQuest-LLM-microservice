@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCalibrationWorkflowStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
@@ -262,7 +261,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
 
     int outbox = count("event_outbox"),
         calibrationResults = count("calibration_case_results"),
-        pending = count("pending_evaluations");
+        pending = count("published_evaluations");
     var models = mock(ModelInvocationService.class);
     // por caso: primero la baseline (70), después la candidata (78)
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
@@ -305,7 +304,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
     assertThat(count("calibration_case_results"))
         .as("no tocó la calibración")
         .isEqualTo(calibrationResults);
-    assertThat(count("pending_evaluations")).as("no tocó evaluaciones reales").isEqualTo(pending);
+    assertThat(count("published_evaluations")).as("no tocó evaluaciones reales").isEqualTo(pending);
   }
 
   @Test

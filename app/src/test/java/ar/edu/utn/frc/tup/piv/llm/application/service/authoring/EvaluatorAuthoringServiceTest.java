@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
@@ -171,5 +172,33 @@ class EvaluatorAuthoringServiceTest {
     assertThat(captor.getAllValues().get(0).input()).doesNotContain("deploymentId");
     assertThat(captor.getAllValues().get(1).input()).contains("deploymentId");
     assertThat(captor.getAllValues().get(0).requestHash()).isNotEqualTo(captor.getAllValues().get(1).requestHash());
+  }
+
+  @Test
+  void aCopilotTurnIsEnqueuedUnderItsOwnDomainAndTheCalibrationPermission() {
+    var inCalibration = new EvaluatorAuthoringService(store, new ObjectMapper(),
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.ALLOWED));
+    UUID id = UUID.randomUUID();
+    when(store.enqueue(any())).thenReturn(new AuthoringJobStore.Enqueued(id, true));
+    when(store.find(COURSE, AuthoringJobKind.COPILOT_TURN, id)).thenReturn(Optional.of(new AuthoringJob(id,
+        new AuthoringJob.Owner(COURSE, TEACHER), AuthoringJobKind.COPILOT_TURN, AuthoringJobStatus.QUEUED, 0,
+        new AuthoringJob.Payload("{}", null, null))));
+
+    var job = inCalibration.submit(new EvaluatorAuthoringService.Submission(COURSE, AuthoringJobKind.COPILOT_TURN,
+        AuthoringFixtures.input(), null, AiCallDomain.CALIBRATION_COPILOT), ACTOR);
+
+    assertThat(job.kind()).isEqualTo(AuthoringJobKind.COPILOT_TURN);
+    verify(store).enqueue(any());
+  }
+
+  @Test
+  void aCopilotTurnWithoutCalibrationPermissionIsRejectedBeforeEnqueueing() {
+    var denied = new EvaluatorAuthoringService(store, new ObjectMapper(),
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.DENIED));
+
+    assertThatThrownBy(() -> denied.submit(new EvaluatorAuthoringService.Submission(COURSE,
+        AuthoringJobKind.COPILOT_TURN, AuthoringFixtures.input(), null, AiCallDomain.CALIBRATION_COPILOT), ACTOR))
+        .isInstanceOf(CourseAiDisabledException.class);
+    verify(store, never()).enqueue(any());
   }
 }

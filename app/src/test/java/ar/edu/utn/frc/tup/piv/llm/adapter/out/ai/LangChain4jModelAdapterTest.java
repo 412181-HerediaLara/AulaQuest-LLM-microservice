@@ -43,6 +43,8 @@ class LangChain4jModelAdapterTest {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
   private static final int EVALUATOR_TOKENS = 2048;
+  /** Tope por defecto del corrector de prácticos: el del evaluador sin configurar. */
+  private static final int PRACTICAL_DEFAULT_TOKENS = 8192;
   private static final int GENERATOR_TOKENS = 1536;
   private static final int AUTHORING_TOKENS = 8192;
   private static final ModelInvocationRequest REQUEST =
@@ -358,7 +360,7 @@ class LangChain4jModelAdapterTest {
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, "system", "user", TIMEOUT,
         "gpt-4o-mini", false);
 
-    assertThat(sentMaxOutputTokens(request, EVALUATOR_TOKENS + 1)).isEqualTo(EVALUATOR_TOKENS);
+    assertThat(sentMaxOutputTokens(request, PRACTICAL_DEFAULT_TOKENS + 1)).isEqualTo(PRACTICAL_DEFAULT_TOKENS);
   }
 
   @Test

@@ -9,7 +9,4 @@ public interface CalibrationRunFailurePort {
    * @param detail safe failure detail
    * @return whether the run was still running and is now failed */
   boolean fail(UUID runId, String code, String detail);
-
-  /** @param runId run whose stability group must be refreshed */
-  void refreshStability(UUID runId);
 }

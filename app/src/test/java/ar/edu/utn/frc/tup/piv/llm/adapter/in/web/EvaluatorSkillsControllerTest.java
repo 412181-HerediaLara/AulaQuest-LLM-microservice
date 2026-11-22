@@ -14,9 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.Updat
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.CourseSkillView;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository.CourseSkillView;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.CloneSkillRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.SkillContentResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -33,7 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 class EvaluatorSkillsControllerTest {
 
-  private EvaluatorSkillRepository repository;
+  private EvaluatorSkillCatalogRepository repository;
   private EvaluatorSkillsService skillsService;
   private GoldenSetAuthorization authorization;
   private CalibrationResourceAuthorization resourceAuthorization;
@@ -46,7 +46,7 @@ class EvaluatorSkillsControllerTest {
 
   @BeforeEach
   void setUp() {
-    repository = mock(EvaluatorSkillRepository.class);
+    repository = mock(EvaluatorSkillCatalogRepository.class);
     skillsService = mock(EvaluatorSkillsService.class);
     authorization = mock(GoldenSetAuthorization.class);
     resourceAuthorization = mock(CalibrationResourceAuthorization.class);
@@ -62,15 +62,15 @@ class EvaluatorSkillsControllerTest {
     when(repository.listCatalog())
         .thenReturn(
             List.of(
-                new EvaluatorSkill(
-                    "rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true),
-                new EvaluatorSkill("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2", false)));
+                skill("rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst"),
+                skill("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2")));
 
     List<EvaluatorSkillResponse> catalog = controller.listCatalog();
 
     assertThat(catalog).hasSize(2);
     assertThat(catalog.get(0).skillKey()).isEqualTo("rubric-alignment");
-    assertThat(catalog.get(0).isActive()).isTrue();
+    // Sin curso no hay activación: no existen defaults, así que nada figura como activo.
+    assertThat(catalog.get(0).isActive()).isFalse();
     assertThat(catalog.get(1).skillKey()).isEqualTo("code-syntax");
     assertThat(catalog.get(1).isActive()).isFalse();
     verify(authorization).require();
@@ -83,9 +83,8 @@ class EvaluatorSkillsControllerTest {
     when(repository.findCourseSkills(courseId))
         .thenReturn(
             List.of(
-                new CourseSkillView(
-                    "rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true),
-                new CourseSkillView("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2", false)));
+                courseView("rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true),
+                courseView("code-syntax", "Sintaxis", "Desc2", "TOOL", "Inst2", false)));
 
     List<EvaluatorSkillResponse> skills = controller.listCourseSkills(courseId);
 
@@ -108,16 +107,20 @@ class EvaluatorSkillsControllerTest {
     when(repository.findCourseSkills(courseId))
         .thenReturn(
             List.of(
-                new CourseSkillView(
-                    "rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true)));
+                courseView("rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true)));
+
+    when(skillsService.replaceCourseSkills(courseId, activeKeys, actor.delegatedUserId()))
+        .thenReturn(new EvaluatorSkillsService.SkillsChange(true, true));
 
     UpdateCourseSkillsRequest request = new UpdateCourseSkillsRequest(activeKeys);
-    List<EvaluatorSkillResponse> response =
-        controller.updateCourseSkills(courseId, request);
+    var entity = controller.updateCourseSkills(courseId, request);
+    List<EvaluatorSkillResponse> response = entity.getBody();
 
     assertThat(response).hasSize(1);
     assertThat(response.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(response.get(0).isActive()).isTrue();
+    // El cuerpo no cambia; el aviso de recalibrar viaja en el encabezado.
+    assertThat(entity.getHeaders().getFirst("X-Recalibration-Required")).isEqualTo("true");
     verify(skillsService).replaceCourseSkills(courseId, activeKeys, actor.delegatedUserId());
     verify(resourceAuthorization).requireCourseMutation(courseId, actor);
   }
@@ -168,7 +171,7 @@ class EvaluatorSkillsControllerTest {
   @Test
   void getSkillContent_returnsInstructionWhenAuthorized() {
     when(authorization.requirePermittedUser()).thenReturn(actor);
-    EvaluatorSkill skill = new EvaluatorSkill("k1", "N1", "D1", "PROMPT", "inst-1", true);
+    EvaluatorSkill skill = skill("k1", "N1", "D1", "PROMPT", "inst-1");
     when(repository.findByKey("k1")).thenReturn(Optional.of(skill));
     when(repository.getSystemInstruction("k1", actor.delegatedUserId()))
         .thenReturn(Optional.of("inst-1"));
@@ -184,7 +187,7 @@ class EvaluatorSkillsControllerTest {
     when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.findByKey("unknown")).thenReturn(Optional.empty());
     when(repository.findByKey("priv")).thenReturn(Optional.of(new EvaluatorSkill(
-        "priv", "Priv", "D", "PROMPT", "inst", false, UUID.randomUUID(), 1, "PRIVATE",
+        "priv", "Priv", "D", "PROMPT", "inst", UUID.randomUUID(), 1, "PRIVATE",
         "AVAILABLE", null, null, 0, null, null, false)));
 
     var unknown = catchThrowable(() -> controller.getSkillContent("unknown"));
@@ -199,7 +202,7 @@ class EvaluatorSkillsControllerTest {
   @Test
   void getSkillContent_throwsForbiddenWhenUserNotAuthorizedForPrivateSkill() {
     when(authorization.requirePermittedUser()).thenReturn(actor);
-    EvaluatorSkill skill = new EvaluatorSkill("priv", "Priv", "D", "PROMPT", "inst", false);
+    EvaluatorSkill skill = skill("priv", "Priv", "D", "PROMPT", "inst");
     when(repository.findByKey("priv")).thenReturn(Optional.of(skill));
     when(repository.getSystemInstruction("priv", actor.delegatedUserId())).thenReturn(Optional.empty());
 
@@ -211,9 +214,9 @@ class EvaluatorSkillsControllerTest {
   @Test
   void cloneSkill_createsPrivateCloneForAuthorizedTeacher() {
     when(authorization.requirePermittedUser()).thenReturn(actor);
-    EvaluatorSkill base = new EvaluatorSkill("base", "Base", "Desc", "PROMPT", "inst", true);
+    EvaluatorSkill base = skill("base", "Base", "Desc", "PROMPT", "inst");
     when(repository.findByKey("base")).thenReturn(Optional.of(base));
-    EvaluatorSkill clone = new EvaluatorSkill("custom-1", "Custom", "Desc", "PROMPT", "inst", false);
+    EvaluatorSkill clone = skill("custom-1", "Custom", "Desc", "PROMPT", "inst");
     when(repository.cloneSkill("base", "custom-1", "Custom", actor.delegatedUserId()))
         .thenReturn(clone);
 
@@ -239,7 +242,7 @@ class EvaluatorSkillsControllerTest {
   @Test
   void favoriteEndpoints_handleFavoriteFlow() {
     when(authorization.requirePermittedUser()).thenReturn(actor);
-    when(repository.findByKey("k1")).thenReturn(Optional.of(new EvaluatorSkill("k1", "N1", "D", "T", "I", true)));
+    when(repository.findByKey("k1")).thenReturn(Optional.of(skill("k1", "N1", "D", "T", "I")));
 
     controller.addFavorite("k1");
     verify(repository).addFavorite(actor.delegatedUserId(), "k1", 1);
@@ -248,7 +251,7 @@ class EvaluatorSkillsControllerTest {
     verify(repository).removeFavorite(actor.delegatedUserId(), "k1");
 
     when(repository.findFavorites(actor.delegatedUserId()))
-        .thenReturn(List.of(new EvaluatorSkillRepository.SkillFavoriteView(
+        .thenReturn(List.of(new EvaluatorSkillCatalogRepository.SkillFavoriteView(
             actor.delegatedUserId(), "k1", 1, "N1", "D", 1, true, true)));
 
     var favs = controller.listFavorites();
@@ -261,7 +264,7 @@ class EvaluatorSkillsControllerTest {
     when(authorization.requirePermittedUser()).thenReturn(actor);
     UUID otherAuthor = UUID.randomUUID();
     when(repository.findByKey("private")).thenReturn(Optional.of(new EvaluatorSkill(
-        "private", "Private", "D", "T", "I", false, otherAuthor, 1, "PRIVATE",
+        "private", "Private", "D", "T", "I", otherAuthor, 1, "PRIVATE",
         "AVAILABLE", null, null, 0, null, null, false)));
 
     controller.addFavorite("private");
@@ -273,7 +276,7 @@ class EvaluatorSkillsControllerTest {
   void addFavorite_allowsPrivateSkillOwnedByCaller() {
     when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.findByKey("own-private")).thenReturn(Optional.of(new EvaluatorSkill(
-        "own-private", "Private", "D", "T", "I", false, actor.delegatedUserId(), 2, "PRIVATE",
+        "own-private", "Private", "D", "T", "I", actor.delegatedUserId(), 2, "PRIVATE",
         "AVAILABLE", null, null, 0, null, null, false)));
 
     controller.addFavorite("own-private");
@@ -288,5 +291,16 @@ class EvaluatorSkillsControllerTest {
 
     List<String> tags = controller.listTags();
     assertThat(tags).containsExactly("rubric", "code");
+  }
+
+  private static EvaluatorSkill skill(String key, String name, String desc, String tool, String inst) {
+    return new EvaluatorSkill(key, name, desc, tool, inst, null, 1, "PUBLIC", "AVAILABLE", null, "", 0,
+        null, null, false);
+  }
+
+  private static CourseSkillView courseView(String key, String name, String desc, String tool, String inst,
+      boolean active) {
+    return new CourseSkillView(key, name, desc, tool, inst, active, null, 1, "PUBLIC", "AVAILABLE", null,
+        "", 0);
   }
 }

@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 /** Validación previa barata del modo A: una llamada corta, con tope bajo de
  * tokens de salida, que solo dice si el pedido alcanza. No genera contenido. */
 @Component
-@DetailedPromptEnabled
 public class RubricPreflightTask implements AuthoringTask {
   /** Plantilla de sistema. */
   private static final String SYSTEM = AuthoringPrompts.load("rubric-preflight-system-v2.txt");

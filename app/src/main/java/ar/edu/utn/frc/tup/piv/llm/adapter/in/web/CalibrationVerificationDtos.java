@@ -90,13 +90,4 @@ public final class CalibrationVerificationDtos {
     }
   }
 
-  public record CalibrationStatusResponse(
-      boolean registered,
-      @NotNull @JsonProperty("calibration_state") String calibrationState,
-      @JsonProperty("effective_calibration_id") UUID effectiveCalibrationId,
-      @JsonProperty("calibration_validity") String calibrationValidity,
-      @JsonProperty("evaluator_availability") String evaluatorAvailability,
-      @JsonProperty("effective_calibration_run_id") UUID effectiveCalibrationRunId,
-      @JsonProperty("safe_reason_code") String safeReasonCode
-  ) { }
 }

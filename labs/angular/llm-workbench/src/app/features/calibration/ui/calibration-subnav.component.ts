@@ -17,7 +17,7 @@ export interface CalibrationSubnavItem {
 /**
  * Contenedor del módulo Calibración.
  *
- * Aporta la barra de sub-navegación (Global, Jerárquica, Historial y
+ * Aporta la barra de sub-navegación (Global, Historial y
  * Asignaciones) por debajo del shell principal del Workbench, que ahora es la
  * única cabecera persistente de la aplicación.
  */
@@ -39,7 +39,6 @@ export class CalibrationSubnavComponent {
     const base = `/calibration/courses/${this.context.courseId()}`;
     return [
       { id: 'global', label: 'Calibración Global', icon: 'target', route: `${base}/wizard` },
-      { id: 'hierarchical', label: 'Subcalibración Jerárquica', icon: 'ladder', route: `${base}/hierarchical` },
       { id: 'history', label: 'Historial de Corridas', icon: 'clock', route: `${base}/history` },
       { id: 'assignments', label: 'Asignaciones & Pendientes', icon: 'folder', route: `${base}/assignments` }
     ];

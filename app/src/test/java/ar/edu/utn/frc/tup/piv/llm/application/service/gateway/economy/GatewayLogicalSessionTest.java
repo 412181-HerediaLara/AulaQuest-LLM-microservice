@@ -80,8 +80,7 @@ class GatewayLogicalSessionTest {
     assertThrows(EconomicFailure.class, session::confirm);
     when(ledger.reserve(any(), any())).thenReturn(
         new EconomicLedgerPort.Reservation(id, ReservationState.CONFIRMED, null, Instant.now()));
-    assertThrows(EconomicFailure.class, () -> new GatewayEconomicExecutor(ledger, mock(
-        ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort.class), telemetry, true, true)
+    assertThrows(EconomicFailure.class, () -> new GatewayEconomicExecutor(ledger, telemetry, true, true)
         .executeOperation(command(), Duration.ofSeconds(1), () -> fail("replay")));
     verify(ledger, never()).authorize(any(), any());
   }
@@ -128,8 +127,7 @@ class GatewayLogicalSessionTest {
   private GatewayEconomicExecutor core(Duration timeout) {
     when(ledger.reserve(any(), any())).thenReturn(
         new EconomicLedgerPort.Reservation(id, ReservationState.HELD, claim, Instant.now().plusSeconds(10)));
-    return new GatewayEconomicExecutor(ledger, mock(
-        ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort.class), telemetry, true, true);
+    return new GatewayEconomicExecutor(ledger, telemetry, true, true);
   }
 
   private LogicalOperation command() {

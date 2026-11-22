@@ -78,7 +78,7 @@ class PersonRoutePermissionsTest {
   /** Single handlers that only a trusted service reaches: the starter skips
    * {@code @RequirePermission} for service principals, so they carry none. */
   private static final Set<String> SERVICE_ONLY_ROUTES = Set.of(
-      "AttemptEvaluationController.evaluation", "EvaluationAppealController.appeal",
+      "AttemptEvaluationController.evaluation",
       "GatewayUsageController.usage", "GatewayUsageController.calls",
       "TutorInteractionController.create");
 

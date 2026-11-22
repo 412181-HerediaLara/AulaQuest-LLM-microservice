@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,8 +10,6 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -48,7 +45,6 @@ class AttemptClosedDeadLetterRedactionTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
-  private final EvaluationAvailabilityService availability = mock(EvaluationAvailabilityService.class);
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final PracticeAttemptClosedListener listener =
       new PracticeAttemptClosedListener(
@@ -58,7 +54,6 @@ class AttemptClosedDeadLetterRedactionTest {
               mock(KafkaEventProducer.class),
               mock(CourseOrganizationRegistry.class)),
           evaluation,
-          availability,
           new ObjectMapper(),
           new AttemptEvaluationGuard(), transactionManager());
   private final List<ListAppender<ILoggingEvent>> appenders = new ArrayList<>();
@@ -226,17 +221,5 @@ class AttemptClosedDeadLetterRedactionTest {
     assertThat(String.valueOf(stored[2]))
         .contains(eventId.toString(), cohortId.toString())
         .doesNotContain("no-es-uuid");
-  }
-
-  @Test
-  void aChallengeWithoutCalibrationKeepsTheAttemptAndTheCourse() {
-    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
-        .thenThrow(new CalibrationNotAssignedException(challengeId));
-
-    receive(envelope(eventId.toString(), payload(attemptId.toString())));
-
-    Object[] stored = stored();
-    assertNothingOfTheLearnerIsKeptOrLogged(stored, "Desafío sin calibración asignada: " + challengeId);
-    assertThat(String.valueOf(stored[2])).contains(attemptId.toString(), cohortId.toString());
   }
 }

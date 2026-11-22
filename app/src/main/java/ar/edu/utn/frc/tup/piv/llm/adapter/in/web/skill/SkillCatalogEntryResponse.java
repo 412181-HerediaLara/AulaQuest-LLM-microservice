@@ -16,7 +16,8 @@ public record SkillCatalogEntryResponse(
     String state,
     @JsonProperty("author_id") UUID authorId,
     @JsonProperty("execution_order") int executionOrder,
-    List<String> tags) {
+    List<String> tags,
+    int version) {
 
   /** Maps the application projection to its wire representation.
    * @param entry catalog application value
@@ -32,6 +33,7 @@ public record SkillCatalogEntryResponse(
         entry.state(),
         entry.authorId(),
         entry.executionOrder(),
-        entry.tags());
+        entry.tags(),
+        entry.version());
   }
 }

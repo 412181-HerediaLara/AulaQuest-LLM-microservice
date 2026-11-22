@@ -14,24 +14,6 @@ class CalibrationEvaluationPromptsTest {
   private final CalibrationEvaluationPrompts prompts = new CalibrationEvaluationPrompts(mapper);
 
   @Test
-  void proposalAndCalibrationShareTheExactTeacherInstructionsSection() {
-    String teacher = "  Priorizar autonomía.\nValorar las preguntas.  ";
-    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
-        mapper.createObjectNode(), Map.of(), Map.of());
-    String calibration = prompts.promptModular("rubric", item, List.of(), teacher);
-    String proposal = prompts.courseInstructions("rubric", teacher);
-    String section = "\nINSTRUCCIONES DOCENTE:\n" + teacher + "\n";
-
-    assertThat(calibration.substring(0, calibration.indexOf("\nConversación:")))
-        .isEqualTo(proposal.substring(0, proposal.indexOf("\nRespondé")));
-    assertThat(proposal).contains(section);
-    assertThat(calibration).contains(section);
-    // Mismo formato de respuesta: el evaluador no repite el hash en ninguno.
-    assertThat(calibration).endsWith(proposal.substring(proposal.indexOf("Respondé")));
-    assertThat(proposal).doesNotContain("profileHash");
-  }
-
-  @Test
   void standardRubricPromptCarriesTheTeacherInstructionsBeforeTheConversation() {
     String teacher = "Priorizar autonomía.";
     var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
@@ -39,8 +21,8 @@ class CalibrationEvaluationPromptsTest {
 
     String prompt = prompts.prompt("rubric", item, teacher);
 
-    assertThat(prompt).contains("rúbrica:\nrubric\n\nINSTRUCCIONES DOCENTE:\n" + teacher
-        + "\nConversación:");
+    assertThat(prompt).contains("rúbrica:\nrubric\n\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + teacher
+        + "\n</prompt_docente>\nConversación:");
     assertThat(prompt).contains("cada unitId debe ser exactamente uno de [");
   }
 
@@ -63,10 +45,35 @@ class CalibrationEvaluationPromptsTest {
         mapper.createObjectNode(), Map.of(), Map.of());
 
     for (String teacher : new String[] {null, "", " \n\t"}) {
-      assertThat(prompts.courseInstructions("rubric", teacher))
-          .doesNotContain("INSTRUCCIONES DOCENTE");
       assertThat(prompts.promptModular("rubric", item, List.of(), teacher))
           .doesNotContain("INSTRUCCIONES DOCENTE");
     }
+  }
+
+  @Test
+  void standardRubricPromptCarriesTheActiveSkillsBeforeTheConversation() {
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+    var skill = new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill(
+        "niveles", "Niveles de Bloom", "Ante la duda, el nivel inferior.");
+
+    String prompt = prompts.prompt("rubric", item, null, List.of(skill), null);
+
+    assertThat(prompt)
+        .contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS")
+        .contains("Ante la duda, el nivel inferior.");
+    assertThat(prompt.indexOf("HABILIDADES")).isLessThan(prompt.indexOf("Conversación:"));
+  }
+
+  @Test
+  void standardRubricPromptCarriesTheCompiledProfileWhenTheRunHasOne() {
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+
+    assertThat(prompts.prompt("rubric", item, null, List.of(), "{\"skills\":[]}"))
+        .contains("PERFIL EFECTIVO COMPILADO")
+        .contains("{\"skills\":[]}");
+    assertThat(prompts.prompt("rubric", item, null, List.of(), null))
+        .isEqualTo(prompts.prompt("rubric", item));
   }
 }

@@ -63,6 +63,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * prompt detallado de plantilla y casos de golden set con notas fijas. */
   public static final String EVALUATOR_AUTHORING_MODEL_ID = "fake-evaluator-authoring";
 
+  /** Modelo fake del copiloto de calibración (CALIBRATION_COPILOT). */
+  public static final String CALIBRATION_COPILOT_MODEL_ID = "fake-calibration-copilot";
+
+  /** Respuesta fija del copiloto: mensaje, opciones y un parche válido. */
+  static final String CALIBRATION_COPILOT_REPLY = "{\"message\":\"Dejé las instrucciones como las pediste.\","
+      + "\"quick_options\":[\"Seguir con los criterios\",\"Cambiar el peso\"],"
+      + "\"patch\":[{\"op\":\"set_teacher_prompt\",\"text\":\"Evaluá con rigor la claridad.\"}]}";
+
   /** Modelo fake del evaluador de prácticos (función PRACTICAL_GRADER): responde
    * {@code {"score":80}}, o un JSON que no cumple o un texto largo según la marca
    * {@code MODO:INVALIDO} o {@code MODO:LARGO} del prompt. */
@@ -182,6 +190,8 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
         new ModelDescriptor(EVALUATOR_AUTHORING_MODEL_ID, "Fake — asistente del evaluador", "1", CAPABILITIES,
             CHAT_METADATA),
         new ModelDescriptor(PRACTICAL_GRADER_MODEL_ID, "Fake — evaluador de prácticos", "1", CAPABILITIES,
+            CHAT_METADATA),
+        new ModelDescriptor(CALIBRATION_COPILOT_MODEL_ID, "Fake — copiloto de calibración", "1", CAPABILITIES,
             CHAT_METADATA));
   }
 
@@ -207,6 +217,11 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
               ? RUBRIC_SUGGESTION_REPLY
               : authoringReplies.create(invocation.prompt());
           case PRACTICAL_GRADER_MODEL_ID -> practicalReply(invocation.prompt());
+          // Pedido de casos (C1): conversación válida. El resto, respuesta de chat.
+          case CALIBRATION_COPILOT_MODEL_ID ->
+              invocation.prompt().contains(FakeEvaluatorAuthoringReplyFactory.GOLDEN_CASE_TASK)
+                  ? authoringReplies.create(invocation.prompt())
+                  : CALIBRATION_COPILOT_REPLY;
           default ->
               throw new ProviderException(
                   "UNKNOWN_FAKE_MODEL", "Modelo fake no soportado: " + invocation.modelId());

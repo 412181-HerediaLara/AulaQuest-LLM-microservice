@@ -27,7 +27,7 @@ Estado inicial: 25/40. Las tareas se ordenan por impacto en el flujo de profesor
 - [x] Aplicar una única identidad visual en Packs, Golden Sets, Rúbricas y Calibración.
   - Rúbricas usaba una paleta azul/slate heredada (botones, bordes, encabezados) que nunca se migró a la identidad editorial verde/crema/serif de Packs y Golden Sets — reescrito para igualarla.
   - Golden Sets tenía un bloque CSS legado duplicado (tema oscuro índigo) debajo del bloque "parche" que lo corregía; por orden de cascada el legado ganaba en varias propiedades (ej. tamaño de `h2`). Se consolidó en un solo bloque limpio.
-  - Calibración (subnav, stepper compartido, wizard, subcalibración jerárquica) usaba azul `#1d4ed8`/`#2563eb` como color primario; se migró a la paleta verde/ámbar editorial. Los diálogos anidados de Calibración (rebase, activación, revisión de score, etc.) no se tocaron — quedan fuera de este pase.
+  - Calibración (subnav, stepper compartido, wizard) usaba azul `#1d4ed8`/`#2563eb` como color primario; se migró a la paleta verde/ámbar editorial. Los diálogos anidados de Calibración (activación, revisión de score, etc.) no se tocaron — quedan fuera de este pase.
 - [x] Unificar tipografía, paleta, botones, estados activos, tarjetas y espaciado.
   - Cubre Packs, Golden Sets, Rúbricas y la cabecera/wizard/subnav de Calibración (ver nota de arriba). Paneles secundarios de Calibración (diálogos, tablas de métricas, historial detallado) no auditados en este pase.
 - [x] Reemplazar emojis del menú por una familia coherente de íconos SVG con nombres accesibles.

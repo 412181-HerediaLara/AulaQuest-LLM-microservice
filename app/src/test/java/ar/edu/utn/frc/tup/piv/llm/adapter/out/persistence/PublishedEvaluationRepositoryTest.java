@@ -41,7 +41,7 @@ class PublishedEvaluationRepositoryTest {
   }
 
   private void headerInsertReturns(int rows) {
-    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(rows);
   }
 
@@ -96,7 +96,8 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        eq(TestOrganization.ID));
+        eq(TestOrganization.ID),
+        isNull());
 
     // Verify 2 dimension insertions: 8 placeholders, the evaluation id only in the WHERE
     verify(jdbc, times(2)).update(
@@ -109,6 +110,21 @@ class PublishedEvaluationRepositoryTest {
         any(Integer.class),
         eq(evaluationId),
         eq(TestOrganization.ID));
+  }
+
+  @Test
+  void append_passesTheCalibrationRunToTheHeaderWhenGiven() {
+    UUID calibrationRun = UUID.randomUUID();
+    EvaluationRow row = PublishedEvaluationRows.flat(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), "DEFAULT_INSTITUTIONAL", "anthropic", "claude-3-5-sonnet",
+        null, null, "b".repeat(64), 75, Instant.parse("2026-10-02T10:00:00Z"), List.of());
+
+    assertThat(repository.append(row, null, calibrationRun)).isPresent();
+
+    verify(jdbc).update(
+        anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any(), eq(TestOrganization.ID), eq(calibrationRun));
   }
 
   @Test
@@ -155,7 +171,8 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        eq(TestOrganization.ID));
+        eq(TestOrganization.ID),
+        isNull());
   }
 
   @Test

@@ -13,18 +13,25 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** El docente corrige o confirma la nota de un intento (US #4424).
- * Agrega un registro: la evaluación original no cambia. */
+ * Agrega un registro: la evaluación original no cambia. Un LOW_CONFIDENCE
+ * sobre una nota retenida (R3) resuelve su duda y publica la nota final;
+ * LOW_CONFIDENCE exige un total que coincida, a un punto, con la media
+ * ponderada de las dimensiones. Ver el contrato OpenAPI de corrections. */
 @Service
 public class EvaluationCorrectionService {
   /** Evento que informa la nota vigente tras una corrección. */
@@ -32,6 +39,9 @@ public class EvaluationCorrectionService {
 
   /** Puntaje máximo de una nota o dimensión. */
   private static final int MAX_SCORE = 100;
+
+  /** Diferencia de redondeo tolerada entre el total pedido y el calculado. */
+  private static final int TOTAL_TOLERANCE = 1;
 
   /** Evaluaciones publicadas, append-only. */
   private final PublishedEvaluationQueryPort published;
@@ -45,6 +55,9 @@ public class EvaluationCorrectionService {
   /** Outbox transaccional de eventos. */
   private final KafkaEventProducer events;
 
+  /** Liberación de la nota retenida al resolver su duda. */
+  private final EvaluationDoubtReleaseService releases;
+
   /** Si se informa por evento; apagado hasta la conformidad de Tema 05. */
   private final boolean eventEnabled;
 
@@ -52,17 +65,20 @@ public class EvaluationCorrectionService {
    * @param appealsParam apelaciones registradas
    * @param correctionsParam correcciones registradas
    * @param eventsParam outbox transaccional de eventos
-   * @param eventEnabledParam si se publica {@code SCORE_CORRECTED} */
+   * @param releasesParam liberación de la nota retenida
+   * @param eventEnabledParam si se publica SCORE_CORRECTED */
   public EvaluationCorrectionService(
       PublishedEvaluationQueryPort publishedParam,
       EvaluationAppealPort appealsParam,
       EvaluationCorrectionPort correctionsParam,
       KafkaEventProducer eventsParam,
+      EvaluationDoubtReleaseService releasesParam,
       @Value("${llm.evaluation.score-corrected-event.enabled:false}") boolean eventEnabledParam) {
     this.published = publishedParam;
     this.appeals = appealsParam;
     this.corrections = correctionsParam;
     this.events = eventsParam;
+    this.releases = releasesParam;
     this.eventEnabled = eventEnabledParam;
   }
 
@@ -86,6 +102,8 @@ public class EvaluationCorrectionService {
                         CatalogCodes.LLM_EVALUATION_NOT_FOUND,
                         TeacherEvaluationQueryService.NOT_FOUND,
                         Map.of("attemptId", attemptId.toString())));
+    // Primero la duda y luego la evaluación, como el worker.
+    Optional<EvaluationDoubt> open = releases.lockForCorrection(attemptId, command.origin());
     corrections.lock(evaluation.id());
     ScoreSnapshot previous =
         corrections
@@ -104,7 +122,7 @@ public class EvaluationCorrectionService {
                 command.outcome(),
                 command.reason().trim()),
             previous,
-            next(command, previous),
+            next(command, previous, evaluation, open.isPresent()),
             null);
     EvaluationCorrection saved =
         corrections
@@ -115,8 +133,20 @@ public class EvaluationCorrectionService {
                         CatalogCodes.LLM_APPEAL_ALREADY_RESOLVED,
                         "La apelación de esta nota ya fue resuelta",
                         Map.of("attemptId", attemptId.toString())));
-    publish(saved, evaluation);
+    if (open.isPresent()) {
+      release(open.get(), saved, teacherId);
+    } else {
+      publish(saved, evaluation);
+    }
     return saved;
+  }
+
+  // Cierra la duda y publica la nota final. Si el vencimiento se adelantó,
+  // se deshace todo y el docente recibe el 409.
+  private void release(EvaluationDoubt doubt, EvaluationCorrection saved, UUID teacherId) {
+    if (!releases.resolveByTeacher(doubt, teacherId, saved)) {
+      throw EvaluationDoubtReleaseService.alreadyReleased(doubt.attemptId());
+    }
   }
 
   private void publish(EvaluationCorrection saved, PublishedEvaluationForCorrection evaluation) {
@@ -164,7 +194,11 @@ public class EvaluationCorrectionService {
     return new ScoreSnapshot(evaluation.score(), dimensions);
   }
 
-  private static ScoreSnapshot next(CorrectionCommand command, ScoreSnapshot previous) {
+  private static ScoreSnapshot next(
+      CorrectionCommand command,
+      ScoreSnapshot previous,
+      PublishedEvaluationForCorrection evaluation,
+      boolean resolvesDoubt) {
     if (command.outcome() == CorrectionOutcome.UPHELD) {
       return previous;
     }
@@ -185,11 +219,42 @@ public class EvaluationCorrectionService {
               requireScore(value, "dimensions." + key);
               dimensions.put(key, value);
             });
-    var next = new ScoreSnapshot(proposed.score(), dimensions);
+    var next = new ScoreSnapshot(totalOf(command, proposed.score(), dimensions, evaluation, resolvesDoubt), dimensions);
     if (next.equals(previous)) {
       throw badRequest("La corrección no cambia la nota ni las dimensiones vigentes");
     }
     return next;
+  }
+
+  // En LOW_CONFIDENCE el total pedido debe coincidir, a un punto, con la
+  // media ponderada. Sin pesos conocidos se acepta el del pedido.
+  private static int totalOf(
+      CorrectionCommand command,
+      int requested,
+      Map<String, Integer> dimensions,
+      PublishedEvaluationForCorrection evaluation,
+      boolean resolvesDoubt) {
+    Map<String, BigDecimal> weights = new LinkedHashMap<>();
+    evaluation.dimensions().forEach(d -> weights.put(d.dimensionKey(), d.weight()));
+    if (command.origin() != CorrectionOrigin.LOW_CONFIDENCE || weights.containsValue(null)) {
+      return requested;
+    }
+    int weighted;
+    try {
+      weighted = AttemptScore.of(dimensions, weights).overall();
+    } catch (IllegalArgumentException unusableWeights) {
+      return requested;
+    }
+    if (Math.abs(weighted - requested) > TOTAL_TOLERANCE) {
+      throw CatalogCodes.invalid(
+          "score no coincide con la media ponderada de las dimensiones (" + weighted + ")",
+          "score",
+          CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("expected", weighted));
+    }
+    // Al resolver una nota retenida se publica el cálculo exacto del
+    // servicio (RF-IA-15); en los demás casos queda el del docente.
+    return resolvesDoubt ? weighted : requested;
   }
 
   private static void validate(CorrectionCommand command) {

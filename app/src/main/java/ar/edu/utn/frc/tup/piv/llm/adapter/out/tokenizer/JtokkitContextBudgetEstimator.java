@@ -58,6 +58,12 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
         : harmony(model) ? HARMONY_ESTIMATE_ID : FALLBACK_TOKENIZER_ID;
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Set<String> supportedTokenizerIds() {
+    return Set.of(EXACT_TOKENIZER_ID, HARMONY_ESTIMATE_ID, FALLBACK_TOKENIZER_ID);
+  }
+
   private static boolean countsExactly(String model) {
     return model != null && EXACT_MODEL_FRAGMENTS.stream().anyMatch(model::contains);
   }

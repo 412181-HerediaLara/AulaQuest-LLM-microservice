@@ -60,7 +60,7 @@ X-Request-Id: <id de correlación>
 
 | Campo | Tipo | Descripción |
 |---|---|---|
-| `id` | UUID | Identificador del desafío (el que LLM usa en `/challenge-calibrations/{id}`) |
+| `id` | UUID | Identificador del desafío (el que LLM usa en `/calibration/challenges`) |
 | `title` | string | Título visible para el Profesor |
 | `status` | string | Estado en Desafíos (p. ej. `PUBLISHED`, `DRAFT`, `ARCHIVED`); LLM lo muestra tal cual |
 

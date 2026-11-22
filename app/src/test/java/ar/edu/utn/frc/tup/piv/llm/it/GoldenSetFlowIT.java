@@ -42,7 +42,7 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     assertThat(detail.path("cases")).hasSize(1);
     String caseId = detail.path("cases").get(0).path("id").asText();
 
-    // Con un solo caso no se puede publicar (exige entre 3 y 5).
+    // Con un solo caso no se puede publicar (exige entre 3 y 12).
     mvc.perform(asHumanTeacher(post(base + "/" + id + "/publish"), course))
         .andExpect(status().isConflict());
 

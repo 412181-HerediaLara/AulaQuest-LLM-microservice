@@ -43,13 +43,15 @@ public record TeacherEvaluationDetail(
    * @param confidence confianza 0-1, {@code null} si no hay nota
    * @param requestId id de pedido de la evaluación
    * @param traceparent contexto W3C de la evaluación
-   * @param corrections correcciones docentes, de la más antigua a la más reciente */
+   * @param corrections correcciones docentes, de la más antigua a la más reciente
+   * @param review lo que la IA dice de su propia nota */
   public record Outcome(
       Integer score,
       BigDecimal confidence,
       String requestId,
       String traceparent,
-      List<EvaluationCorrection> corrections) {
+      List<EvaluationCorrection> corrections,
+      Review review) {
 
     /** Copia las correcciones para que la vista sea inmutable. */
     public Outcome {
@@ -63,8 +65,59 @@ public record TeacherEvaluationDetail(
      * @param traceParam contexto W3C de la evaluación */
     public Outcome(
         Integer scoreParam, BigDecimal confidenceParam, String requestParam, String traceParam) {
-      this(scoreParam, confidenceParam, requestParam, traceParam, List.of());
+      this(scoreParam, confidenceParam, requestParam, traceParam, List.of(), Review.NONE);
     }
+
+    /** Resultado sin duda de la IA.
+     * @param scoreParam puntaje 0-100, {@code null} si no hay nota
+     * @param confidenceParam confianza 0-1, {@code null} si no hay nota
+     * @param requestParam id de pedido de la evaluación
+     * @param traceParam contexto W3C de la evaluación
+     * @param correctionsParam correcciones docentes */
+    public Outcome(
+        Integer scoreParam,
+        BigDecimal confidenceParam,
+        String requestParam,
+        String traceParam,
+        List<EvaluationCorrection> correctionsParam) {
+      this(scoreParam, confidenceParam, requestParam, traceParam, correctionsParam, Review.NONE);
+    }
+
+    /** @return duda de la IA sobre la nota, o {@code null} */
+    public AiDoubtView aiDoubt() {
+      return review.aiDoubt();
+    }
+
+    /** @return si la nota salió sin una calibración del curso que la respalde */
+    public boolean uncalibrated() {
+      return review.uncalibrated();
+    }
+  }
+
+  /** @param aiDoubt duda de la IA sobre la nota, o {@code null}
+   * @param uncalibrated sin calibración del curso que la respalde */
+  public record Review(AiDoubtView aiDoubt, boolean uncalibrated) {
+    /** Sin duda y con calibración. */
+    public static final Review NONE = new Review(null, false);
+  }
+
+  /** @param doubt duda de la IA sobre la nota, o {@code null}
+   * @return el mismo detalle con esa duda */
+  public TeacherEvaluationDetail withAiDoubt(AiDoubtView doubt) {
+    var current = outcome;
+    return new TeacherEvaluationDetail(
+        header,
+        new Outcome(
+            current.score(),
+            current.confidence(),
+            current.requestId(),
+            current.traceparent(),
+            current.corrections(),
+            new Review(doubt, current.uncalibrated())),
+        versions,
+        deferral,
+        transcript,
+        dimensions);
   }
 
   /** @param rubricVersionId versión de rúbrica aplicada

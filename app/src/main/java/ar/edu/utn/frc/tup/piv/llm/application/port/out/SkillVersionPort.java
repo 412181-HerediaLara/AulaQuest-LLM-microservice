@@ -100,6 +100,12 @@ public interface SkillVersionPort {
    */
   SkillVersion saveVersion(SkillVersion version);
 
+  /** Indica si la skill está adjunta activa a algún curso con calibración vigente:
+   * una versión nueva de esa skill exige recalibrar para evaluar con ella.
+   * @param artifactId familia de la skill
+   * @return true si hay un adjunto activo de curso con calibración activa */
+  boolean hasCalibratedAttachment(UUID artifactId);
+
   /** Persists a lifecycle transition and its audit fact.
    * @param transition transition data
    * @return current version after transition

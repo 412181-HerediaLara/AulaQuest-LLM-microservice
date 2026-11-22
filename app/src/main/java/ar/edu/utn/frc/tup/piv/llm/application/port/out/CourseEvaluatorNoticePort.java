@@ -40,6 +40,14 @@ public interface CourseEvaluatorNoticePort {
    * @param courseId curso
    * @param kept modelo con el que quedó fijado el curso
    * @param offered evaluador global nuevo
-   * @param createdAt cuándo cambió el global */
-  record Notice(UUID id, UUID courseId, Model kept, Model offered, Instant createdAt) { }
+   * @param createdAt cuándo cambió el global
+   * @param certifiedTeam con equipo certificado: no ofrece cambiar */
+  record Notice(UUID id, UUID courseId, Model kept, Model offered, Instant createdAt,
+      boolean certifiedTeam) {
+
+    /** @return si el docente puede elegir cambiar al global */
+    public boolean switchAllowed() {
+      return !certifiedTeam;
+    }
+  }
 }

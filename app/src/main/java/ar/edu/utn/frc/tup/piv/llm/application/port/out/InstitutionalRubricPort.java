@@ -20,6 +20,13 @@ public interface InstitutionalRubricPort {
    * @return la versión 1, ya publicada */
   Saved createPublished(Content content, UUID actorId);
 
+  /** Crea la familia institucional nueva con la versión 1 en borrador: los
+   * cursos no la ven hasta publicarse.
+   * @param content nombre de la familia nueva, user prompt y dimensiones
+   * @param actorId admin que la crea
+   * @return la versión 1, en borrador */
+  Saved createDraft(Content content, UUID actorId);
+
   /** @param baseVersionId versión institucional publicada de la que se parte
    * @param content user prompt y dimensiones; el nombre es el de la familia
    * @param actorId admin que la crea
@@ -31,11 +38,11 @@ public interface InstitutionalRubricPort {
   Optional<List<String>> publishedKeys(UUID versionId);
 
   /** @param versionId versión a buscar
-   * @return las dimensiones completas de una plantilla institucional publicada */
+   * @return las dimensiones completas de una plantilla publicada */
   Optional<List<DimensionCustomInput>> publishedDimensions(UUID versionId);
 
   /** @param versionId versión a buscar
-   * @return el nombre de la familia de una plantilla institucional publicada */
+   * @return el nombre de la familia de una plantilla publicada */
   Optional<String> publishedName(UUID versionId);
 
   /** @param versionId versión institucional vigente, en cualquier estado

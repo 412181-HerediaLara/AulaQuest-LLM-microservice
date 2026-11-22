@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Golden set institucional del admin (2026-10-24): el que calibra el perfil
  * institucional y el que los cursos copian como base. Mismas reglas que el de
- * curso (3 a 5 casos, puntajes de 0 a 100), más una: los puntajes son de las
+ * curso (3 a 12 casos, puntajes de 0 a 100), más una: los puntajes son de las
  * cinco dimensiones institucionales, porque la rúbrica de plataforma es fija. */
 @Service
 public class PlatformGoldenSetService {
@@ -37,7 +37,7 @@ public class PlatformGoldenSetService {
   /** Casos mínimos para publicar. */
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Casos máximos de una versión. */
-  private static final int MAX_CASES = 5;
+  private static final int MAX_CASES = 12;
   /** Dimensiones de la rúbrica institucional, que todo caso puntúa. */
   private static final Set<String> INSTITUTIONAL_DIMENSIONS =
       Stream.of(Dimension.values()).map(Dimension::name).collect(Collectors.toUnmodifiableSet());
@@ -55,24 +55,38 @@ public class PlatformGoldenSetService {
   private final PlatformGoldenSetPort goldenSets;
   /** Auditoría; nula en tests. */
   private final AuditRecordPort audit;
-  /** Vence las corridas institucionales al publicar otra versión; nulo en tests. */
+  /** Avisa si hay que recalibrar; nulo en tests. */
   private final CalibrationExpirationService expirations;
+  /** Cobertura de niveles por criterio de las altas y publicaciones; nula en tests. */
+  private final GoldenSetCoverageGate coverage;
 
   /** @param goldenSetsParam golden sets de alcance plataforma
    * @param auditParam auditoría
-   * @param expirationsParam expiración de calibraciones */
+   * @param expirationsParam expiración de calibraciones
+   * @param coverageParam cobertura de niveles por criterio */
   @Autowired
   public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam,
-      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam) {
+      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam,
+      GoldenSetCoverageGate coverageParam) {
     this.goldenSets = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
+    this.coverage = coverageParam;
+  }
+
+  /** Sin cobertura de niveles, para tests que no la ejercen.
+   * @param goldenSetsParam golden sets de alcance plataforma
+   * @param auditParam auditoría
+   * @param expirationsParam expiración de calibraciones */
+  public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam,
+      AuditRecordPort auditParam, CalibrationExpirationService expirationsParam) {
+    this(goldenSetsParam, auditParam, expirationsParam, null);
   }
 
   /** Sin auditoría ni expiración, para tests.
    * @param goldenSetsParam golden sets de alcance plataforma */
   public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam) {
-    this(goldenSetsParam, null, null);
+    this(goldenSetsParam, null, null, null);
   }
 
   /** @return las versiones institucionales con sus casos */
@@ -130,8 +144,9 @@ public class PlatformGoldenSetService {
       CallerIdentity actor) {
     ReferenceScoreRules.validate(input.referenceScores(), dimensionKeys);
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
+    requireCoverage(versionId, GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
     record("golden_set.case_added", AUDIT_ENTITY_CASE, created.id(), actor, versionId);
@@ -143,8 +158,9 @@ public class PlatformGoldenSetService {
    * @throws ResourceNotFoundException si no existe */
   @Transactional(readOnly = true)
   public GoldenSetDetail get(UUID versionId) {
-    return goldenSets.findDetail(versionId)
+    GoldenSetDetail detail = goldenSets.findDetail(versionId)
         .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
+    return coverage == null ? detail : detail.withLevelCoverage(coverage.report(detail));
   }
 
   /** @param versionId borrador institucional
@@ -152,14 +168,15 @@ public class PlatformGoldenSetService {
    * @param actor admin
    * @return el caso agregado
    * @throws ResourceNotFoundException si la versión no existe
-   * @throws GoldenSetSizeException si ya tiene cinco casos */
+   * @throws GoldenSetSizeException si ya tiene doce casos */
   @Transactional
   public GoldenSetCaseSummary addCase(UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
     validateScores(input.referenceScores());
     requireVersion(versionId);
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
     }
+    requireCoverage(versionId, GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
     record("golden_set.case_added", AUDIT_ENTITY_CASE, created.id(), actor, versionId);
@@ -197,24 +214,27 @@ public class PlatformGoldenSetService {
     record("golden_set.case_deleted", AUDIT_ENTITY_CASE, caseId, actor, versionId);
   }
 
-  /** Publica el borrador; las corridas institucionales de la familia vencen.
+  /** Publica el borrador sin expirar las corridas vigentes, igual que en un curso.
    * @param versionId borrador institucional
    * @param actor admin
-   * @throws GoldenSetSizeException si no tiene entre tres y cinco casos */
+   * @return aviso; {@code required} si hay que recalibrar
+   * @throws GoldenSetSizeException si no tiene entre tres y doce casos */
   @Transactional
-  public void publish(UUID versionId, CallerIdentity actor) {
+  public CalibrationExpirationService.RecalibrationNotice publish(UUID versionId, CallerIdentity actor) {
     GoldenSetDetail version = get(versionId);
     int cases = version.cases().size();
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
-      throw new GoldenSetSizeException("Para publicar el Golden Set necesitás entre tres y cinco casos");
+      throw new GoldenSetSizeException("Para publicar el Golden Set necesitás entre tres y doce casos");
     }
+    requireCoverage(versionId, null);
     if (!goldenSets.publishDraft(versionId)) {
       throw notDraft("El Golden Set institucional ya no es un borrador");
     }
-    if (expirations != null) {
-      expirations.expireByGoldenSet(version.familyId());
-    }
     record("golden_set.published", AUDIT_ENTITY_VERSION, versionId, actor, versionId);
+    if (expirations == null) {
+      return new CalibrationExpirationService.RecalibrationNotice(false);
+    }
+    return expirations.goldenSetPublished(version.familyId());
   }
 
   /** @param publishedVersionId versión publicada de la que se parte
@@ -274,6 +294,19 @@ public class PlatformGoldenSetService {
     if (goldenSets.findVersion(versionId).isEmpty()) {
       throw new ResourceNotFoundException(NOT_FOUND);
     }
+  }
+
+  /** Exige la cobertura de niveles si la versión está preparada para una rúbrica.
+   * @param versionId versión institucional en borrador
+   * @param added nota del caso que se agrega, o nulo si se publica
+   * @throws GoldenSetCoverageException si falta cobertura con seis o más casos */
+  private void requireCoverage(UUID versionId, Map<String, Integer> added) {
+    if (coverage == null) {
+      return;
+    }
+    UUID rubricVersionId = goldenSets.findVersion(versionId)
+        .map(CourseGoldenSetVersion::preparedForRubricVersionId).orElse(null);
+    coverage.require(versionId, rubricVersionId, added);
   }
 
   private static CodedException notDraft(String detail) {

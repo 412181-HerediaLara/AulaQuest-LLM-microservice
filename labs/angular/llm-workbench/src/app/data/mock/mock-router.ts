@@ -12,14 +12,11 @@ import {
   FIXTURE_ACTIVE_CALIBRATION,
   FIXTURE_ACTIVATION_PREVIEW,
   FIXTURE_CHALLENGE_ASSIGNMENTS,
-  FIXTURE_COURSE_CHALLENGES,
-  FIXTURE_CHALLENGE_OVERLAY,
   FIXTURE_METRICS_FAILED,
   FIXTURE_METRICS_PASSED,
   FIXTURE_PENDING_EVALUATIONS,
   FIXTURE_PROBLEM_409,
   FIXTURE_PROBLEM_422,
-  FIXTURE_REBASE_RESULT,
   FIXTURE_RUN_FAILED,
   FIXTURE_RUN_PASSED,
   FIXTURE_RUN_QUEUED,
@@ -312,15 +309,6 @@ export const MOCK_ROUTES: readonly MockRoute[] = [
     })
   },
   {
-    id: 'challenges.list',
-    method: 'GET',
-    pattern: /\/courses\/[^/]+\/challenges$/,
-    respond: () => ({
-      status: 200,
-      body: itemsPage(FIXTURE_COURSE_CHALLENGES)
-    })
-  },
-  {
     id: 'assignments.list',
     method: 'GET',
     pattern: /\/courses\/[^/]+\/challenge-calibration-assignments$/,
@@ -337,30 +325,6 @@ export const MOCK_ROUTES: readonly MockRoute[] = [
       status: 200,
       body: itemsPage(FIXTURE_PENDING_EVALUATIONS)
     })
-  },
-  {
-    id: 'challenge-calibrations.reviews',
-    method: 'GET',
-    pattern: /\/courses\/[^/]+\/challenge-calibrations\/([^/]+)\/reviews$/,
-    respond: () => ({ status: 200, body: FIXTURE_CHALLENGE_OVERLAY })
-  },
-  {
-    id: 'challenge-calibrations.get',
-    method: 'GET',
-    pattern: /\/courses\/[^/]+\/challenge-calibrations\/([^/]+)$/,
-    respond: () => ({ status: 200, body: FIXTURE_CHALLENGE_OVERLAY })
-  },
-  {
-    id: 'challenge-calibrations.draft',
-    method: 'PUT',
-    pattern: /\/courses\/[^/]+\/challenge-calibrations\/([^/]+)\/draft$/,
-    respond: () => ({ status: 200, body: FIXTURE_CHALLENGE_OVERLAY })
-  },
-  {
-    id: 'challenge-calibrations.rebase',
-    method: 'POST',
-    pattern: /\/courses\/[^/]+\/challenge-calibrations\/([^/]+)\/rebase$/,
-    respond: () => ({ status: 200, body: FIXTURE_REBASE_RESULT })
   },
   // --- Golden Sets ---
   {

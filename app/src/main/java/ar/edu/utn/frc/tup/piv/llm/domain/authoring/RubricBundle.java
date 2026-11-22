@@ -13,7 +13,7 @@ public record RubricBundle(List<RubricDimensionSpec> dimensions, List<ProposedGo
   /** Casos mínimos: los que pide un golden set para publicarse. */
   public static final int MIN_CASES = 3;
   /** Casos máximos: los que admite una versión de golden set. */
-  public static final int MAX_CASES = 5;
+  public static final int MAX_CASES = 12;
 
   /** Copia las listas; la forma ya la validó quien lo armó. */
   public RubricBundle {

@@ -127,7 +127,8 @@ class CalibrationPhysicalAccountingIT {
     assertThrows(ProviderException.class, this::invoke);
     assertEquals(0, jdbc.queryForObject("select count(*) from llm.ai_call_log where request_id = ?", Integer.class, request.toString()));
     verify(provider, never()).invoke(any(), any());
-    assertTrue(waits.isEmpty());
+    // SECRET_STORE_UNAVAILABLE happens before dispatch: it is not retried, so no waits.
+    assertEquals(0, waits.size());
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply invoke() {

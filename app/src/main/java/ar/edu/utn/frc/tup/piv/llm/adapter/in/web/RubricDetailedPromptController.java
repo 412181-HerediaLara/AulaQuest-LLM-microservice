@@ -9,7 +9,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOC
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptApprovalService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
@@ -26,7 +25,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Prompt detallado aprobado de una versión de rúbrica: el docente lo aprueba
  * o edita mientras la versión está en borrador y se publica con ella. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubrics/{versionId}/detailed-prompt")
 public class RubricDetailedPromptController {
   /** Scope de servicio que acepta el contrato de estas rutas. */

@@ -74,10 +74,32 @@ class ByokMigrationUpgradeIT {
     head.migrate();
 
     assertThat(head.info().pending()).isEmpty();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("306");
-    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301,302,303,304,305,306");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("327");
+    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301,302,303,304,305,306,307,308,309,310,311,312,313,314,315,316,317,318,319,320,321,322,323,324,325,326,327");
     head.validate();
     assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
+  }
+
+
+  @Test
+  void developHeadV306UpgradesCleanlyWithoutOutOfOrderAndAppliesAllEvaluatorMigrationsAbove306() {
+    flyway("306").migrate();
+    assertThat(appliedVersions()).endsWith("306");
+
+    Flyway head = flyway(null);
+    assertThat(head.getConfiguration().isOutOfOrder()).isFalse();
+    var result = head.migrate();
+
+    assertThat(head.info().pending()).isEmpty();
+    head.validate();
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("327");
+    assertThat(result.migrationsExecuted).isEqualTo(21);
+    List<Integer> appliedAbove306 = jdbc.queryForList(
+        "select version::int from llm.flyway_schema_history where success and version is not null"
+            + " and version::int > 306 order by installed_rank",
+        Integer.class);
+    assertThat(appliedAbove306).containsExactly(
+        307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327);
   }
 
   @Test

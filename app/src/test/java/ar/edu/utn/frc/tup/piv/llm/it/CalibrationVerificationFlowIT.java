@@ -58,6 +58,9 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     for (UUID cohort : createdCohorts) {
+      // Activar fija el equipo certificado en el curso y esa fila referencia al despliegue.
+      jdbc.update("delete from llm.course_function_model_backups where course_cohort_id=?", cohort);
+      jdbc.update("delete from llm.course_function_model_config where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_results where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_audit where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", cohort);
@@ -174,7 +177,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
 
     // Ejecutar verificación con el worker
     Clock clock = Clock.fixed(now, ZoneOffset.UTC);
-    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, clock);
+    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, ignoredRun -> false, clock);
     boolean ran = worker.runOne();
     assertThat(ran).isTrue();
 
@@ -351,7 +354,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     repository.saveWindow(window);
 
     Clock clock = Clock.fixed(now, ZoneOffset.UTC);
-    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, clock);
+    CalibrationVerificationWorker worker = new CalibrationVerificationWorker(repository, deployments, ignoredRun -> false, clock);
     boolean ran = worker.runOne();
     assertThat(ran).isTrue();
 

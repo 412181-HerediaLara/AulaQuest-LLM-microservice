@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 
-/** SQL de lectura sobre las fuentes canónicas; no recompone cargos desde tokens. */
+/** SQL de lectura sobre las fuentes canónicas; no recompone cargos desde
+ * tokens. */
 final class CreditSummarySql {
   /** Misma asignación y vista del ledger que EconomicAccounts. */
   static final String BALANCE = """
@@ -47,6 +48,7 @@ final class CreditSummarySql {
       """;
   /** Período y dominios que cuenta la estadística propia del alumno. */
   private static final String ASSISTANCE = """
+        and function_key<>'CALIBRATION'
         and domain in ('tutor','agent','rag','personalized_challenge')
         and occurred_at>=:from and occurred_at<:until
       """;

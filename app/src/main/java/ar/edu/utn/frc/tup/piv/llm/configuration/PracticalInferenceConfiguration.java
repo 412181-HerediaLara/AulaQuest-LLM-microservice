@@ -49,7 +49,7 @@ public class PracticalInferenceConfiguration {
    * @return las cotas de la llamada */
   @Bean
   PracticalInferenceLimits practicalInferenceLimits(
-      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:2048}}") int providerCap,
+      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:8192}}") int providerCap,
       @Value("${llm.inference.practical.max-timeout:PT60S}") Duration maxTimeout) {
     return new PracticalInferenceLimits(providerCap, maxTimeout);
   }

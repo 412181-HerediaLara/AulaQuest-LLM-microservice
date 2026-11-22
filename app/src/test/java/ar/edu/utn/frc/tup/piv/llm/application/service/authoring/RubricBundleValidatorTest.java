@@ -175,10 +175,40 @@ class RubricBundleValidatorTest {
         .containsExactly("dimensions[0].levels.low.example:REQUIRED");
   }
 
+  // Notas que caen en el nivel bajo, medio o alto de las anclas 20/55/90 de la fixture.
+  private static ObjectNode twelveCases(int... levelScores) {
+    ObjectNode root = bundle(12);
+    for (int i = 0; i < 12; i++) {
+      int score = levelScores[i % levelScores.length];
+      goldenCase(root, i).with("reference_scores").put("autonomia", score).put("claridad", score);
+    }
+    return root;
+  }
+
+  @Test
+  void twelveCasesAreAcceptedWhenTheyCoverTheThreeLevels() {
+    assertThat(RubricBundleValidator.validate(twelveCases(20, 55, 90), PROVENANCE).goldenCases()).hasSize(12);
+  }
+
+  @Test
+  void moreThanFiveCasesNeedOneCasePerLevel() {
+    // Un error por criterio: cada uno con su propia escala de anclas.
+    assertThat(errorsFor(twelveCases(20, 55))).containsOnly("/golden_cases:LEVELS_MISSING");
+    assertThat(errors(twelveCases(20, 55))).isNotEmpty().allSatisfy(error -> assertThat(error.params())
+        .containsKeys("criterion", "missing"));
+    assertThat(errorsFor(twelveCases(30))).containsOnly("/golden_cases:LEVELS_MISSING");
+  }
+
+  @Test
+  void upToFiveCasesDoNotNeedEveryLevel() {
+    assertThat(errorsFor(bundle(5))).isEmpty();
+    assertThat(RubricBundleValidator.validate(bundle(5), PROVENANCE).goldenCases()).hasSize(5);
+  }
+
   @Test
   void checksCasesCountShapeAndExactKeys() {
     assertThat(errorsFor(bundle(2))).containsExactly("golden_cases:OUT_OF_RANGE");
-    assertThat(errorsFor(bundle(6))).containsExactly("golden_cases:OUT_OF_RANGE");
+    assertThat(errorsFor(bundle(13))).containsExactly("golden_cases:OUT_OF_RANGE");
     assertThat(paths(r -> goldenCase(r, 0).put("level_hint", "TOP")))
         .containsExactly("golden_cases[0].level_hint:INVALID_VALUE");
     assertThat(paths(r -> goldenCase(r, 0).remove("level_hint"))).isEmpty();

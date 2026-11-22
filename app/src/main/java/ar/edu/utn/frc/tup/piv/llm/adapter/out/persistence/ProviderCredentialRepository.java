@@ -598,6 +598,25 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .orElse(new Usage(0, 0, 0, 0));
   }
 
+  /** Cuenta los cursos cuya calibración activa corrió con este modelo
+   * (mismo proveedor y modelo), dentro de la organización dueña de la key
+   * del despliegue.
+   * @param id modelo desplegado a consultar.
+   * @return cantidad de cursos con calibración activa; 0 si ninguno. */
+  public long calibratedCourses(UUID id) {
+    Long count =
+        jdbc.queryForObject(
+            "select count(*) from llm.active_calibrations a"
+                + " join llm.calibration_runs r on r.id=a.calibration_run_id"
+                + " join llm.model_deployments d on d.id=?"
+                + " join llm.provider_credentials c on c.id=d.credential_id"
+                + " where a.deployment_provider=d.provider_key and a.deployment_model=d.model_id"
+                + " and r.organization_id is not distinct from c.organization_id",
+            Long.class,
+            id);
+    return count == null ? 0 : count;
+  }
+
   private String deploymentSql() {
     return "select"
         + " d.id,d.credential_id,d.provider_key,c.display_name,d.model_id,d.evaluator_state::text,"

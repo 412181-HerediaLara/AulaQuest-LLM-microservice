@@ -15,9 +15,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationChallengeMigration;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationSkillsVersions;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationBaselinePersistence;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
@@ -54,7 +54,7 @@ class CalibrationCharacterizationIT extends AbstractIntegrationIT {
 
     new CalibrationActivationService(
             workflow, new CalibrationChallengeMigration(assignments, confirmations), audit,
-            mock(CalibrationSkillsVersions.class), mock(CalibrationExpirationService.class),
+            mock(CalibrationSkillsVersions.class),
             new CalibrationBaselinePersistence(runs, hierarchy, events))
         .activateAndMigrate(course, run, actor, token, Set.of(challenge));
 

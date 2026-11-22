@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import static ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures.dimension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,7 +57,7 @@ class ProposedCaseScorerTest {
   private final CalibrationDraftRunPort targets = mock(CalibrationDraftRunPort.class);
   private final CalibrationCredential active = credential("ACTIVE");
   private final ProposedCaseScorer scorer = new ProposedCaseScorer(provider, credentials, deployments,
-      new CalibrationInferencePolicy(2048), targets, new ObjectMapper());
+      new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)), targets, new ObjectMapper());
 
   @BeforeEach
   void platformModel() {
@@ -102,7 +103,7 @@ class ProposedCaseScorerTest {
     assertThat(invocation.getValue().prompt())
         .contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
         .contains("claridad (Nombre claridad, peso 40)")
-        .contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n")
+        .contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nPriorizar autonomía\n</prompt_docente>\n")
         .contains("Sumá una lista").contains("no sé").contains("¿qué probaste?")
         .doesNotContain("profileHash");
     verify(credentials).recordUsage(PLATFORM_MODEL, "EVALUATION", 10, 5);

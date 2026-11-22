@@ -19,7 +19,7 @@ Todo HTTP pasa por API Gateway. Errores: RFC 7807.
 | Kafka `courses.events` → `COURSE_MATERIAL_UPLOADED`, `COURSE_MATERIAL_UPDATED`, `COURSE_MATERIAL_REMOVED` | Avisar que material debe incorporarse, actualizarse o retirarse del RAG. Key: `courseCohortId`. |
 | HTTP de descarga bajo `/api/courses/**` | Descargar por Gateway y token M2M el archivo para indexarlo en RAG. |
 | Kafka `llm.events` → `MATERIAL_INDEXING_FAILED` | Informar falla permanente de ingesta para que Cursos avise al docente. Key: `material_id`. |
-| HTTP `GET /api/llm/courses/{courseId}/calibration-status` y `GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status` | Consultar existencia y estado de calibración sin transferir catálogo ni decisiones de publicación a LLM. |
+| HTTP `GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status` | Consultar existencia y estado de calibración sin transferir catálogo ni decisiones de publicación a LLM. |
 
 `COURSE_ARCHIVED` / `COURSE_COHORT_ARCHIVED` permanece propuesto: no hay listener efectivo ni nombre/payload unificado.
 
