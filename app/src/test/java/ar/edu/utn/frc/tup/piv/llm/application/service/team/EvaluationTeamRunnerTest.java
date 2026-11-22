@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterRule;
 import ar.edu.utn.frc.tup.piv.llm.domain.scoring.StagedScoringRule;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -503,6 +504,34 @@ class EvaluationTeamRunnerTest {
     });
     // Mediana de 60..64.
     assertThat(result.published()).containsEntry("clarity", 62);
+  }
+
+  @Test
+  void aSingleValidCallOfAUnderTheFixedRuleWithBDownIsDeferredInsteadOfAnInvalidDoubt() {
+    // El perfil legacy parte de la semilla 0 (número -100): solo la primera llamada sirve.
+    aAnswers(number -> number == -100 ? reply(70, 90) : "no es json");
+    bFails(new ModelTimeoutException("tardó"));
+
+    assertThatThrownBy(() -> runner.evaluate(request(EvaluationProfile.legacy(TIMEOUT), RULES)))
+        .isInstanceOfSatisfying(TeamEvaluationException.class, failure -> {
+          assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.UNAVAILABLE);
+          assertThat(failure).hasMessage(TeamAssembly.SINGLE_READING);
+        });
+    verifyB(2);
+  }
+
+  @Test
+  void twoValidCallsOfAUnderTheFixedRuleWithBDownStillLeaveARecordableDoubt() {
+    aAnswers(number -> number <= -99 ? reply(70, 90) : "no es json");
+    bFails(new ModelTimeoutException("tardó"));
+
+    TeamResult result = runner.evaluate(request(EvaluationProfile.legacy(TIMEOUT), RULES));
+
+    assertThat(result.doubtful()).isTrue();
+    assertThat(result.doubt().repetitions()).hasSize(EvaluationDoubt.MIN_REPETITIONS);
+    assertThat(new EvaluationDoubt.Evidence(result.doubt().repetitions().stream()
+        .map(r -> new EvaluationDoubt.Repetition(r.finalScore(), r.dimensions())).toList(),
+        result.doubt().dimensions(), result.doubt().team()).repetitions()).hasSize(2);
   }
 
   @Test

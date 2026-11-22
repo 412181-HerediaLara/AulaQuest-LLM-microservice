@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.DoubtTeamEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubt;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterDecision;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbiterSide;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.ArbitrationResult;
@@ -23,6 +24,8 @@ import java.util.Map;
 final class TeamAssembly {
   /** Por qué no hay lectura de B cuando B no respondió. */
   static final String B_UNAVAILABLE = "El segundo evaluador no respondió";
+  /** Por qué se difiere cuando el equipo dejó una sola lectura. */
+  static final String SINGLE_READING = "El equipo dejó una sola lectura: no alcanza para registrar la duda";
   /** Confianza cuando el equipo no estuvo completo: solo opinó A. */
   private static final BigDecimal SOLO_CONFIDENCE = new BigDecimal("0.50");
   /** Decimales de la confianza. */
@@ -109,6 +112,12 @@ final class TeamAssembly {
     if (repetitions.size() < 2 && members.b() != null) {
       Map<String, Integer> scores = TeamScores.byRubricKey(input.rubric(), members.b());
       repetitions.add(new Repetition(scores, AttemptScore.of(scores, input.rubric().weights()).overall()));
+    }
+    if (repetitions.size() < EvaluationDoubt.MIN_REPETITIONS) {
+      // Con la regla fija A puede dejar una sola lectura; si además B no respondió,
+      // no hay dos lecturas que registrar en la duda. La nota de A sola no se publica:
+      // el intento se difiere y el equipo se vuelve a correr.
+      throw new TeamEvaluationException(TeamEvaluationException.Kind.UNAVAILABLE, SINGLE_READING, null);
     }
     Map<String, DoubtTeamEvidence.Dimension> team = new LinkedHashMap<>();
     for (String key : input.rubric().keys()) {
