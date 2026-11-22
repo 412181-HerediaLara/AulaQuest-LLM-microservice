@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +31,12 @@ public final class TeacherRuleCopilotAdapter implements TeacherRuleProposalPort 
       con message como texto, patch y quick_options como listas vacías, criterion
       como texto, dimension como texto o null y conflicts como lista de ids.
       """;
+  /** Typographic variants of the single quote. */
+  private static final String SINGLE_QUOTES = "[\\u2018\\u2019\\u201A\\u201B\\u2032`\\u00B4]";
+  /** Typographic variants of the double quote. */
+  private static final String DOUBLE_QUOTES = "[\\u201C\\u201D\\u201E\\u201F\\u2033\\u00AB\\u00BB]";
+  /** Any run of blanks, including line breaks and non-breaking spaces. */
+  private static final String BLANKS = "[\\s\\u00A0\\u2007\\u202F]+";
   /** AI gateway model bound to the copilot function. */
   private final GatewayEvaluatorAuthoringModel model;
   /** JSON serialization. */
@@ -69,13 +76,22 @@ public final class TeacherRuleCopilotAdapter implements TeacherRuleProposalPort 
       String raw = AiCallScope.with(attribution, () -> model.ask(SYSTEM
           + "\nNo cambies criterion; comparalo con las reglas aprobadas.", UntrustedText.transcript(payload)).text());
       Proposal result = parse(raw, request.approvedRules());
-      if (!criterion.equals(result.criterion())) {
+      if (!comparable(criterion).equals(comparable(result.criterion()))) {
         throw new IllegalArgumentException("The copilot changed the criterion being checked");
       }
       return result.conflicts();
     } catch (JsonProcessingException exception) {
       throw invalidResponse("Invalid conflict response", exception);
     }
+  }
+
+  /** Otras comillas o espacios en la respuesta del modelo no cambian el criterio.
+   * @param text criterio tal como llegó
+   * @return criterio con comillas y espacios normalizados */
+  private static String comparable(String text) {
+    return Normalizer.normalize(text, Normalizer.Form.NFC)
+        .replaceAll(SINGLE_QUOTES, "'").replaceAll(DOUBLE_QUOTES, "\"")
+        .replaceAll(BLANKS, " ").strip();
   }
 
   private IllegalArgumentException invalidConflict(String message) {

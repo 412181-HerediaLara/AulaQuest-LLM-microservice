@@ -19,10 +19,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.teacherrules.RuleTextGuard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Orchestrates teacher-approved course rules and case references. */
 @Service
@@ -55,16 +57,20 @@ public class TeacherRuleService {
   private final int maxActiveRules;
   /** Transcript budget shared with the evaluator. */
   private final int transcriptLimit;
+  /** Short write transactions, opened only after the copilot answered. */
+  private final TransactionOperations transactions;
 
   /** @param rulesParam rule store
    * @param copilotParam copilot gateway port
    * @param aiGuardParam course AI policy
    * @param limitParam maximum approved rules
-   * @param transcriptLimitParam evaluator transcript budget */
+   * @param transcriptLimitParam evaluator transcript budget
+   * @param transactionsParam transaction boundary for the writes */
   public TeacherRuleService(TeacherRuleStore rulesParam, TeacherRuleProposalPort copilotParam,
       CourseAiGuard aiGuardParam,
       @Value("${llm.evaluation.teacher-rules.max-active:15}") int limitParam,
-      @Value("${llm.evaluation.transcript.max-chars:60000}") int transcriptLimitParam) {
+      @Value("${llm.evaluation.transcript.max-chars:60000}") int transcriptLimitParam,
+      TransactionOperations transactionsParam) {
     if (limitParam < 1 || transcriptLimitParam < 1) {
       throw new IllegalArgumentException("Invalid teacher rule limits");
     }
@@ -73,6 +79,7 @@ public class TeacherRuleService {
     aiGuard = aiGuardParam;
     maxActiveRules = limitParam;
     transcriptLimit = transcriptLimitParam;
+    transactions = transactionsParam;
   }
 
   /** @param scope caller scope
@@ -98,13 +105,12 @@ public class TeacherRuleService {
    * @param scope caller scope
    * @param attempt resolved attempt
    * @return saved proposal */
-  @Transactional
   public Rule propose(Scope scope, UUID attempt) {
-    rules.lock(scope.organization(), scope.course());
-    var existing = rules.list(scope.organization(), scope.course()).stream()
-        .filter(rule -> rule.attemptId().equals(attempt) && PROPOSED.equals(rule.state())).findFirst();
-    if (existing.isPresent()) {
-      return existing.orElseThrow();
+    // El modelo puede tardar minutos: se lo consulta sin transacción ni candado,
+    // y recién después se toma el candado para releer el estado y escribir.
+    var pending = pendingProposal(scope, attempt);
+    if (pending.isPresent()) {
+      return pending.orElseThrow();
     }
     SourceCase source = source(scope, attempt);
     List<FrozenRule> approved = rules.approvedRules(scope.organization(), scope.course());
@@ -115,21 +121,52 @@ public class TeacherRuleService {
         || !source.scores().containsKey(proposal.dimension()))) {
       throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Invalid rubric dimension");
     }
-    List<FrozenRule> conflicts = approved.stream().filter(rule -> proposal.conflicts().contains(rule.id())).toList();
+    return transactions.execute(status -> saveProposal(scope, attempt, proposal));
+  }
+
+  private Rule saveProposal(Scope scope, UUID attempt, TeacherRuleProposalPort.Proposal proposal) {
+    rules.lock(scope.organization(), scope.course());
+    // Otro pedido pudo guardar la propuesta de este intento mientras respondía.
+    var pending = pendingProposal(scope, attempt);
+    if (pending.isPresent()) {
+      return pending.orElseThrow();
+    }
+    // Se releen las aprobadas: una regla retirada entretanto ya no es un conflicto.
+    List<FrozenRule> conflicts = rules.approvedRules(scope.organization(), scope.course()).stream()
+        .filter(rule -> proposal.conflicts().contains(rule.id())).toList();
     Rule rule = new Rule(UUID.randomUUID(), attempt, proposal.criterion().strip(), proposal.dimension(),
-        "PROPOSED", null, null, conflicts);
+        PROPOSED, null, null, conflicts);
     return rules.saveProposal(scope.organization(), scope.course(), rule);
+  }
+
+  private Optional<Rule> pendingProposal(Scope scope, UUID attempt) {
+    return rules.list(scope.organization(), scope.course()).stream()
+        .filter(rule -> rule.attemptId().equals(attempt) && PROPOSED.equals(rule.state())).findFirst();
   }
 
   /** Applies a teacher decision under a course-wide transaction lock.
    * @param scope caller scope
    * @param command decision data
    * @return updated rule and rule-set version */
-  @Transactional
   public Decision decide(Scope scope, Command command) {
+    if (!APPROVE_ACTION.equals(command.action())) {
+      return transactions.execute(status -> decideWithoutCopilot(scope, command));
+    }
+    // Aprobar consulta al modelo: va antes de la transacción y del candado.
+    Rule rule = proposedRule(scope, command);
+    SourceCase source = source(scope, rule.attemptId());
+    String criterion = command.criterion() == null ? rule.criterion() : command.criterion().strip();
+    validate(criterion, source);
+    List<FrozenRule> checked = rules.approvedRules(scope.organization(), scope.course());
+    aiGuard.requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
+    List<UUID> conflicts = checkWithCopilot(request(scope, source, checked), criterion);
+    var check = new Check(criterion, ids(checked), conflicts);
+    return transactions.execute(status -> approve(scope, command, check));
+  }
+
+  private Decision decideWithoutCopilot(Scope scope, Command command) {
     rules.lock(scope.organization(), scope.course());
-    Rule rule = rules.find(scope.organization(), scope.course(), command.ruleId())
-        .orElseThrow(() -> new ResourceNotFoundException("Rule not found"));
+    Rule rule = rule(scope, command);
     if (RETIRE.equals(command.action())) {
       if (!APPROVED.equals(rule.state()) || !command.retireIds().isEmpty()) {
         throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Only an approved rule can be retired");
@@ -137,38 +174,55 @@ public class TeacherRuleService {
       return rules.decide(scope.organization(), scope.course(), rule,
           new DecisionCommand(command.action(), rule.criterion(), List.of(), scope.actor()));
     }
-    if (!PROPOSED.equals(rule.state())) {
-      throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Only a proposed rule can be decided");
-    }
+    requireProposed(rule);
     if (REJECT.equals(command.action())) {
       return rules.decide(scope.organization(), scope.course(), rule,
           new DecisionCommand(command.action(), rule.criterion(), List.of(), scope.actor()));
     }
-    if (!APPROVE_ACTION.equals(command.action())) {
-      throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Unknown decision");
-    }
-    return approve(scope, command, rule);
+    throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Unknown decision");
   }
 
-  private Decision approve(Scope scope, Command command, Rule rule) {
-    SourceCase source = source(scope, rule.attemptId());
-    String criterion = command.criterion() == null ? rule.criterion() : command.criterion().strip();
-    validate(criterion, source);
-    List<FrozenRule> active = rules.approvedRules(scope.organization(), scope.course());
-    aiGuard.requireCalibration(scope.course(), AiCallDomain.CALIBRATION_COPILOT);
-    List<UUID> conflicts = checkWithCopilot(request(scope, source, active), criterion);
-    List<UUID> activeIds = active.stream().map(FrozenRule::id).toList();
-    if (!activeIds.containsAll(command.retireIds()) || !command.retireIds().containsAll(conflicts)
+  private Decision approve(Scope scope, Command command, Check check) {
+    rules.lock(scope.organization(), scope.course());
+    // Con el candado tomado se relee todo: la regla o las aprobadas pudieron cambiar
+    // mientras respondía el modelo.
+    Rule rule = proposedRule(scope, command);
+    List<UUID> activeIds = ids(rules.approvedRules(scope.organization(), scope.course()));
+    List<UUID> conflicts = check.conflicts().stream().filter(activeIds::contains).toList();
+    // Una regla aprobada entretanto no fue comparada: la respuesta ya no alcanza.
+    boolean unchecked = !check.checkedIds().containsAll(activeIds);
+    if (unchecked || !activeIds.containsAll(command.retireIds()) || !command.retireIds().containsAll(conflicts)
         || command.retireIds().stream().distinct().count() != command.retireIds().size()) {
       throw new CodedException("LLM_TEACHER_RULE_CONFLICT", "Resolve conflicting rules before approval",
           Map.of("conflict_rule_ids", conflicts)).withHttpStatus(CONFLICT);
     }
-    if (active.size() - command.retireIds().size() + 1 > maxActiveRules) {
+    if (activeIds.size() - command.retireIds().size() + 1 > maxActiveRules) {
       throw CodedException.withStatus(CONFLICT, "LLM_TEACHER_RULE_LIMIT",
           "Retire or consolidate an active rule before approval");
     }
     return rules.decide(scope.organization(), scope.course(), rule,
-        new DecisionCommand(APPROVE_ACTION, criterion, command.retireIds(), scope.actor()));
+        new DecisionCommand(APPROVE_ACTION, check.criterion(), command.retireIds(), scope.actor()));
+  }
+
+  private Rule proposedRule(Scope scope, Command command) {
+    Rule rule = rule(scope, command);
+    requireProposed(rule);
+    return rule;
+  }
+
+  private Rule rule(Scope scope, Command command) {
+    return rules.find(scope.organization(), scope.course(), command.ruleId())
+        .orElseThrow(() -> new ResourceNotFoundException("Rule not found"));
+  }
+
+  private static void requireProposed(Rule rule) {
+    if (!PROPOSED.equals(rule.state())) {
+      throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Only a proposed rule can be decided");
+    }
+  }
+
+  private static List<UUID> ids(List<FrozenRule> approved) {
+    return approved.stream().map(FrozenRule::id).toList();
   }
 
   private TeacherRuleProposalPort.Proposal proposeWithCopilot(Request request) {
@@ -212,6 +266,12 @@ public class TeacherRuleService {
       throw CodedException.withStatus(BAD_REQUEST, VALIDATION_ERROR, "Rule must be an abstract criterion");
     }
   }
+
+  /** Contradiction check answered by the copilot before the lock.
+   * @param criterion validated criterion
+   * @param checkedIds approved rules the copilot compared
+   * @param conflicts approved rules the copilot found contradictory */
+  private record Check(String criterion, List<UUID> checkedIds, List<UUID> conflicts) { }
 
   /** @param organization authenticated organization
    * @param course authorized course

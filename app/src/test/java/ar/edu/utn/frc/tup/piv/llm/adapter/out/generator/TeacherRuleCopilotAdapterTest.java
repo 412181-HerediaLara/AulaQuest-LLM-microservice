@@ -37,6 +37,32 @@ class TeacherRuleCopilotAdapterTest {
   }
 
   @Test
+  void acceptsTheCheckedCriterionEchoedWithOtherQuotesAndSpacing() {
+    UUID id = UUID.randomUUID();
+    var request = new Request(UUID.randomUUID(), UUID.randomUUID(), "[]", Map.of("clarity", 50),
+        Map.of("clarity", 50), List.of(new FrozenRule(id, null, "Priorizar autonomía")));
+    var adapter = adapterAnswering("{\"criterion\":\"  Valorar la \\u201Cautonom\\u00EDa\\u201D\\n del  alumno\","
+        + "\"dimension\":null,\"conflicts\":[\"" + id + "\"]}");
+    assertThat(adapter.contradictions(request, "Valorar la \"autonomía\" del alumno")).containsExactly(id);
+  }
+
+  @Test
+  void rejectsACheckThatRewritesTheCriterion() {
+    var request = new Request(UUID.randomUUID(), UUID.randomUUID(), "[]", Map.of("clarity", 50),
+        Map.of("clarity", 50), List.of());
+    var adapter = adapterAnswering("{\"criterion\":\"Valorar el resultado\",\"dimension\":null,\"conflicts\":[]}");
+    assertThatThrownBy(() -> adapter.contradictions(request, "Valorar la autonomía"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static TeacherRuleCopilotAdapter adapterAnswering(String json) {
+    var gateway = mock(GatewayEvaluatorAuthoringModel.class);
+    when(gateway.forFunction(ModelFunction.CALIBRATION_COPILOT)).thenReturn(gateway);
+    when(gateway.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(json, "fake", "test"));
+    return new TeacherRuleCopilotAdapter(gateway, new ObjectMapper());
+  }
+
+  @Test
   void rejectsInventedConflicts() {
     var gateway = mock(GatewayEvaluatorAuthoringModel.class);
     when(gateway.forFunction(ModelFunction.CALIBRATION_COPILOT)).thenReturn(gateway);
