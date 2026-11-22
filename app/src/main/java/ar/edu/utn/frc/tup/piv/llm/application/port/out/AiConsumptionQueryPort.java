@@ -88,13 +88,6 @@ public interface AiConsumptionQueryPort {
 
   /** @param query filtros y página
    * @param eligible miembros del rol solicitado, por cohorte
-   * @return página agregada y total antes del límite */
-  default UserConsumptionPage userPage(UserQuery query, Map<UUID, ? extends Collection<UUID>> eligible) {
-    return userPage(query, eligible, Map.of());
-  }
-
-  /** @param query filtros y página
-   * @param eligible miembros del rol solicitado, por cohorte
    * @param ranks posiciones alfabéticas de usuarios o cohortes
    * @return página agregada y total antes del límite */
   UserConsumptionPage userPage(

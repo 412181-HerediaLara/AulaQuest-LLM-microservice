@@ -92,7 +92,7 @@ class StudentKeyPlatformSpendIT extends AbstractIntegrationIT {
   @Test
   void theUserAndOrganizationReportsLeaveOutStudentAndUserKeys() {
     var users = consumption.userPage(new UserQuery(ConsumptionRole.STUDENT, course, false, 0, 10),
-        Map.of(course, List.of(user))).items();
+        Map.of(course, List.of(user)), Map.of()).items();
 
     assertThat(users).singleElement().satisfies(item -> {
       assertThat(item.calls()).isEqualTo(3);

@@ -105,14 +105,8 @@ public final class CourseCreditReadService {
       CourseCreditQuery query, CourseCreditRosterQuery page, CallerIdentity actor) {
     var directory = roster.students(query.course(), actor);
     var result = queries.rosterPage(query, page, members(directory, page.search()));
-    var verified = result.items().stream().map(row -> {
-      if (row.record() != null && !memberships.membership(query.course(), row.id(), actor).isActiveStudent()) {
-        return new CourseCreditReadModel.RosterEntry(row.id(), null);
-      }
-      return row;
-    }).toList();
     audit(query, actor);
-    return new CourseCreditReadModel.RosterPage(verified, result.total());
+    return result;
   }
 
   private static List<CourseCreditReadModel.RosterMember> members(

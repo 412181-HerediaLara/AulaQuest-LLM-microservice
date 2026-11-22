@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Organiz
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -29,8 +31,10 @@ final class CoursesRosterHttp {
   private static final Logger LOG = LoggerFactory.getLogger(CoursesRosterHttp.class);
   /** Tamaño de página aceptado por Cursos. */
   private static final int PAGE_SIZE = 100;
-  /** Cota para detectar una lectura incompleta. */
-  private static final int MAX_PAGES = 100;
+  /** Tope anterior de los consumidores de roles y grupos. */
+  private static final int LEGACY_MAX_PAGES = 100;
+  /** Presupuesto de lectura completa, también para cohortes grandes. */
+  private static final long REPORT_BUDGET_NANOS = Duration.ofSeconds(20).toNanos();
   /** Identificador de la dependencia en errores. */
   static final String COURSES = "courses";
   /** Mensaje de indisponibilidad de la dependencia. */
@@ -53,48 +57,55 @@ final class CoursesRosterHttp {
     callOrganization = organizationParam;
   }
 
-  /** @param course cohorte autorizada
+  /** @param scope cohorte y organización autorizadas
    * @param caller identidad para correlación
-   * @return nombre para ordenar durante la consulta */
-  String courseName(UUID course, CallerIdentity caller) {
+   * @return datos de la cohorte, o null si Cursos ya no la encuentra */
+  CohortDetails cohort(ReadScope scope, CallerIdentity caller) {
+    UUID course = scope.course();
+    UUID organizationId = scope.organization();
     try {
-      UUID organizationId = organizationFor(course);
-      var result = client.get()
+      return client.get()
           .uri(uri -> uri.path("/api/course/course-cohorts/{courseCohortId}")
               .queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId).build(course))
           .headers(headers -> propagateCorrelation(headers, caller, organizationId))
           .accept(MediaType.APPLICATION_JSON)
-          .retrieve().body(CohortLabel.class);
-      return result == null ? "" : result.label();
+          .retrieve().body(CohortDetails.class);
     } catch (RestClientResponseException exception) {
       mapFailure(exception, course);
-      return "";
+      return null;
     } catch (RuntimeException exception) {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
   }
 
-  private UUID organizationFor(UUID course) {
-    return callOrganization.forCourse(course).orElseThrow(OrganizationScopeUnavailableException::new);
-  }
-
   /** @param courseCohortId cohorte autorizada
-   * @param caller identidad para correlación
-   * @param includeNames conserva nombres durante esta consulta
-   * @return padrón y estado de completitud */
-  Fetched fetch(UUID courseCohortId, CallerIdentity caller, boolean includeNames) {
+   * @return organización confiable que viajará con la consulta */
+  ReadScope scope(UUID courseCohortId) {
     Optional<UUID> organization;
     try {
       organization = callOrganization.forCourse(courseCohortId);
     } catch (RuntimeException exception) {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
-    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
-    Fetched fetched = new Fetched(new HashMap<>(), new HashMap<>(), new HashMap<>(), true);
+    return new ReadScope(courseCohortId, organization.orElseThrow(OrganizationScopeUnavailableException::new));
+  }
+
+  /** @param scope cohorte y organización autorizadas
+   * @param caller identidad para correlación
+   * @param includeNames conserva nombres durante esta consulta
+   * @param completeRead sigue el padrón completo dentro del presupuesto
+   * @return padrón y estado de completitud */
+  Fetched fetch(ReadScope scope, CallerIdentity caller, boolean includeNames, boolean completeRead) {
+    Fetched fetched = new Fetched(new HashMap<>(), new HashMap<>(), new ArrayList<>(), true);
+    int pageLimit = completeRead ? Integer.MAX_VALUE : LEGACY_MAX_PAGES;
+    long started = System.nanoTime();
     try {
-      for (int page = 0; page < MAX_PAGES; page++) {
-        ParticipantPage body = page(courseCohortId, page, caller, organizationId);
-        if (body == null || body.content() == null) {
+      for (int page = 0; page < pageLimit; page++) {
+        if (completeRead && System.nanoTime() - started >= REPORT_BUDGET_NANOS) {
+          break;
+        }
+        ParticipantPage body = page(scope.course(), page, caller, scope.organization());
+        if (!matchesPage(body, page, completeRead)) {
           return fetched.incomplete();
         }
         collect(body.content(), fetched, includeNames);
@@ -103,12 +114,18 @@ final class CoursesRosterHttp {
         }
       }
     } catch (RestClientResponseException exception) {
-      return mapFailure(exception, courseCohortId);
+      return mapFailure(exception, scope.course());
     } catch (RuntimeException exception) {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
-    LOG.warn("Participantes de la cohorte cortados en {} páginas: course_cohort_id={}", MAX_PAGES, courseCohortId);
+    LOG.warn("Lectura de participantes incompleta: course_cohort_id={}", scope.course());
     return fetched.incomplete();
+  }
+
+  private static boolean matchesPage(ParticipantPage body, int requested, boolean completeRead) {
+    return body != null && body.content() != null
+        && (!completeRead || body.page() != null && body.page() == requested)
+        && (!completeRead || !body.content().isEmpty() || isLast(body, requested));
   }
 
   private static void collect(List<Participant> participants, Fetched fetched, boolean includeNames) {
@@ -120,7 +137,7 @@ final class CoursesRosterHttp {
         fetched.roles().put(item.userId(), item.role());
       }
       if (includeNames) {
-        fetched.directory().put(item.userId(), item);
+        fetched.directory().add(item);
       }
       Set<UUID> groups = item.groupIds();
       if (!groups.isEmpty()) {
@@ -159,7 +176,7 @@ final class CoursesRosterHttp {
     if (status == HttpStatus.NOT_FOUND.value()) {
       // Cursos solo lista cohortes activas: una archivada o inexistente queda
       // sin roles, y su consumo histórico fuera de ambas pestañas.
-      return new Fetched(Map.of(), Map.of(), Map.of(), true);
+      return new Fetched(Map.of(), Map.of(), List.of(), true);
     }
     if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
       // Courses rechazó al servicio: es de configuración, no del administrador.
@@ -185,12 +202,16 @@ final class CoursesRosterHttp {
     }
   }
 
+  /** @param course identificador de cohorte
+   * @param organization organización que declara la llamada a Cursos */
+  record ReadScope(UUID course, UUID organization) { }
+
   /** @param roles rol de cada usuario leído
    * @param groups grupos de cada usuario leído
    * @param directory datos empleados para ordenar; quedan fuera de la caché
    * @param complete si se recibieron todas las páginas */
   record Fetched(
-      Map<UUID, String> roles, Map<UUID, Set<UUID>> groups, Map<UUID, Participant> directory, boolean complete) {
+      Map<UUID, String> roles, Map<UUID, Set<UUID>> groups, List<Participant> directory, boolean complete) {
     /** @return instantánea parcial con todo lo leído hasta el fallo */
     Fetched incomplete() {
       return new Fetched(roles, groups, directory, false);
@@ -198,10 +219,11 @@ final class CoursesRosterHttp {
   }
 
   /** @param courseBaseName nombre base
-   * @param settings configuración que puede contener el nombre visible */
+   * @param settings configuración que puede contener el nombre visible
+   * @param status estado de la cohorte usado por membresía */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record CohortLabel(@JsonProperty("course_base_name") String courseBaseName,
-      JsonNode settings) {
+  record CohortDetails(@JsonProperty("course_base_name") String courseBaseName,
+      JsonNode settings, String status) {
     /** @return nombre visible de la cohorte */
     String label() {
       String display = settings == null ? "" : settings.path("displayName").asText("");
@@ -214,10 +236,11 @@ final class CoursesRosterHttp {
 
   /** Página de participantes; el resto de los campos se ignora.
    * @param content participantes de la página
+   * @param page índice devuelto por Cursos
    * @param totalPages páginas totales */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record ParticipantPage(
-      List<Participant> content, @JsonProperty("total_pages") Integer totalPages) { }
+      List<Participant> content, Integer page, @JsonProperty("total_pages") Integer totalPages) { }
 
   /** @param userId usuario; ausente si el participante aún no tiene cuenta
    * @param role rol en la cohorte

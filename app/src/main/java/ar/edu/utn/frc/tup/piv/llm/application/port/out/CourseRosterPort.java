@@ -23,10 +23,14 @@ public interface CourseRosterPort {
 
   /** @param course cohorte autorizada
    * @param caller identidad para trazabilidad
-   * @return nombres disponibles para ordenar durante la consulta */
-  default Map<UUID, String> memberNames(UUID course, CallerIdentity caller) {
-    return Map.of();
+   * @return roles y nombres capturados en la misma lectura */
+  default ReportDirectory reportDirectory(UUID course, CallerIdentity caller) {
+    return new ReportDirectory(reportRoles(course, caller), Map.of());
   }
+
+  /** @param roles roles del padrón por usuario
+   * @param names nombres disponibles durante la consulta */
+  record ReportDirectory(Map<UUID, String> roles, Map<UUID, String> names) { }
 
   /** @param course cohorte autorizada
    * @param caller identidad para trazabilidad
@@ -43,7 +47,7 @@ public interface CourseRosterPort {
   }
 
   /** @param name nombre resuelto por Cursos
-   * @param active si la matrícula está validada en Cursos */
+   * @param active matrícula vigente de alumno en una cohorte activa */
   record Student(String name, boolean active) { }
 
   // Sin implementación no pertenece a ningún grupo: una sección restringida

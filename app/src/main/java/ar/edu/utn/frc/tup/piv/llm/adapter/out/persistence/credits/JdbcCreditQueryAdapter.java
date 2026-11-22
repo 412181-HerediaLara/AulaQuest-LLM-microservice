@@ -88,22 +88,42 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
       return new CreditReadModel.Summary(account, now(), CosmeticCreditReads.finance(result), usage,
           CosmeticCreditReads.categories(result));
     }
-    var balance = jdbc.queryForObject(CreditSummarySql.BALANCE, params, (rs,
-        row) -> new CreditReadModel.Finance(new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
-            rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), rs.getBoolean("opened")), rs.getString("initialization"),
-        new CreditReadModel.FinancialEvidence(null, null, false, false, 0)));
-    var finance = jdbc.queryForObject(CreditSummarySql.TOTALS, params, (rs, row) -> new CreditReadModel.Finance(balance.balance(),
-        balance.initialization(), new CreditReadModel.FinancialEvidence(rs.getBigDecimal("top_ups"),
-        rs.getBigDecimal("adjustments"), rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending"))));
+    var balance = jdbc.queryForObject(CreditSummarySql.BALANCE, params, (rs, row) ->
+        new CreditReadModel.Finance(readBalance(rs), rs.getString("initialization"),
+            new CreditReadModel.FinancialEvidence(null, null, false, false, 0)));
+    var finance = jdbc.queryForObject(CreditSummarySql.TOTALS, params, (rs, row) ->
+        new CreditReadModel.Finance(balance.balance(), balance.initialization(), readEvidence(rs)));
     return new CreditReadModel.Summary(account, now(), finance, usage);
   }
 
   private CreditReadModel.Usage usage(MapSqlParameterSource params) {
-    return jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs,
-        row) -> new CreditReadModel.Usage(new CreditReadModel.Tokens(rs.getLong("attempts"), rs.getObject("input", Long.class),
+    return jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs, row) -> readUsage(rs));
+  }
+
+  /** @param rs fila de actividad
+   * @return intentos, tokens y calidad del uso
+   * @throws SQLException si JDBC no puede leer la fila */
+  static CreditReadModel.Usage readUsage(ResultSet rs) throws SQLException {
+    return new CreditReadModel.Usage(new CreditReadModel.Tokens(rs.getLong("attempts"), rs.getObject("input", Long.class),
         rs.getObject("output", Long.class), rs.getLong("known_input"), rs.getLong("known_output")),
         new CreditReadModel.UsageFlags(rs.getBoolean("estimates"), rs.getBoolean("legacy"), rs.getLong("partial"),
-        rs.getLong("unknown"), rs.getLong("pending"))));
+        rs.getLong("unknown"), rs.getLong("pending")));
+  }
+
+  /** @param rs fila de saldo individual
+   * @return proyección del saldo canónico
+   * @throws SQLException si JDBC no puede leer la fila */
+  static Balance readBalance(ResultSet rs) throws SQLException {
+    return new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
+        rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), rs.getBoolean("opened"));
+  }
+
+  /** @param rs fila de totales financieros
+   * @return totales y calidad financiera
+   * @throws SQLException si JDBC no puede leer la fila */
+  static CreditReadModel.FinancialEvidence readEvidence(ResultSet rs) throws SQLException {
+    return new CreditReadModel.FinancialEvidence(rs.getBigDecimal("top_ups"), rs.getBigDecimal("adjustments"),
+        rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending"));
   }
 
   /** @return saldo cosmético que comparte el adaptador de cohorte */

@@ -44,6 +44,10 @@ final class CourseCreditSql {
   static final String PHYSICAL = activity("""
       course_cohort_id=:course and occurred_at>=:from and occurred_at<:until
           and (cast(:student as uuid) is null or user_id=:student)""");
+  /** Actividad física por alumno de una página, con las mismas dimensiones. */
+  static final String PHYSICAL_BY_STUDENT = activity("""
+      course_cohort_id=:course and occurred_at>=:from and occurred_at<:until
+        and user_id in (:students)""", "user_id, ");
   /** Toda la actividad del período, también la que no es de ninguna cohorte. */
   static final String PLATFORM_PHYSICAL = activity("organization_id=:organization and occurred_at>=:from and occurred_at<:until");
 
@@ -64,18 +68,23 @@ final class CourseCreditSql {
   }
 
   private static String activity(String filter) {
+    return activity(filter, "");
+  }
+
+  private static String activity(String filter, String studentPrefix) {
     return """
         with observed as (select l.*,date_trunc(:granularity,occurred_at at time zone 'UTC')::date period_start
           from llm.ai_call_log l where\s""" + filter + """
         )
-        select case when grouping(domain)=0 then 'DOMAIN' when grouping(period_start)=0 then 'PERIOD' else 'TOTAL' end dimension,
+        select\s""" + studentPrefix + """
+        case when grouping(domain)=0 then 'DOMAIN' when grouping(period_start)=0 then 'PERIOD' else 'TOTAL' end dimension,
           domain,period_start,
         """ + CreditSummarySql.MEASURES + """
           ,case when count(*) filter(where cost_usd is null)>0 then null else coalesce(sum(cost_usd),0) end cost,
           coalesce(sum(cost_usd),0) known_cost, count(*) filter(where usage_quality='REPORTED') reported,
           count(*) filter(where cost_quality='ESTIMATED') estimated_costs,
           count(*) filter(where cost_usd is null) unknown_costs
-        from observed group by grouping sets((),(domain),(period_start)) order by dimension,domain,period_start
-        """;
+        from observed group by\s""" + studentPrefix + """
+        grouping sets((),(domain),(period_start)) order by\s""" + studentPrefix + "dimension,domain,period_start";
   }
 }

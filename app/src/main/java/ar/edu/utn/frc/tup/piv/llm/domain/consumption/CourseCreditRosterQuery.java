@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.consumption;
 
-import java.util.Locale;
-
 /** Página del padrón de créditos y actividad.
  * @param page página desde cero
  * @param size cantidad de alumnos
@@ -49,20 +47,8 @@ public record CourseCreditRosterQuery(int page, int size, String search, Column 
     int number = number("page", page, 0);
     int length = number("size", size, UserQuery.DEFAULT_SIZE);
     String term = search == null ? "" : search.strip();
-    if (sort == null || sort.isBlank()) {
-      return new CourseCreditRosterQuery(number, length, term, Column.NAME, false);
-    }
-    String[] parts = sort.split(",", -1);
-    if (parts.length != 2 || !("asc".equals(parts[1]) || "desc".equals(parts[1]))) {
-      throw invalid("sort");
-    }
-    Column column;
-    try {
-      column = Column.valueOf(parts[0].toUpperCase(Locale.ROOT));
-    } catch (IllegalArgumentException unknown) {
-      throw new InvalidConsumptionParameterException("sort", "Columna inválida", unknown);
-    }
-    return new CourseCreditRosterQuery(number, length, term, column, "desc".equals(parts[1]));
+    var order = TableOrder.parse(sort, Column.NAME, false);
+    return new CourseCreditRosterQuery(number, length, term, order.column(), order.descending());
   }
 
   /** @return desplazamiento SQL que soporta cualquier página válida */

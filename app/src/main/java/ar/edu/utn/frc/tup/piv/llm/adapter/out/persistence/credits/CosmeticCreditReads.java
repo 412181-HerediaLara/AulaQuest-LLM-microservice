@@ -70,6 +70,13 @@ public class CosmeticCreditReads {
     return folds(CosmeticCreditSql.COURSE, new MapSqlParameterSource("course", course));
   }
 
+  /** @param course cohorte
+   * @param students alumnos de la página
+   * @return saldos cosméticos de los alumnos seleccionados */
+  Map<Key, CosmeticCreditFold.Result> students(UUID course, List<UUID> students) {
+    return folds(CosmeticCreditSql.STUDENTS, new MapSqlParameterSource("course", course).addValue("students", students));
+  }
+
   /** @param organization organización del llamador
    * @return saldo de cada cuenta de todas sus cohortes */
   Map<Key, CosmeticCreditFold.Result> organization(UUID organization) {
@@ -145,7 +152,8 @@ public class CosmeticCreditReads {
     return results;
   }
 
-  private static CosmeticCreditFold.Result empty() {
+  /** @return saldo vacío para una cuenta sin movimientos */
+  static CosmeticCreditFold.Result empty() {
     return CosmeticCreditFold.fold(List.of(), List.of());
   }
 

@@ -71,11 +71,11 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
     assertThat(result.calls()).isEqualTo(1);
     assertThat(result.costUsd()).isEqualByComparingTo("1");
     assertThat(repository.userPage(new UserQuery(ConsumptionRole.STUDENT, recovered, false, 0, 100),
-        Map.of(recovered, List.of(student))).items())
+        Map.of(recovered, List.of(student)), Map.of()).items())
         .extracting(UserConsumption::userId)
         .containsExactly(student);
     assertThat(repository.userPage(new UserQuery(ConsumptionRole.STUDENT, foreign, false, 0, 100),
-        Map.of(foreign, List.of(student))).items())
+        Map.of(foreign, List.of(student)), Map.of()).items())
         .isEmpty();
     assertThat(jdbc.queryForObject(
         "select count(*) from llm.ai_call_log where occurred_at=? and organization_id is null",

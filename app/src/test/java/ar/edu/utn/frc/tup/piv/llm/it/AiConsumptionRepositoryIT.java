@@ -119,7 +119,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
     }
     var report = consumption.userPage(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
         ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, course, true, 0, 100),
-        Map.of(course, List.of(student))).items();
+        Map.of(course, List.of(student)), Map.of()).items();
     assertThat(report).hasSize(1);
     assertThat(report.getFirst().allocatedUsd()).isEqualByComparingTo("9");
     assertThat(report.getFirst().calls()).isZero();
@@ -136,7 +136,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
     }
     var result = consumption.userPage(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
         ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, COURSE_AI, true, 0, 100),
-        Map.of(COURSE_AI, List.of(student))).items();
+        Map.of(COURSE_AI, List.of(student)), Map.of()).items();
     var user = result.stream().filter(item -> item.userId().equals(student)).findFirst().orElseThrow();
     assertThat(user.tokens()).isEqualTo(14);
     assertThat(user.calls()).isEqualTo(2);

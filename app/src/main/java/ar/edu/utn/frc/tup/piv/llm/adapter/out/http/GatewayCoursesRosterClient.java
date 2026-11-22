@@ -1,13 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.Fetched;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.ReadScope;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,9 +24,8 @@ import org.springframework.web.client.RestClient;
 /**
  * Lee como servicio los participantes de una cohorte en Cursos, por el Gateway:
  * {@code GET /api/course/course-cohorts/{id}/participants} (rol MS y scope
- * {@code course.enrollment.read}, el mismo de la consulta de membresía). Solo
- * conserva usuario y rol. Cachea el roster unos segundos, con una sola lectura
- * en vuelo por cohorte.
+ * {@code course.enrollment.read}). La caché conserva roles y grupos por cohorte
+ * y organización. Los informes con nombres comparten solo lecturas en vuelo.
  */
 @Component
 public class GatewayCoursesRosterClient implements CourseRosterPort {
@@ -34,8 +33,6 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   private static final long DEFAULT_TTL_SECONDS = 30;
   /** Timeout de conexión y de lectura por defecto, en milisegundos. */
   private static final long DEFAULT_TIMEOUT_MS = 5000;
-  /** Rol de alumnos devuelto por Cursos. */
-  private static final String STUDENT_ROLE = "STUDENT";
   /** Tope de cohortes en la caché; al llegar se desalojan entradas. */
   private static final int MAX_CACHED_COHORTS = 1000;
   /** Cantidad de candados: cohortes distintas pueden compartir uno. */
@@ -43,12 +40,14 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
 
   /** Transporte HTTP al padrón de Cursos. */
   private final CoursesRosterHttp transport;
+  /** Proyecciones de los informes con nombres transitorios. */
+  private final CoursesRosterReports reports;
   /** Vigencia del roster cacheado. */
   private final Duration ttl;
   /** Reloj inyectable, para probar el vencimiento. */
   private final Clock clock;
   /** Último roster leído por cohorte; una falla de Cursos no se cachea. */
-  private final ConcurrentMap<UUID, CachedRoster> cache = new ConcurrentHashMap<>();
+  private final ConcurrentMap<ReadScope, CachedRoster> cache = new ConcurrentHashMap<>();
   /** Candados que dejan una sola lectura en vuelo por cohorte. */
   private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
 
@@ -112,6 +111,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       locks[i] = new ReentrantLock();
     }
     this.transport = new CoursesRosterHttp(client, bearerTokenParam, callOrganizationParam);
+    this.reports = new CoursesRosterReports(transport);
   }
 
   /** @param timeout límite de conexión y de lectura
@@ -130,41 +130,42 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   /** {@inheritDoc} */
   @Override
   public Map<UUID, String> rolesOf(UUID courseCohortId, CallerIdentity caller) {
-    return roster(courseCohortId, caller).roles();
+    return roster(transport.scope(courseCohortId), caller, false).roles();
   }
 
   /** {@inheritDoc} */
   @Override
   public Map<UUID, String> reportRoles(UUID course, CallerIdentity caller) {
-    var current = roster(course, caller);
-    requireComplete(current.complete());
+    var current = roster(transport.scope(course), caller, true);
+    CoursesRosterReports.requireComplete(current.complete());
     return current.roles();
   }
 
   /** {@inheritDoc} */
   @Override
   public Set<UUID> groupsOf(UUID courseCohortId, UUID userId, CallerIdentity caller) {
-    return roster(courseCohortId, caller).groups().getOrDefault(userId, Set.of());
+    return roster(transport.scope(courseCohortId), caller, false).groups().getOrDefault(userId, Set.of());
   }
 
-  private CachedRoster roster(UUID courseCohortId, CallerIdentity caller) {
-    CachedRoster current = cache.get(courseCohortId);
+  private CachedRoster roster(ReadScope scope, CallerIdentity caller, boolean completeRead) {
+    CachedRoster current = cache.get(scope);
     if (isFresh(current)) {
       return current;
     }
-    ReentrantLock lock = locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
+    ReentrantLock lock = locks[Math.floorMod(scope.hashCode(), LOCK_STRIPES)];
     lock.lock();
     try {
       // Otro pedido pudo leer la cohorte mientras este esperaba el candado.
-      current = cache.get(courseCohortId);
+      current = cache.get(scope);
       if (isFresh(current)) {
         return current;
       }
-      var fetched = transport.fetch(courseCohortId, caller, false);
-      CachedRoster roster = new CachedRoster(Map.copyOf(fetched.roles()), Map.copyOf(fetched.groups()),
-          clock.instant().plus(ttl), fetched.complete());
-      store(courseCohortId, roster);
-      return roster;
+      var fetched = transport.fetch(scope, caller, false, completeRead);
+      CachedRoster result = withoutNames(fetched);
+      if (result.complete()) {
+        store(scope, result);
+      }
+      return result;
     } finally {
       lock.unlock();
     }
@@ -180,58 +181,41 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   /** Guarda un roster respetando el tope de la caché.
-   * @param courseCohortId cohorte del roster
+   * @param scope cohorte y organización del roster
    * @param value roster a guardar */
-  private void store(UUID courseCohortId, CachedRoster value) {
-    if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(courseCohortId)) {
+  private void store(ReadScope scope, CachedRoster value) {
+    if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(scope)) {
       Instant now = clock.instant();
       cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
       if (cache.size() >= MAX_CACHED_COHORTS) {
         cache.keySet().stream().findFirst().ifPresent(cache::remove);
       }
     }
-    cache.put(courseCohortId, value);
+    cache.put(scope, value);
   }
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, String> memberNames(UUID course, CallerIdentity caller) {
-    var names = new HashMap<UUID, String>();
-    var fetched = transport.fetch(course, caller, true);
-    requireComplete(fetched.complete());
-    fetched.directory().forEach((id, participant) -> {
-      if (participant.fullName() != null && !participant.fullName().isBlank()) {
-        names.put(id, participant.fullName().trim());
-      }
-    });
-    return names;
+  public ReportDirectory reportDirectory(UUID course, CallerIdentity caller) {
+    return reports.directory(course, caller);
   }
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, CourseRosterPort.Student> students(UUID course, CallerIdentity caller) {
-    var students = new HashMap<UUID, CourseRosterPort.Student>();
-    var fetched = transport.fetch(course, caller, true);
-    requireComplete(fetched.complete());
-    fetched.directory().forEach((id, participant) -> {
-      if (STUDENT_ROLE.equals(participant.role())) {
-        String name = participant.fullName() == null ? "" : participant.fullName().trim();
-        students.put(id, new CourseRosterPort.Student(name, "VALIDATED".equals(participant.status())));
-      }
-    });
-    return students;
+  public Map<UUID, Student> students(UUID course, CallerIdentity caller) {
+    return reports.students(course, caller);
   }
 
   /** {@inheritDoc} */
   @Override
   public String courseName(UUID course, CallerIdentity caller) {
-    return transport.courseName(course, caller);
+    var cohort = transport.cohort(transport.scope(course), caller);
+    return cohort == null ? "" : cohort.label();
   }
 
-  private static void requireComplete(boolean complete) {
-    if (!complete) {
-      throw CatalogCodes.unavailable("Courses no devolvió el padrón completo", CoursesRosterHttp.COURSES, null);
-    }
+  private CachedRoster withoutNames(Fetched fetched) {
+    return new CachedRoster(Map.copyOf(fetched.roles()), Map.copyOf(fetched.groups()),
+        clock.instant().plus(ttl), fetched.complete());
   }
 
   /** @param roles rol de cada usuario de la cohorte, inmutable

@@ -116,6 +116,9 @@ class GatewayCoursesRosterClientHttpTest {
     assertThatThrownBy(() -> missing.rolesOf(COHORT, CALLER))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
             .OrganizationScopeUnavailableException.class);
+    assertThatThrownBy(() -> missing.courseName(COHORT, CALLER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
     GatewayCoursesRosterClient failed = new GatewayCoursesRosterClient(
         RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort(),
         new OrganizationServiceToken((audience, scopes, behalf, org) -> "token"),
@@ -150,11 +153,14 @@ class GatewayCoursesRosterClientHttpTest {
     UUID student = UUID.randomUUID();
     String first = participant(student, "STUDENT").replace("{", "{\"full_name\":\"Ana Pérez\",");
     String renamed = first.replace("Ana Pérez", "Ana Ríos");
-    cohortDetails = "{\"course_base_name\":\"Programación\",\"settings\":{\"displayName\":\"Turno tarde\"}}";
+    cohortDetails = "{\"course_base_name\":\"Programación\",\"status\":\"ACTIVE\","
+        + "\"settings\":{\"displayName\":\"Turno tarde\"}}";
     pages = ignored -> page(1, first);
 
-    assertThat(client.reportRoles(COHORT, CALLER)).containsOnly(Map.entry(student, "STUDENT"));
-    assertThat(client.memberNames(COHORT, CALLER)).containsOnly(Map.entry(student, "Ana Pérez"));
+    var report = client.reportDirectory(COHORT, CALLER);
+    assertThat(report.roles()).containsOnly(Map.entry(student, "STUDENT"));
+    assertThat(report.names()).containsOnly(Map.entry(student, "Ana Pérez"));
+    assertThat(requests).hasSize(1);
     pages = ignored -> page(1, renamed);
     assertThat(client.students(COHORT, CALLER).get(student))
         .isEqualTo(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort.Student("Ana Ríos", true));
@@ -213,6 +219,46 @@ class GatewayCoursesRosterClientHttpTest {
     assertThatThrownBy(() -> client.reportRoles(COHORT, CALLER))
         .isInstanceOfSatisfying(CodedException.class,
             unavailable -> assertThat(LlmErrorCode.statusOf(unavailable)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  @Test
+  void aReportRetriesAnIncompleteRosterWithoutWaitingForTheCache() {
+    pages = p -> p == 0 ? page(2, participant(UUID.randomUUID(), "STUDENT")) : null;
+    assertThatThrownBy(() -> client.reportRoles(COHORT, CALLER)).isInstanceOf(CodedException.class);
+    assertThat(client.cachedCohorts()).isZero();
+    UUID recovered = UUID.randomUUID();
+    pages = p -> page(1, participant(recovered, "STUDENT"));
+
+    assertThat(client.reportRoles(COHORT, CALLER)).containsOnly(Map.entry(recovered, "STUDENT"));
+    assertThat(requests).hasSize(3);
+  }
+
+  @Test
+  void aCompleteReportFollowsValidPagesBeyondTheLegacyLimit() {
+    pages = p -> page(101, participant(UUID.randomUUID(), "STUDENT"))
+        .replace("\"page\":0", "\"page\":" + p);
+
+    assertThat(client.reportRoles(COHORT, CALLER)).hasSize(101);
+    assertThat(requests).hasSize(101);
+  }
+
+  @Test
+  void studentRecordsRequireAnActiveCohortAndAValidatedEnrollmentWithoutActiveStaffRole() {
+    UUID enrolled = UUID.randomUUID();
+    UUID withdrawn = UUID.randomUUID();
+    UUID staff = UUID.randomUUID();
+    pages = p -> page(1, participant(enrolled, "STUDENT"),
+        participant(withdrawn, "STUDENT").replace("VALIDATED", "WITHDRAWN"),
+        participant(staff, "STUDENT"), participant(staff, "PROFESSOR").replace("VALIDATED", "ACTIVE"));
+    cohortDetails = "{\"status\":\"ACTIVE\"}";
+
+    var students = client.students(COHORT, CALLER);
+    assertThat(students.get(enrolled).active()).isTrue();
+    assertThat(students.get(withdrawn).active()).isFalse();
+    assertThat(students.get(staff).active()).isFalse();
+
+    cohortDetails = "{\"status\":\"DRAFT\"}";
+    assertThat(client.students(COHORT, CALLER).get(enrolled).active()).isFalse();
   }
 
   @Test

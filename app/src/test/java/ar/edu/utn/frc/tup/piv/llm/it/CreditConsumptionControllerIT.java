@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
@@ -279,6 +280,10 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     var matching = response(human(get(route).param("q", "alvaro"), TEACHER, "PROFESSOR"));
     assertThat(matching.path("page").path("total_items").asInt()).isEqualTo(1);
     assertThat(matching.path("items").get(0).path("student_id").asText()).isEqualTo(student.toString());
+    assertThat(matching.path("items").get(0).path("record").path("balance").path("allocated").path("credits").asText())
+        .isEqualTo("60000");
+    verify(memberships, never()).membership(eq(course), eq(student), any());
+    verify(memberships, never()).membership(eq(course), eq(classmate), any());
     assertThat(call(human(get(route).param("size", "101"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(422);
 
     when(roster.students(eq(course), any())).thenThrow(

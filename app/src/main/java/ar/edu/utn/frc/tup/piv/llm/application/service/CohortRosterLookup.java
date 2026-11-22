@@ -43,9 +43,9 @@ final class CohortRosterLookup {
 
   /** @param courses cohortes autorizadas
    * @param actor identidad para trazabilidad
-   * @return nombres disponibles por cohorte y usuario durante esta consulta */
-  Map<UUID, Map<UUID, String>> memberNames(Collection<UUID> courses, CallerIdentity actor) {
-    return byCourse(courses, course -> roster.memberNames(course, actor));
+   * @return roles y nombres de cada cohorte durante esta consulta */
+  Map<UUID, CourseRosterPort.ReportDirectory> directories(Collection<UUID> courses, CallerIdentity actor) {
+    return byCourse(courses, course -> roster.reportDirectory(course, actor));
   }
 
   /** @param courses cohortes autorizadas

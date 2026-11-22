@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionOrder;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -84,7 +86,12 @@ public class UserConsumptionService {
     // se resuelve antes de contar y paginar porque define la pestaña.
     Map<UUID, List<UUID>> eligible = new HashMap<>();
     List<UUID> candidates = queries.userCandidateCourses(query);
-    roster.rolesOf(candidates, actor).forEach((course, roles) -> {
+    boolean orderByUser = query.order().column() == ConsumptionOrder.Column.USER;
+    Map<UUID, CourseRosterPort.ReportDirectory> directories = orderByUser ? roster.directories(candidates, actor) : Map.of();
+    Map<UUID, Map<UUID, String>> rolesByCourse = orderByUser ? directories.entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().roles()))
+        : roster.rolesOf(candidates, actor);
+    rolesByCourse.forEach((course, roles) -> {
       List<UUID> members = roles.entrySet().stream()
           .filter(member -> query.role() == roleOf(member.getValue()))
           .map(Map.Entry::getKey).toList();
@@ -92,7 +99,9 @@ public class UserConsumptionService {
         eligible.put(course, members);
       }
     });
-    UserConsumptionPage page = queries.userPage(query, eligible, ranks(query, eligible, candidates, actor));
+    var ranks = orderByUser ? alphabeticRanks(userNames(eligible, candidates, directories))
+        : courseRanks(query, eligible, actor);
+    UserConsumptionPage page = queries.userPage(query, eligible, ranks);
     Map<UUID, CoursePool> pools = new LinkedHashMap<>();
     page.items().forEach(item -> pools.put(item.courseCohortId(), EMPTY_POOL));
     if (!query.groupByCourse() && !pools.isEmpty()) {
@@ -102,26 +111,24 @@ public class UserConsumptionService {
     return new UserConsumptionResult(page, pools);
   }
 
-  private Map<UUID, Integer> ranks(UserQuery query, Map<UUID, List<UUID>> eligible,
-      List<UUID> courses, CallerIdentity actor) {
-    return switch (query.order().column()) {
-      case USER -> alphabeticRanks(userNames(eligible, courses, actor));
-      case COURSE -> alphabeticRanks(roster.courseNames(eligible.keySet(), actor));
-      default -> Map.of();
-    };
+  private Map<UUID, Integer> courseRanks(
+      UserQuery query, Map<UUID, List<UUID>> eligible, CallerIdentity actor) {
+    return query.order().column() == ConsumptionOrder.Column.COURSE
+        ? alphabeticRanks(roster.courseNames(eligible.keySet(), actor)) : Map.of();
   }
 
-  private Map<UUID, String> userNames(Map<UUID, List<UUID>> eligible, List<UUID> courses, CallerIdentity actor) {
-    Map<UUID, Map<UUID, String>> byCourse = roster.memberNames(eligible.keySet(), actor);
+  private static Map<UUID, String> userNames(Map<UUID, List<UUID>> eligible, List<UUID> courses,
+      Map<UUID, CourseRosterPort.ReportDirectory> directories) {
     Map<UUID, String> labels = new HashMap<>();
     for (UUID course : courses) {
-      Map<UUID, String> names = byCourse.get(course);
-      if (names != null) {
-        for (UUID user : eligible.get(course)) {
-          String label = names.get(user);
-          if (label != null && !label.isBlank()) {
-            labels.putIfAbsent(user, label);
-          }
+      if (!eligible.containsKey(course)) {
+        continue;
+      }
+      var names = directories.get(course).names();
+      for (UUID user : eligible.get(course)) {
+        String label = names.get(user);
+        if (label != null && !label.isBlank()) {
+          labels.putIfAbsent(user, label);
         }
       }
     }

@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadModel.RosterMember;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CosmeticCreditFold;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditRosterQuery;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -48,6 +50,8 @@ final class CourseCreditRosterReader {
   private final NamedParameterJdbcTemplate jdbc;
   /** Proyección contable en modo cosmético. */
   private final CosmeticCreditReads cosmetic;
+  /** Saldos ya calculados si el orden cosmético necesitó leer toda la cohorte. */
+  private Map<CosmeticCreditReads.Key, CosmeticCreditFold.Result> courseFolds;
 
   /** @param jdbcParam base local
    * @param cosmeticParam modo y lectura cosmética */
@@ -110,7 +114,8 @@ final class CourseCreditRosterReader {
   private Order cosmeticOrder(CourseCreditRosterQuery.Column column, MapSqlParameterSource params, UUID course) {
     var ids = new ArrayList<UUID>();
     var values = new ArrayList<BigDecimal>();
-    cosmetic.course(course).forEach((key, fold) -> {
+    courseFolds = cosmetic.course(course);
+    courseFolds.forEach((key, fold) -> {
       ids.add(key.student());
       BigDecimal value = switch (column) {
         case ALLOCATED -> fold.receivedUsd();
@@ -126,6 +131,13 @@ final class CourseCreditRosterReader {
         left join unnest(cast(:credit_ids as uuid[]), cast(:credit_values as numeric[])) c(id, value)
           on c.id=e.id and e.has_record
         """);
+  }
+
+  /** @param course cohorte
+   * @param students alumnos de la página
+   * @return saldos ya calculados o consultados en un solo lote */
+  Map<CosmeticCreditReads.Key, CosmeticCreditFold.Result> cosmeticFolds(UUID course, List<UUID> students) {
+    return courseFolds == null ? cosmetic.students(course, students) : courseFolds;
   }
 
   /** @param value columna calculada para ordenar

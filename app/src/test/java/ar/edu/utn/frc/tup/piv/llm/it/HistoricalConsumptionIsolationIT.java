@@ -138,7 +138,7 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
   }
 
   private List<UserConsumption> userRows(UserQuery query) {
-    return reports.userPage(query, Map.of(courseA, List.of(student), courseB, List.of(student))).items();
+    return reports.userPage(query, Map.of(courseA, List.of(student), courseB, List.of(student)), Map.of()).items();
   }
 
   private void assertViews(long calls, String cost, long p50) {

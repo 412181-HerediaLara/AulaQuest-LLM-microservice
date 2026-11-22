@@ -233,13 +233,14 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
     call(other, C1, "generator", "0.05", 200, true);
     var roles = rosterOfEveryCohort();
     roles.put(other, "TEACHER");
-    when(roster.reportRoles(eq(C1), any())).thenReturn(roles);
-    when(roster.memberNames(eq(C1), any())).thenReturn(Map.of(other, "Álvaro", PROFESSOR, "Zoe"));
+    when(roster.reportDirectory(eq(C1), any())).thenReturn(new CourseRosterPort.ReportDirectory(
+        roles, Map.of(other, "Álvaro", PROFESSOR, "Zoe")));
     var first = query("role", "PROFESSOR", "size", "1", "sort", "user,asc");
     var second = query("role", "PROFESSOR", "size", "1", "page", "1", "sort", "user,asc");
     assertThat(ids(first)).containsExactly(id(other));
     assertThat(ids(second)).containsExactly(id(PROFESSOR));
     assertThat(first.toString()).doesNotContain("Álvaro", "Zoe");
+    verify(roster, times(2)).reportDirectory(eq(C1), any());
     assertThat(ids(query("role", "PROFESSOR", "user_id", id(PROFESSOR)))).containsExactly(id(PROFESSOR));
   }
 
