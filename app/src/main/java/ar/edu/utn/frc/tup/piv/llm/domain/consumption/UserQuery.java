@@ -2,29 +2,60 @@ package ar.edu.utn.frc.tup.piv.llm.domain.consumption;
 
 import java.util.UUID;
 
-/** Consulta de consumo por usuario: rol, curso opcional y pagina.
- * @param role rol por el que se filtra
- * @param courseCohortId curso al que se acota, o {@code null} para todos
- * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
- * @param page numero de pagina, desde cero
- * @param size filas por pagina, hasta {@link #MAX_SIZE} */
+/** Filtros, orden y página de un informe de consumo.
+ * @param role rol consultado
+ * @param courseCohortId cohorte opcional
+ * @param includeNonAi si incluye consumo sin IA
+ * @param window número y tamaño de página
+ * @param options filtros y orden del informe */
 public record UserQuery(
-    ConsumptionRole role, UUID courseCohortId, boolean includeNonAi, int page, int size) {
+    ConsumptionRole role, UUID courseCohortId, boolean includeNonAi, Window window, Options options) {
 
   /** Filas por pagina si no se pide otro tamano. */
   public static final int DEFAULT_SIZE = 20;
   /** Tope de filas por pagina. */
   public static final int MAX_SIZE = 100;
 
-  /** Valida la pagina y el tamano. */
-  public UserQuery {
-    if (page < 0) {
-      throw new InvalidConsumptionParameterException("page", "page no puede ser negativa");
+  /** @param number página desde cero
+   * @param size filas por página */
+  public record Window(int number, int size) {
+    /** Valida página y tamaño. */
+    public Window {
+      if (number < 0) {
+        throw new InvalidConsumptionParameterException("page", "page no puede ser negativa");
+      }
+      if (size < 1 || size > MAX_SIZE) {
+        throw new InvalidConsumptionParameterException("size", "size debe estar entre 1 y " + MAX_SIZE);
+      }
     }
-    if (size < 1 || size > MAX_SIZE) {
-      throw new InvalidConsumptionParameterException(
-          "size", "size debe estar entre 1 y " + MAX_SIZE);
+  }
+
+  /** @param userId usuario opcional
+   * @param order orden de la tabla
+   * @param groupByCourse si se agrega por cohorte */
+  public record Options(UUID userId, ConsumptionOrder order, boolean groupByCourse) { }
+
+  /** @param requestedRole rol consultado
+   * @param course cohorte opcional
+   * @param includeDisabled si incluye consumo sin IA
+   * @param number página desde cero
+   * @param length tamaño de página */
+  public UserQuery(ConsumptionRole requestedRole, UUID course, boolean includeDisabled, int number, int length) {
+    this(requestedRole, course, includeDisabled, new Window(number, length),
+        new Options(null, ConsumptionOrder.DEFAULT, false));
+  }
+
+  /** @param sort orden de la tabla
+   * @param user usuario opcional
+   * @param courses si se agrega por curso
+   * @return consulta con filtros del informe */
+  public UserQuery report(String sort, String user, boolean courses) {
+    ConsumptionOrder requested = ConsumptionOrder.parse(sort);
+    if (courses && requested.column() == ConsumptionOrder.Column.USER) {
+      throw new InvalidConsumptionParameterException("sort", "No se puede ordenar cursos por usuario");
     }
+    return new UserQuery(role, courseCohortId, includeNonAi, window,
+        new Options(uuid("user_id", user), requested, courses));
   }
 
   /** @param roleText {@code PROFESSOR} o {@code STUDENT}
@@ -41,18 +72,43 @@ public record UserQuery(
       String sizeText) {
     return new UserQuery(
         ConsumptionRole.parse(roleText),
-        course(courseText),
+        uuid("course_cohort_id", courseText),
         ConsumptionFilter.parseIncludeNonAi(includeNonAiText),
         number("page", pageText, 0),
         number("size", sizeText, DEFAULT_SIZE));
   }
 
-  /** @return filas que se saltean antes de esta pagina */
-  public long offset() {
-    return (long) page * size;
+  /** @return número de la página, desde cero */
+  public int page() {
+    return window.number();
   }
 
-  private static UUID course(String text) {
+  /** @return filas por página */
+  public int size() {
+    return window.size();
+  }
+
+  /** @return usuario opcional del detalle */
+  public UUID userId() {
+    return options.userId();
+  }
+
+  /** @return orden solicitado */
+  public ConsumptionOrder order() {
+    return options.order();
+  }
+
+  /** @return si la consulta agrupa los resultados por cohorte */
+  public boolean groupByCourse() {
+    return options.groupByCourse();
+  }
+
+  /** @return filas que se saltean antes de esta pagina */
+  public long offset() {
+    return (long) page() * size();
+  }
+
+  private static UUID uuid(String field, String text) {
     if (text == null || text.isBlank()) {
       return null;
     }
@@ -60,7 +116,7 @@ public record UserQuery(
       return UUID.fromString(text.trim());
     } catch (IllegalArgumentException exception) {
       throw new InvalidConsumptionParameterException(
-          "course_cohort_id", "course_cohort_id debe ser un UUID", exception);
+          field, field + " debe ser un UUID", exception);
     }
   }
 

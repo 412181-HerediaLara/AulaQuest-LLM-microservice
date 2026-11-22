@@ -39,6 +39,7 @@ AiConsumptionController.providers	llm.consumption.read	ADMIN
 AiConsumptionController.summary	llm.consumption.read	ADMIN
 AiConsumptionController.timeseries	llm.consumption.read	ADMIN
 AiConsumptionController.users	llm.consumption.read	ADMIN
+AiConsumptionController.courses	llm.consumption.read	ADMIN
 AiCredentialFundsController.credentials	llm.consumption.read	ADMIN
 AiCredentialFundsController.declare	llm.consumption.write	ADMIN
 AiCredentialFundsController.topUp	llm.consumption.write	ADMIN
@@ -110,6 +111,7 @@ CourseConsumptionController.timeseries	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROF
 CourseCreditController.history	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.student	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.students	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseCreditController.roster	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.summary	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluatorNoticeController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluatorNoticeController.pending	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

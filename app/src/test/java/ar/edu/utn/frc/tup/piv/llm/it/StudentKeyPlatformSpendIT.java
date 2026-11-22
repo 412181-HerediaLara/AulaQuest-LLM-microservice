@@ -21,6 +21,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,7 +91,8 @@ class StudentKeyPlatformSpendIT extends AbstractIntegrationIT {
 
   @Test
   void theUserAndOrganizationReportsLeaveOutStudentAndUserKeys() {
-    var users = consumption.userCandidates(new UserQuery(ConsumptionRole.STUDENT, course, false, 0, 10));
+    var users = consumption.userPage(new UserQuery(ConsumptionRole.STUDENT, course, false, 0, 10),
+        Map.of(course, List.of(user)), Map.of()).items();
 
     assertThat(users).singleElement().satisfies(item -> {
       assertThat(item.calls()).isEqualTo(3);

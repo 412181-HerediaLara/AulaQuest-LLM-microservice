@@ -96,6 +96,24 @@ public class CourseCreditController {
   }
 
   /** @param course cohorte de ruta
+   * @param parameters período, búsqueda, orden y página
+   * @return padrón paginado con los registros de alumnos activos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
+  @GetMapping("/roster")
+  public CourseCreditResponses.RosterPage roster(@PathVariable(COHORT) String course,
+      @RequestParam Map<String, String> parameters) {
+    UUID cohort = cohortId(course);
+    CallerIdentity actor = courseManager(cohort);
+    var request = new CreditRequestParameters(parameters);
+    var query = request.roster(cohort, clock);
+    var page = request.rosterPage();
+    return mapper.roster(service.rosterPage(query, page, actor), query, page);
+  }
+
+  /** @param course cohorte de ruta
    * @param student alumno cuya pertenencia se verifica
    * @param parameters período y agrupación
    * @return cuenta individual con costo físico separado */
@@ -125,14 +143,21 @@ public class CourseCreditController {
   }
 
   private Authorized scope(String course, Map<String, String> parameters, String student, boolean history) {
-    var path = new CreditRequestParameters(Map.of(COHORT, course));
-    UUID cohort = path.requiredUuid(COHORT);
-    CallerIdentity actor = administration.holds() ? identities.requirePermittedConsumptionActor()
-        : courses.requireCourseManager(cohort, identities::require);
+    UUID cohort = cohortId(course);
+    CallerIdentity actor = courseManager(cohort);
     var request = new CreditRequestParameters(parameters);
     UUID learner = student == null ? history ? request.optionalUuid(LEARNER_PARAMETER) : null
         : new CreditRequestParameters(Map.of(LEARNER_PARAMETER, student)).requiredUuid(LEARNER_PARAMETER);
     return new Authorized(request.course(cohort, learner, history, clock), actor);
+  }
+
+  private static UUID cohortId(String course) {
+    return new CreditRequestParameters(Map.of(COHORT, course)).requiredUuid(COHORT);
+  }
+
+  private CallerIdentity courseManager(UUID cohort) {
+    return administration.holds() ? identities.requirePermittedConsumptionActor()
+        : courses.requireCourseManager(cohort, identities::require);
   }
 
   /** @param query alcance ya autorizado

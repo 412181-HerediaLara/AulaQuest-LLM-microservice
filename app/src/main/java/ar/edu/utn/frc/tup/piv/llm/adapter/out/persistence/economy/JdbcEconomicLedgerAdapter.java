@@ -167,7 +167,7 @@ public final class JdbcEconomicLedgerAdapter
 
   /** {@inheritDoc} */
   @Override
-  public List<Credit> credits(UUID course, UUID student, UUID cursor, int limit) {
+  public CreditPage credits(UUID course, UUID student, UUID cursor, int limit) {
     return command(() -> budgetCredits.credits(course, student, cursor, limit));
   }
 

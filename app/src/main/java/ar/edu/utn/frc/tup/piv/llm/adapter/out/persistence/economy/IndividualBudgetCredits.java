@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Accoun
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.Credit;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.CreditAmounts;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.CreditOrigin;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.CreditPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.Initialization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.TopUp;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
@@ -170,10 +171,19 @@ final class IndividualBudgetCredits {
         .stream().findFirst().orElse(new Initialization(account, "UNINITIALIZED", null));
   }
 
-  List<Credit> credits(UUID course, UUID student, UUID cursor, int limit) {
+  CreditPage credits(UUID course, UUID student, UUID cursor, int limit) {
     if (limit < 1 || limit > MAX_PAGE) {
       throw new IllegalArgumentException("limit debe estar entre 1 y 100");
     }
+    var rows = creditRows(course, student, cursor, limit + 1);
+    if (rows.size() <= limit) {
+      return new CreditPage(rows, null);
+    }
+    var items = rows.subList(0, limit);
+    return new CreditPage(items, items.getLast().id());
+  }
+
+  private List<Credit> creditRows(UUID course, UUID student, UUID cursor, int limit) {
     if (cursor == null) {
       return jdbc.query("select * from (" + HISTORY + ") h order by created_at desc, id desc limit ?",
           CREDIT_ROW, course, student, limit);

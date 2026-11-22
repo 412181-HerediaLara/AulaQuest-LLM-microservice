@@ -46,13 +46,19 @@ final class CreditSummarySql {
         count(*) filter(where input_tokens is null and output_tokens is null) unknown,
         count(*) filter(where attempt_state='AUTHORIZED') pending
       """;
-  /** Estadística propia por asistencia, conservada para STUDENT. */
-  static final String USAGE = "select " + MEASURES + """
-      from llm.ai_call_log where course_cohort_id=:course and user_id=:student
+  /** Período y dominios que cuenta la estadística propia del alumno. */
+  private static final String ASSISTANCE = """
         and function_key<>'CALIBRATION'
         and domain in ('tutor','agent','rag','personalized_challenge')
         and occurred_at>=:from and occurred_at<:until
       """;
+  /** Estadística propia por asistencia, conservada para STUDENT. */
+  static final String USAGE = "select " + MEASURES
+      + " from llm.ai_call_log where course_cohort_id=:course and user_id=:student " + ASSISTANCE;
+  /** Misma estadística agrupada por cada alumno de una página. */
+  static final String USAGE_BY_STUDENT = "select user_id, " + MEASURES
+      + " from llm.ai_call_log where course_cohort_id=:course and user_id in (:students) "
+      + ASSISTANCE + " group by user_id";
 
   private CreditSummarySql() { }
 }

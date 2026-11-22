@@ -5,6 +5,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 final class CosmeticCreditSql {
   /** Un alumno de una cohorte. */
   static final String STUDENT = "course_cohort_id=:course and %s=:student";
+  /** Todos los alumnos seleccionados para una página. */
+  static final String STUDENTS = "course_cohort_id=:course and %s in (:students)";
   /** Todos los alumnos de una cohorte. */
   static final String COURSE = "course_cohort_id=:course";
   /** Todas las cohortes de la organización del llamador. */

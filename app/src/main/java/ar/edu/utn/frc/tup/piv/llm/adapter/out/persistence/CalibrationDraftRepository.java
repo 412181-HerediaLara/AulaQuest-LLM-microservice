@@ -80,7 +80,7 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
    * Returns a page of drafts ordered by creation time.
    */
   @Override
-  public List<CalibrationDraft> findPage(int offset, int limit) {
+  public List<CalibrationDraft> findPage(long offset, int limit) {
     if (offset < 0 || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw new IllegalArgumentException("Draft page coordinates are invalid");
     }

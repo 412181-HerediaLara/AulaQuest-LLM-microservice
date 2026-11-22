@@ -82,7 +82,16 @@ public interface IndividualBudgetPort {
    * @param cursor fila anterior, o null
    * @param limit máximo de filas
    * @return página de créditos */
-  List<Credit> credits(UUID course, UUID student, UUID cursor, int limit);
+  CreditPage credits(UUID course, UUID student, UUID cursor, int limit);
+
+  /** @param items credits in descending order
+   * @param nextCursor exclusive position when more credits exist */
+  record CreditPage(List<Credit> items, UUID nextCursor) {
+    /** Keep the page immutable. */
+    public CreditPage {
+      items = List.copyOf(items);
+    }
+  }
 
   /** @param accountId cuenta determinista
    * @param status UNINITIALIZED, PENDING_POOL o READY
