@@ -1268,6 +1268,18 @@ class RealCalibrationExecutorTest {
         });
   }
 
+  /** Proveedor que responde bien y retiene cada llamada hasta que la sonda junte las esperadas en vuelo.
+   * @param probe sonda que mide las llamadas simultáneas sin depender del reloj */
+  private void gatedProvider(CalibrationProviderPort gateway, StagedRepetitionRunnerTest.InFlightProbe probe) {
+    String ok = scoresJsonWith(85, 85);
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          probe.pass();
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+  }
+
   @Test
   void parallelRepetitionsOfACaseTakeAboutOneCallInsteadOfThree() {
     var runs = mock(CalibrationRunRepository.class);
@@ -1276,16 +1288,14 @@ class RealCalibrationExecutorTest {
     var budget = mock(GatewayBudgetPort.class);
     UUID runId = UUID.randomUUID();
     prepareRun(runs, usage, budget, runId);
-    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
-    slowProvider(gateway, 200, maxConcurrent);
+    var probe = new StagedRepetitionRunnerTest.InFlightProbe(3);
+    gatedProvider(gateway, probe);
 
-    long started = System.nanoTime();
     executorParallel(runs, usage, gateway, budget, 3).execute(runId);
-    long elapsedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
-    // 2 casos x 3 repeticiones x 200 ms: en serie serían ~1200 ms; en paralelo ~400 ms (una llamada por caso).
-    assertThat(maxConcurrent).hasValue(3);
-    assertThat(elapsedMs).as("tiempo de la corrida en ms").isLessThan(900L);
+    // Las 3 repeticiones del caso corren juntas (en serie la sonda no se abre y el máximo queda en 1)
+    // y los casos van de a uno: nunca hay más de 3 llamadas a la vez.
+    assertThat(probe.peak()).isEqualTo(3);
     verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class));
     verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
@@ -1319,12 +1329,12 @@ class RealCalibrationExecutorTest {
     var budget = mock(GatewayBudgetPort.class);
     UUID runId = UUID.randomUUID();
     prepareRun(runs, usage, budget, runId);
-    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
-    slowProvider(gateway, 50, maxConcurrent);
+    var probe = new StagedRepetitionRunnerTest.InFlightProbe(2);
+    gatedProvider(gateway, probe);
 
     executorParallel(runs, usage, gateway, budget, 2).execute(runId);
 
-    assertThat(maxConcurrent).hasValue(2);
+    assertThat(probe.peak()).isEqualTo(2);
     verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class));
   }
@@ -1555,16 +1565,13 @@ class RealCalibrationExecutorTest {
     var budget = mock(GatewayBudgetPort.class);
     UUID runId = UUID.randomUUID();
     prepareCases(runs, usage, budget, runId, casesOn("a1", "a2", "a3", "a4", "a5"));
-    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
-    delayedByCase(gateway, prompt -> 300, maxConcurrent);
+    var probe = new StagedRepetitionRunnerTest.InFlightProbe(5);
+    gatedProvider(gateway, probe);
 
-    long started = System.nanoTime();
     executorCases(runs, usage, gateway, budget, 5).execute(runId);
-    long elapsedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
-    // 5 casos x 300 ms: en serie serían 1500 ms; con los 5 casos a la vez, ~300 ms (un caso).
-    assertThat(maxConcurrent).hasValue(5);
-    assertThat(elapsedMs).as("tiempo de la corrida en ms").isLessThan(1000L);
+    // Los 5 casos corren juntos: en serie la sonda no se abre y el máximo queda en 1.
+    assertThat(probe.peak()).isEqualTo(5);
     verify(gateway, times(5)).invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class));
     verify(runs, times(5)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
@@ -1601,12 +1608,12 @@ class RealCalibrationExecutorTest {
     var budget = mock(GatewayBudgetPort.class);
     UUID runId = UUID.randomUUID();
     prepareCases(runs, usage, budget, runId, casesOn("c1", "c2", "c3", "c4", "c5"));
-    var maxConcurrent = new java.util.concurrent.atomic.AtomicInteger();
-    delayedByCase(gateway, prompt -> 40, maxConcurrent);
+    var probe = new StagedRepetitionRunnerTest.InFlightProbe(2);
+    gatedProvider(gateway, probe);
 
     executorCases(runs, usage, gateway, budget, 2).execute(runId);
 
-    assertThat(maxConcurrent).hasValue(2);
+    assertThat(probe.peak()).isEqualTo(2);
     verify(runs, times(5)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
   }
 

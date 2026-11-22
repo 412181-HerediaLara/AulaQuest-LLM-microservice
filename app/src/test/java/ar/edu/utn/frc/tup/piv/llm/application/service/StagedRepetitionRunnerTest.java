@@ -83,12 +83,9 @@ class StagedRepetitionRunnerTest {
   @Test
   void theFirstBatchRunsInParallelBoundedByTheConcurrency() {
     var bounded = new StagedRepetitionRunner(2, failure -> true);
-    var running = new AtomicInteger();
-    var peak = new AtomicInteger();
+    var probe = new InFlightProbe(2);
     IntFunction<Call<Integer>> invoker = number -> {
-      peak.accumulateAndGet(running.incrementAndGet(), Math::max);
-      sleep(30);
-      running.decrementAndGet();
+      probe.pass();
       return score(number, 70);
     };
     try {
@@ -97,7 +94,8 @@ class StagedRepetitionRunnerTest {
       bounded.close();
     }
 
-    assertThat(peak.get()).isEqualTo(2);
+    // Exactamente 2: llegaron a correr dos juntas (si no, la sonda no se abre) y nunca una tercera.
+    assertThat(probe.peak()).isEqualTo(2);
   }
 
   @Test
@@ -272,6 +270,52 @@ class StagedRepetitionRunnerTest {
     caller.join(5_000);
 
     assertThat(result.get()).isInstanceOf(IllegalStateException.class);
+  }
+
+  /** Sonda que mide cuántas llamadas corren a la vez sin depender del reloj. */
+  // Cada llamada queda retenida hasta que haya {@code expected} en vuelo al mismo tiempo, así
+  // que el máximo se alcanza aunque la máquina esté cargada y los hilos arranquen tarde. Si el
+  // código las corriera en serie, la espera vence y el máximo queda por debajo del esperado.
+  static final class InFlightProbe {
+    /** Espera máxima a que se junten las llamadas; solo se agota si no corren en paralelo. */
+    private static final long WAIT_SECONDS = 10;
+    /** Retención tras juntarse, para que una llamada por encima del tope llegue a contarse. */
+    private static final long HOLD_MILLIS = 50;
+    private final int expected;
+    private final AtomicInteger running = new AtomicInteger();
+    private final AtomicInteger peak = new AtomicInteger();
+    private final CountDownLatch reached = new CountDownLatch(1);
+
+    /** @param expectedParam llamadas simultáneas que el código debe alcanzar y no superar */
+    InFlightProbe(int expectedParam) {
+      this.expected = expectedParam;
+    }
+
+    /** Se invoca desde cada llamada: la cuenta en vuelo y la retiene hasta juntar las esperadas. */
+    void pass() {
+      int now = running.incrementAndGet();
+      peak.accumulateAndGet(now, Math::max);
+      if (now >= expected) {
+        reached.countDown();
+      }
+      try {
+        if (reached.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+          Thread.sleep(HOLD_MILLIS);
+        } else {
+          // No se juntaron: se libera al resto para que el test falle por el máximo y no por tiempo.
+          reached.countDown();
+        }
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      } finally {
+        running.decrementAndGet();
+      }
+    }
+
+    /** @return máximo de llamadas simultáneas observado */
+    int peak() {
+      return peak.get();
+    }
   }
 
   private static void sleep(long millis) {
