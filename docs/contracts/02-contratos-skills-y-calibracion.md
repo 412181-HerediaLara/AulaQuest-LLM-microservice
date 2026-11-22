@@ -137,13 +137,11 @@ entran al historial compartido del curso conforme a permisos vigentes.
 | `PATCH /api/llm/courses/{courseId}/calibration-drafts/{draftId}` | `If-Match`; cambios parciales de recursos/overlay. | Borrador actualizado. | Si hay conflictos de rebase, devuelve el borrador `CONFLICTED`. |
 | `DELETE /api/llm/courses/{courseId}/calibration-drafts/{draftId}` | Path. | `204`. | Sólo borra un borrador no iniciado; la semántica física queda sujeta a retención. |
 | `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Sin body. | `202 CalibrationRun` y `Location`; `409 PROVIDER_LIMITS_UNAVAILABLE` si el deployment no tiene la ventana de contexto certificada y `409 CALIBRATED_PROVIDER_UNAVAILABLE` si el curso no tiene evaluador asignado. | Materializa snapshot; valida recursos, baseline y reglas de inicio. |
-| `GET /api/llm/courses/{courseId}/calibration-status` | Path. | `CalibrationStatus`. | Consulta agnóstica para el curso registrado. |
 | `GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status` | Path. | `CalibrationStatus`. | Consulta agnóstica para el desafío registrado. |
 | `GET /api/llm/courses/{courseId}/calibration-status/challenges` | Path (sin filtro). | `CalibrationStatus[]` por `challenge_id`. | Evita N+1 desde la GUI que arma la lista calibrados/no calibrados; devuelve sólo lo ya registrado, no el catálogo completo (ver D-165 en el doc 03). |
-| `GET /api/llm/courses/{courseId}/deferred-evaluation-summary` | Path. | `DeferredEvaluationSummary`. | Sólo indicadores, nunca datos de alumnos/entregas. |
-| `POST /api/llm/courses/{courseId}/calibration-runs/{runId}/activation-previews` | Sin body. | `201 ActivationPreview`. | Fija revisiones y asociaciones migrables/bloqueadas. |
-| `POST /api/llm/courses/{courseId}/calibration-activations` | `calibrationRunId`, `previewId`, `migrateChallengeIds`, `reason` sólo para reactivación histórica. | `201 CalibrationActivation`. | Rechaza preview vencido/obsoleto o desafío bloqueado. |
-| `POST /api/llm/admin/calibration-activations/{activationId}/verifications` | `reason` obligatorio. | `202 CalibrationVerification` y `Location`. | Ejecución manual; no usa fallback. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate-preview` | Sin body; `Idempotency-Key`. | `200 ActivationPreview`. | Fija revisiones y asociaciones migrables/bloqueadas. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate` | `preview_token` y `challenge_ids`; `Idempotency-Key`. | `200 ActiveCalibration`. | Rechaza preview vencido/obsoleto o desafío bloqueado. |
+| `POST /api/llm/courses/{courseId}/calibration-verifications` | `reason` obligatorio; `Idempotency-Key`. | `202 CalibrationVerificationSummaryResponse`. | Ejecución manual; no usa fallback. |
 | `POST /api/llm/admin/deferred-evaluations/{evaluationId}/resumptions` | `reason` obligatorio. | `202 DeferredEvaluation`. | Sólo desde `RETRY_EXHAUSTED`; no crea otro score. |
 
 #### Esquemas mínimos propuestos

@@ -27,17 +27,14 @@
 | POST | `/courses/{courseId}/golden-sets/{versionId}/publish` | `CourseGoldenSetController.publish` | Humano → servicio delegado aceptado | Tema 12: publicación de Golden Sets. Dual. |
 | POST | `/courses/{courseId}/golden-sets/{versionId}/next-version` | `CourseGoldenSetController.createNextVersion` | Humano → servicio delegado aceptado | Tema 12: versionado de Golden Sets. Dual. |
 | DELETE | `/courses/{courseId}/golden-sets/{versionId}` | `CourseGoldenSetController.deleteUnusedDraft` | Humano → servicio delegado aceptado | Tema 12: gestión de borradores. Dual. |
-| GET | `/courses/{courseId}/calibrations` | `CalibrationRunController.list` | Humano → servicio delegado aceptado | Tema 02 §2.1 y Tema 12: historial de corridas. Dual. |
 | POST | `/courses/{courseId}/calibrations` | `CalibrationRunController.create` | Humano → servicio delegado aceptado | Tema 12: inicio de calibración. Dual. |
 | GET | `/courses/{courseId}/calibrations/{runId}` | `CalibrationRunController.get` | Humano → servicio delegado aceptado | Tema 02 §2.2 y Tema 12: detalle de corrida. Dual. |
 | POST | `/courses/{courseId}/calibrations/{runId}/activate-preview` | `CalibrationActivationController.preview` | Humano → servicio delegado aceptado | Tema 12: previsualización de activación. Dual. |
 | POST | `/courses/{courseId}/calibrations/{runId}/activate` | `CalibrationActivationController.activate` | Humano → servicio delegado aceptado | Tema 12: activación de calibración. Dual. |
 | GET | `/courses/{courseId}/active-calibration` | `CourseEvaluationStatusController.activeCalibration` | Dual conservado en PR; `require()` en develop | Tema 02 §2.3. Dual. |
 | GET | `/courses/{courseId}/challenge-calibration-assignments` | `CourseEvaluationStatusController.assignments` | Dual conservado en PR; `require()` en develop | Tema 02 §2.4. Dual. |
-| GET | `/courses/{courseId}/pending-evaluations` | `CourseEvaluationStatusController.pendingEvaluations` | Dual conservado en PR; `require()` en develop | Tema 02 §2.5. Dual. |
 | GET | `/courses/{courseId}/eligible-interactions` | `EligibleInteractionsController.list` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Evidencia. Dual. |
 | POST | `/courses/{courseId}/eligible-interactions/{interactionId}/anonymize-preview` | `EligibleInteractionsController.preview` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Evidencia. Dual. |
-| POST | `/courses/{courseId}/synthetic-golden-set-cases` | `SyntheticGoldenSetController.propose` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Evidencia. Dual. |
 | POST | `/courses/{courseId}/golden-set-imports` | `GoldenSetImportController.create` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Importaciones. Dual. |
 | POST | `/courses/{courseId}/golden-set-imports/{batchId}/validate` | `GoldenSetImportController.validate` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Importaciones. Dual. |
 | PATCH | `/courses/{courseId}/golden-set-imports/{batchId}/rows/{rowNumber}` | `GoldenSetImportController.replace` | Humano en PR → servicio delegado aceptado | Tema 12 §2.1, grupo Importaciones. Dual. |
@@ -74,23 +71,12 @@ Estas operaciones tenían o heredaban guards de servicio en `develop`, pero al r
 
 | Método | Ruta | Controlador / método | Evidencia de uso / decisión |
 |---|---|---|---|
-| POST | `/courses/{courseId}/calibrations/{runId}/cancellation` | `CalibrationRunController.cancel` | Sin consumidor M2M en contratos; la cancelación es explícitamente no soportada. |
-| GET | `/evaluation-presets` | `EvaluationPresetController.list` | Workbench; no contrato M2M. |
-| GET | `/evaluation-presets/{id}` | `EvaluationPresetController.get` | Workbench; no contrato M2M. |
-| POST | `/evaluation-presets` | `EvaluationPresetController.create` | Workbench; no contrato M2M. |
-| POST | `/evaluation-presets/{id}/clone-to-course/{courseId}` | `EvaluationPresetController.cloneToCourse` | Workbench; no contrato M2M. |
 | GET | `/courses/{courseId}/shadow-runs` | `ShadowRunController.list` | Workbench; no contrato M2M. |
 | POST | `/courses/{courseId}/shadow-runs` | `ShadowRunController.create` | Workbench; no contrato M2M. |
 | GET | `/courses/{courseId}/shadow-runs/{runId}` | `ShadowRunController.get` | Workbench; no contrato M2M. |
 | GET | `/courses/{courseId}/calibration-history` | `CalibrationHistoryController.list` | Workbench; Tema 02 usa `/calibrations`, no esta ruta. |
-| GET | `/courses/{courseId}/calibration-runs/{runId}` | `CalibrationHistoryController.get` | Workbench; Tema 02 usa `/calibrations/{runId}`. |
-| POST | `/courses/{courseId}/calibration-runs/{runId}/cancellation` | `CalibrationHistoryController.cancel` | Sin consumidor M2M. |
 | POST | `/admin/skill-incidents/{incidentId}/reprocess` | `SkillIncidentReprocessingController.reprocess` | Orquestación operativa exclusiva de principal humano con rol ADMIN; no se delega a servicios M2M. |
 | GET | `/courses/{courseId}/calibration-limits` | `CalibrationHistoryController.limits` | Workbench; sin consumidor M2M documentado. |
-| GET | `/courses/{courseId}/audit-events` | `CalibrationHistoryController.auditEvents` | Workbench; el backoffice consulta la auditoría admin por ruta distinta. |
-| GET | `/courses/{courseId}/rubric-overlays` | `CourseRubricOverlayController.list` | Workbench; no contrato M2M. |
-| GET / GET / POST / PATCH / POST / POST / GET | `/courses/{courseId}/challenges/{challengeId}/rubric-overlay[/{versionId}[/publish|/next-version|/effective]]` | `ChallengeRubricOverlayController` | Workbench y edición docente; sin consumidor M2M documentado. |
-| GET | `/courses/{courseId}/golden-set-update-proposals` | `GoldenSetUpdateProposalController.list` | Workbench; sin consumidor M2M documentado. |
 
 Las rutas nuevas del PR sin equivalente en `origin/develop` (por ejemplo `rubric-packs`, `calibration-drafts` y `calibration-verifications`) se incorporan con su guard humano y seguridad `gatewayUser`; el inventario no infiere compatibilidad M2M sin consumidor de contrato.
 

@@ -123,12 +123,14 @@ ubicarse en el servicio que realmente gobierna esa decisión.
 cualquier servicio puede invocar mediante el API Gateway; ningún consumidor
 concreto queda codificado en el contrato.
 
-**Recursos acordados:**
+**Recurso acordado:**
 
 ```http
-GET /api/llm/courses/{courseId}/calibration-status
 GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status
 ```
+
+La variante por curso (`/courses/{courseId}/calibration-status`) se retiró del
+OpenAPI porque nadie la llamaba; queda la consulta por desafío.
 
 La respuesta informa exclusivamente `registered`, `calibrationState` y, si
 existe, el identificador de calibración efectiva. Si el recurso no fue marcado
@@ -308,10 +310,10 @@ se expresarán como RFC 7807 con un `codigo` estable.
 
 #### Consulta de estado de calibración
 
-Se propone conservar los recursos ya acordados:
+Se conserva el recurso por desafío ya acordado (la variante por curso se
+retiró del OpenAPI):
 
 ```http
-GET /api/llm/courses/{courseId}/calibration-status
 GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status
 ```
 
@@ -383,7 +385,11 @@ definida todavía (queda pendiente de congelar junto con el resto de D-164).
 
 #### Indicadores de scores diferidos
 
-Se propone un recurso de sólo lectura para el servicio que gobierna el cierre y
+> **Retirado.** `GET /api/llm/courses/{courseId}/deferred-evaluation-summary`
+> ya no está en el OpenAPI: se retiró por no tener llamador. Lo que sigue queda
+> como registro de la propuesta original.
+
+Se propuso un recurso de sólo lectura para el servicio que gobierna el cierre y
 para las vistas autorizadas:
 
 ```http
@@ -416,9 +422,9 @@ partir de un borrador persistente y privado. Se proponen estos recursos:
 | Operación propuesta | Cuerpo final propuesto | Resultado |
 |---|---|---|
 | `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Sin body; el servidor materializa el snapshot del borrador. | `202`, corrida y `Location` de consulta. |
-| `POST /api/llm/courses/{courseId}/calibration-runs/{runId}/activation-previews` | Sin body. | `201`, `previewId`, `expiresAt`, corridas/asignaciones esperadas y desafíos migrables o bloqueados. |
-| `POST /api/llm/courses/{courseId}/calibration-activations` | `calibrationRunId`, `previewId`, `migrateChallengeIds` y `reason` opcional sólo para reactivación histórica. | `201`, activación creada. |
-| `POST /api/llm/admin/calibration-activations/{activationId}/verifications` | `reason` obligatorio para origen manual. | `202`, verificación y `Location`. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate-preview` | Sin body; `Idempotency-Key`. | `200`, `ActivationPreview`: token de la previsualización y desafíos migrables o bloqueados. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate` | `preview_token` y `challenge_ids`; `Idempotency-Key`. | `200`, calibración activa. |
+| `POST /api/llm/courses/{courseId}/calibration-verifications` | `reason` obligatorio para origen manual; `Idempotency-Key`. | `202`, verificación encolada o reutilizada. |
 
 El `draftId` identifica de manera suficiente el objetivo (`COURSE` o un único
 `CHALLENGE`), recursos seleccionados y baseline esperado; por eso no se aceptan
