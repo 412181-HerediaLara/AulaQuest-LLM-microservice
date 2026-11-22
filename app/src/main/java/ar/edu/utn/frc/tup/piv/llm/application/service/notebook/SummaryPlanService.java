@@ -152,7 +152,8 @@ public class SummaryPlanService {
   private static SummaryPlan keepServerMarks(SummaryPlan plan, SummaryPlan current) {
     List<SummaryPlan.Section> sections = plan.sections().stream()
         .map(section -> section.withUncovered(current.sections().stream()
-            .anyMatch(old -> old.id().equals(section.id()) && old.uncovered())))
+            .anyMatch(old -> old.uncovered() && java.util.Objects.equals(old.id(), section.id())
+                && section.id() != null)))
         .toList();
     return new SummaryPlan(plan.title(), plan.goal(), plan.level(), sections, plan.emphasis(), plan.exclude());
   }

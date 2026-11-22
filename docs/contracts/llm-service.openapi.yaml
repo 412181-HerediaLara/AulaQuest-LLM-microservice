@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.126.0
+  version: 4.127.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.127.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
+
+    Aditiva. Un resumen del cuaderno (`kind: summary`) trae su plan en `plan` (nullable; no aparece en la burbuja): título, objetivo, nivel, secciones en orden con `id` estable entre versiones, foco, profundidad, si llevan ejemplos y si las fuentes no traen material (`uncovered`), y qué enfatizar o dejar afuera. Si el modelo no devuelve un plan válido, el plan sale de los subtítulos del resumen; sin subtítulos, el resumen no tiene plan. Nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan`: leer y retocar a mano (reordenar, renombrar, quitar) el plan del último resumen de la conversación, sin modelo ni cuota; `PUT` lleva la `version` leída (409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT` si cambió, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` si no es el último resumen, 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si un texto intenta cambiar las reglas, 404 si el mensaje no es un resumen del alumno o no tiene plan). Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf` (con `Idempotency-Key`): crea un PDF desde ese resumen y su plan, con las fuentes elegidas de la conversación, y responde 202 con la fuente `kind: pdf` en cola; cuesta una interacción cada dos hojas (con la key del curso, del límite del curso y créditos por costo real; con la key propia, del techo antiabuso). Errores: 409 `LLM_NOTEBOOK_PDF_DISABLED` (apagado por el servicio, el ADMIN o el docente), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS` (ya hay uno en preparación), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (el PDF ocupa un lugar del tope de archivos), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 422 `VALIDATION_ERROR` con `field=pages` y `params.max` (pasa el máximo del docente o la guarda técnica), 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED`. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: descarga el PDF (`application/pdf`, adjunto); 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera. `NotebookSource.kind` suma `pdf` (con `generated: true`) y suma `page_count` y `download_url` (ruta relativa al cuaderno del curso), null salvo en un PDF listo. Reintentar un PDF que falló al generarse (`POST /sources/{sourceId}/retry`) lo vuelve a generar y vuelve a cobrar. `GET /courses/{courseId}/agent/notebook` suma `pdf` (`enabled`, `max_pages`, null con la key propia, `technical_max_pages`, `pages_per_interaction`). Límites: nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (docente, con cualquier key del curso: `pdf_enabled`, `pdf_max_pages` y `max_files`; con la key de la institución solo puede bajarlos y nunca prende lo que apagó el ADMIN; con la política cortada, 422 `field=answers_with`) y `GET`/`PUT /admin/notebook/settings/pdf` (ADMIN: `pdf_enabled` y `pdf_max_pages`; una organización sin configuración guardada tiene el PDF apagado). Migración V328.
 
     ## Cambios de la 4.126.0 (el docente revisa las evaluaciones con su sesión)
 
@@ -2415,6 +2419,69 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {title: {type: string, maxLength: 255, description: 'Title of the note; without it, the title of the summary'}}}}}}
       responses: {'202': {description: The note, queued if new, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan:
+    get:
+      summary: 'Plan of a summary of the notebook'
+      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.127.0.'
+      operationId: getNotebookSummaryPlan
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Retouch the plan of the last summary by hand'
+      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.127.0.'
+      operationId: putNotebookSummaryPlan
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlanInput'}}}}
+      responses: {'200': {description: The stored plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
+    post:
+      summary: 'Create a PDF from a summary and its plan'
+      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source. Since 4.127.0.'
+      operationId: createNotebookSummaryPdf
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPdfRequest'}}}}
+      responses: {'202': {description: The PDF source, queued, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
+    get:
+      summary: 'Download a generated PDF'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a source of another student or that is not a PDF; 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated. Since 4.127.0.'
+      operationId: downloadNotebookPdf
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The PDF, as an attachment, content: {application/pdf: {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/settings/pdf:
+    get:
+      summary: 'PDF limits of the notebook in the course'
+      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.127.0.'
+      operationId: getNotebookCoursePdfSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Set the PDF limits of the notebook in the course'
+      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.127.0.'
+      operationId: setNotebookCoursePdfSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}}}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/notebook/settings/pdf:
+    get:
+      summary: 'PDF limits of the organization'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.127.0.'
+      operationId: getNotebookInstitutionPdfSettings
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Replace the PDF limits of the organization'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.127.0.'
+      operationId: putNotebookInstitutionPdfSettings
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
     delete:
       summary: 'Clear the chat of a conversation of the notebook'
@@ -10501,6 +10568,12 @@ components:
         - LLM_NOTEBOOK_TURN_IN_PROGRESS
         - LLM_NOTEBOOK_TURN_CANCELLED
         - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
+        - LLM_NOTEBOOK_PDF_DISABLED
+        - LLM_NOTEBOOK_PDF_IN_PROGRESS
+        - LLM_NOTEBOOK_PDF_NOT_READY
+        - LLM_NOTEBOOK_PLAN_EMPTY
+        - LLM_NOTEBOOK_PLAN_VERSION_CONFLICT
+        - LLM_NOTEBOOK_PLAN_NOT_LATEST
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -12698,6 +12771,105 @@ components:
         usage: {$ref: '#/components/schemas/NotebookUsage'}
         credits: {$ref: '#/components/schemas/NotebookCredits'}
         key: {$ref: '#/components/schemas/NotebookKey'}
+        pdf:
+          type: object
+          nullable: true
+          description: 'Since 4.127.0: what the PDF modal needs'
+          required: [enabled, max_pages, technical_max_pages, pages_per_interaction]
+          properties:
+            enabled: {type: boolean, description: 'Whether the student can create a PDF in the course'}
+            max_pages: {type: integer, nullable: true, description: 'Most pages when the course pays; null with the student key'}
+            technical_max_pages: {type: integer, description: 'Technical guard of any PDF; shown only when exceeded'}
+            pages_per_interaction: {type: integer, description: 'Pages that cost one interaction'}
+    NotebookSummaryPlan:
+      type: object
+      required: [message_id, title, level, sections, emphasis, exclude, version]
+      properties:
+        message_id: {type: string, format: uuid}
+        title: {type: string, minLength: 3, maxLength: 120}
+        goal: {type: string, maxLength: 300}
+        level: {type: string, enum: [basic, intermediate, advanced]}
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [id, title, depth, examples, uncovered]
+            properties:
+              id: {type: string, description: 'Stable between versions'}
+              title: {type: string, maxLength: 120}
+              focus: {type: string, maxLength: 300}
+              depth: {type: string, enum: [brief, normal, deep]}
+              examples: {type: boolean}
+              uncovered: {type: boolean, description: 'Set by the server: the sources have nothing about it'}
+        emphasis: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        exclude: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        version: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+    NotebookSummaryPlanInput:
+      type: object
+      required: [title, sections, version]
+      properties:
+        title: {type: string, minLength: 3, maxLength: 120}
+        goal: {type: string, maxLength: 300}
+        level: {type: string, enum: [basic, intermediate, advanced]}
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [title]
+            properties:
+              id: {type: string, maxLength: 40, description: 'The id that was read; absent for a new section'}
+              title: {type: string, minLength: 1, maxLength: 120}
+              focus: {type: string, maxLength: 300}
+              depth: {type: string, enum: [brief, normal, deep]}
+              examples: {type: boolean}
+        emphasis: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        exclude: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        version: {type: integer, minimum: 1}
+    NotebookPdfRequest:
+      type: object
+      required: [name, pages]
+      properties:
+        name: {type: string, minLength: 3, maxLength: 120, description: 'Name of the source and of the file'}
+        pages: {type: integer, minimum: 1, description: 'Approximate pages (±1)'}
+        page_size: {type: string, enum: [a4, letter], default: a4}
+        font_size: {type: string, enum: [normal, large], default: normal}
+        cover: {type: boolean, default: true}
+        toc: {type: boolean, default: true, description: 'Only from three pages'}
+        sources_list: {type: boolean, default: true}
+        label_ids: {type: array, maxItems: 20, items: {type: string, format: uuid}}
+    NotebookPlatformPdfSettings:
+      type: object
+      required: [pdf_enabled, pdf_max_pages]
+      properties:
+        pdf_enabled: {type: boolean}
+        pdf_max_pages: {type: integer, minimum: 1}
+    NotebookCoursePdfSettingsInput:
+      type: object
+      properties:
+        pdf_enabled: {type: boolean, nullable: true}
+        pdf_max_pages: {type: integer, nullable: true, minimum: 1}
+        max_files: {type: integer, nullable: true, minimum: 1}
+    NotebookCoursePdfSettings:
+      type: object
+      required: [stored, effective, organization, answers_with, editable, restrict_only]
+      properties:
+        stored: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
+        effective: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
+        organization:
+          type: object
+          required: [pdf_enabled, pdf_max_pages, max_files]
+          properties:
+            pdf_enabled: {type: boolean}
+            pdf_max_pages: {type: integer}
+            max_files: {type: integer}
+        answers_with: {type: string, enum: [TEACHER, INSTITUTION, CUT]}
+        editable: {type: boolean}
+        restrict_only: {type: boolean, description: 'With the institution key the teacher can only lower the limits'}
     NotebookUsage:
       type: object
       description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'
@@ -12752,7 +12924,7 @@ components:
         id: {type: string, format: uuid, description: 'The document id document_ids takes'}
         name: {type: string}
         origin: {type: string, enum: [course, own]}
-        kind: {type: string, enum: [file, link, video, note, other], description: 'note since 4.87.0'}
+        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.127.0 (a PDF generated from a summary, always generated)'}
         unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
@@ -12760,6 +12932,8 @@ components:
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
+        page_count: {type: integer, nullable: true, description: 'Since 4.127.0: pages of a generated PDF that is ready; null otherwise'}
+        download_url: {type: string, nullable: true, description: 'Since 4.127.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -12893,6 +13067,7 @@ components:
         kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic, summary], description: 'summary since 4.98.0, only in the notebook: a summary of a topic with its citations, that can be saved as a note. Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
         citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
         created_at: {type: string, format: date-time}
+        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.127.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
     AgentChatCitation:
       type: object
       required: [document_id, document_name, page_number]

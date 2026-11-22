@@ -220,8 +220,11 @@ class NotebookControllerTest {
         .get("items").get(0);
 
     assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "origin", "kind", "unit",
-        "content_id", "url", "state", "labels", "failure", "generated");
+        "content_id", "url", "state", "labels", "failure", "generated", "page_count", "download_url");
     assertThat(json.get("content_id").asText()).isEqualTo("content-42");
+    // SDD 22: solo un PDF generado lleva hojas y descarga.
+    assertThat(json.get("page_count").isNull()).isTrue();
+    assertThat(json.get("download_url").isNull()).isTrue();
     assertThat(json.get("url").isNull()).isTrue();
     assertThat(json.get("origin").asText()).isEqualTo("course");
     assertThat(json.get("state").asText()).isEqualTo("ready");
