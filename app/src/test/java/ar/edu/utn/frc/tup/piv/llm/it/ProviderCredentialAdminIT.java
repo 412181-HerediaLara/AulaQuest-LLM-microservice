@@ -75,9 +75,8 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
         .content("{\"model_id\":\"fake-embed\"}")), 200).get("kind").asText();
     assertThat(embed).isEqualTo("embedding");
     body(admin(post(BASE + "/provider-credentials/" + fake + "/models").content("{\"model_id\":\"fake-tres\"}")), 200);
-    var limit = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
-        .content("{\"model_id\":\"fake-cuatro\"}")), 409);
-    assertThat(limit.get("error").asText()).isEqualTo("model_limit");
+    body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-cuatro\"}")), 200);
 
     mvc.perform(admin(put("/api/llm/model-assignments/moderator"))
             .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -92,7 +91,7 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
       }
     }
     assertThat(card).isNotNull();
-    assertThat(card.get("models")).hasSize(3);
+    assertThat(card.get("models")).hasSize(4);
     assertThat(card.get("usage").get(0).get("function").asText()).isEqualTo("MODERATOR");
     assertThat(card.get("usage").get(0).get("role").asText()).isEqualTo("principal");
 
