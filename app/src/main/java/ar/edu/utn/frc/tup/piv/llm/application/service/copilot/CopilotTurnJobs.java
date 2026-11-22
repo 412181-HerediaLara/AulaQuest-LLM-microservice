@@ -34,17 +34,18 @@ public final class CopilotTurnJobs {
 
   /**
    * Encola el trabajo de un turno ya guardado; si falla, lo pasa a FAILED.
-   *
    * @param session sesión del turno
    * @param turnId turno ya guardado
-   * @param jobKey clave de idempotencia del trabajo
+   * @param jobKey clave de idempotencia
    * @param actor quien lo pide
+   * @return id del trabajo asociado
    */
-  public void enqueue(CopilotSession session, UUID turnId, UUID jobKey, CallerIdentity actor) {
+  public UUID enqueue(CopilotSession session, UUID turnId, UUID jobKey, CallerIdentity actor) {
     try {
       var job = queue.submit(new EvaluatorAuthoringService.Submission(session.courseCohortId(),
           AuthoringJobKind.COPILOT_TURN, payload(session, turnId), jobKey, AiCallDomain.CALIBRATION_COPILOT), actor);
       store.attachJob(turnId, job.id());
+      return job.id();
     } catch (RuntimeException e) {
       store.markFailed(turnId, CopilotTurnTask.PROVIDER_UNAVAILABLE);
       throw e;

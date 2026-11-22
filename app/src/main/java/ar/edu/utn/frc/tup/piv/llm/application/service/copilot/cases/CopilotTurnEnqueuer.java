@@ -75,7 +75,7 @@ final class CopilotTurnEnqueuer {
         "La sesión no es de ese curso"));
     if (stored.created()) {
       // El turno ya está guardado: el worker lo encuentra.
-      jobs.enqueue(session, turnId, turnId, actor);
+      return stored.turn().withJobId(jobs.enqueue(session, turnId, turnId, actor));
     }
     return stored.turn();
   }

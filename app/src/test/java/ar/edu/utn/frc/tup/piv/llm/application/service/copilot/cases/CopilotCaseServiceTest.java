@@ -79,7 +79,7 @@ class CopilotCaseServiceTest {
     assertThat(turn.progress().path("total").asInt()).isEqualTo(1);
     assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
     assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
-    assertThat(turn.jobId()).isNull();
+    assertThat(turn.jobId()).isEqualTo(job.id());
     var order = org.mockito.Mockito.inOrder(store, queue);
     order.verify(store).addTeacherTurn(any(), any(), any(), any());
     order.verify(queue).submit(any(), any());

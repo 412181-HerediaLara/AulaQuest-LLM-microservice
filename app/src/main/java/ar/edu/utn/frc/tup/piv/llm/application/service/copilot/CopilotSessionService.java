@@ -425,7 +425,7 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     var stored = insert.orElseThrow(() -> new NotFound(SESSION_NOT_FOUND, "La sesión no es de ese curso"));
     if (stored.created()) {
       // El turno ya está guardado: el worker lo encuentra apenas toma el trabajo.
-      jobs.enqueue(session, turnId, turnId, actor);
+      return stored.turn().withJobId(jobs.enqueue(session, turnId, turnId, actor));
     }
     return stored.turn();
   }

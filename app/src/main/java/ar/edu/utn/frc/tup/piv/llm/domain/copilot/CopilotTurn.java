@@ -47,4 +47,16 @@ public record CopilotTurn(
       throw new IllegalArgumentException("turnNo no puede ser negativo");
     }
   }
+
+  /**
+   * Copia del turno con el trabajo que lo atiende.
+   *
+   * @param job trabajo encolado del turno
+   * @return el mismo turno con {@code jobId} igual a {@code job}
+   */
+  public CopilotTurn withJobId(UUID job) {
+    return new CopilotTurn(id, sessionId, organizationId, courseCohortId, turnNo, author, kind, text, patch,
+        quickOptions, focus, status, errorCode, phase, progress, stageSuggestion, job, idempotencyKey, createdAt,
+        updatedAt);
+  }
 }

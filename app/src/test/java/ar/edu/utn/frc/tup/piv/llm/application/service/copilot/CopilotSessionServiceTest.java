@@ -287,7 +287,7 @@ class CopilotSessionServiceTest {
     assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
     assertThat(turn.text()).isEqualTo("Hola");
     assertThat(turn.focus()).isEqualTo("dimensions[claridad].description");
-    assertThat(turn.jobId()).isNull();
+    assertThat(turn.jobId()).isEqualTo(job.id());
     verify(store).attachJob(turn.id(), job.id());
     assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
     var submission = ArgumentCaptor.forClass(Submission.class);
