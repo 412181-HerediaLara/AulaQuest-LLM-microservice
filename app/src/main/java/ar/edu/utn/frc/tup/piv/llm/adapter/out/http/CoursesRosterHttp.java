@@ -188,7 +188,7 @@ final class CoursesRosterHttp {
     RestClient pageClient = remainingNanos < requestTimeout.toNanos()
         ? client.mutate().requestFactory(requestFactory(Duration.ofNanos(remainingNanos))).build()
         : client;
-    // Cursos compara la organizaci?n con la cabecera que el Gateway deriva del token.
+    // Cursos compara la organización con la cabecera que el Gateway deriva del token.
     return pageClient
         .get()
         .uri(uri -> {
