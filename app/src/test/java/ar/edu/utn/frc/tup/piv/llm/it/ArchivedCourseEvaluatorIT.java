@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.StagedScoringProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
@@ -26,6 +27,7 @@ class ArchivedCourseEvaluatorIT extends AbstractIntegrationIT {
       UUID.nameUUIDFromBytes("it-archived-course-evaluator".getBytes(StandardCharsets.UTF_8));
 
   @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private StagedScoringProperties staged;
 
   @BeforeEach
   void cleanState() {
@@ -65,7 +67,10 @@ class ArchivedCourseEvaluatorIT extends AbstractIntegrationIT {
 
     assertThat(evaluation.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
-    assertThat(jdbc.queryForObject("SELECT count(*) FROM llm.ai_call_log", Integer.class)).isEqualTo(1);
+    // El evaluador de intentos puntúa con la regla escalonada: la primera tanda coincide y no hay más llamadas.
+    assertThat(jdbc.queryForList("SELECT function_key FROM llm.ai_call_log", String.class))
+        .hasSize(staged.initialCalls())
+        .containsOnly("EVALUATOR");
     assertThat(jdbc.queryForObject(
         "SELECT count(*) FROM llm.published_evaluations WHERE attempt_id = ?", Integer.class, attempt.attemptId()))
         .isEqualTo(1);
