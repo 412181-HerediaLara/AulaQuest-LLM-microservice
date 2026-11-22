@@ -141,7 +141,8 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, member, prompt, attempt,
             CalibrationInferencePolicy.TeamMember.EVALUATOR_B);
-        return parse(reply.text(), keys, turns, bands, ruleIds, "B");
+        // Como A: leerla por parsed() deja el intento físico VALID o INVALID en vez de UNKNOWN.
+        return reply.parsed(() -> parse(reply.text(), keys, turns, bands, ruleIds, "B"));
       } catch (ProviderException failure) {
         LOG.warn("El evaluador B no respondió en la calibración {} (intento {} de {}) [código={}]",
             run.execution().run().identity().id(), attempt + 1, B_ATTEMPTS, failure.code());
@@ -229,14 +230,39 @@ final class CalibrationTeamEvaluator implements AutoCloseable {
       try {
         CalibrationProviderReply reply = evaluator.invokeMember(run, team.arbiter(), prompt,
             TeamCallSettings.ARBITER_FIRST_CALL + attempt, CalibrationInferencePolicy.TeamMember.ARBITER);
-        return ArbiterPrompt.parse(reply.text());
-      } catch (ProviderException | InvalidModelResponseException failure) {
-        LOG.warn("El árbitro no resolvió los desacuerdos de la calibración {} (intento {} de {}) [tipo={}]",
-            run.execution().run().identity().id(), attempt + 1, TeamCallSettings.ARBITER_ATTEMPTS,
-            failure.getClass().getSimpleName());
+        return reply.parsed(() -> parseArbiter(reply.text()));
+      } catch (ProviderException failure) {
+        logArbiterFailure(run, attempt, failure);
+      } catch (InvalidArbiterReply invalid) {
+        logArbiterFailure(run, attempt, invalid.getCause());
       }
     }
     return Map.of();
+  }
+
+  // parsed() marca INVALID solo ante IllegalArgumentException: el formato
+  // inválido del árbitro viaja envuelto y se desenvuelve al registrarlo.
+  private static Map<String, ArbiterDecision> parseArbiter(String text) {
+    try {
+      return ArbiterPrompt.parse(text);
+    } catch (InvalidModelResponseException invalid) {
+      throw new InvalidArbiterReply(invalid);
+    }
+  }
+
+  private static void logArbiterFailure(EvaluationRun run, int attempt, Throwable failure) {
+    LOG.warn("El árbitro no resolvió los desacuerdos de la calibración {} (intento {} de {}) [tipo={}]",
+        run.execution().run().identity().id(), attempt + 1, TeamCallSettings.ARBITER_ATTEMPTS,
+        failure.getClass().getSimpleName());
+  }
+
+  /** Respuesta del árbitro con formato inválido, envuelta para {@code parsed()}. */
+  private static final class InvalidArbiterReply extends IllegalArgumentException {
+    private static final long serialVersionUID = 1L;
+
+    InvalidArbiterReply(InvalidModelResponseException cause) {
+      super(cause.getMessage(), cause);
+    }
   }
 
   private static List<TeamDimensionOutcome> unavailableB(TeamEvaluation a) {
