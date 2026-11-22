@@ -132,6 +132,15 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
     UUID activation = UUID.randomUUID();
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     UUID verificationId = UUID.randomUUID();
+    // claimNext toma cualquier ventana reclamable de la base compartida: se aparcan las ajenas
+    // (las deja otro IT o el planificador) para que los dos hilos disputen solo la ventana de este test.
+    var parked = jdbc.queryForList("select verification_id, state from llm.calibration_verification_windows"
+        + " where state in ('QUEUED', 'FAILED_OPERATIONAL') or (state = 'RUNNING' and lease_until <= ?)",
+        java.sql.Timestamp.from(now));
+    for (var row : parked) {
+      jdbc.update("update llm.calibration_verification_windows set state = 'CANCELLED' where verification_id = ?",
+          row.get("verification_id"));
+    }
     var window = new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification(
         new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Identity(verificationId,
             cohort, activation, UUID.randomUUID(), "concurrent-it"),
@@ -157,6 +166,10 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
     } finally {
       pool.shutdownNow();
       jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", cohort);
+      for (var row : parked) {
+        jdbc.update("update llm.calibration_verification_windows set state = ? where verification_id = ?",
+            row.get("state"), row.get("verification_id"));
+      }
     }
   }
 
