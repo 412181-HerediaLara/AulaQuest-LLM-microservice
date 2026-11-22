@@ -251,23 +251,18 @@ de edición. Las filas existentes no cambian. Retención: el archivo vive lo que
 
 > **Mock:** [`22-maqueta-cuaderno-resumen-pdf/index.html`](22-maqueta-cuaderno-resumen-pdf/index.html), estático, con los
 > estilos del UI-KIT `@2026-p4-fe/ui` 0.21.0 copiados en `kit/`. Cuatro pantallas: chat y plan, modal «Crear PDF», Mis
-> fuentes y configuración del docente. Falta en el kit el ícono `download` (pedirlo con `npm run ui-kit:issue`).
+> fuentes y configuración del docente. Todos los componentes e íconos (`download` incluido) ya existen en el kit oficial `@2026-p4-fe/ui` y en los componentes existentes del FE, sin requerir nuevos componentes ni issues al UI-Kit.
 
 - **Panel ancho (R3):** cuando la conversación tiene un resumen, `course-notebook-page` pasa de `19rem | 1fr` a
-  `minmax(24rem, 32rem) | 1fr` (`[class.is-summarizing]`); el panel suma la pestaña «Resumen» (`notebook-summary-panel`)
-  junto a «Fuentes», y en `is-narrow` es una pestaña más.
-- **`notebook-summary-panel`:** el borrador del último resumen (Markdown seguro), su plan (secciones reordenables con
-  arrastre y teclado, renombrar, quitar; énfasis y exclusiones como chips; aviso en `uncovered`), «Basado en N
-  fuentes», resaltado de lo que cambió respecto de la versión anterior y el botón «Crear PDF».
-- **Alfiler:** el 📌 de cada `summary` no cambia (guarda la nota directo). Los mensajes no tienen botón de PDF.
-- **`notebook-pdf-modal`:** se abre desde «Crear PDF» del panel o con `/pdf`; campos de §5.3.
-- **Chat:** `/pdf` interceptado en el compositor (con sugerencia al tipear `/`).
-- **Fuentes:** ítem `pdf` con «Generando PDF…», hojas reales, «Descargar» (por `HttpClient` como `Blob`, con el
-  token) y la marca «Resumen PDF generado».
-- **Configuración:** docente: «Permitir crear resúmenes en PDF» y «Máximo de hojas por PDF», editables siempre
-  (`pdf_editable`); ADMIN: los mismos dos campos.
-- Reglas de AGENTS.md §4.A (standalone, signals, OnPush, control flow nativo, `inject()`, plantillas y estilos
-  separados), i18n `es`/`en`/`pt`, accesibilidad.
+  `minmax(24rem, 32rem) | 1fr` (`[class.is-summarizing]`); `notebook-sources-panel` suma la pestaña «Resumen» (`notebook-summary-panel`)
+  en su `GenericTabs` junto a «Del curso» y «Mías», y en `is-narrow` dentro del `GenericDrawer` existente.
+- **`notebook-summary-panel`:** muestra el borrador del último resumen (Markdown seguro vía `GenericMarkdownPreview` o render sanitizado), su plan gestionado con `GenericReorderList` y `GenericReorderItemActions` (secciones reordenables con arrastre y teclado, renombrar, quitar), nivel con `GenericSegmented`, chips de foco y exclusión con `GenericTagInput` / `GenericBadge`, aviso en `uncovered` con `GenericBadge tone="warning"`, «Basado en N fuentes», `GenericCallout tone="info"` de edición sin costo, y el botón `GenericButton` («Crear PDF»).
+- **Alfiler:** el 📌 de cada `summary` se mantiene con el `GenericButton` actual (`save-as-note`, directo a nota). Los mensajes no tienen botón de PDF.
+- **`notebook-pdf-modal`:** diálogo con `GenericModal` (`size="lg"`), inputs con `GenericInput` (nombre, hojas), `GenericSegmented` (página, letra), `GenericCheckbox` (portada, índice, fuentes), `GenericTagInput` (etiquetas), resumen de costo e impacto en cupo con `GenericDataList`, y confirmación con `GenericButton`. Se abre desde «Crear PDF» del panel o con `/pdf`.
+- **Chat:** `notebook-chat` intercepta `/pdf` en el compositor de preguntas.
+- **Fuentes:** `notebook-source-item` existente adaptado para `kind: 'pdf'`: en estados `queued` y `running` muestra `GenericBadge` (`tone="gold"`) con `GenericSpinner` y `GenericProgress`; en `ready` expone hojas y el botón `GenericButton` con `icon="download"` para descarga directa por `HttpClient` (Blob con token); en `failed` mantiene el `GenericCallout` de error con reintento. Opciones en `GenericDropdown`.
+- **Configuración docente:** `cohort-ai-notebook-page` suma una `GenericSectionCard` («Resúmenes en PDF») con `GenericSwitch` (`pdf_enabled`) y `GenericInput` numérico (`pdf_max_pages`), editables según `pdf_editable`. ADMIN gestiona los mismos dos campos.
+- Cumple todas las reglas de AGENTS.md §4.A (standalone, signals, OnPush, control flow nativo, `inject()`, estilos encapsulados, sin componentes duplicados, FORBIDDEN #11).
 
 ## 10. Fases
 

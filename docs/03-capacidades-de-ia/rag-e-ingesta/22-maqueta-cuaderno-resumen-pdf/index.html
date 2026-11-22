@@ -57,10 +57,13 @@ code{font-family:var(--font-mono)}
   </section>
 
   <section class="card">
-    <h2>Faltantes en el UI-KIT</h2>
+    <h2>Compatibilidad total con el UI-KIT</h2>
+    <p>Todos los componentes e íconos utilizados están disponibles en <code>@2026-p4-fe/ui</code> 0.21.0:</p>
     <ul>
-      <li>No hay ícono <code>download</code>: el mock lo dibuja aparte. Pedirlo con <code>npm run ui-kit:issue</code>.</li>
-      <li>El chat del cuaderno todavía no usa <code>GenericChatLog</code> (TODO que ya está en el FE); el mock sigue el marcado actual.</li>
+      <li>El ícono <code>download</code> está presente en el kit (<code>name="download"</code>) y se utiliza directamente en <code>generic-button</code> y <code>generic-icon</code>.</li>
+      <li>El ordenamiento de secciones utiliza <code>generic-reorder-list</code> con <code>generic-reorder-item-actions</code>.</li>
+      <li>El modal de configuración se apoya 100% en <code>generic-modal</code>, <code>generic-input</code>, <code>generic-segmented</code>, <code>generic-checkbox</code>, <code>generic-tag-input</code> y <code>generic-data-list</code>.</li>
+      <li>Los ítems de fuentes y sus estados corresponden al componente existente <code>app-notebook-source-item</code> (con <code>generic-badge</code>, <code>generic-spinner</code>, <code>generic-progress</code> y <code>generic-dropdown</code>).</li>
     </ul>
   </section>
 </main>
