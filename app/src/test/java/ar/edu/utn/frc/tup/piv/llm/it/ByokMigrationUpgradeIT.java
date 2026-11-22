@@ -82,9 +82,9 @@ class ByokMigrationUpgradeIT {
 
 
   @Test
-  void developHeadV304UpgradesCleanlyWithoutOutOfOrderAndAppliesAllEvaluatorMigrationsAbove304() {
-    flyway("304").migrate();
-    assertThat(appliedVersions()).endsWith("304");
+  void developHeadV306UpgradesCleanlyWithoutOutOfOrderAndAppliesAllEvaluatorMigrationsAbove306() {
+    flyway("306").migrate();
+    assertThat(appliedVersions()).endsWith("306");
 
     Flyway head = flyway(null);
     assertThat(head.getConfiguration().isOutOfOrder()).isFalse();
@@ -94,12 +94,12 @@ class ByokMigrationUpgradeIT {
     head.validate();
     assertThat(head.info().current().getVersion().getVersion()).isEqualTo("327");
     assertThat(result.migrationsExecuted).isEqualTo(21);
-    List<Integer> appliedAbove304 = jdbc.queryForList(
+    List<Integer> appliedAbove306 = jdbc.queryForList(
         "select version::int from llm.flyway_schema_history where success and version is not null"
-            + " and version::int > 304 order by installed_rank",
+            + " and version::int > 306 order by installed_rank",
         Integer.class);
-    assertThat(appliedAbove304).containsExactly(
-        305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327);
+    assertThat(appliedAbove306).containsExactly(
+        307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327);
   }
 
   @Test
