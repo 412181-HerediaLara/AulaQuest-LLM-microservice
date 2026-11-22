@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.StudentNotebookProbe;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
@@ -411,6 +412,22 @@ class AgentChatNotebookGuardsTest {
     assertThat(ownKeyUsed()).isEqualTo(1);
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(policy, never()).personalFirst(any());
+  }
+
+  @Test
+  void theStudentKeyIsInvokedInsideTheNotebookOfThatStudentAndCourse() {
+    when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
+    var admitted = new boolean[1];
+    when(models.invokeAgentWithStudentKey(eq(ModelFunction.AGENT), any(), eq(STUDENT_KEY.call()))).thenAnswer(call -> {
+      admitted[0] = StudentNotebookProbe.admitsTheKey(COURSE, STUDENT);
+      return new ModelInvocationResult("[MATERIAL] Una pila es LIFO.", "tok", "model-v1");
+    });
+
+    askNotebook(QUESTION, null);
+
+    assertThat(admitted[0]).isTrue();
+    // Terminado el turno, el cuaderno se cierra: la key ya no sale.
+    assertThat(StudentNotebookProbe.admitsTheKey(COURSE, STUDENT)).isFalse();
   }
 
   private int ownKeyUsed() {

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
@@ -353,8 +354,14 @@ public class AgentChatService {
     AgentConversation.Model model = (system, user) -> {
       // Cada llamada al modelo vuelve a mirar si el alumno canceló.
       notebookTurn.checkpoint(chosen.tracking());
-      return StudentKeyReplies.generate(models, new StudentKeyReplies.Prompt(system, user, modelTimeout),
-          student, chosen.studentKey());
+      var prompt = new StudentKeyReplies.Prompt(system, user, modelTimeout);
+      if (chosen.studentKey() == null || !chosen.notebook()) {
+        return StudentKeyReplies.generate(models, prompt, student, chosen.studentKey());
+      }
+      // La key del alumno solo sale dentro de su cuaderno: el gateway lo exige.
+      return GatewayTargetRevision.StudentNotebook.with(
+          new GatewayTargetRevision.StudentNotebook(courseCohortId, student.delegatedUserId()),
+          () -> StudentKeyReplies.generate(models, prompt, student, chosen.studentKey()));
     };
     AgentReply.Parsed parsed = AgentReply.parse(model.generate(prompts.system(), userPrompt), supported,
         !material.isEmpty());
