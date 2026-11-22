@@ -76,7 +76,7 @@ class CalibrationAiCallLogIT extends AbstractIntegrationIT {
     });
 
     var row = jdbc.queryForMap("select function_key, user_id, course_cohort_id, domain, attempts,"
-        + " input_tokens, output_tokens, outcome, organization_id from llm.ai_call_log");
+        + " input_tokens, output_tokens, outcome, organization_id, notebook_credit_usage from llm.ai_call_log");
     assertThat(row.get("function_key")).isEqualTo("CALIBRATION");
     assertThat(row.get("user_id")).isNull();
     assertThat(row.get("course_cohort_id")).isEqualTo(COURSE);
@@ -86,6 +86,7 @@ class CalibrationAiCallLogIT extends AbstractIntegrationIT {
     assertThat(row.get("output_tokens")).isEqualTo(85);
     assertThat(row.get("outcome")).isEqualTo("OK");
     assertThat(row.get("organization_id")).isNotNull();
+    assertThat(row.get("notebook_credit_usage")).isEqualTo(false);
   }
 
   @Test

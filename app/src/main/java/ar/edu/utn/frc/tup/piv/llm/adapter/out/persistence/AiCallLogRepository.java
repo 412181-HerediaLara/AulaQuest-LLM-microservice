@@ -143,7 +143,8 @@ public class AiCallLogRepository implements AiCallLogPort {
         null,
         entry.organizationId(),
         null,
-        attribution.routingReason());
+        attribution.routingReason(),
+        false);
   }
 
   /** {@inheritDoc} */
