@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import java.time.Duration;
@@ -47,9 +48,20 @@ final class NotebookTurn {
    * @param evidence fragmentos que respaldan la pregunta
    * @param nearby fragmentos cercanos cuando no hay respaldo
    * @param previousSummary último resumen de la conversación, si lo hay
-   * @param prior mensajes previos visibles para el alumno */
+   * @param prior mensajes previos visibles para el alumno
+   * @param previousSummaryId id de ese resumen, que trae su plan (SDD 22) */
   record Found(List<DocumentChunk> evidence, List<DocumentChunk> nearby, Optional<String> previousSummary,
-      List<MentionContext.PriorMessage> prior) { }
+      List<MentionContext.PriorMessage> prior, Optional<UUID> previousSummaryId) {
+    /** Sin id del resumen anterior.
+     * @param evidenceParam fragmentos que respaldan la pregunta
+     * @param nearbyParam fragmentos cercanos
+     * @param previousParam último resumen
+     * @param priorParam mensajes previos */
+    Found(List<DocumentChunk> evidenceParam, List<DocumentChunk> nearbyParam, Optional<String> previousParam,
+        List<MentionContext.PriorMessage> priorParam) {
+      this(evidenceParam, nearbyParam, previousParam, priorParam, Optional.empty());
+    }
+  }
 
   /** Instrucciones de un turno.
    * @param system instrucciones del sistema
@@ -99,11 +111,12 @@ final class NotebookTurn {
         new AgentChatHistory.Owner(courseCohortId, student.delegatedUserId()), conversationId, CONTEXT_MESSAGES);
     Set<UUID> visible = new HashSet<>(sources.available());
     visible.addAll(runtime.readySourceIds(courseCohortId, student));
-    Optional<String> previous = NotebookSummaries.previous(recent, visible);
+    Optional<AgentChatPort.Message> previousMessage = NotebookSummaries.previousMessage(recent, visible);
+    Optional<String> previous = previousMessage.map(AgentChatPort.Message::content);
     var retrieved = runtime.retrieve(courseCohortId, student, NotebookSummaries.searchText(previous, request),
         sources.course(), sources.own());
     return Optional.of(new Found(retrieved.evidence(), retrieved.nearby(), previous,
-        AgentChatHistory.prior(recent, visible)));
+        AgentChatHistory.prior(recent, visible), previousMessage.map(AgentChatPort.Message::id)));
   }
 
   /** @param course documentos del curso elegidos
@@ -185,12 +198,49 @@ final class NotebookTurn {
    * @return las instrucciones del cuaderno con el perfil, o las del chat */
   Prompts prompts(boolean notebook, UUID courseCohortId, CallerIdentity student, UUID conversationId,
       Optional<String> previousSummary) {
+    return prompts(notebook, courseCohortId, student, conversationId, previousSummary, Optional.empty());
+  }
+
+  /** @param notebook si responde como el cuaderno del alumno
+   * @param courseCohortId cohorte
+   * @param student alumno autenticado
+   * @param conversationId conversación; {@code null}, la de por defecto
+   * @param previousSummary último resumen, si lo hay
+   * @param previousPlan plan de ese resumen, si lo hay
+   * @return las instrucciones del cuaderno con el perfil, o las del chat */
+  Prompts prompts(boolean notebook, UUID courseCohortId, CallerIdentity student, UUID conversationId,
+      Optional<String> previousSummary, Optional<SummaryPlan> previousPlan) {
     if (!notebook) {
       return new Prompts(AgentPromptBuilder.CHAT_SYSTEM_PROMPT, "");
     }
     TutorProfile profile = NotebookRuntime.tutorProfileOf(runtime(), courseCohortId, student, conversationId);
     return new Prompts(AgentPromptBuilder.notebookSystemPrompt(profile),
-        TutorPersonality.preferences(profile) + NotebookSummaries.block(previousSummary));
+        TutorPersonality.preferences(profile) + NotebookSummaries.block(previousSummary)
+            + SummaryPlanReply.block(previousPlan));
+  }
+
+  /** @param courseCohortId cohorte
+   * @param student alumno autenticado
+   * @param messageId resumen anterior, si lo hay
+   * @return su plan, si lo tiene */
+  Optional<SummaryPlan> previousPlan(UUID courseCohortId, CallerIdentity student, Optional<UUID> messageId) {
+    NotebookRuntime runtime = runtime();
+    if (runtime == null || messageId.isEmpty()) {
+      return Optional.empty();
+    }
+    return runtime.summaryPlan(courseCohortId, student.delegatedUserId(), messageId.get());
+  }
+
+  /** Guarda el plan del resumen recién respondido.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param messageId resumen guardado
+   * @param plan plan del resumen, o {@code null} si no tiene */
+  void savePlan(UUID courseCohortId, UUID learnerId, UUID messageId, SummaryPlan plan) {
+    NotebookRuntime runtime = runtime();
+    if (runtime != null && plan != null && messageId != null) {
+      runtime.saveSummaryPlan(courseCohortId, learnerId, messageId, plan);
+    }
   }
 
   /** @param kind tipo de la respuesta

@@ -148,7 +148,20 @@ public class NotebookCourseSettingsService {
   }
 
   /** Con qué key responde el curso, o si la política corta la función. */
-  private enum CourseKey { TEACHER, INSTITUTION, CUT }
+  public enum CourseKey {
+    /** La key personal del docente: él fija lo que quiera. */
+    TEACHER,
+    /** La key de la institución: rige lo que fija el ADMIN. */
+    INSTITUTION,
+    /** La política corta el agente: no se puede cambiar nada. */
+    CUT
+  }
+
+  /** @param courseCohortId curso
+   * @return con qué key responde hoy el curso */
+  public CourseKey courseKeyOf(UUID courseCohortId) {
+    return courseKey(courseCohortId);
+  }
 
   private boolean teacherKey(UUID courseCohortId) {
     return courseKey(courseCohortId) == CourseKey.TEACHER;
@@ -210,6 +223,12 @@ public class NotebookCourseSettingsService {
     var institutionPeriod = defaults.interactions().period();
     if (!teacherKey || stored == null) {
       var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed());
+      // SDD 22 (Q11): con la key de la institución el docente puede bajar el tope de archivos, nunca subirlo.
+      Integer lowered = stored == null ? null : stored.files().maxFiles();
+      if (!teacherKey && lowered != null && lowered < defaults.files().maxFiles()) {
+        return new Effective(new NotebookCoursePolicy(defaults.files().withMaxFiles(lowered),
+            defaults.interactions()), rules, false);
+      }
       return new Effective(defaults, rules, teacherKey);
     }
     var extras = stored.extras();

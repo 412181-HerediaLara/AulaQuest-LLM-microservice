@@ -12,6 +12,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversat
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.SummaryPlanService;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SummaryPlanPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
@@ -61,6 +65,8 @@ public class NotebookController {
   private final NotebookLabelService labels;
   /** Conversaciones del alumno en el cuaderno. */
   private final NotebookConversationService conversations;
+  /** Planes de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
+  private final SummaryPlanService plans;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
@@ -71,12 +77,27 @@ public class NotebookController {
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
       NotebookStatusService statusParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
       NotebookConversationService conversationsParam) {
+    this(chatParam, accessParam, statusParam, ownParam, labelsParam, conversationsParam, null);
+  }
+
+  /** @param chatParam respuestas, fuentes y cuota del agente
+   * @param accessParam quién puede abrir el cuaderno y dónde
+   * @param statusParam límites, interacciones, créditos y key
+   * @param ownParam fuentes propias del alumno
+   * @param labelsParam etiquetas del cuaderno
+   * @param conversationsParam conversaciones del cuaderno
+   * @param plansParam planes de los resúmenes */
+  @org.springframework.beans.factory.annotation.Autowired
+  public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
+      NotebookStatusService statusParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
+      NotebookConversationService conversationsParam, SummaryPlanService plansParam) {
     this.chat = chatParam;
     this.access = accessParam;
     this.status = statusParam;
     this.own = ownParam;
     this.labels = labelsParam;
     this.conversations = conversationsParam;
+    this.plans = plansParam;
   }
 
   /** @param courseId cohorte
@@ -136,8 +157,8 @@ public class NotebookController {
     var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true,
         conversationId);
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
-    return new AgentChatController.TurnView(
-        AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
+    var withPlans = views(courseId, student, List.of(turn.question(), turn.reply()));
+    return new AgentChatController.TurnView(withPlans.get(0), withPlans.get(1));
   }
 
   /** @param courseId cohorte
@@ -153,7 +174,18 @@ public class NotebookController {
     access.requireAvailable(courseId);
     UUID resolved = conversations.resolve(courseId, student, conversationId);
     return new AgentChatController.ChatView(true, status.remaining(courseId, student),
-        chat.history(courseId, student, resolved).stream().map(AgentChatController.MessageView::of).toList());
+        views(courseId, student, chat.history(courseId, student, resolved)));
+  }
+
+  // Los resúmenes llevan su plan; el resto de los mensajes, nada nuevo.
+  private List<AgentChatController.MessageView> views(UUID courseId, CallerIdentity student,
+      List<AgentChatPort.Message> messages) {
+    List<UUID> summaries = messages.stream().filter(message -> NotebookSummary.isSummary(message.kind()))
+        .map(AgentChatPort.Message::id).toList();
+    var found = plans == null || summaries.isEmpty() ? java.util.Map.<UUID, SummaryPlanPort.Stored>of()
+        : plans.plans(courseId, student.delegatedUserId(), summaries);
+    return messages.stream().map(message -> AgentChatController.MessageView.of(message,
+        found.containsKey(message.id()) ? SummaryPlanView.of(found.get(message.id())) : null)).toList();
   }
 
   /** @param courseId cohorte

@@ -1,0 +1,153 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
+
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfSettingsService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Límites del resumen en PDF del cuaderno (SDD 22, D14 y Q11): el docente los fija en su curso
+ * con cualquier key (con la de la institución, solo para restringir) y el ADMIN para la
+ * organización. Van aparte de {@code /settings} porque se editan con otra regla que el resto de
+ * la sección. */
+@RestController
+public class NotebookPdfSettingsController {
+  /** Permiso de lectura de la configuración del curso. */
+  private static final String COURSE_READ = "llm.course-agent.read";
+  /** Permiso de escritura de la configuración del curso. */
+  private static final String COURSE_WRITE = "llm.course-agent.write";
+
+  /** Límites del PDF. */
+  private final NotebookPdfSettingsService settings;
+  /** Autorización base para servicios. */
+  private final GoldenSetAuthorization authorization;
+  /** Docente del curso. */
+  private final CourseAuthorization courses;
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param settingsParam límites del PDF
+   * @param authorizationParam autorización base
+   * @param coursesParam autorización de docente del curso
+   * @param organizationsParam organización del pedido */
+  public NotebookPdfSettingsController(NotebookPdfSettingsService settingsParam,
+      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam,
+      OrganizationScopeContext organizationsParam) {
+    this.settings = settingsParam;
+    this.authorization = authorizationParam;
+    this.courses = coursesParam;
+    this.organizations = organizationsParam;
+  }
+
+  /** @param courseId curso
+   * @return lo fijado, lo que rige y lo de la organización */
+  @RequirePermission(value = COURSE_READ, legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @GetMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/settings/pdf")
+  public CourseView course(@PathVariable UUID courseId) {
+    GatewayUserSupport.requireHumanAccount();
+    courses.requireCourseManager(courseId, authorization::require);
+    return CourseView.of(settings.view(courseId));
+  }
+
+  /** Reemplaza lo fijado: un campo ausente o en {@code null} toma lo de la organización.
+   * @param courseId curso
+   * @param request lo nuevo
+   * @return cómo queda */
+  @RequirePermission(value = COURSE_WRITE, legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @PutMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/settings/pdf")
+  public CourseView updateCourse(@PathVariable UUID courseId, @RequestBody CourseRequest request) {
+    GatewayUserSupport.requireHumanAccount();
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
+    var change = new NotebookPdfSettingsPort.Course(request.pdfEnabled(), request.pdfMaxPages(), request.maxFiles());
+    return CourseView.of(settings.update(courseId, change, actor.delegatedUserId()));
+  }
+
+  /** @return lo de la organización */
+  @RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
+  @GetMapping("${app.api.private-path}/admin/notebook/settings/pdf")
+  public PlatformView platform() {
+    HumanPrincipalSupport.requireUser();
+    return PlatformView.of(settings.platform(organizations.requireOrganizationId()));
+  }
+
+  /** @param request lo nuevo, completo
+   * @return cómo queda */
+  @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @PutMapping("${app.api.private-path}/admin/notebook/settings/pdf")
+  public PlatformView updatePlatform(@RequestBody PlatformView request) {
+    UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
+    if (request.pdfEnabled() == null || request.pdfMaxPages() == null) {
+      throw CatalogCodes.unprocessable("pdf_enabled y pdf_max_pages son obligatorios",
+          request.pdfEnabled() == null ? "pdf_enabled" : "pdf_max_pages", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    var change = new NotebookPdfSettingsPort.Platform(request.pdfEnabled(), request.pdfMaxPages());
+    return PlatformView.of(settings.updatePlatform(organizations.requireOrganizationId(), change, actor));
+  }
+
+  /** Lo que manda el docente.
+   * @param pdfEnabled si se puede crear PDF, o {@code null} para lo de la organización
+   * @param pdfMaxPages hojas máximas, o {@code null}
+   * @param maxFiles archivos por alumno, o {@code null} */
+  public record CourseRequest(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
+      @JsonProperty("pdf_max_pages") Integer pdfMaxPages, @JsonProperty("max_files") Integer maxFiles) { }
+
+  /** Lo de la organización.
+   * @param pdfEnabled si se puede crear PDF
+   * @param pdfMaxPages hojas máximas por PDF */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record PlatformView(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
+      @JsonProperty("pdf_max_pages") Integer pdfMaxPages) {
+    static PlatformView of(NotebookPdfSettingsPort.Platform platform) {
+      return new PlatformView(platform.pdfEnabled(), platform.pdfMaxPages());
+    }
+  }
+
+  /** Lo que ve el docente.
+   * @param stored lo que fijó; {@code null} en cada campo que toma lo de la organización
+   * @param effective lo que rige para sus alumnos
+   * @param organization lo de la organización
+   * @param answersWith TEACHER, INSTITUTION o CUT
+   * @param editable si lo puede cambiar
+   * @param restrictOnly si solo puede bajar (responde la key de la institución) */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record CourseView(CourseRequest stored, CourseRequest effective, OrganizationView organization,
+      @JsonProperty("answers_with") String answersWith, boolean editable,
+      @JsonProperty("restrict_only") boolean restrictOnly) {
+    static CourseView of(NotebookPdfSettingsService.CourseView view) {
+      var stored = view.stored();
+      var key = view.answersWith();
+      return new CourseView(new CourseRequest(stored.pdfEnabled(), stored.pdfMaxPages(), stored.maxFiles()),
+          new CourseRequest(view.effective().enabled(), view.effective().maxPages(), view.maxFiles()),
+          new OrganizationView(view.organization().pdfEnabled(), view.organization().pdfMaxPages(),
+              view.organizationMaxFiles()),
+          key.name(), view.editable(), key == NotebookCourseSettingsService.CourseKey.INSTITUTION);
+    }
+  }
+
+  /** Lo de la organización que ve el docente.
+   * @param pdfEnabled si se puede crear PDF
+   * @param pdfMaxPages hojas máximas por PDF
+   * @param maxFiles archivos por alumno */
+  public record OrganizationView(@JsonProperty("pdf_enabled") boolean pdfEnabled,
+      @JsonProperty("pdf_max_pages") int pdfMaxPages, @JsonProperty("max_files") int maxFiles) { }
+}

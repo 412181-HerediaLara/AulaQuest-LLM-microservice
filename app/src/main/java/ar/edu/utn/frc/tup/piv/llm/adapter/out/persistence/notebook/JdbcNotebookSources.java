@@ -144,6 +144,9 @@ public class JdbcNotebookSources implements NotebookSourcePort {
         courseCohortId, organization, organization);
     jdbc.update("delete from llm.notebook_turns where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
+    // SDD 22: los planes de los resúmenes; los trabajos y archivos de PDF caen con sus fuentes.
+    jdbc.update("delete from llm.notebook_summary_plans where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
     return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
   }
