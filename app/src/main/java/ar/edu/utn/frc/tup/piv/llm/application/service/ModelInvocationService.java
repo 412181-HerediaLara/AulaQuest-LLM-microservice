@@ -464,6 +464,7 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeAgentWithStudentKey(ModelFunction function, AgentPrompt prompt,
       StudentCall student) {
     Objects.requireNonNull(student, "student");
+    policyRouting.requireNotOff(personalQuery(function, PersonalKeyUse.AGENT));
     return GatewayPhysicalScope.operation(() -> AiCallScope.withCredentialScope(
         StudentKeyRouting.Scope.STUDENT.name(), () -> {
           var deployment = deployments.byId(student.deploymentId()).orElseThrow(
