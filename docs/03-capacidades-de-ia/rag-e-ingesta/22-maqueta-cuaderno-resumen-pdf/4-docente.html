@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docente: límites del PDF en el cuaderno · Mock cuaderno resumen PDF</title>
+<!-- Estilos reales del UI-KIT @2026-p4-fe/ui 0.21.0 (copiados de node_modules del FE) -->
+<link rel="stylesheet" href="kit/theme.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:var(--accent-primary-text)}a:hover{color:var(--text-primary)}
+.ic{width:16px;height:16px;flex:none;fill:currentColor}
+.ic-lg{width:20px;height:20px;flex:none;fill:currentColor}
+.card{background:var(--bg-surface);border:var(--border-width) solid var(--border-subtle);border-radius:var(--radius-card);padding:20px 22px;display:flex;flex-direction:column;gap:16px}
+.muted{color:var(--text-secondary)}
+.tiny{font-size:12px}
+.row{display:flex;align-items:center;gap:8px}
+.hint{font-size:12px;color:var(--text-secondary);margin-top:4px;display:block}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px}
+.locked{opacity:.6}
+.tpi-switch-row .text{display:flex;flex-direction:column;gap:2px}
+.tpi-switch-row .tpi-hint{font-size:12px;color:var(--text-secondary)}
+.navtab{text-decoration:none}
+.navtab{padding:10px 2px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-secondary);font:inherit;cursor:pointer}
+.navtab[aria-current='page']{color:var(--text-primary);font-weight:700;border-bottom-color:var(--border-highlight)}
+</style>
+<style>.mock-bar{position:sticky;top:0;z-index:50;display:flex;gap:14px;align-items:center;padding:8px 16px;background:#0f172a;color:#e2e8f0;font:13px Inter,sans-serif}.mock-bar a{color:#93c5fd;text-decoration:none}.mock-bar .sp{flex:1}.mock-bar select{font:inherit}</style>
+<script>
+(function(){var r=document.documentElement,q=new URLSearchParams(location.search),t=q.get('theme')||localStorage.getItem('mk-theme')||'light',a=q.get('app')||localStorage.getItem('mk-app')||'arcade';
+function apply(){r.setAttribute('data-theme',t);if(a==='sober'){r.setAttribute('data-appearance','sober')}else{r.removeAttribute('data-appearance')}localStorage.setItem('mk-theme',t);localStorage.setItem('mk-app',a);}
+apply();addEventListener('DOMContentLoaded',function(){var st=document.getElementById('mk-theme'),sa=document.getElementById('mk-app');if(!st)return;st.value=t;sa.value=a;st.onchange=function(){t=st.value;apply()};sa.onchange=function(){a=sa.value;apply()};});})();
+</script>
+</head>
+<body>
+<script>if(new URLSearchParams(location.search).get('embed'))document.write('<style>.mock-bar{display:none}</style>')</script>
+<nav class="mock-bar" aria-label="Pantallas del mock"><a href="1-chat-y-plan.html">1 · Chat y plan</a><a href="2-modal-crear-pdf.html">2 · Modal Crear PDF</a><a href="3-mis-fuentes.html">3 · Mis fuentes</a><a href="4-docente.html">4 · Docente</a><span class="sp"></span><label>Tema <select id="mk-theme"><option value="light">Claro</option><option value="dark">Oscuro</option></select></label><label>Estilo <select id="mk-app"><option value="arcade">Arcade</option><option value="sober">Sobrio</option></select></label></nav>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;flex-direction:column;background:var(--bg-app);color:var(--text-primary);font-family:var(--font-body);font-size:14px">
+
+  <header style="padding:18px 40px 0;background:var(--bg-surface);border-bottom:var(--border-width) solid var(--border-subtle);display:flex;flex-direction:column;gap:6px">
+    <a class="tpi-back" href="#" style="font-size:13px">← Mis cursos</a>
+    <div class="row" style="justify-content:space-between">
+      <h1 style="margin:0;font-family:var(--font-display);font-size:24px">Programación IV · Cohorte 2026</h1>
+      <span class="tpi-badge tpi-badge-primary tpi-badge-outline">Publicado</span>
+    </div>
+    <nav class="row" style="gap:22px" aria-label="Secciones del curso">
+      <a class="navtab" href="#">Contenido</a>
+      <a class="navtab" href="#">Alumnos</a>
+      <a class="navtab" href="#">Agente del curso</a>
+      <a class="navtab" href="#" aria-current="page">Cuaderno</a>
+    </nav>
+  </header>
+
+  <main style="flex:1;min-height:0;overflow:auto;padding:24px 40px;display:flex;flex-direction:column;gap:18px;max-width:980px">
+
+    <div class="tpi-alert tpi-info" role="status">
+      <svg class="ic-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18H3V16H11V18ZM23 15H21V18H17V16H19V13H21V11H11V8H13V9H23V15ZM3 16H1V8H3V16ZM17 16H15V15H13V16H11V13H17V16ZM9 14H5V10H9V14ZM11 8H3V6H11V8Z"></path></svg>
+      <div>
+        <div class="tpi-alert-title">El curso responde con la key de la institución</div>
+        <div class="tpi-alert-body">Casi todo lo fija la organización. Igual podés limitar los resúmenes en PDF y bajar el tope de archivos de tus alumnos, pero no subirlos por encima de lo que permite la organización.</div>
+      </div>
+    </div>
+
+    <section class="card" aria-labelledby="pdf-title">
+      <div>
+        <h2 id="pdf-title" style="margin:0;font-size:17px;font-family:var(--font-display)">Resúmenes en PDF</h2>
+        <p class="muted" style="margin:4px 0 0">Los alumnos acuerdan un resumen con el profesor del cuaderno y lo descargan como PDF.</p>
+      </div>
+
+      <label class="tpi-switch-row">
+        <input type="checkbox" role="switch" class="tpi-switch" checked="checked">
+        <span class="text">
+          <span>Permitir crear resúmenes en PDF</span>
+          <span class="tpi-hint">Apagado, el alumno solo puede guardar el resumen como nota.</span>
+        </span>
+      </label>
+
+      <div class="grid2">
+        <div class="tpi-field" style="margin:0">
+          <label for="max-pages">Máximo de hojas por PDF</label>
+          <div class="control-slot has-affix" style="display:flex;align-items:center;gap:8px">
+            <input id="max-pages" class="tpi-control tpi-num" type="number" min="1" max="10" value="6" style="max-width:120px">
+            <span class="affix muted">hojas</span>
+          </div>
+          <span class="hint">La organización permite hasta 10. Rige cuando paga el curso; con su propia key el alumno no tiene máximo.</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:13px;font-weight:600">Costo para el alumno</span>
+          <span>1 interacción cada 2 hojas</span>
+          <span class="hint" style="margin:0">Un PDF de 6 hojas usa 3 de las interacciones del período.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="files-title">
+      <div>
+        <h2 id="files-title" style="margin:0;font-size:17px;font-family:var(--font-display)">Fuentes propias de los alumnos</h2>
+        <p class="muted" style="margin:4px 0 0">Cada PDF generado ocupa un lugar de archivo, igual que un archivo subido.</p>
+      </div>
+      <div class="grid2">
+        <div class="tpi-field" style="margin:0">
+          <label for="max-files">Archivos por alumno</label>
+          <div class="control-slot has-affix" style="display:flex;align-items:center;gap:8px">
+            <input id="max-files" class="tpi-control tpi-num" type="number" min="1" max="10" value="8" style="max-width:120px">
+            <span class="affix muted">archivos</span>
+          </div>
+          <span class="hint">Podés bajarlo; la organización fija 10. Bajarlo no borra lo que ya tienen.</span>
+        </div>
+        <div class="tpi-field locked" style="margin:0">
+          <label for="max-mb">Tamaño máximo por archivo</label>
+          <div class="control-slot has-affix" style="display:flex;align-items:center;gap:8px">
+            <input id="max-mb" class="tpi-control tpi-num" type="number" value="10" disabled="disabled" style="max-width:120px">
+            <span class="affix muted">MB</span>
+          </div>
+          <span class="hint">Lo fija la organización</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card locked" aria-labelledby="limit-title">
+      <div class="row" style="justify-content:space-between">
+        <h2 id="limit-title" style="margin:0;font-size:17px;font-family:var(--font-display)">Interacciones y reinicio</h2>
+        <span class="tpi-badge tpi-badge-quiet">Lo fija la organización</span>
+      </div>
+      <div class="grid2">
+        <div class="tpi-field" style="margin:0"><label for="lim">Interacciones por período</label><input id="lim" class="tpi-control tpi-num" type="number" value="40" disabled="disabled" style="max-width:120px"></div>
+        <div class="tpi-field" style="margin:0"><label for="per">Período</label><select id="per" class="tpi-control" disabled="disabled"><option>Semanal · lunes 00:00</option></select></div>
+      </div>
+    </section>
+
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="tpi-btn tpi-btn-ghost">Descartar cambios</button>
+      <button type="button" class="tpi-btn tpi-btn-primary">Guardar</button>
+    </div>
+  </main>
+</div>
+</body>
+</html>

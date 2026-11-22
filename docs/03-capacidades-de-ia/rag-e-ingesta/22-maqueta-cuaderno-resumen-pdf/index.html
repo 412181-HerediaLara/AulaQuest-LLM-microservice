@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock · Cuaderno: resumen en PDF (SDD 22)</title>
+<link rel="stylesheet" href="kit/theme.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:var(--bg-app);color:var(--text-primary);font-family:var(--font-body);font-size:15px}
+main{max-width:920px;margin:0 auto;padding:32px 24px 60px;display:flex;flex-direction:column;gap:18px}
+h1{font-family:var(--font-display);margin:0}
+.card{background:var(--bg-surface);border:var(--border-width) solid var(--border-subtle);border-radius:var(--radius-card);padding:18px 20px}
+.card h2{margin:0 0 6px;font-size:17px;font-family:var(--font-display)}
+.card p,.card ul{margin:6px 0}
+code{font-family:var(--font-mono)}
+</style>
+<script>document.documentElement.setAttribute('data-theme','light')</script>
+</head>
+<body>
+<main>
+  <h1>Cuaderno: resumen en PDF acordado con el profesor</h1>
+  <p>Mock estático del <a href="../22-sdd-cuaderno-resumen-pdf.md">SDD 22</a> (evolución del resumen). Usa los estilos reales del UI-KIT
+  <code>@2026-p4-fe/ui</code> 0.21.0, copiados de <code>node_modules</code> del FE a <code>kit/</code>, y los íconos del kit. Cada pantalla tiene arriba
+  una barra para cambiar entre claro y oscuro y entre arcade y sobrio. Pensado para 1440 px de ancho.</p>
+
+  <section class="card">
+    <h2><a href="1-chat-y-plan.html">1 · Chat con el profesor y plan en el panel ancho</a></h2>
+    <p>El alumno pide un resumen y lo ajusta (v1 → v2). El panel se ensancha y suma la pestaña «Resumen» con el plan: secciones reordenables,
+    «Sin material», enfoque y qué dejar afuera, borrador y «Crear PDF». En el chat, los resúmenes solo tienen «Guardar como nota», como hoy; «Crear PDF» está únicamente en el panel, y el compositor sugiere <code>/pdf</code>.</p>
+    <ul><li>Kit: <code>generic-button</code>, <code>generic-tabs</code>, <code>generic-badge</code>, <code>generic-callout</code>, <code>generic-segmented</code>,
+    <code>generic-reorder-list</code>, <code>generic-tag-input</code>, <code>generic-disclosure</code>.</li></ul>
+  </section>
+
+  <section class="card">
+    <h2><a href="2-modal-crear-pdf.html">2 · Modal «Crear PDF»</a></h2>
+    <p>Se abre solo desde «Crear PDF» del panel o con <code>/pdf</code>, sobre el último resumen. Nombre, hojas (con el máximo del curso), página, letra,
+    portada, índice, fuentes, etiquetas, y el costo y el lugar que ocupa antes de confirmar. Guardar como nota sigue aparte, en el chat.</p>
+    <ul><li>Kit: <code>generic-modal</code> (lg), <code>generic-input</code>, <code>generic-segmented</code>,
+    <code>generic-checkbox</code>, <code>generic-tag-input</code>, <code>generic-data-list</code>.</li></ul>
+  </section>
+
+  <section class="card">
+    <h2><a href="3-mis-fuentes.html">3 · Mis fuentes: generando, listo, falló y descarga</a></h2>
+    <p>El PDF aparece en «Mías» mientras se genera, con su avance. Listo: «Descargar» y el menú ⋮. Falló: aviso con «Reintentar». A la derecha,
+    cómo queda el documento (portada, índice y una página).</p>
+    <ul><li>Kit: item de fuente del cuaderno, <code>generic-badge</code> + <code>generic-spinner</code>, <code>generic-progress</code>,
+    <code>generic-dropdown</code>, <code>generic-callout</code> con acción.</li></ul>
+  </section>
+
+  <section class="card">
+    <h2><a href="4-docente.html">4 · Docente: límites del PDF en el curso</a></h2>
+    <p>Caso con la key de la institución: el docente igual puede apagar el PDF, bajar el máximo de hojas y bajar el tope de archivos; el resto
+    queda bloqueado.</p>
+    <ul><li>Kit: <code>generic-page-header</code>, <code>generic-section-card</code>, <code>generic-switch</code>, <code>generic-input</code>,
+    <code>generic-callout</code>.</li></ul>
+  </section>
+
+  <section class="card">
+    <h2>Faltantes en el UI-KIT</h2>
+    <ul>
+      <li>No hay ícono <code>download</code>: el mock lo dibuja aparte. Pedirlo con <code>npm run ui-kit:issue</code>.</li>
+      <li>El chat del cuaderno todavía no usa <code>GenericChatLog</code> (TODO que ya está en el FE); el mock sigue el marcado actual.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
