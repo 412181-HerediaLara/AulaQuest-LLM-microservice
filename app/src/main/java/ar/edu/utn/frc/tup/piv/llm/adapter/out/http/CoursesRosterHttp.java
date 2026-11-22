@@ -35,8 +35,10 @@ final class CoursesRosterHttp {
   private static final int PAGE_SIZE = 100;
   /** Tope anterior de los consumidores de roles y grupos. */
   private static final int LEGACY_MAX_PAGES = 100;
+  /** Segundos de presupuesto de lectura completa, también para cohortes grandes. */
+  private static final int REPORT_BUDGET_SECONDS = 20;
   /** Presupuesto de lectura completa, también para cohortes grandes. */
-  private static final long REPORT_BUDGET_NANOS = Duration.ofSeconds(20).toNanos();
+  private static final long REPORT_BUDGET_NANOS = Duration.ofSeconds(REPORT_BUDGET_SECONDS).toNanos();
   /** Identificador de la dependencia en errores. */
   static final String COURSES = "courses";
   /** Mensaje de indisponibilidad de la dependencia. */

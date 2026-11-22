@@ -39,7 +39,9 @@ final class CourseCreditPhysicalRows {
     switch (row.getString("dimension")) {
       case "DOMAIN" -> domains.add(new CourseCreditReadModel.Group(row.getString("domain"), stats));
       case "PERIOD" -> periods.add(new CourseCreditReadModel.Group(row.getString("period_start"), stats));
-      default -> total = stats;
+      default -> {
+        total = stats;
+      }
     }
   }
 
