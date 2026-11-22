@@ -11,7 +11,7 @@ class HelpPdfZeroWidthTest {
   void extractedPdfLinesRemoveInvisibleCharactersBeforeParsingSteps() {
     var pages = List.of(new HelpExtractedPage(1,
         "1. Cursos\n1.1 Crear curso\n3. Procedimiento\n1.\u200B Texto\n2.\uFEFF Otro paso"));
-    var features = new HelpManualParser().parse(pages);
+    var features = new HelpManualParser().parse(pages).features();
     assertThat(features).hasSize(1);
     assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO))
         .contains("1. Texto", "2. Otro paso").doesNotContain("\u200B", "\uFEFF");

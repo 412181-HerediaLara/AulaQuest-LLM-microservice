@@ -8,15 +8,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpHighlightZone;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpImageContent;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepImage;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,23 +58,11 @@ public class HelpMarkdownManualReader {
   public static final String FEATURE_NUMBER_INVALID =
       "FEATURE_NUMBER_INVALID";
 
-  /** Código del reporte: sin apartados reconocibles. */
-  public static final String FEATURE_WITHOUT_BLOCKS =
-      "FEATURE_WITHOUT_BLOCKS";
-
-  /** Código del reporte: número repetido. */
-  public static final String FEATURE_NUMBER_DUPLICATED =
-      "FEATURE_NUMBER_DUPLICATED";
-
-  /** Código del reporte: título repetido. */
-  public static final String FEATURE_TITLE_DUPLICATED =
-      "FEATURE_TITLE_DUPLICATED";
-
   /** Severidad de una funcionalidad que no se publica. */
-  private static final String SKIPPED = "SKIPPED";
+  private static final String SKIPPED = HelpManualRules.SKIPPED;
 
   /** Severidad de un aviso. */
-  private static final String WARNING = "WARNING";
+  private static final String WARNING = HelpManualRules.WARNING;
 
   /** Parser de CommonMark con la posición de cada bloque. */
   private static final Parser PARSER = Parser.builder()
@@ -116,9 +103,6 @@ public class HelpMarkdownManualReader {
   /** Largo máximo del texto alternativo (columna de 300). */
   private static final int MAX_ALT = 300;
 
-  /** Máximo de entradas del reporte (tope del contrato OpenAPI). */
-  private static final int MAX_REPORT_ENTRIES = 300;
-
   /** Sangría de los sub-ítems de un paso. */
   private static final String SUB_ITEM = "   - ";
 
@@ -129,41 +113,32 @@ public class HelpMarkdownManualReader {
 
   /**
    * @param markdown texto del manual
-   * @return audiencia de la primera línea; vacío si no declara una sola
+   * @return audiencia de la portada (lo anterior a la primera área o
+   *     funcionalidad numerada); vacío si no declara una sola
    */
   public static Optional<HelpAudience> coverAudience(String markdown) {
     return markdown == null ? Optional.empty()
-        : markdown.lines().filter(line -> !line.isBlank()).findFirst()
-            .flatMap(HelpAudienceTitle::declaredInCover);
+        : HelpAudienceTitle.declaredIn(
+            HelpManualRules.coverOf(markdown.lines().toList()));
   }
 
   /**
    * @param pkg paquete ya validado por {@link HelpManualPackageReader}
    * @param expected audiencia que eligió quien sube el manual
    * @return funcionalidades, detalles de paso, reporte e imágenes
-   * @throws HelpPdfValidationException si la portada no declara la
-   *     audiencia elegida o no hay ninguna funcionalidad válida (400)
+   * @throws ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException
+   *     si la portada o las funcionalidades no cumplen las reglas (400)
    */
   public Result read(HelpManualPackage pkg, HelpAudience expected) {
     String markdown = pkg.markdown().replace("\r\n", "\n").replace('\r', '\n');
-    HelpAudience declared = coverAudience(markdown)
-        .orElseThrow(() -> new HelpPdfValidationException(
-            "La portada del manual tiene que declarar una sola audiencia: "
-                + "«MANUAL DE AYUDA PARA …» o "
-                + "«MANUAL DE USO DE PLATAFORMA PARA …»"));
-    if (declared != expected) {
-      throw new HelpPdfValidationException("La portada declara la audiencia "
-          + declared + " y elegiste " + expected);
-    }
+    HelpManualRules.requireAudience(
+        HelpManualRules.coverOf(markdown.lines().toList()), expected);
     Document document = (Document) PARSER.parse(markdown);
     Run run = new Run(pkg.images(), referencedImages(document));
     run.walk(document);
-    if (run.published() == 0) {
-      throw new HelpPdfValidationException(
-          "El manual no tiene ninguna funcionalidad válida ("
-              + run.skipped() + " omitidas)");
-    }
-    return run.result();
+    Result result = run.result();
+    HelpManualRules.requirePublishable(result.parsed());
+    return result;
   }
 
   private static Set<String> referencedImages(Document document) {
@@ -623,6 +598,15 @@ public class HelpMarkdownManualReader {
     }
   }
 
+  /**
+   * Un paso del recorrido: una funcionalidad cerrada o una entrada
+   * inmediata del reporte (la otra queda en null).
+   *
+   * @param draft funcionalidad cerrada
+   * @param entry entrada del reporte
+   */
+  private record Step(Draft draft, HelpPublishReport.Entry entry) { }
+
   /** Recorrido de un documento. */
   private static final class Run {
 
@@ -647,11 +631,11 @@ public class HelpMarkdownManualReader {
     /** Entradas del reporte. */
     private final List<HelpPublishReport.Entry> entries = new ArrayList<>();
 
-    /** Números ya publicados. */
-    private final Set<String> numbers = new HashSet<>();
-
-    /** Títulos ya publicados. */
-    private final Set<String> titles = new HashSet<>();
+    /**
+     * Lo leído en orden del documento: una funcionalidad cerrada o una
+     * entrada inmediata del reporte. Qué se publica se decide al final.
+     */
+    private final List<Step> walked = new ArrayList<>();
 
     /** Funcionalidad abierta (vacía si no hay o se omitió). */
     private Optional<Draft> draft = Optional.empty();
@@ -665,21 +649,13 @@ public class HelpMarkdownManualReader {
       this.pictures = new Pictures(filesParam);
     }
 
-    int published() {
-      return features.size();
-    }
-
-    int skipped() {
-      return (int) entries.stream()
-          .filter(entry -> SKIPPED.equals(entry.severity())).count();
-    }
-
     void walk(Document document) {
       for (Node node = document.getFirstChild(); node != null;
           node = node.getNext()) {
         dispatch(node);
       }
       closeFeature();
+      decide();
       files.keySet().stream().sorted()
           .filter(name -> !referenced.contains(name))
           .forEach(name -> entries.add(new HelpPublishReport.Entry(WARNING,
@@ -687,15 +663,42 @@ public class HelpMarkdownManualReader {
                   + "» no se usa en el manual y no se guardó", null)));
     }
 
-    // Los totales cuentan todo; el detalle se corta en el tope del contrato.
     Result result() {
-      int warnings = (int) entries.stream()
-          .filter(entry -> WARNING.equals(entry.severity())).count();
-      HelpPublishReport report = new HelpPublishReport(features.size(),
-          skipped(), pictures.contents().size(), warnings,
-          entries.stream().limit(MAX_REPORT_ENTRIES).toList());
+      HelpPublishReport report = HelpManualRules.report(features.size(),
+          pictures.contents().size(), entries);
       return new Result(new HelpParsedManual(List.copyOf(features),
           List.copyOf(details), report), pictures.contents());
+    }
+
+    // Reglas comunes con el PDF (HelpManualRules), en orden del documento.
+    private void decide() {
+      List<HelpManualRules.Occurrence<Draft>> occurrences = new ArrayList<>();
+      for (Step step : walked) {
+        if (step.draft() != null) {
+          Draft closed = step.draft();
+          occurrences.add(new HelpManualRules.Occurrence<>(closed.number,
+              closed.title, closed.blocks().size(), closed.line, null,
+              closed));
+        }
+      }
+      Iterator<HelpManualRules.Verdict<Draft>> verdicts =
+          HelpManualRules.select(occurrences).iterator();
+      for (Step step : walked) {
+        if (step.draft() == null) {
+          entries.add(step.entry());
+        } else {
+          apply(verdicts.next());
+        }
+      }
+    }
+
+    private void apply(HelpManualRules.Verdict<Draft> verdict) {
+      if (verdict.published()) {
+        Draft published = verdict.occurrence().source();
+        publish(published, published.blocks());
+      } else if (verdict.skipped() != null) {
+        entries.add(verdict.skipped());
+      }
     }
 
     private void dispatch(Node node) {
@@ -733,10 +736,10 @@ public class HelpMarkdownManualReader {
       closeFeature();
       Matcher matcher = HelpManualWalker.FEATURE.matcher(text);
       if (!matcher.matches()) {
-        entries.add(new HelpPublishReport.Entry(SKIPPED,
+        walked.add(new Step(null, new HelpPublishReport.Entry(SKIPPED,
             FEATURE_NUMBER_INVALID, null, text,
             "El título no empieza con un número N.M (ej. «4.2 Título»)",
-            line));
+            line)));
         return;
       }
       int group = Integer.parseInt(matcher.group(1));
@@ -773,7 +776,7 @@ public class HelpMarkdownManualReader {
       try {
         open.route = Optional.of(new HelpAppRoute(value).value());
       } catch (HelpInvalidRouteException e) {
-        open.warn("ROUTE_INVALID", "La ruta de pantalla «" + value
+        open.warn(HelpManualRules.ROUTE_INVALID, "La ruta de pantalla «" + value
             + "» no es válida: la guía queda sin ruta", open.line);
       }
     }
@@ -785,30 +788,10 @@ public class HelpMarkdownManualReader {
     }
 
     private void close(Draft closing) {
-      Map<HelpBlockType, String> blocks = closing.blocks();
-      if (blocks.isEmpty()) {
-        skip(closing, FEATURE_WITHOUT_BLOCKS, "No tiene ningún apartado "
-            + "«###» reconocible con contenido (Lógica, Ubicación, "
-            + "Procedimiento, Resultado, Errores)");
-      } else if (numbers.contains(closing.number)) {
-        skip(closing, FEATURE_NUMBER_DUPLICATED, "El número "
-            + closing.number + " ya apareció: se publica la primera");
-      } else if (titles.contains(HelpTitleKey.of(closing.title))) {
-        skip(closing, FEATURE_TITLE_DUPLICATED,
-            "El título ya apareció: se publica la primera");
-      } else {
-        publish(closing, blocks);
-      }
-    }
-
-    private void skip(Draft skipped, String code, String message) {
-      entries.add(new HelpPublishReport.Entry(SKIPPED, code, skipped.number,
-          skipped.title, message, skipped.line));
+      walked.add(new Step(closing, null));
     }
 
     private void publish(Draft published, Map<HelpBlockType, String> blocks) {
-      numbers.add(published.number);
-      titles.add(HelpTitleKey.of(published.title));
       entries.addAll(published.warnings);
       for (HelpBlockType type : List.of(HelpBlockType.UBICACION,
           HelpBlockType.PROCEDIMIENTO)) {

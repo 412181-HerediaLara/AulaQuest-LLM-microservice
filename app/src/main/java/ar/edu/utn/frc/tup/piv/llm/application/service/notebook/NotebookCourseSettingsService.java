@@ -27,6 +27,8 @@ public class NotebookCourseSettingsService {
   static final String MAX_FILE_MB = "max_file_mb";
   /** Campo del tope de cantidad en el pedido. */
   static final String MAX_FILES = "max_files";
+  /** Campo del tope de links y notas en el pedido. */
+  static final String MAX_LINKS_AND_NOTES = "max_links_and_notes";
   /** Campo del límite de interacciones en el pedido. */
   static final String INTERACTION_LIMIT = "interaction_limit";
   /** Campo del día de reinicio en el pedido. */
@@ -98,6 +100,7 @@ public class NotebookCourseSettingsService {
     requireTeacherKey(courseCohortId);
     requireRange(change.maxFileBytes(), uploadLimitBytes, MAX_FILE_MB, uploadLimitBytes / NotebookFileLimits.BYTES_PER_MB);
     requireRange(change.maxFiles(), Integer.MAX_VALUE, MAX_FILES, Integer.MAX_VALUE);
+    requireRange(change.maxLinksAndNotes(), Integer.MAX_VALUE, MAX_LINKS_AND_NOTES, Integer.MAX_VALUE);
     requireRange(change.interactionLimit(), Integer.MAX_VALUE, INTERACTION_LIMIT, Integer.MAX_VALUE);
     var extras = change.extras();
     if (extras.resetDay() != null && !dayFits(extras.resetDay(), change.interactionPeriod())) {
@@ -108,7 +111,7 @@ public class NotebookCourseSettingsService {
       throw invalid(STUDENT_KEY, "La institución no permite la key propia del alumno");
     }
     var overrides = new NotebookCoursePolicy.Overrides(
-        new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles()),
+        new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles(), change.maxLinksAndNotes()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()), extras);
     return viewOf(courseCohortId, settings.save(courseCohortId, overrides, actor));
   }
@@ -173,7 +176,7 @@ public class NotebookCourseSettingsService {
     int limit = interactions.limit() != null ? interactions.limit()
         : institution.bounds().interactionDefaults().get(period);
     var files = defaults.files().overriddenBy(stored.files());
-    files = new NotebookFileLimits(Math.min(files.maxFileBytes(), uploadLimitBytes), files.maxFiles());
+    files = files.withMaxFileBytes(Math.min(files.maxFileBytes(), uploadLimitBytes));
     var rules = new Rules(extras.reset(institution.reset(), institutionPeriod, period),
         extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()));
     return new Effective(new NotebookCoursePolicy(files, new NotebookInteractionRule(limit, period)), rules, true);
@@ -195,14 +198,26 @@ public class NotebookCourseSettingsService {
     return CatalogCodes.unprocessable(detail, field, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
   }
 
-  /** Cambio del docente; {@code null} toma lo institucional.
-   * @param maxFileBytes tamaño máximo por archivo, en bytes
+  // Cambio del docente: cada campo en null toma lo institucional.
+  /** @param maxFileBytes tamaño máximo por archivo, en bytes
    * @param maxFiles cantidad máxima de archivos
    * @param interactionLimit interacciones por período
    * @param interactionPeriod cada cuánto se restablecen
-   * @param extras reinicio e interruptores */
+   * @param extras reinicio e interruptores
+   * @param maxLinksAndNotes cantidad máxima de links, videos y notas */
   public record Change(Long maxFileBytes, Integer maxFiles, Integer interactionLimit,
-      InteractionPeriod interactionPeriod, NotebookCourseExtras extras) {
+      InteractionPeriod interactionPeriod, NotebookCourseExtras extras, Integer maxLinksAndNotes) {
+    /** Sin tope propio de links y notas.
+     * @param bytesParam tamaño máximo por archivo, en bytes
+     * @param filesParam cantidad máxima de archivos
+     * @param limitParam interacciones por período
+     * @param periodParam cada cuánto se restablecen
+     * @param extrasParam reinicio e interruptores */
+    public Change(Long bytesParam, Integer filesParam, Integer limitParam, InteractionPeriod periodParam,
+        NotebookCourseExtras extrasParam) {
+      this(bytesParam, filesParam, limitParam, periodParam, extrasParam, null);
+    }
+
     /** Sin extras: toman lo de la institución.
      * @param bytesParam tamaño máximo por archivo, en bytes
      * @param filesParam cantidad máxima de archivos

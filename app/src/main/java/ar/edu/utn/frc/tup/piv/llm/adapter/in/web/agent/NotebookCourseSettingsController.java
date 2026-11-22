@@ -99,18 +99,20 @@ public class NotebookCourseSettingsController {
   /** @param maxFileMb tope por archivo en MB
    * @param maxFiles cantidad de archivos
    * @param interactionLimit interacciones por período
-   * @param interactionPeriod cada cuánto se restablecen */
+   * @param interactionPeriod cada cuánto se restablecen
+   * @param maxLinksAndNotes cantidad de links, videos y notas */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Limits(@JsonProperty("max_file_mb") Long maxFileMb, @JsonProperty("max_files") Integer maxFiles,
       @JsonProperty("interaction_limit") Integer interactionLimit,
-      @JsonProperty("interaction_period") String interactionPeriod) {
+      @JsonProperty("interaction_period") String interactionPeriod,
+      @JsonProperty("max_links_and_notes") Integer maxLinksAndNotes) {
     static Limits of(NotebookCoursePolicy policy) {
       return new Limits(policy.files().maxFileMb(), policy.files().maxFiles(), policy.interactions().limit(),
-          policy.interactions().period().name());
+          policy.interactions().period().name(), policy.files().maxLinksAndNotes());
     }
   }
 
-  /** @param resetDay día del reinicio (semana 1..7, mes 1..28 o 0 = último)
+  /** @param resetDay día del reinicio (semana 1..7, mes 1..31 o 0 = último)
    * @param resetHour hora del reinicio, de Córdoba
    * @param resetMinute minutos del reinicio
    * @param notebookEnabled si el cuaderno está disponible
@@ -136,29 +138,31 @@ public class NotebookCourseSettingsController {
   public record Values(@JsonUnwrapped Limits limits, @JsonUnwrapped Extras extras) {
     static Values ofStored(NotebookCoursePolicy.Overrides stored) {
       if (stored == null) {
-        return new Values(new Limits(null, null, null, null), Extras.ofStored(NotebookCourseExtras.NONE));
+        return new Values(new Limits(null, null, null, null, null), Extras.ofStored(NotebookCourseExtras.NONE));
       }
       Long bytes = stored.files().maxFileBytes();
       var period = stored.interactions().period();
       return new Values(new Limits(bytes == null ? null : bytes / NotebookFileLimits.BYTES_PER_MB,
-          stored.files().maxFiles(), stored.interactions().limit(), period == null ? null : period.name()),
-          Extras.ofStored(stored.extras()));
+          stored.files().maxFiles(), stored.interactions().limit(), period == null ? null : period.name(),
+          stored.files().maxLinksAndNotes()), Extras.ofStored(stored.extras()));
     }
   }
 
   /** @param maxFileMb tope por archivo en MB
    * @param maxFiles cantidad de archivos
    * @param interactionLimit techo de interacciones del período que rige
-   * @param interactionLimits techo de interacciones de cada período */
+   * @param interactionLimits techo de interacciones de cada período
+   * @param maxLinksAndNotes cantidad de links, videos y notas */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record CeilingsView(@JsonProperty("max_file_mb") long maxFileMb, @JsonProperty("max_files") int maxFiles,
       @JsonProperty("interaction_limit") int interactionLimit,
-      @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits) {
+      @JsonProperty("interaction_limits") Map<String, Integer> interactionLimits,
+      @JsonProperty("max_links_and_notes") int maxLinksAndNotes) {
     static CeilingsView of(CourseSettings view) {
       var ceilings = view.ceilings();
       return new CeilingsView(ceilings.files().maxFileMb(), ceilings.files().maxFiles(),
           ceilings.interactions().get(view.effective().policy().interactions().period()),
-          byName(ceilings.interactions()));
+          byName(ceilings.interactions()), ceilings.files().maxLinksAndNotes());
     }
   }
 

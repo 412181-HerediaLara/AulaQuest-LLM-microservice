@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAppRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -72,7 +71,7 @@ final class HelpManualWalker {
       openGroup(lines, index, numbered, groupExtra);
       return groupExtra;
     }
-    current.ifPresent(draft -> addToFeature(draft, line.text()));
+    current.ifPresent(draft -> addToFeature(draft, line));
     return 0;
   }
 
@@ -92,28 +91,29 @@ final class HelpManualWalker {
     current.ifPresent(draft -> draft.openBlock(type));
   }
 
-  private void addToFeature(HelpManualDraft draft, String text) {
+  private void addToFeature(HelpManualDraft draft, HelpManualLine line) {
+    String text = line.text();
     if (block.isPresent()) {
       draft.addLine(block.get(), text);
-    } else if (!embeddedRoute(draft, text) && draft.continuesTitle(text)) {
+    } else if (!embeddedRoute(draft, line) && draft.continuesTitle(text)) {
       draft.appendTitle(text);
     }
   }
 
   // Guarda la ruta embebida ("Ruta: /admin/x") y dice si la línea lo era.
-  private static boolean embeddedRoute(HelpManualDraft draft, String text) {
-    Matcher matcher = ROUTE.matcher(text);
+  // Una ruta inválida deja la funcionalidad sin ruta y queda como aviso,
+  // con la página de la línea de la ruta (la guía puede empezar antes).
+  private static boolean embeddedRoute(HelpManualDraft draft, HelpManualLine line) {
+    Matcher matcher = ROUTE.matcher(line.text());
     if (!matcher.matches()) {
       return false;
     }
     String value = matcher.group(1).trim();
     try {
-      new HelpAppRoute(value);
+      draft.setRoute(new HelpAppRoute(value).value());
     } catch (HelpInvalidRouteException e) {
-      throw new HelpPdfExtractionException(
-          "Ruta inválida en la funcionalidad " + draft.number() + ": " + value, e);
+      draft.warnInvalidRoute(value, line.page());
     }
-    draft.setRoute(value);
     return true;
   }
 

@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import java.util.UUID;
@@ -43,13 +42,6 @@ class ApiExceptionHandlerHelpTest {
 
     assertThat(problem.getStatus()).isEqualTo(409);
     assertThat(problem.getProperties()).containsEntry("code", "CONFLICT");
-  }
-
-  @Test
-  void pdfWithoutTheStructureIs422() {
-    ProblemDetail problem = handler.helpPdfExtraction(new HelpPdfExtractionException("sin estructura"), request);
-
-    assertThat(problem.getStatus()).isEqualTo(422);
   }
 
   @Test

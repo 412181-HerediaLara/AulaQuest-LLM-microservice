@@ -413,6 +413,56 @@ class HelpMarkdownManualReaderTest {
   }
 
   @Test
+  void aRepeatedNumberKeepsTheOccurrenceWithMoreSections() {
+    String body = "# 1. Área\n\n## 1.1 Incompleta\n\n### 5. Errores\n\n- **Reversibilidad:** no\n\n"
+        + "## 1.1 Completa\n\n### 1. Lógica\n\n- **Propósito y Concepto:** x\n\n"
+        + "### 3. Procedimiento\n\n1. Tocá «Guardar».\n";
+
+    HelpMarkdownManualReader.Result result = read(body);
+
+    assertThat(result.parsed().features()).extracting(HelpParsedFeature::featureTitle).containsExactly("Completa");
+    assertThat(result.parsed().report().entries()).singleElement().satisfies(entry -> {
+      assertThat(entry.code()).isEqualTo("FEATURE_NUMBER_DUPLICATED");
+      assertThat(entry.featureTitle()).isEqualTo("Incompleta");
+      assertThat(entry.line()).isPositive();
+      assertThat(entry.message()).contains("de la línea", "más apartados").doesNotContain("página");
+    });
+  }
+
+  @Test
+  void anEmptyHeadingOfAPublishedNumberIsAMentionAndIsNotReported() {
+    String body = "# 1. Área\n\n## 1.1 Primera\n\n" + minimal();
+
+    HelpMarkdownManualReader.Result result = read(body);
+
+    assertThat(result.parsed().features()).hasSize(1);
+    assertThat(result.parsed().report().entries()).isEmpty();
+  }
+
+  @Test
+  void theCoverIsEverythingBeforeTheFirstNumberedAreaOrFeature() {
+    String withLogo = "![logo](img/logo.png)\n\nPlataforma de aprendizaje\n\n"
+        + "# MANUAL DE USO DE PLATAFORMA PARA ESTUDIANTES\n\n" + minimal();
+
+    HelpMarkdownManualReader.Result result =
+        READER.read(new HelpManualPackage(withLogo, Map.of()), HelpAudience.STUDENT);
+
+    assertThat(result.parsed().features()).hasSize(1);
+    assertThat(HelpMarkdownManualReader.coverAudience(
+        "MANUAL DE USO DE PLATAFORMA PARA DOCENTES\n\n# 1. Área\n\nVer el manual de ayuda para estudiantes"))
+        .contains(HelpAudience.PROFESSOR);
+  }
+
+  @Test
+  void aTitleAfterTheFirstAreaIsNotTheCover() {
+    String late = "# 1. Área\n\nMANUAL DE AYUDA PARA ESTUDIANTES\n\n## 1.1 Primera\n\n### 1. Lógica\n\n- x\n";
+
+    assertThatThrownBy(() -> READER.read(new HelpManualPackage(late, Map.of()), HelpAudience.STUDENT))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessage(HelpManualRules.COVER_MESSAGE);
+  }
+
+  @Test
   void coverAudienceReadsTheFirstNonBlankLine() {
     assertThat(HelpMarkdownManualReader.coverAudience("\n\nMANUAL DE AYUDA PARA DOCENTES\n"))
         .contains(HelpAudience.PROFESSOR);

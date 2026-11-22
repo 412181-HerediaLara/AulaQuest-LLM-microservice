@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.122.0
+  version: 4.123.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.123.0 (cuarta integración con develop)
+
+    Cuarta integración con develop (2026-11-21). Suma la novedad de develop publicada en 4.118.0 (bloque «Entradas de la línea de develop», abajo): tope de links, videos y notas por alumno configurable (`max_links_and_notes` en la configuración del ADMIN, del curso y en los techos del docente) y reinicio mensual del cuaderno del 1 al 31.
+
+    Migraciones: develop incorporó V305 (`notebook_links_and_notes_limit`) y V306 (`notebook_monthly_reset_day_up_to_31`). Nuestras 21 migraciones se corren dos lugares, de V305–V325 a V307–V327, en el mismo orden y sin cambiar el SQL. Las migraciones de develop (hasta V306) no cambian.
 
     ## Cambios de la 4.122.0 (tercera integración con develop)
 
@@ -28,6 +34,10 @@ info:
 
     ### Entradas de la línea de develop (publicadas en paralelo; sus números se repiten con los de nuestra línea)
 
+    ## Cambios de la 4.118.0 (cuaderno del alumno: tope de links y notas configurable)
+
+    Aditiva. El tope de links, videos y notas propios por alumno deja de ser solo del servicio (`llm.agent.notebook.max-own-sources`, 10) y se configura como los archivos, con el mismo nombre que ya usa el alumno (`max_links_and_notes`). ADMIN: `GET`/`PUT /admin/notebook/settings` suman `files.max_links_and_notes` y `teacher_limits.max_links_and_notes` (obligatorios en el `PUT`; 422 si `files` pasa a `teacher_limits` o `teacher_limits` pasa a `technical.max_links_and_notes`, 500). Docente: `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman `max_links_and_notes` (lo que fijó, null = la organización; solo con la key del docente y sin techo) y lo mismo en `effective`, `defaults` y `ceilings`. `GET /courses/{courseId}/agent/notebook` informa en `limits.max_links_and_notes` el tope que rige en el curso y lo aplica al sumar un link o una nota (409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED`). Migración V305 (columnas nuevas; una organización ya guardada queda en 10). El reinicio mensual (`reset_day`, ADMIN y curso) acepta del 1 al 31: en un mes más corto un 29, 30 o 31 cae en su último día; el 0 sigue siendo el último día. Migración V306 (solo amplía los CHECK de V303 y V304).
+
     ## Cambios de la 4.117.0 (origen de créditos en el historial docente)
 
     `ProfessorCreditMovement` suma el campo opcional y anulable `source` con los mismos valores que el historial del alumno: INITIAL, PROFESSOR, ADMIN o MARKET. No expone datos de auditoría adicionales ni cambia el cálculo del saldo.
@@ -35,6 +45,10 @@ info:
     ## Cambios de la 4.116.0 (CAMBIA: el asistente sin cuota diaria de pasos)
 
     `POST /assistant/steps` ya no tiene tope de cantidad de pasos: ni por turno, ni por intento, ni por día. Se elimina la cuota diaria por alumno y nivel (`llm.assistant.daily-steps.*`, 150 `ASSISTED`, 300 `AGENT`, 60 `SOCRATIC_TUTOR`), así que la ruta ya no responde 429 `LLM_QUOTA_EXCEEDED` (ni en JSON ni antes de abrir el stream SSE). Siguen el tope de tokens por desafío (`attempt_context.token_cap`, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`), las tool calls por paso, los topes del pedido (`max-messages`, `max-request-chars`), `max-output-tokens` y el plazo del paso. Sin migración: la tabla `llm.assistant_usage_daily` queda en el esquema y ya no se escribe ni se lee.
+
+    ## Cambios de la 4.115.0 (CAMBIA: mismas reglas para manuales PDF y Markdown)
+
+    `POST /help/manuals` valida un PDF con las mismas reglas que un paquete Markdown, y en el mismo momento: en el pedido, antes de registrar el manual. La portada acepta «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» en los dos formatos, y se busca en el texto anterior a la primera área o funcionalidad numerada. Un PDF sin texto, ilegible, sin ninguna funcionalidad válida o con la portada de otra audiencia responde `400` (`VALIDATION_ERROR`) con el mismo `detail` que el ZIP; antes quedaba en `FAILED` después del `202`. Un número o título repetido, una funcionalidad sin apartados o una ruta inválida no rechazan el manual: se omite o avisa y se informa en `report` (gana la aparición con más apartados; si empatan, la primera). `HelpManualResponse.report` viene también en manuales PDF desde el `202`, con `image_count = 0` y sin `line` (la página va en `message`). `FAILED` queda solo para la indexación en segundo plano. Sin cambios de esquema ni migración.
 
     ## Cambios de la 4.114.0 (cuaderno del alumno: configuración de la organización y del curso)
 
@@ -3726,7 +3740,7 @@ paths:
       responses: {'200': {description: The settings of the organization, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the notebook settings of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 28 con `MONTHLY` (0 = último día del mes). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Reemplaza todo: cada campo es obligatorio. Un campo desconocido, en cualquier nivel, responde 400 con ese campo. Un tipo o rango inválido responde 422 con el campo en notación de puntos (`questions.reset_day`, `teacher_limits.questions.weekly`). `reset_day` es null con `DAILY`, 1 a 7 (lunes = 1) con `WEEKLY` y 0 a 31 con `MONTHLY` (0 = último día del mes; en un mes más corto un 29, 30 o 31 cae en su último día). `questions.limit`, `files.max_files` y `files.max_file_mb` no pueden pasar `teacher_limits`; `teacher_limits` no puede pasar `technical` (422).'
       operationId: putNotebookInstitutionSettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}}}}
@@ -4010,20 +4024,25 @@ paths:
       tags: [Help]
       summary: Sube un manual de ayuda en PDF o paquete Markdown; se indexa en segundo plano y reemplaza al actual
       description: |
-        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
-        manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
-        (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
-        activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
-        manual actual sigue respondiendo. Si falla (PDF ilegible, sin la estructura esperada,
-        funcionalidad repetida, embeddings), queda en `FAILED` con `failure_reason`, el manual
-        actual sigue activo y el intento fallido se borra con la próxima subida. Se consulta el
-        avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
-        Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
+        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN). Los dos
+        formatos se validan con **las mismas reglas y en el pedido**, antes de registrar el manual:
+        portada, funcionalidades y reporte. Si cumple, responde `202` con el manual en `INDEXING` y su
+        `report`; solo los embeddings (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el
+        manual nuevo reemplaza al activo en una sola transacción y **no se conservan versiones
+        anteriores**; hasta entonces el manual actual sigue respondiendo. Si la indexación en segundo
+        plano falla (embeddings, conflicto al activar), queda en `FAILED` con `failure_reason`, conserva
+        su `report`, el manual actual sigue activo y el intento fallido se borra con la próxima subida.
+        Se consulta el avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
+        Tamaño máximo 25 MB (`413` si lo supera). `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
-        La primera página debe declarar MANUAL DE AYUDA PARA ESTUDIANTES, DOCENTES, GESTORES o
-        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible, con dos audiencias distintas,
-        con audiencia distinta de la elegida o con un PDF ilegible, responde 400 antes de registrar el manual.
-        Esta precondición requiere adaptar los PDFs anteriores.
+        La portada (el texto anterior a la primera área o funcionalidad numerada) debe declarar
+        «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» con ESTUDIANTES, DOCENTES,
+        GESTORES o ADMINISTRADORES, de acuerdo con audience. Responde `400` (`VALIDATION_ERROR`), con el
+        mismo `detail` en PDF y en ZIP, si la portada no tiene título reconocible, declara dos audiencias
+        distintas o una distinta de la elegida; si el manual no tiene ninguna funcionalidad válida; o si
+        el PDF es ilegible, no tiene texto o supera las 1.000 páginas. Un número o título repetido, una
+        funcionalidad sin apartados o una ruta inválida no rechazan el manual: se omite o avisa y se
+        informa en `report`.
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
       requestBody:
@@ -8768,20 +8787,21 @@ components:
       properties:
         period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: Cada cuánto vuelven a cero las preguntas.}
         limit: {type: integer, minimum: 1, description: Preguntas por alumno en cada período.}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 28 o 0 = último día con MONTHLY.'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.118.0; en un mes más corto cae en su último día).'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
         reset_minute: {type: integer, minimum: 0, maximum: 59}
     NotebookInstitutionFiles:
       type: object
       additionalProperties: false
-      required: [max_files, max_file_mb]
+      required: [max_files, max_file_mb, max_links_and_notes]
       properties:
         max_files: {type: integer, minimum: 1, description: Archivos propios por alumno.}
         max_file_mb: {type: integer, minimum: 1, description: Tamaño máximo de cada archivo, en MB.}
+        max_links_and_notes: {type: integer, minimum: 1, description: "Links, videos y notas propios por alumno; los archivos cuentan aparte. Desde 4.118.0."}
     NotebookInstitutionTeacherLimits:
       type: object
       additionalProperties: false
-      required: [questions, max_files, max_file_mb]
+      required: [questions, max_files, max_file_mb, max_links_and_notes]
       properties:
         questions:
           type: object
@@ -8794,6 +8814,7 @@ components:
             monthly: {type: integer, minimum: 1}
         max_files: {type: integer, minimum: 1}
         max_file_mb: {type: integer, minimum: 1}
+        max_links_and_notes: {type: integer, minimum: 1, description: Desde 4.118.0.}
     NotebookInstitutionSettingsInput:
       type: object
       additionalProperties: false
@@ -8822,12 +8843,13 @@ components:
             service_defaults: {$ref: '#/components/schemas/NotebookInstitutionSettingsInput'}
             technical:
               type: object
-              required: [max_file_mb, max_files, max_questions]
+              required: [max_file_mb, max_files, max_questions, max_links_and_notes]
               description: Topes técnicos del servicio; ni el ADMIN los pasa.
               properties:
                 max_file_mb: {type: integer, description: Tamaño más alto por el multipart.}
                 max_files: {type: integer}
                 max_questions: {type: integer}
+                max_links_and_notes: {type: integer, description: Desde 4.118.0.}
             customized_courses: {type: array, items: {type: string, format: uuid}, description: Cursos de la organización con valores propios del docente.}
             updated_at: {type: string, format: date-time, nullable: true, description: null sin fila.}
             updated_by: {type: string, format: uuid, nullable: true, description: null sin fila.}
@@ -9127,7 +9149,11 @@ components:
         created_at: { type: string, format: date-time }
         activated_at: { type: string, format: date-time, nullable: true }
         source_format: { type: string, enum: [PDF, MARKDOWN] }
-        report: { $ref: "#/components/schemas/HelpPublishReport" }
+        report:
+          $ref: "#/components/schemas/HelpPublishReport"
+          description: |
+            Reporte de la validación, en PDF y en Markdown, desde el `202`. En PDF, `image_count` es 0 y las
+            entradas no traen `line`: la página va en `message`.
     HelpPublishReport:
       type: object
       required: [published_features, skipped_features, image_count, warning_count, entries]
@@ -12811,9 +12837,10 @@ components:
       properties:
         max_file_mb: {type: integer, description: 'Biggest own file, in whole megabytes'}
         max_files: {type: integer, description: 'Own files a student can keep, of any type'}
+        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.118.0). Own links, videos and notes a student can keep; files count apart'}
         interaction_limit: {type: integer, description: 'Interactions per period'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Null in ceilings: the period has no ceiling'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only (since 4.114.0). Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
@@ -12824,20 +12851,22 @@ components:
       properties:
         max_file_mb: {type: integer, description: 'Biggest own file with nothing set, in megabytes'}
         max_files: {type: integer, description: 'Own files a student can keep with nothing set'}
+        max_links_and_notes: {type: integer, description: 'Course settings only (since 4.118.0). Own links, videos and notes with nothing set'}
         interaction_limit: {type: integer, description: 'Interactions per period with nothing set'}
         interaction_period: {type: string, enum: [DAILY, WEEKLY, MONTHLY], description: 'Period with nothing set'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Default interactions of each period, taken when only the period is set'}
-        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day; null when DAILY'}
+        reset_day: {type: integer, nullable: true, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Day of the reset: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day; null when DAILY'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: 'Course settings only, what the institution sets (since 4.114.0). Hour of the reset, Córdoba (America/Argentina/Cordoba)'}
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
     NotebookCeilings:
       type: object
-      required: [max_file_mb, max_files, interaction_limit, interaction_limits]
+      required: [max_file_mb, max_files, interaction_limit, interaction_limits, max_links_and_notes]
       properties:
         max_file_mb: {type: integer, description: 'Most the teacher can set per file, in megabytes (below the multipart limit)'}
         max_files: {type: integer, description: 'Most own files the teacher can allow'}
+        max_links_and_notes: {type: integer, description: 'Most own links, videos and notes the ADMIN sets, as a reference. Since 4.118.0'}
         interaction_limit: {type: integer, description: 'Most interactions the teacher can set for the period that rules now'}
         interaction_limits: {type: object, additionalProperties: {type: integer}, description: 'Most interactions per period: DAILY, WEEKLY and MONTHLY'}
     NotebookCourseSettingsInput:
@@ -12845,19 +12874,21 @@ components:
       properties:
         max_file_mb: {type: integer, nullable: true, minimum: 1, description: 'Top per file in megabytes, up to upload_limit_mb (since 4.114.0 only with the teacher key); null = the organization'}
         max_files: {type: integer, nullable: true, minimum: 1, description: 'Top of own files (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
+        max_links_and_notes: {type: integer, nullable: true, minimum: 1, description: 'Top of own links, videos and notes (only with the teacher key, no ceiling); null = the organization. Since 4.118.0'}
         interaction_limit: {type: integer, nullable: true, minimum: 1, description: 'Interactions per period (since 4.114.0 only with the teacher key, no ceiling); null = the organization'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'Case-insensitive; null = the default'}
-        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 28, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..28 or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
+        reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'Day of the reset; needs interaction_period set: WEEKLY 1..7 (1 = Monday), MONTHLY 1..31 (since 4.118.0; a shorter month falls on its last day) or 0 = last day. Changing the period without it drops the stored day. Since 4.114.0'}
         reset_hour: {type: integer, nullable: true, minimum: 0, maximum: 23, description: 'Hour of the reset, Córdoba (America/Argentina/Cordoba); null = the institution. Since 4.114.0'}
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.114.0'}
     NotebookCourseSettings:
       type: object
-      required: [max_file_mb, max_files, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
+      required: [max_file_mb, max_files, max_links_and_notes, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
       properties:
         max_file_mb: {type: integer, nullable: true, description: 'What the teacher set, in megabytes; null when the default rules'}
         max_files: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
+        max_links_and_notes: {type: integer, nullable: true, description: 'What the teacher set; null = the organization. Since 4.118.0'}
         interaction_limit: {type: integer, nullable: true, description: 'What the teacher set; null when the default rules'}
         interaction_period: {type: string, nullable: true, enum: [DAILY, WEEKLY, MONTHLY, null], description: 'What the teacher set; null when the default rules'}
         effective: {$ref: '#/components/schemas/NotebookFileTops'}

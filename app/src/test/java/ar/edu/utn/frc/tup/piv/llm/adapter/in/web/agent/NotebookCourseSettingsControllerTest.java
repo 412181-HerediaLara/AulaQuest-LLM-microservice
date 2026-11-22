@@ -111,7 +111,24 @@ class NotebookCourseSettingsControllerTest {
         .andExpect(jsonPath("$.ceilings.interaction_limit").value(200))
         .andExpect(jsonPath("$.ceilings.interaction_limits.WEEKLY").value(1000))
         .andExpect(jsonPath("$.ceilings.interaction_limits.MONTHLY").value(3000))
+        .andExpect(jsonPath("$.max_links_and_notes").isEmpty())
+        .andExpect(jsonPath("$.effective.max_links_and_notes").value(10))
+        .andExpect(jsonPath("$.defaults.max_links_and_notes").value(10))
+        .andExpect(jsonPath("$.ceilings.max_links_and_notes").value(10))
         .andExpect(jsonPath("$.updated_at").isEmpty());
+  }
+
+  @Test
+  void withTheTeacherKeyTheLinksAndNotesTopIsTheCoursesAndHasNoCeiling() throws Exception {
+    putJson("{\"max_links_and_notes\":25}").andExpect(status().isOk())
+        .andExpect(jsonPath("$.max_links_and_notes").value(25))
+        .andExpect(jsonPath("$.effective.max_links_and_notes").value(25))
+        .andExpect(jsonPath("$.effective.max_files").value(10));
+    verify(port).save(COURSE, new Overrides(new NotebookFileLimits.Overrides(null, null, 25),
+        new NotebookInteractionRule.Overrides(null, null)), TEACHER);
+
+    putJson("{\"max_links_and_notes\":0}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("max_links_and_notes"));
   }
 
   @Test

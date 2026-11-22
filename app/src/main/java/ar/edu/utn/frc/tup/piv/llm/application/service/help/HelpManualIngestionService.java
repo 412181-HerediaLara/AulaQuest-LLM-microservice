@@ -1,13 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceTitle;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
@@ -18,7 +15,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -41,13 +37,6 @@ public class HelpManualIngestionService {
 
   /** Repositorio manuales. */
   private final HelpManualRepositoryPort manualRepository;
-
-  /** Error cuando el PDF no sigue la estructura esperada. */
-  private static final String STRUCTURE_ERROR = "El manual no sigue la estructura esperada: cada funcionalidad"
-      + " debe empezar con un título numerado (ej. 12.1 Título) y tener los cinco apartados"
-      + " (1. Lógica del Sistema y Reglas de Negocio, 2. Ubicación en la Interfaz,"
-      + " 3. Procedimiento Paso a Paso, 4. Resultado Esperado y Estados del Sistema,"
-      + " 5. Errores Comunes, Límites y Reversibilidad).";
 
   /** Motivo fijo para errores inesperados; el detalle queda solo en el log. */
   private static final String UNEXPECTED_FAILURE_MESSAGE =
@@ -95,7 +84,7 @@ public class HelpManualIngestionService {
     this.markdownIngestion = markdownIngestionParam;
   }
 
-  /** Recibe un PDF o un paquete Markdown (ZIP) y lo indexa en segundo plano.
+  /** Recibe un PDF o un ZIP Markdown, lo valida igual y lo indexa aparte.
    * @param pdfBytes bytes del PDF o del ZIP, según su firma
    * @param fileName nombre del archivo
    * @param target audiencia, alcance y organización
@@ -115,10 +104,11 @@ public class HelpManualIngestionService {
       throw new HelpManualConflictException(BUSY_MESSAGE);
     }
     // Después del 409: no se abre el PDF si la subida igual se va a rechazar.
-    requireMatchingAudience(pdfBytes, target.audience());
-    HelpManual manual = withoutPdf(register(pdfBytes, fileName, target, uploadedBy));
-    AtomicReference<byte[]> pending = new AtomicReference<>(pdfBytes);
-    enqueue(manual, () -> index(manual, pending));
+    // Portada, estructura y reporte se validan en el pedido, como en el ZIP.
+    HelpManualReader.Read read = reader.read(pdfBytes, target.audience());
+    HelpManual manual = withoutPdf(register(pdfBytes, read, fileName, target, uploadedBy));
+    List<HelpParsedFeature> features = read.parsed().features();
+    enqueue(manual, () -> index(manual, features));
     return manual;
   }
 
@@ -146,7 +136,7 @@ public class HelpManualIngestionService {
     HelpManual manual = withoutPdf(registered);
     // Solo las guías van a la cola: las imágenes ya guardadas no quedan retenidas.
     List<HelpParsedFeature> features = prepared.features();
-    enqueue(manual, () -> indexMarkdown(manual, features));
+    enqueue(manual, () -> index(manual, features));
     return manual;
   }
 
@@ -161,14 +151,16 @@ public class HelpManualIngestionService {
     return saveRegistered(manual, target);
   }
 
-  // Indexa un manual Markdown: solo vectoriza; no hay páginas que leer.
-  private void indexMarkdown(HelpManual manual, List<HelpParsedFeature> features) {
+  // Indexa un manual ya validado, PDF o Markdown: solo vectoriza y activa.
+  private void index(HelpManual manual, List<HelpParsedFeature> features) {
     UUID manualId = manual.id();
     guarded(manualId, () -> {
+      // El reloj del reaper corre desde que la tarea arranca, no desde que se encoló.
       manualRepository.touchProgress(manualId, Instant.now());
       List<HelpManualChunk> embedded = embedder.embed(manualId, manual.uploadedBy(), HelpManualActivator.toChunks(manualId, features));
-      activator.activate(manual, 0, embedded, features, manual.uploadedBy());
-      LOG.info("Manual Markdown activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
+      activator.activate(manual, manual.pageCount(), embedded, features, manual.uploadedBy());
+      LOG.info("Manual activado [id={}, aud={}, ver={}, formato={}]", manualId, manual.audience(), manual.version(),
+          manual.sourceFormat());
     });
   }
 
@@ -176,7 +168,7 @@ public class HelpManualIngestionService {
   private void guarded(UUID manualId, Runnable work) {
     try {
       work.run();
-    } catch (HelpManualConflictException | HelpPdfExtractionException | HelpPdfValidationException e) {
+    } catch (HelpManualConflictException | HelpPdfValidationException e) {
       activator.fail(manualId, e.getMessage());
     } catch (RuntimeException e) {
       LOG.error("Fallo la indexación del manual {}", manualId, e);
@@ -203,28 +195,6 @@ public class HelpManualIngestionService {
     }
   }
 
-  // Indexa un manual registrado; un fallo lo deja en FAILED con su motivo.
-  private void index(HelpManual manual, AtomicReference<byte[]> pending) {
-    UUID manualId = manual.id();
-    guarded(manualId, () -> {
-      // El reloj del reaper corre desde que la tarea arranca, no desde que se encoló.
-      manualRepository.touchProgress(manualId, Instant.now());
-      List<HelpExtractedPage> pages = extractPages(pending);
-      manualRepository.updateCounts(manualId, pages.size(), 0);
-      manualRepository.touchProgress(manualId, Instant.now());
-      List<HelpParsedFeature> parsedFeatures = parseOrFail(pages);
-      List<HelpManualChunk> rawChunks = HelpManualActivator.toChunks(manualId, parsedFeatures);
-      List<HelpManualChunk> embedded = embedder.embed(manualId, manual.uploadedBy(), rawChunks);
-      activator.activate(manual, pages.size(), embedded, parsedFeatures, manual.uploadedBy());
-      LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
-    });
-  }
-
-  // El PDF se suelta al extraer el texto, antes de los embeddings.
-  private List<HelpExtractedPage> extractPages(AtomicReference<byte[]> pending) {
-    return reader.pages(pending.getAndSet(null));
-  }
-
   // file_name es VARCHAR(255): se recorta, conservando la extensión.
   private String shortName(String fileName) {
     if (fileName.length() <= MAX_FILE_NAME_CHARS) {
@@ -243,18 +213,6 @@ public class HelpManualIngestionService {
         manual.createdAt(), manual.activatedAt(), manual.sourceFormat(), manual.report());
   }
 
-  // El título de portada no puede contradecir la audiencia elegida.
-  // Sin título reconocible, o con títulos de dos audiencias, también se rechaza.
-  private void requireMatchingAudience(byte[] pdfBytes, HelpAudience chosen) {
-    HelpAudience declared = HelpAudienceTitle.declaredIn(reader.coverText(pdfBytes)).orElseThrow(
-        () -> new HelpPdfValidationException(
-            "La portada debe decir «MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES»"));
-    if (declared != chosen) {
-      throw new HelpPdfValidationException(
-          "El manual está dirigido a " + declared + " pero se eligió la audiencia " + chosen);
-    }
-  }
-
   private void validateSize(byte[] pdfBytes) {
     if (pdfBytes == null || pdfBytes.length == 0) {
       throw new HelpPdfValidationException("El archivo PDF está vacío");
@@ -265,12 +223,15 @@ public class HelpManualIngestionService {
   }
 
   // Registra la versión en INDEXING; si otra carga ganó la versión, 409.
-  private HelpManual register(byte[] pdfBytes, String fileName, HelpManualTarget target, UUID uploadedBy) {
+  // El reporte se guarda al registrar, como en Markdown: se ve desde el 202.
+  private HelpManual register(byte[] pdfBytes, HelpManualReader.Read read, String fileName, HelpManualTarget target,
+      UUID uploadedBy) {
     int version = manualRepository.nextVersion(target.audience(), target.organizationId());
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
         HelpManualStatus.INDEXING, shortName(fileName), pdfBytes.length,
-        0, 0, pdfBytes, null, uploadedBy, Instant.now(), null, HelpSourceFormat.PDF, null);
+        read.pageCount(), 0, pdfBytes, null, uploadedBy, Instant.now(), null, HelpSourceFormat.PDF,
+        read.parsed().report());
     return saveRegistered(manual, target);
   }
 
@@ -285,13 +246,5 @@ public class HelpManualIngestionService {
     manualRepository.findAll(target.audience(), HelpManualStatus.FAILED, target.organizationId())
         .forEach(failed -> manualRepository.deleteById(failed.id()));
     return manual;
-  }
-
-  private List<HelpParsedFeature> parseOrFail(List<HelpExtractedPage> pages) {
-    List<HelpParsedFeature> features = reader.features(pages);
-    if (features.isEmpty()) {
-      throw new HelpPdfExtractionException(STRUCTURE_ERROR);
-    }
-    return features;
   }
 }

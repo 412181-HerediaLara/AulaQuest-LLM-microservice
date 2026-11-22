@@ -59,6 +59,10 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   }
 
   private byte[] pdf() throws Exception {
+    return pdf(PAGE_ONE);
+  }
+
+  private byte[] pdf(String... lines) throws Exception {
     try (PDDocument document = new PDDocument()) {
       var font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
       PDPage page = new PDPage();
@@ -68,7 +72,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         stream.setFont(font, 10);
         stream.setLeading(14);
         stream.newLineAtOffset(40, 760);
-        for (String line : PAGE_ONE) {
+        for (String line : lines) {
           stream.showText(line);
           stream.newLine();
         }
@@ -103,6 +107,29 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
       status = statusOf(id);
     }
     return id;
+  }
+
+  // Sube un PDF que no cumple las reglas: 400 en el pedido, como el ZIP, y devuelve el detalle.
+  private String uploadRejected(String audience, String fileName, byte[] bytes) throws Exception {
+    var rejected = mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", fileName, "application/pdf", bytes))
+                .param("audience", audience)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andReturn();
+    return json.readTree(rejected.getResponse().getContentAsString()).get("detail").asText();
+  }
+
+  // Un intento fallido en segundo plano (embeddings, reaper): hoy solo pasa después del 202.
+  private String failedAttempt(String audience) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("""
+        insert into llm.help_manuals(id, scope, organization_id, audience, version, status, file_name,
+          file_size_bytes, pdf_bytes, uploaded_by, failure_reason)
+        values (?, 'PLATFORM', null, ?, 99, 'FAILED', 'roto.pdf', 10, '\\x25504446'::bytea, ?, 'Error interno')
+        """, id, audience, TEACHER);
+    return id.toString();
   }
 
   private String statusOf(String id) {
@@ -173,7 +200,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.reply").value(HelpChatService.OUT_OF_SCOPE_MESSAGE));
   }
 
-  // PDF con el título de portada pero sin la estructura de funcionalidades: la indexación termina FAILED.
+  // PDF con el título de portada pero sin la estructura de funcionalidades: se rechaza en el pedido.
   private byte[] unstructuredPdf(String title) throws Exception {
     try (PDDocument document = new PDDocument()) {
       PDPage page = new PDPage();
@@ -192,14 +219,78 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void pdfWithoutTheTemplateEndsFailedWithAnExplanation() throws Exception {
+  void pdfWithoutTheTemplateIsRejectedInTheRequestAndNothingIsStored() throws Exception {
     byte[] plain = unstructuredPdf("MANUAL DE AYUDA PARA ESTUDIANTES");
 
-    String id = upload("STUDENT", "libre.pdf", plain);
+    String detail = uploadRejected("STUDENT", "libre.pdf", plain);
 
-    assertThat(statusOf(id)).isEqualTo("FAILED");
-    assertThat(jdbc.queryForObject("select failure_reason from llm.help_manuals where id = ?::uuid", String.class, id))
-        .contains("estructura esperada");
+    assertThat(detail).startsWith("El manual no tiene ninguna funcionalidad válida");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
+  }
+
+  @Test
+  void aPdfWithTheUsePhraseCoverIsAcceptedWithItsReportAndActivated() throws Exception {
+    String[] lines = PAGE_ONE.clone();
+    lines[0] = "MANUAL DE USO DE PLATAFORMA PARA DOCENTES";
+
+    String id = upload("PROFESSOR", "docentes.pdf", pdf(lines));
+
+    assertThat(statusOf(id)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manual_chunks", Integer.class)).isEqualTo(5);
+    assertThat(jdbc.queryForObject(
+        "select publish_report ->> 'published_features' from llm.help_manuals where id = ?::uuid", String.class, id))
+        .isEqualTo("2");
+  }
+
+  @Test
+  void aPdfWithARepeatedNumberIsActivatedAndReportsTheSkippedOne() throws Exception {
+    String[] lines = java.util.stream.Stream.concat(java.util.Arrays.stream(PAGE_ONE), java.util.stream.Stream.of(
+        "12.2 Configurar umbrales otra vez", "3. Procedimiento Paso a Paso", "Toca Guardar.")).toArray(String[]::new);
+
+    var accepted = mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", "alumnos.pdf", "application/pdf", pdf(lines)))
+                .param("audience", "STUDENT")))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.source_format").value("PDF"))
+        .andExpect(jsonPath("$.report.published_features").value(2))
+        .andExpect(jsonPath("$.report.skipped_features").value(1))
+        .andExpect(jsonPath("$.report.image_count").value(0))
+        .andExpect(jsonPath("$.report.entries[0].code").value("FEATURE_NUMBER_DUPLICATED"))
+        .andExpect(jsonPath("$.report.entries[0].message").value(org.hamcrest.Matchers.containsString("(página 1)")))
+        .andReturn();
+    String id = json.readTree(accepted.getResponse().getContentAsString()).get("id").asText();
+    long deadline = System.currentTimeMillis() + 60_000;
+    while ("INDEXING".equals(statusOf(id)) && System.currentTimeMillis() < deadline) {
+      Thread.sleep(100);
+    }
+
+    assertThat(statusOf(id)).isEqualTo("ACTIVE");
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/llm/v1/help/manuals")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].report.skipped_features").value(1));
+  }
+
+  @Test
+  void aPdfForAnotherAudienceIsRejectedWithTheCommonMessage() throws Exception {
+    String detail = uploadRejected("GESTOR", "alumnos.pdf", pdf());
+
+    assertThat(detail).isEqualTo("La portada declara la audiencia STUDENT y elegiste GESTOR");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
+  }
+
+  @Test
+  void aPdfWithoutTextIsRejectedInTheRequest() throws Exception {
+    byte[] blank;
+    try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      document.addPage(new PDPage());
+      document.save(out);
+      blank = out.toByteArray();
+    }
+
+    assertThat(uploadRejected("STUDENT", "escaneado.pdf", blank)).contains("texto extraíble");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
   }
 
   @Test
@@ -297,7 +388,8 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   @Test
   void aFailedUploadLeavesTheCurrentManualAnsweringAndIsDeletedByTheNextUpload() throws Exception {
     String active = upload("STUDENT", "alumnos.pdf", pdf());
-    String failed = upload("STUDENT", "roto.pdf", unstructuredPdf("MANUAL DE AYUDA PARA ESTUDIANTES"));
+    uploadRejected("STUDENT", "roto.pdf", unstructuredPdf("MANUAL DE AYUDA PARA ESTUDIANTES"));
+    String failed = failedAttempt("STUDENT");
 
     assertThat(statusOf(active)).isEqualTo("ACTIVE");
     assertThat(statusOf(failed)).isEqualTo("FAILED");
@@ -320,7 +412,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("subí un manual nuevo")));
     assertThat(statusOf(active)).isEqualTo("ACTIVE");
 
-    String failed = upload("PROFESSOR", "roto.pdf", unstructuredPdf("MANUAL DE AYUDA PARA DOCENTES"));
+    String failed = failedAttempt("PROFESSOR");
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
             .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .delete("/api/llm/v1/help/manuals/" + failed)))

@@ -49,7 +49,7 @@ class NotebookNoteServiceTest {
   void setUp() {
     var settings = new NotebookSettings(true, true, 2, 1000, 500);
     var bounds = new NotebookCourseBounds(new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy(
-        new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(1000, 2),
+        new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(1000, 2, 2),
         new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule(40,
             ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod.DAILY)),
         new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits(5000, 50),
@@ -58,7 +58,7 @@ class NotebookNoteServiceTest {
             ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod.MONTHLY, 3000));
     var files = new NotebookFileGate(NotebookCourseSettingsFixtures.service(
         org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.class),
-        bounds), sources, settings);
+        bounds), sources);
     service = new NotebookNoteService(notes, sources, settings, files);
     when(sources.findByHash(any(), any(), anyString())).thenReturn(Optional.empty());
     when(notes.insert(any())).thenAnswer(call -> {

@@ -105,3 +105,11 @@ Pendiente. Se corre `./mvnw -B -o -DskipTests verify` (Checkstyle y PMD en la fa
 | V318 | V323 | `golden_case_rehearsal_team.sql` |
 | V319 | V324 | `retire_dead_tables_and_columns.sql` |
 | V320 | V325 | `evaluator_base_guide.sql` |
+
+## Cuarta integración con `develop` (2026-11-21, `origin/develop` `0d7a186c4`)
+
+Develop sumó V305 (`notebook_links_and_notes_limit`) y V306 (`notebook_monthly_reset_day_up_to_31`) y publicó la OpenAPI 4.118.0. Conflictos: tres IT de migraciones, el contrato OpenAPI y el índice del registro.
+
+- **Migraciones:** las 21 nuestras se corren dos lugares, de V305–V325 a V307–V327, en el mismo orden y sin cambiar una línea de SQL. Las de develop no cambian. Los mensajes `RAISE EXCEPTION` de las migraciones conservan el número con que se escribieron (no se tocó el SQL).
+- **Tests con versiones fijadas:** cabeza 325 → 327, listas de versiones aplicadas con 326 y 327, `migrationsExecuted` 84 → 86, y los IT que migran hasta una versión intermedia (`V103MigrationIT`, `V315MigrationIT`, `V324MigrationIT`) apuntan al número nuevo de la misma migración.
+- **OpenAPI:** sube a 4.123.0 con su entrada de cambios; la 4.118.0 de develop entra en el bloque «Entradas de la línea de develop».

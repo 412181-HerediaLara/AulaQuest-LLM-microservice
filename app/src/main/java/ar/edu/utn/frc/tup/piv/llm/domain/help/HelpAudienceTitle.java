@@ -11,12 +11,8 @@ import java.util.regex.Pattern;
 /** Audiencia que declara un manual en el título de su portada. */
 public final class HelpAudienceTitle {
 
-  /** Título de portada con la audiencia a la que se dirige. */
+  /** Título: «manual de ayuda» o «de uso de plataforma» y la audiencia. */
   private static final Pattern TITLE = Pattern.compile(
-      "manual\\s+de\\s+ayuda\\s+para\\s+(?:los\\s+|las\\s+)?(estudiantes|alumnos|docentes|profesores|gestores|administradores)");
-
-  /** Portada Markdown: admite también «manual de uso de plataforma». */
-  private static final Pattern COVER = Pattern.compile(
       "manual\\s+de\\s+(?:ayuda|uso\\s+de\\s+plataforma)\\s+para\\s+(?:los\\s+|las\\s+)?"
           + "(estudiantes|alumnos|docentes|profesores|gestores|administradores)");
 
@@ -24,18 +20,9 @@ public final class HelpAudienceTitle {
   }
 
   /**
-   * Audiencia de la portada de un manual Markdown. Acepta «MANUAL DE
-   * AYUDA PARA …» y «MANUAL DE USO DE PLATAFORMA PARA …»; la regla del
-   * PDF ({@link #declaredIn}) no cambia.
+   * Audiencia de la portada de un manual, sea PDF o Markdown. Acepta
+   * «MANUAL DE AYUDA PARA …» y «MANUAL DE USO DE PLATAFORMA PARA …».
    *
-   * @param text primera línea (o portada) del manual
-   * @return audiencia declarada; vacío sin título o con dos audiencias distintas
-   */
-  public static Optional<HelpAudience> declaredInCover(String text) {
-    return declared(COVER, text);
-  }
-
-  /**
    * @param text texto de la portada
    * @return audiencia declarada; vacío sin título o con dos audiencias distintas
    */

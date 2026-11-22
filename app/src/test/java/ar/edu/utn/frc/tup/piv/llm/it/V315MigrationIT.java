@@ -12,8 +12,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V315 retira el mecanismo viejo de overlays de desafío: aborta si hay datos y, si no, deja solo la vía por
- * borrador. Probada desde una base real en V314. */
+/** V317 (V315 antes de la cuarta integración) retira el mecanismo viejo de overlays de desafío: aborta si hay datos y, si no, deja solo la vía por
+ * borrador. Probada desde una base real en V316. */
 @EnabledIfSystemProperty(named = "integration", matches = "true")
 class V315MigrationIT {
   private static final String RETIRED_TABLES = "('challenge_calibration_overlays',"
@@ -24,7 +24,7 @@ class V315MigrationIT {
   void abortsWhileAnyRetiredTableOrOrphanRunHoldsDataAndThenRetiresTheMechanism() {
     try (PostgreSQLContainer<?> postgres = newContainer()) {
       postgres.start();
-      flyway(postgres, "314").migrate();
+      flyway(postgres, "316").migrate();
       JdbcTemplate jdbc = jdbc(postgres);
       Seed seed = Seed.create(jdbc);
 
@@ -46,7 +46,7 @@ class V315MigrationIT {
       assertAborts(postgres, "llm.calibration_cascade_tasks tiene 1 fila");
       jdbc.update("delete from llm.calibration_cascade_tasks");
 
-      // 3. Una corrida propia sin borrador (solo posible si se quita el CHECK de V314).
+      // 3. Una corrida propia sin borrador (solo posible si se quita el CHECK de V316).
       jdbc.update("alter table llm.challenge_subcalibration_runs drop constraint challenge_subcalibration_runs_origin_chk");
       jdbc.update("insert into llm.challenge_subcalibration_runs(course_id,challenge_id,calibration_run_id,"
           + "created_by_user_id) values(?,?,?,?)", seed.course, seed.challenge, seed.run, seed.actor);
@@ -84,7 +84,7 @@ class V315MigrationIT {
       assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='llm'"
           + " and indexname='challenge_subcalibration_one_active_uq'", Integer.class))
           .as("la unicidad de una corrida activa por desafío se conserva").isEqualTo(1);
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("325");
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("327");
     }
   }
 
@@ -94,7 +94,7 @@ class V315MigrationIT {
         .hasStackTraceContaining(detail);
     JdbcTemplate jdbc = jdbc(postgres);
     assertThat(flyway(postgres, null).info().current().getVersion().getVersion())
-        .as("la migración fallida no deja nada aplicado").isEqualTo("314");
+        .as("la migración fallida no deja nada aplicado").isEqualTo("316");
     assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='llm'"
         + " and table_name='challenge_calibration_overlays'", Integer.class)).isEqualTo(1);
   }

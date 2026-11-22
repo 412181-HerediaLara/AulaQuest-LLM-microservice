@@ -21,8 +21,8 @@ import org.springframework.stereotype.Repository;
 public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
   /** Columnas que se leen. */
   private static final String COLUMNS =
-      "max_file_bytes, max_files, interaction_limit, interaction_period, reset_day, reset_hour, reset_minute,"
-      + " notebook_enabled, student_key_enabled, updated_by, updated_at";
+      "max_file_bytes, max_files, max_links_and_notes, interaction_limit, interaction_period, reset_day,"
+      + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, updated_by, updated_at";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -59,17 +59,18 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
     // El curso es de una sola organización: otra no pisa la fila ajena y
     // responde 404 como cualquier recurso de otra organización.
     return jdbc.query("insert into llm.notebook_course_settings (course_cohort_id, organization_id,"
-        + " max_file_bytes, max_files, interaction_limit, interaction_period, reset_day, reset_hour,"
-        + " reset_minute, notebook_enabled, student_key_enabled, updated_by, updated_at)"
-        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) on conflict (course_cohort_id) do update set"
+        + " max_file_bytes, max_files, max_links_and_notes, interaction_limit, interaction_period, reset_day,"
+        + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, updated_by, updated_at)"
+        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) on conflict (course_cohort_id) do update set"
         + " max_file_bytes = excluded.max_file_bytes, max_files = excluded.max_files,"
+        + " max_links_and_notes = excluded.max_links_and_notes,"
         + " interaction_limit = excluded.interaction_limit, interaction_period = excluded.interaction_period,"
         + " reset_day = excluded.reset_day, reset_hour = excluded.reset_hour, reset_minute = excluded.reset_minute,"
         + " notebook_enabled = excluded.notebook_enabled, student_key_enabled = excluded.student_key_enabled,"
         + " updated_by = excluded.updated_by, updated_at = excluded.updated_at"
         + " where llm.notebook_course_settings.organization_id = excluded.organization_id"
         + " returning " + COLUMNS, (rs, n) -> map(rs), courseCohortId, organizations.organizationForWrite(),
-        files.maxFileBytes(), files.maxFiles(), interactions.limit(),
+        files.maxFileBytes(), files.maxFiles(), files.maxLinksAndNotes(), interactions.limit(),
         interactions.period() == null ? null : interactions.period().name(), extras.resetDay(),
         extras.resetHour(), extras.resetMinute(), extras.notebookEnabled(), extras.studentKeyEnabled(),
         updatedBy).stream().findFirst()
@@ -85,7 +86,7 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
 
   private static Stored map(ResultSet rs) throws SQLException {
     var files = new NotebookFileLimits.Overrides(rs.getObject("max_file_bytes", Long.class),
-        rs.getObject("max_files", Integer.class));
+        rs.getObject("max_files", Integer.class), rs.getObject("max_links_and_notes", Integer.class));
     String period = rs.getString("interaction_period");
     var interactions = new NotebookInteractionRule.Overrides(rs.getObject("interaction_limit", Integer.class),
         period == null ? null : InteractionPeriod.valueOf(period));

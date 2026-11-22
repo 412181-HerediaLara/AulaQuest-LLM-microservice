@@ -12,8 +12,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V324 retira las tablas y columnas muertas: aborta si alguna tiene datos y, si no, las quita sin tocar las que
- * todavía tienen lector. Probada desde una base real en V323. */
+/** V326 (V324 antes de la cuarta integración) retira las tablas y columnas muertas: aborta si alguna tiene datos y, si no, las quita sin tocar las que
+ * todavía tienen lector. Probada desde una base real en V325. */
 @EnabledIfSystemProperty(named = "integration", matches = "true")
 class V324MigrationIT {
   private static final String ORGANIZATION = "a0000000-0000-4000-8000-000000000001";
@@ -24,7 +24,7 @@ class V324MigrationIT {
   void abortsWhileAnyRetiredTableOrColumnHoldsDataAndThenRetiresThemKeepingTheTablesThatAreStillRead() {
     try (PostgreSQLContainer<?> postgres = newContainer()) {
       postgres.start();
-      flyway(postgres, "323").migrate();
+      flyway(postgres, "325").migrate();
       JdbcTemplate jdbc = jdbc(postgres);
       UUID actor = UUID.randomUUID();
       UUID course = UUID.randomUUID();
@@ -82,7 +82,7 @@ class V324MigrationIT {
       assertThat(jdbc.queryForObject("select count(*) from pg_constraint where conrelid ="
           + " 'llm.calibration_subcriterion_metrics'::regclass and contype='f'"
           + " and conname like '%subcriterion_id%'", Integer.class)).isZero();
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("325");
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("327");
     }
   }
 
@@ -92,7 +92,7 @@ class V324MigrationIT {
         .hasStackTraceContaining(detail);
     JdbcTemplate jdbc = jdbc(postgres);
     assertThat(flyway(postgres, null).info().current().getVersion().getVersion())
-        .as("la migración fallida no deja nada aplicado").isEqualTo("323");
+        .as("la migración fallida no deja nada aplicado").isEqualTo("325");
     assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='llm'"
         + " and table_name='verification_policies'", Integer.class)).isEqualTo(1);
   }

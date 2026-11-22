@@ -59,7 +59,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepImageNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
@@ -263,23 +262,6 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /**
-   * Documento PDF sin texto digital extraíble: 422 Unprocessable Entity.
-   *
-   * @param exception fallo de extracción
-   * @param request petición HTTP
-   * @return problema RFC 7807 con estado 422
-   */
-  @ExceptionHandler(HelpPdfExtractionException.class)
-  ProblemDetail helpPdfExtraction(HelpPdfExtractionException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        exception.getMessage(),
-        LlmErrorCode.LLM_RAG_INVALID_SOURCE_FILE,
-        request);
-    p.setProperty(PROP_ERROR, "unprocessable_file");
-    return p;
-  }
 
   /**
    * Usuario sin permisos para la ayuda: 403 Forbidden.

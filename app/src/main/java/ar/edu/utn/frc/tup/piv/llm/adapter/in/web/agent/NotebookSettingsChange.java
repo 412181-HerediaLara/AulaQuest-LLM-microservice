@@ -17,6 +17,8 @@ final class NotebookSettingsChange {
   private static final String MAX_FILE_MB = "max_file_mb";
   /** Campo del tope de cantidad. */
   private static final String MAX_FILES = "max_files";
+  /** Campo del tope de links y notas. */
+  private static final String MAX_LINKS_AND_NOTES = "max_links_and_notes";
   /** Campo del límite de interacciones. */
   private static final String INTERACTION_LIMIT = "interaction_limit";
   /** Campo del período de las interacciones. */
@@ -36,8 +38,8 @@ final class NotebookSettingsChange {
   /** Último minuto de la hora. */
   private static final int MAX_MINUTE = 59;
   /** Campos que se aceptan. */
-  private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, INTERACTION_LIMIT, INTERACTION_PERIOD,
-      RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED);
+  private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, MAX_LINKS_AND_NOTES, INTERACTION_LIMIT,
+      INTERACTION_PERIOD, RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED);
 
   private NotebookSettingsChange() { }
 
@@ -56,7 +58,7 @@ final class NotebookSettingsChange {
         between(request, RESET_HOUR, MAX_HOUR), between(request, RESET_MINUTE, MAX_MINUTE),
         bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED));
     return new NotebookSettingsPatch(number(request, MAX_FILE_MB), integer(request, MAX_FILES),
-        integer(request, INTERACTION_LIMIT), period(request), extras);
+        integer(request, INTERACTION_LIMIT), period(request), extras, integer(request, MAX_LINKS_AND_NOTES));
   }
 
   private static Field<Integer> between(JsonNode request, String field, int max) {

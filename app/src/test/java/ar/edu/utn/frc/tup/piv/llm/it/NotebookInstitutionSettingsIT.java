@@ -20,8 +20,8 @@ class NotebookInstitutionSettingsIT extends AbstractIntegrationIT {
   private static final String BODY = """
       {"notebook_enabled":true,"student_key_enabled":true,
        "questions":{"period":"WEEKLY","limit":150,"reset_day":3,"reset_hour":8,"reset_minute":30},
-       "files":{"max_files":5,"max_file_mb":10},
-       "teacher_limits":{"questions":{"daily":100,"weekly":300,"monthly":900},"max_files":20,"max_file_mb":24}}
+       "files":{"max_files":5,"max_file_mb":10,"max_links_and_notes":7},
+       "teacher_limits":{"questions":{"daily":100,"weekly":300,"monthly":900},"max_files":20,"max_file_mb":24,"max_links_and_notes":30}}
       """;
 
   private final UUID otherOrganization = UUID.randomUUID();
@@ -62,6 +62,12 @@ class NotebookInstitutionSettingsIT extends AbstractIntegrationIT {
         + " where organization_id = ?", Integer.class, TestOrganization.ID)).isEqualTo(150);
     assertThat(jdbc.queryForObject("select interaction_limit from llm.notebook_platform_settings"
         + " where organization_id = ?", Integer.class, otherOrganization)).isEqualTo(10);
+    // V305: lo del ADMIN y el DEFAULT 10 de una fila guardada antes.
+    assertThat(jdbc.queryForObject("select max_links_and_notes from llm.notebook_platform_settings"
+        + " where organization_id = ?", Integer.class, TestOrganization.ID)).isEqualTo(7);
+    assertThat(jdbc.queryForObject("select max_links_and_notes from llm.notebook_platform_settings"
+        + " where organization_id = ?", Integer.class, otherOrganization)).isEqualTo(10);
+    assertThat(saved.get("files").get("max_links_and_notes").asInt()).isEqualTo(7);
   }
 
   @Test

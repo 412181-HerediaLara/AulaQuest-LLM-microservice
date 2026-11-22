@@ -7,14 +7,14 @@ import java.time.ZonedDateTime;
 import java.time.temporal.TemporalAdjusters;
 
 /** Día y hora en que vuelven a cero las preguntas del cuaderno.
- * @param day semana: 1 a 7 (lunes = 1); mes: 1 a 28 o 0 = último día; día: null
+ * @param day semana: 1 a 7 (lunes = 1); mes: 1 a 31 o 0 = último día; día: null
  * @param hour hora, de 0 a 23
  * @param minute minutos, de 0 a 59 */
 public record NotebookResetTime(Integer day, int hour, int minute) {
   /** Último día del mes. */
   public static final int LAST_DAY = 0;
-  /** Último día que vale en todos los meses. */
-  public static final int MAX_MONTH_DAY = 28;
+  /** Día más alto del mes; en un mes más corto rige su último día. */
+  public static final int MAX_MONTH_DAY = 31;
   /** A las 00:00, los lunes o el día 1: lo que regía antes de poder elegirlo. */
   public static final NotebookResetTime MIDNIGHT = new NotebookResetTime(null, 0, 0);
   /** Última hora del día. */
@@ -88,6 +88,8 @@ public record NotebookResetTime(Integer day, int hour, int minute) {
     if (day == null) {
       return reference.withDayOfMonth(1);
     }
-    return day == LAST_DAY ? reference.with(TemporalAdjusters.lastDayOfMonth()) : reference.withDayOfMonth(day);
+    // El 29, 30 o 31 en un mes que no los tiene cae en su último día.
+    return day == LAST_DAY ? reference.with(TemporalAdjusters.lastDayOfMonth())
+        : reference.withDayOfMonth(Math.min(day, reference.lengthOfMonth()));
   }
 }
