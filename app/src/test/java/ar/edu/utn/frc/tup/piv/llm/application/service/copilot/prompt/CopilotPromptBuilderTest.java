@@ -84,6 +84,26 @@ class CopilotPromptBuilderTest {
   }
 
   @Test
+  void aTurnWithoutTeacherTextGoesAsAnOpeningNotAsAnEmptyMessage() {
+    String prompt = builder.build(input(CopilotStage.FOCUS, null, null, context(null, null)));
+
+    assertThat(prompt).contains("<apertura_etapa>").doesNotContain("<mensaje_docente>");
+  }
+
+  @Test
+  void theRetryTellsTheModelHowToFixEachErrorCode() {
+    var errors = List.of(new CopilotPatchViolation("/patch", CopilotPatchViolation.OPENING_WITHOUT_PROPOSAL,
+        "La apertura de la etapa no trae la propuesta"));
+    String prompt = builder.build(turn(CopilotStage.FOCUS, null, CopilotPatchFixtures.completeDraft(),
+        CopilotDraftMeta.empty(), List.of(), context(null, null), "Conservar los tres", errors, false));
+
+    assertThat(prompt).contains("/patch OPENING_WITHOUT_PROPOSAL: esta etapa abre con una propuesta")
+        .contains("no digas que dejaste una propuesta");
+    assertThat(CopilotPromptBuilder.correctionOf(CopilotPatchViolation.REQUIRED))
+        .contains("nombre, peso y descripción completos");
+  }
+
+  @Test
   void aMissingStageIsRejected() {
     assertThatThrownBy(() -> builder.build(input(null, null, TEACHER, context(null, null))))
         .isInstanceOf(NullPointerException.class);

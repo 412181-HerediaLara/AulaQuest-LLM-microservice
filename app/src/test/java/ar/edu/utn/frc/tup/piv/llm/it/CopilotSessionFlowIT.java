@@ -88,18 +88,26 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
     assertThat(created.created()).isTrue();
     UUID sid = created.snapshot().session().id();
     assertThat(created.snapshot().session().stage().name()).isEqualTo("SCOPE");
+    assertThat(created.snapshot().pending()).isNotNull();
     Ref ref = new Ref(course, sid, ACTOR);
+
+    // La apertura de SCOPE se encola al crear la sesión y cuenta una vez para turn_count.
+    drain();
+    var afterOpening = sessions.get(course, sid, ACTOR);
+    assertThat(afterOpening.pending()).isNull();
+    assertThat(afterOpening.session().turnCount()).isEqualTo(1);
+    long revision = afterOpening.session().revision();
 
     // Un mensaje: se encola, el trabajo lo responde y el turno queda SUCCEEDED con la sesión.
     CopilotTurn message = sessions.submitTurn(ref,
-        new TurnCommand(0L, "Quiero que la claridad sea rigurosa", null, UUID.randomUUID()));
+        new TurnCommand(revision, "Quiero que la claridad sea rigurosa", null, UUID.randomUUID()));
     assertThat(message.status()).isEqualTo(CopilotTurnStatus.PENDING);
     drain();
     var answered = sessions.turn(course, sid, message.id(), ACTOR);
     assertThat(answered.turn().status()).isEqualTo(CopilotTurnStatus.SUCCEEDED);
     assertThat(answered.session()).isNotNull();
-    assertThat(answered.session().session().turnCount()).isEqualTo(1);
-    long revision = answered.session().session().revision();
+    assertThat(answered.session().session().turnCount()).isEqualTo(2);
+    revision = answered.session().session().revision();
 
     // Edición manual sin modelo: no consume el límite y suma revisión.
     ArrayNode patch = mapper.createArrayNode();
@@ -109,7 +117,7 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
         .put("weight", 40).put("description", "Trabaja por su cuenta.");
     patch.addObject().put("op", "set_skills_decision").put("use_skills", false);
     var edited = sessions.patchDraft(ref, new DraftCommand(revision, patch, UUID.randomUUID()));
-    assertThat(edited.session().turnCount()).isEqualTo(1);
+    assertThat(edited.session().turnCount()).isEqualTo(2);
     assertThat(edited.session().revision()).isEqualTo(revision + 1);
     revision = edited.session().revision();
 
@@ -125,12 +133,28 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
     revision = sessions.patchDraft(ref, new DraftCommand(revision, levelsPatch, UUID.randomUUID()))
         .session().revision();
 
-    // Etapas: SCOPE → FOCUS → CRITERIA → SKILLS → CASES (cada una exige la anterior completa).
+    // Etapas: SCOPE → FOCUS → CRITERIA → SKILLS → CASES (cada avance encola apertura y cuenta en turn_count).
+    int expectedTurns = 2;
     for (String stage : List.of("FOCUS", "CRITERIA", "SKILLS", "CASES")) {
       var moved = sessions.changeStage(ref, stage, revision);
       assertThat(moved.session().stage().name()).isEqualTo(stage);
-      revision = moved.session().revision();
+      assertThat(moved.pending()).isNotNull();
+      drain();
+      expectedTurns++;
+      var afterStage = sessions.get(course, sid, ACTOR);
+      assertThat(afterStage.session().turnCount()).isEqualTo(expectedTurns);
+      revision = afterStage.session().revision();
     }
+    // Volver atrás no encola apertura ni suma turn_count.
+    var back = sessions.changeStage(ref, "SKILLS", revision);
+    assertThat(back.pending()).isNull();
+    assertThat(back.session().turnCount()).isEqualTo(expectedTurns);
+    revision = back.session().revision();
+    var forwardAgain = sessions.changeStage(ref, "CASES", revision);
+    assertThat(forwardAgain.pending()).isNotNull();
+    drain();
+    expectedTurns++;
+    revision = sessions.get(course, sid, ACTOR).session().revision();
     final long doneRevision = revision;
     assertThatThrownBy(() -> sessions.changeStage(ref, "DONE", doneRevision))
         .isInstanceOf(CopilotException.Validation.class);
@@ -168,8 +192,8 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
       assertThat(status.rehearsalScores()).isNotNull();
     }
     assertThat(rehearsed.bundleDraft().get("golden_cases")).isEqualTo(goldenBeforeRehearsal);
-    // Solo los mensajes con modelo consumen el límite: el turno de chat fue el único.
-    assertThat(rehearsed.turnCount()).isEqualTo(1);
+    // Solo los turnos con modelo consumen el límite (mensajes y aperturas de etapa).
+    assertThat(rehearsed.turnCount()).isEqualTo(expectedTurns);
 
     // Abandonar: la sesión se borra y ya no se puede leer.
     sessions.abandon(course, sid, ACTOR);
@@ -180,11 +204,13 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
   void laMismaClaveDeUnMensajeDevuelveElMismoTurnoSinOtroTrabajo() {
     UUID course = UUID.randomUUID();
     UUID sid = sessions.createOrResume(course, null, ACTOR).snapshot().session().id();
+    drain();
+    long revision = sessions.get(course, sid, ACTOR).session().revision();
     Ref ref = new Ref(course, sid, ACTOR);
     UUID key = UUID.randomUUID();
 
-    CopilotTurn first = sessions.submitTurn(ref, new TurnCommand(0L, "Hola", null, key));
-    CopilotTurn second = sessions.submitTurn(ref, new TurnCommand(0L, "Hola", null, key));
+    CopilotTurn first = sessions.submitTurn(ref, new TurnCommand(revision, "Hola", null, key));
+    CopilotTurn second = sessions.submitTurn(ref, new TurnCommand(revision, "Hola", null, key));
 
     assertThat(second.id()).isEqualTo(first.id());
     assertThat(second.jobId()).isEqualTo(first.jobId());

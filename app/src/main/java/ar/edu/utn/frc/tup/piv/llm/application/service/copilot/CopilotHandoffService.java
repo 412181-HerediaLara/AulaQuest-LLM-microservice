@@ -213,6 +213,7 @@ public class CopilotHandoffService {
     ObjectNode bundle = CopilotBundleSkills.forBundle(session.bundleDraft(), skillsDecisionOf(session));
     if (isChallenge(session) && !CopilotDraftJson.metaOf(session.draftMeta()).ownRubric()) {
       bundle.remove("dimensions");
+      bundle.remove("teacher_prompt");
     }
     for (JsonNode golden : bundle.path("golden_cases")) {
       if (golden instanceof ObjectNode item) {

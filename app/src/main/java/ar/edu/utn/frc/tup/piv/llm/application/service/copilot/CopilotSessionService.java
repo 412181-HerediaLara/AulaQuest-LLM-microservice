@@ -101,6 +101,8 @@ public class CopilotSessionService {
   private final CopilotSkillCatalog skillCatalog;
   /** Rúbrica del curso que un desafío hereda, y si el desafío está congelado. */
   private final CopilotCourseRubric courseRubric;
+  /** Apertura de etapa sin mensaje del docente. */
+  private final CopilotStageOpening stageOpening;
 
   /**
    * @param storeParam sesiones y turnos
@@ -119,6 +121,7 @@ public class CopilotSessionService {
     this.guard = guardParam;
     this.clock = clockParam;
     this.skillCatalog = skillCatalogParam;
+    this.stageOpening = new CopilotStageOpening(storeParam, queueParam);
   }
 
   // Sesión del docente sobre la que se opera: curso, sesión y quien pide.
@@ -187,7 +190,10 @@ public Resumed createOrResume(UUID courseId, UUID challengeId, CallerIdentity ac
     if (creation.session().isExpired(now)) {
       throw new Expired("La sesión activa venció");
     }
-    return new Resumed(snapshot(creation.session()), creation.created());
+    if (!creation.created()) {
+      return new Resumed(snapshot(creation.session()), false);
+    }
+    return new Resumed(snapshot(stageOpening.openInitial(creation.session(), actor, now)), true);
   }
 
   /**
@@ -354,9 +360,12 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
       throw new Validation("Movimiento de etapa no permitido", "stage", STAGE_INVALID);
     }
     Instant now = clock.instant();
-    CopilotTurn change = new CopilotTurn(UUID.randomUUID(), session.id(), session.organizationId(),
-        session.courseCohortId(), 0, CopilotAuthor.TEACHER, CopilotTurnKind.STAGE_CHANGE, null, null, null, null,
-        CopilotTurnStatus.SUCCEEDED, null, null, null, null, null, null, now, now);
+    boolean opening = stageOpening.opens(session, target);
+    if (opening) {
+      // Dos aperturas en vuelo se pisarían: la de la etapa anterior leería la nueva.
+      requireNoTurnInFlight(session);
+    }
+    CopilotTurn change = stageOpening.turnFor(session, actor, opening, now);
     var outcome = store.applyTurnResult(new CopilotSessionStore.ApplyTurnResult(session.organizationId(),
         session.courseCohortId(), session.id(), requireRevisionValue(revision), null, change, session.bundleDraft(), session.draftMeta(),
         target, now));
