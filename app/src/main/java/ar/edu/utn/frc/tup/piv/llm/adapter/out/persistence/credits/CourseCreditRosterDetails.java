@@ -72,8 +72,9 @@ final class CourseCreditRosterDetails {
 
   private Map<UUID, CourseCreditPhysicalRows> activity(MapSqlParameterSource params) {
     var rows = new HashMap<UUID, CourseCreditPhysicalRows>();
-    jdbc.query(CourseCreditSql.PHYSICAL_BY_STUDENT, params, rs ->
-        rows.computeIfAbsent(rs.getObject(USER_ID, UUID.class), id -> new CourseCreditPhysicalRows()).accept(rs));
+    jdbc.query(CourseCreditSql.PHYSICAL_BY_STUDENT, params, rs -> {
+      rows.computeIfAbsent(rs.getObject(USER_ID, UUID.class), id -> new CourseCreditPhysicalRows()).accept(rs);
+    });
     return rows;
   }
 
