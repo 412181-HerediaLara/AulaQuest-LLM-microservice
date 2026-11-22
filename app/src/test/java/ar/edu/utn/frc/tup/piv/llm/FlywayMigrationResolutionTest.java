@@ -44,20 +44,22 @@ class FlywayMigrationResolutionTest {
   }
 
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
-   * de forma contigua, sobre la cabeza V306 de develop. Nadie debe crear una versión posterior sin pasar por acá. */
+   * de forma contigua, sobre la cabeza V306 de develop; el SDD 22 del cuaderno suma V328 (2026-11-22).
+   * Nadie debe crear una versión posterior sin pasar por acá. */
   @Test
-  void theEvaluatorMigrationsAreContiguousFromV307ToTheHeadV327() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV328() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 327; version++) {
+    for (int version = 302; version <= 328; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
-    assertThat(resolver.getResources("classpath:db/migration/V328__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V328__notebook_summary_plans_and_pdf.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V329__*.sql")).isEmpty();
   }
 
-  /** V326 es la limpieza de tablas y columnas muertas, y V325 el ensayo con el equipo: la cabeza es V327. */
+  /** V326 es la limpieza de tablas y columnas muertas y V327 la guía base del evaluador. */
   @Test
-  void v326IsTheCleanupAndTheHeadIsV327() throws IOException {
+  void v326IsTheCleanupAndV327TheEvaluatorBaseGuide() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V326__retire_dead_tables_and_columns.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V327__evaluator_base_guide.sql")).hasSize(1);

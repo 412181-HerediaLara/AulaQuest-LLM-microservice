@@ -2426,7 +2426,7 @@ paths:
       operationId: getNotebookSummaryPlan
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Retouch the plan of the last summary by hand'
       description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.127.0.'
@@ -2434,7 +2434,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlanInput'}}}}
-      responses: {'200': {description: The stored plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The stored plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
     post:
       summary: 'Create a PDF from a summary and its plan'
@@ -2443,7 +2443,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPdfRequest'}}}}
-      responses: {'202': {description: The PDF source, queued, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: The PDF source, queued, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
     get:
       summary: 'Download a generated PDF'
@@ -2451,7 +2451,7 @@ paths:
       operationId: downloadNotebookPdf
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: The PDF, as an attachment, content: {application/pdf: {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The PDF, as an attachment, content: {application/pdf: {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the notebook in the course'
@@ -2459,7 +2459,7 @@ paths:
       operationId: getNotebookCoursePdfSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Set the PDF limits of the notebook in the course'
       description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.127.0.'
@@ -2467,7 +2467,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}}}}
-      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the organization'

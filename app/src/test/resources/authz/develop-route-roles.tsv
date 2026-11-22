@@ -487,3 +487,11 @@ CourseByokCatalogController.addProvider	llm.student-key-policy.manage	ADMIN,DOCE
 CourseByokCatalogController.get	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseByokCatalogController.removeModel	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseByokCatalogController.removeProvider	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookSummaryPlanController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookSummaryPlanController.update	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookPdfController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookPdfController.download	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookPdfSettingsController.course	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookPdfSettingsController.updateCourse	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookPdfSettingsController.platform	llm.catalog.read	ADMIN
+NotebookPdfSettingsController.updatePlatform	llm.catalog.write	ADMIN

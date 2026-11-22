@@ -203,4 +203,39 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     assertThat(plans.deleteByCohort(course)).isZero();
     jdbc.update("delete from llm.notebook_platform_settings where organization_id = ?", organization);
   }
+
+  // La ruta del ADMIN escribe solo la fila de su organización y crea la configuración si no la tenía.
+  @Test
+  void theAdminChangesOnlyThePdfLimitsOfTheirOrganization() throws Exception {
+    UUID other = UUID.randomUUID();
+    jdbc.update("delete from llm.notebook_platform_settings where organization_id = ?", TestOrganization.ID);
+    institutionRows.save(other, institutionDefaults.fallback(), UUID.randomUUID());
+    String path = "/api/llm/admin/notebook/settings/pdf";
+
+    var read = mvc.perform(admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)))
+        .andReturn().getResponse();
+    assertThat(read.getStatus()).isEqualTo(200);
+    assertThat(json.readTree(read.getContentAsString()).get("pdf_enabled").asBoolean()).isFalse();
+
+    var saved = mvc.perform(admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path))
+        .content("{\"pdf_enabled\":true,\"pdf_max_pages\":8}")).andReturn().getResponse();
+    assertThat(saved.getStatus()).as(saved.getContentAsString()).isEqualTo(200);
+    assertThat(pdfSettings.platform(TestOrganization.ID)).contains(new NotebookPdfSettingsPort.Platform(true, 8));
+    assertThat(pdfSettings.platform(other)).contains(new NotebookPdfSettingsPort.Platform(false, 10));
+
+    var student = mvc.perform(ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders.humanAs(UUID.randomUUID(), "STUDENT")
+        .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path))
+        .header("X-Organization-Id", TestOrganization.ID.toString())).andReturn().getResponse();
+    assertThat(student.getStatus()).isEqualTo(403);
+    jdbc.update("delete from llm.notebook_platform_settings where organization_id in (?, ?)", TestOrganization.ID,
+        other);
+  }
+
+  private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder admin(
+      org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    return ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders.humanAs(
+            ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders.ADMIN, "ADMIN").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
 }

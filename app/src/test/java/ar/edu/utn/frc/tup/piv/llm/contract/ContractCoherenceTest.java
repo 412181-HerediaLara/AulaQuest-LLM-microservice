@@ -69,7 +69,6 @@ class ContractCoherenceTest {
    */
   private static final Map<String, String> KNOWN_UNDECLARED_WIRE_NAMES = Map.ofEntries(
       Map.entry("down", "ProviderState: only the local moderation demo console emits this field"),
-      Map.entry("message_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("queue_pending", "ConsoleState: only the local moderation demo console emits this field"),
       Map.entry("sender_role", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("supersedes_id", "DecisionRow: moderation admin console response is not part of the published moderation v1 contract"),
