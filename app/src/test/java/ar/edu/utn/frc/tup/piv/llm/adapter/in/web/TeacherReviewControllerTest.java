@@ -42,13 +42,13 @@ class TeacherReviewControllerTest {
 
   @Test
   void listingChecksIdentityThenTeacherThenQueries() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     when(appeals.list(course, "OPEN", 1, 5)).thenReturn(new AppealPage(List.of(), 0, 1, 5));
 
     var response = controller.list(course, "OPEN", 1, 5);
 
     var order = inOrder(identity, courses, appeals);
-    order.verify(identity).require();
+    order.verify(identity).requirePermittedUserOrService();
     order.verify(courses).requireCourseTeacher(course, actor);
     order.verify(appeals).list(course, "OPEN", 1, 5);
     assertThat(response.items()).isEmpty();
@@ -57,7 +57,7 @@ class TeacherReviewControllerTest {
 
   @Test
   void correctingChecksIdentityThenTeacherThenCorrectsWithTheDelegatedTeacher() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     var request = new CorrectionRequest(
         CorrectionOrigin.AUDIT_SAMPLE, CorrectionOutcome.CORRECTED, 90, Map.of("clarity", 90), "motivo");
     var saved = new EvaluationCorrection(
@@ -73,7 +73,7 @@ class TeacherReviewControllerTest {
     var response = controller.correct(course, attempt, request);
 
     var order = inOrder(identity, courses, corrections);
-    order.verify(identity).require();
+    order.verify(identity).requirePermittedUserOrService();
     order.verify(courses).requireCourseMutation(course, actor);
     order.verify(corrections).correct(course, attempt, teacher, request.toCommand());
     assertThat(response.correctionId()).isEqualTo(saved.id());
@@ -82,8 +82,32 @@ class TeacherReviewControllerTest {
   }
 
   @Test
+  void aHumanTeacherCorrectsWithTheirOwnSessionAndSignsTheCorrection() {
+    var human = CallerIdentity.ofUser(teacher, "r", "t");
+    when(identity.requirePermittedUserOrService()).thenReturn(human);
+    var request = new CorrectionRequest(CorrectionOrigin.LOW_CONFIDENCE, CorrectionOutcome.UPHELD, null, null, "ok");
+    var saved = new EvaluationCorrection(
+        UUID.randomUUID(),
+        new EvaluationCorrection.Target(UUID.randomUUID(), attempt, course, UUID.randomUUID()),
+        new EvaluationCorrection.Decision(
+            null, teacher, CorrectionOrigin.LOW_CONFIDENCE, CorrectionOutcome.UPHELD, "ok"),
+        new ScoreSnapshot(70, Map.of("clarity", 70)),
+        new ScoreSnapshot(70, Map.of("clarity", 70)),
+        Instant.now());
+    when(corrections.correct(course, attempt, teacher, request.toCommand())).thenReturn(saved);
+
+    var response = controller.correct(course, attempt, request);
+
+    var order = inOrder(identity, courses, corrections);
+    order.verify(identity).requirePermittedUserOrService();
+    order.verify(courses).requireCourseMutation(course, human);
+    order.verify(corrections).correct(course, attempt, teacher, request.toCommand());
+    assertThat(response.correctionId()).isEqualTo(saved.id());
+  }
+
+  @Test
   void aNonTeacherIsRejectedBeforeAnythingIsLookedUp() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
         .when(courses).requireCourseMutation(course, actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))

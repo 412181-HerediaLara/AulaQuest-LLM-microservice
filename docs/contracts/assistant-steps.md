@@ -86,7 +86,7 @@ este paso (0 si no corrió, es decir en los pasos que continúan un turno). `ski
 saltearon al decidir el turno (`provider` y `reason`: `provider_not_admitted`, `no_model_for_function`, `suspended`,
 `failing` o `quota_cooldown`); no viene si no hubo y nunca incluye la key ni su máscara.
 
-Errores (ProblemDetail): 401 (servicio o scope), 403 (delegado inválido o sin rol `MS`), 409
+Errores (ProblemDetail): 401 (sin identidad), 403 (servicio o scope incorrecto, delegado inválido o sin rol `MS`), 409
 `LLM_REQUEST_IN_PROGRESS` si la clave sigue en curso o ya corresponde a un paso completado o cancelado, 422
 (cuerpo; `messages` debe terminar en un `user` no vacío o en un `tool`, sin contar las notas `system`), 503
 `SERVICE_UNAVAILABLE` si la cadena de modelos falla, 424 `LLM_STUDENT_KEY` si
@@ -157,7 +157,7 @@ Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_
 ## `DELETE /api/llm/assistant/steps/{step_id}`
 
 Cancela un paso en curso en esta réplica (interrumpe la llamada al proveedor). 204 si había un paso en curso de la
-organización; 404 si no (también si es de otra organización); 401/403 sin servicio, scope o rol `MS`. El paso
+organización; 404 si no (también si es de otra organización); 401 sin identidad; 403 sin servicio, scope o rol `MS`. El paso
 cancelado devuelve `finish_reason: cancelled` y queda registrado como `CANCELLED` con lo que el alumno ya recibió:
 el texto emitido, las huellas de sus bloques de código, las tool calls enviadas y el uso conocido.
 

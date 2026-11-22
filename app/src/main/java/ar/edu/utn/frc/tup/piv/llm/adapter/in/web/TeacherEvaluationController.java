@@ -34,7 +34,7 @@ public class TeacherEvaluationController {
   /** Consulta de evaluaciones del curso. */
   private final TeacherEvaluationQueryService evaluations;
 
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  /** Resolves the caller: the human teacher or the delegating service. */
   private final GoldenSetAuthorization identity;
 
   /** Verifica que el llamador sea docente del curso. */
@@ -90,8 +90,11 @@ public class TeacherEvaluationController {
         evaluations.detail(courseId, attemptId, page, size));
   }
 
+  /** The teacher calls with their own gateway session; the Back Office keeps
+   * its delegated service rule. Either way the actor must teach the course.
+   * @param courseId course being read */
   private void authorize(UUID courseId) {
-    var actor = identity.require();
+    var actor = identity.requirePermittedUserOrService();
     courses.requireCourseTeacher(courseId, actor);
   }
 }

@@ -92,7 +92,8 @@ SUPERSEDED`.
 | Código | Cuándo |
 |---|---|
 | `400` | Falta `Idempotency-Key` o el body no es JSON válido. |
-| `401` | Servicio o scope incorrecto. |
+| `401` | Sin identidad autenticada. |
+| `403` | Servicio o scope incorrecto. |
 | `404` | `jobId` inexistente o no visible para el llamador. |
 | `409` | La misma `Idempotency-Key` todavía está en curso. |
 | `413` | `size_bytes` declarado supera el tope (§7). |

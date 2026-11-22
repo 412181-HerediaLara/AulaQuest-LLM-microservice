@@ -104,7 +104,7 @@ req GET "$BASE_URL/api/llm/internal" "${SVC[@]}" "X-Service-Scopes: llm.tutor.in
 esperar "internal sin scope de golden set" 403 problem
 req POST "$BASE_URL/api/llm/tutor/interactions" "${SVC[@]}" "X-Service-Scopes: otro.scope" \
   "Content-Type: application/json" "Idempotency-Key: $COHORT"   --data-raw "$CUERPO_TUTOR"
-esperar "tutor con scope incorrecto" 401 problem
+esperar "tutor con scope incorrecto" 403 problem
 
 echo "== [6] las capacidades responden (existen y no dan 5xx; 200/401/403/422 son validos) =="
 req GET "$BASE_URL/api/llm/rubric-templates" "${SVC[@]}" "X-Service-Scopes: llm.tutor.interact"; sin_5xx "rubricas: catalogo de plantillas"

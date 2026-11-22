@@ -490,7 +490,7 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     mvc.perform(post(base(course)).header("X-Principal-Type", "service")
         .header("X-Service-Id", "practical-challenge-service").header("X-Service-Scopes", "MS")
         .header("X-Request-Id", "r").header("Idempotency-Key", id.toString())
-        .contentType(MediaType.APPLICATION_JSON).content(body(id, "x"))).andExpect(status().isUnauthorized());
+        .contentType(MediaType.APPLICATION_JSON).content(body(id, "x"))).andExpect(status().isForbidden());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.inference_operations where course_cohort_id = ?",
         Integer.class, course)).isZero();

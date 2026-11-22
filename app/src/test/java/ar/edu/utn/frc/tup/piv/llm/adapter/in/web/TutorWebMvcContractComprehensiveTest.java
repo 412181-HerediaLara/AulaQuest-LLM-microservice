@@ -488,11 +488,11 @@ class TutorWebMvcContractComprehensiveTest {
 
     /**
      * Valida que una petición con un servicio llamador no autorizado (distinto a practical-challenge-service)
-     * es rechazada con 401 Unauthorized.
+     * es rechazada con 403 Forbidden.
      */
     @Test
-    @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 401 Unauthorized")
-    void givenUntrustedCallerService_whenInvokingTutor_thenRespond401Unauthorized() throws Exception {
+    @DisplayName("GIVEN llamador no confiable WHEN llamada al tutor THEN responde 403 Forbidden")
+    void givenUntrustedCallerService_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""
           {
@@ -513,16 +513,16 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(jsonBody))
-          .andExpect(status().isUnauthorized());
+          .andExpect(status().isForbidden());
     }
 
     /**
      * Valida que una petición con scope insuficiente (por ejemplo llm.read en vez de llm.tutor.interact)
-     * es rechazada con 401 Unauthorized.
+     * es rechazada con 403 Forbidden.
      */
     @Test
-    @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 401 Unauthorized")
-    void givenMissingScope_whenInvokingTutor_thenRespond401Unauthorized() throws Exception {
+    @DisplayName("GIVEN scope faltante WHEN llamada al tutor THEN responde 403 Forbidden")
+    void givenMissingScope_whenInvokingTutor_thenRespond403Forbidden() throws Exception {
       UUID learnerId = UUID.randomUUID();
       String jsonBody = String.format("""
           {
@@ -543,7 +543,7 @@ class TutorWebMvcContractComprehensiveTest {
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(jsonBody))
-          .andExpect(status().isUnauthorized());
+          .andExpect(status().isForbidden());
     }
   }
 }

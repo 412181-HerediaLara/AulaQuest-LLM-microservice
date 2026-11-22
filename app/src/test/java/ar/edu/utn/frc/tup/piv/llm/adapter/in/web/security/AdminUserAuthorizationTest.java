@@ -108,7 +108,7 @@ class AdminUserAuthorizationTest {
         new UsernamePasswordAuthenticationToken("otro-servicio", null, List.of(new SimpleGrantedAuthority(SCOPE)));
     other.setDetails(GatewayCallerDetails.empty());
     SecurityContextHolder.getContext().setAuthentication(other);
-    assertStatus(authorization::requirePermittedModelAdmin, HttpStatus.UNAUTHORIZED);
+    assertStatus(authorization::requirePermittedModelAdmin, HttpStatus.FORBIDDEN);
 
     SecurityContextHolder.clearContext();
     assertStatus(authorization::requirePermittedModelAdmin, HttpStatus.UNAUTHORIZED);

@@ -85,7 +85,7 @@ class RagGatewayAuthorizationTest {
             ex -> {
               var rse = (CodedException) ex;
               assertThat(LlmErrorCode.statusOf(rse))
-                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+                  .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
               assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
@@ -100,7 +100,7 @@ class RagGatewayAuthorizationTest {
             ex -> {
               var rse = (CodedException) ex;
               assertThat(LlmErrorCode.statusOf(rse))
-                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+                  .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
               assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
@@ -115,7 +115,7 @@ class RagGatewayAuthorizationTest {
             ex -> {
               var rse = (CodedException) ex;
               assertThat(LlmErrorCode.statusOf(rse))
-                  .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
+                  .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
               assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
@@ -184,7 +184,7 @@ class RagGatewayAuthorizationTest {
     assertThatThrownBy(authorization::require)
         .isInstanceOfSatisfying(CodedException.class, ex ->
             assertThat(LlmErrorCode.statusOf(ex))
-                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
   }
 
   @Test
@@ -217,7 +217,7 @@ class RagGatewayAuthorizationTest {
     assertThatThrownBy(authorization::requirePermittedMaterialManager)
         .isInstanceOfSatisfying(CodedException.class, ex ->
             assertThat(LlmErrorCode.statusOf(ex))
-                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
   }
 
   @Test

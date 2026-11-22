@@ -45,14 +45,14 @@ class CalibrationStatusAuthorizationTest {
   }
 
   @Test
-  void theConfiguredServiceWithoutTheScopeIsA401() {
+  void theConfiguredServiceWithoutTheScopeIsA403() {
     caller("course-service", "llm.evaluation.read");
     var authorization = new CalibrationStatusAuthorization("course-service", SCOPE);
 
     assertThat(authorization.isCaller()).isTrue();
     assertThatThrownBy(authorization::require)
         .isInstanceOfSatisfying(CodedException.class,
-            error -> assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.UNAUTHORIZED));
+            error -> assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test

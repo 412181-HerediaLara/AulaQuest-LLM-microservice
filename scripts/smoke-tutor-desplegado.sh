@@ -225,10 +225,10 @@ if [ "$VIA_GATEWAY" = 1 ]; then
   TOKEN="$TOKEN_OK"
 else
   llamar "$TMP/r12" "$(uid)" "$(cuerpo hola)" otro.scope; cp "$TMP/r12" "$TMP/last"
-  esperar "12 scope incorrecto" 401
+  esperar "12 scope incorrecto" 403
   SERVICE_OK="$SERVICE_ID"; SERVICE_ID="otro-servicio"
   llamar "$TMP/r13" "$(uid)" "$(cuerpo hola)"; cp "$TMP/r13" "$TMP/last"
-  esperar "13 otro servicio" 401
+  esperar "13 otro servicio" 403
   SERVICE_ID="$SERVICE_OK"
 fi
 

@@ -60,6 +60,10 @@
 | POST | `/admin/provider-credentials/{credentialId}/test-model` | `ProviderCredentialController.testModel` | Dual conservado en el código; el contrato carecía de seguridad propia | Workbench y Tema 12. Dual. |
 | POST | `/admin/provider-credentials/{credentialId}/deployments` | `ProviderCredentialController.createDeployment` | Dual conservado en el código; el contrato carecía de seguridad propia | Tema 12 §1: despliegues. Dual. |
 | GET | `/courses/{courseId}/pending-evaluations/count` | `CoursePendingEvaluationCountController` | Servicio M2M descrito por el contrato | Descripción OpenAPI: Courses consulta con `llm.evaluation.pending.read`; queda solo servicio. |
+| GET | `/courses/{courseId}/evaluations` | `TeacherEvaluationController.list` | Solo servicio → dual (2026-11-22) | El web app del docente lo llama con su sesión (cola de revisión, `doubt=UNDER_REVIEW`); Back Office conserva la delegación con `llm.golden-set.manage`. Ambos exigen docente activo del curso. |
+| GET | `/courses/{courseId}/attempts/{attemptId}/evaluation` | `TeacherEvaluationController.detail` | Solo servicio → dual (2026-11-22) | El web app del docente lo llama con su sesión (revisión del intento); Back Office conserva la delegación. Docente activo del curso. |
+| GET | `/courses/{courseId}/appeals` | `TeacherReviewController.list` | Solo servicio → dual (2026-11-22) | Misma pantalla de revisión docente; Back Office conserva la delegación. Docente activo del curso. |
+| POST | `/courses/{courseId}/attempts/{attemptId}/evaluation/corrections` | `TeacherReviewController.correct` | Solo servicio → dual (2026-11-22) | El docente confirma o corrige la nota dudosa con su sesión; Back Office conserva la delegación. Exige escritura en el curso (el de solo lectura recibe 403). |
 | GET | `/tutor/conversations` | `ConversationController.list` | Servicio con sujeto `learner_id` | OpenAPI y contrato EP-05: servicio de tutor; solo servicio. |
 | POST | `/tutor/conversations` | `ConversationController.create` | Servicio con sujeto del alumno | OpenAPI y contrato EP-05: servicio de tutor; solo servicio. |
 | GET | `/tutor/conversations/{conversationId}/messages` | `ConversationController.messages` | Rama docente + rama de servicio | La rama docente exige `isTeacher()` y validación de identidad; la rama de alumno exige `requireLearner`. Dual explícito por operación. |
@@ -79,6 +83,10 @@ Estas operaciones tenían o heredaban guards de servicio en `develop`, pero al r
 | GET | `/courses/{courseId}/calibration-limits` | `CalibrationHistoryController.limits` | Workbench; sin consumidor M2M documentado. |
 
 Las rutas nuevas del PR sin equivalente en `origin/develop` (por ejemplo `rubric-packs`, `calibration-drafts` y `calibration-verifications`) se incorporan con su guard humano y seguridad `gatewayUser`; el inventario no infiere compatibilidad M2M sin consumidor de contrato.
+
+## 401 y 403
+
+Desde el 2026-11-22 las guardas de servicio (`GatewayIdentitySupport`) responden 401 `UNAUTHENTICATED` solo cuando el request no trae identidad autenticada. Un llamador identificado (persona o servicio) al que le falta el servicio confiable, el scope o el permiso recibe 403 `FORBIDDEN`: el web app trata un 401 como sesión vencida y cierra la sesión.
 
 ## Contrato y prueba mecánica
 

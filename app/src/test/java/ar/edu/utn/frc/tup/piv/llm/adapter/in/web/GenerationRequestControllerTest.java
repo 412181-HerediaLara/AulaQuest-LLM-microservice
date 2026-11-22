@@ -254,7 +254,7 @@ class GenerationRequestControllerTest {
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(BODY))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(
             post(base)
                 .header("X-Principal-Type", "service")
@@ -264,7 +264,7 @@ class GenerationRequestControllerTest {
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(BODY))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     verify(service, never()).request(any(), any(), any(), any());
   }
 

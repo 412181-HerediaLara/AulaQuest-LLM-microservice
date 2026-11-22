@@ -251,7 +251,7 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON)
             .content(body(COVERED_WITH_TYPO, null)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   // L4: el editor de preguntas lista las rúbricas predefinidas con la

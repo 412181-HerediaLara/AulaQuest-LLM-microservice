@@ -28,7 +28,7 @@ description: Integra practice-service (Tema 05, Desafíos Prácticos) con llm-se
 | Cliente de token | Pide un token `client_credentials` con `audience: llm-service` y scope `llm.tutor.interact`; lo reutiliza hasta que venza | Sección 2, paso 2 |
 | Cliente del tutor | `POST /api/llm/tutor/interactions` por el Gateway; una `Idempotency-Key` **nueva por cada mensaje**; timeout de cliente de 30 s | Secciones 2 y 5, Anexo A |
 | Manejo de respuestas | `completed`: mostrar el mensaje. `unavailable`: pantalla de "tutor no disponible", y para reintentar usar una clave nueva. `blocked`: hoy no llega, pero hay que manejarlo (por ejemplo, tratarlo como no disponible hasta que se defina otra cosa) | Sección 5 |
-| Manejo de errores | `401` scope o servicio incorrecto; `403` falta la identidad delegada; `409` misma clave con la primera solicitud aún en curso; `422` cuerpo inválido o clave reutilizada con otro cuerpo. Cualquier otro `4xx`/`5xx`, tratarlo como fallo | Sección 5 |
+| Manejo de errores | `401` sin identidad; `403` scope o servicio incorrecto, o identidad delegada inválida; `409` misma clave con la primera solicitud aún en curso; `422` cuerpo inválido o clave reutilizada con otro cuerpo. Cualquier otro `4xx`/`5xx`, tratarlo como fallo | Sección 5 |
 | Publicador de `ATTEMPT_CLOSED` | En `llm.events`, key `attempt_id`; envelope de **seis campos** (`event_id`, `event_type`, `event_version`, `timestamp`, `producer`, `payload`) con **`event_version: 1`**, JSON plano (`StringSerializer`), `producer` con formato `tema-XX-service-name`; `timestamp` obligatorio como texto ISO-8601 UTC (configurar el serializador si fuera necesario); headers obligatorios `eventId`, `eventType`, `traceparent` W3C y `X-Request-Id`; `eventId` único y **el mismo si se reintenta el envío**; `transcript` completo con `{role, content}`; conviene guardarlo primero en la base y publicarlo después (*outbox*) | Sección 6, Anexo B |
 | Consumidor de `llm.events` | `group-id` propio y estable (`tema-XX-service-group`); el tópico mezcla varios `event_type` (incluido su propio `ATTEMPT_CLOSED`), así que leer el cuerpo como texto/`JsonNode` y **filtrar por `event_type`** (`SCORE_CALCULATED`, `SCORE_DEFERRED`), descartando el resto (no mandamos `__TypeId__`); deduplicar por `event_id`; si hay varios para un `attempt_id`, quedarse con el más reciente; **reenviar el score a Tema 03** por el mecanismo que acuerden | Sección 6 ("Cómo funciona y cómo conectarse") |
 
@@ -51,7 +51,7 @@ alumno: se valida la **forma**, no el contenido.
 | Mensaje normal | `200`, `state: completed`, `conversacion_id` presente |
 | Misma `Idempotency-Key` y mismo cuerpo | `200`, respuesta idéntica |
 | Misma clave con otro cuerpo | `422` |
-| Sin el scope correcto | `401` |
+| Sin el scope correcto | `403` |
 | Sin identidad delegada | `403` |
 | `risk_level` inválido o campo obligatorio ausente | `422` |
 | `state: unavailable` | El bot no lo produce: pedirle al equipo de `llm-service` que fuerce el fallo |

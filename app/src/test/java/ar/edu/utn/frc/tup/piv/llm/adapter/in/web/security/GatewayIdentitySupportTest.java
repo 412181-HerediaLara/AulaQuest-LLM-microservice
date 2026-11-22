@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -73,22 +74,48 @@ class GatewayIdentitySupportTest {
   }
 
   @Test
-  void anotherServiceIsA401() {
+  void anotherServiceIsA403BecauseItIsAuthenticated() {
     caller("otro-servicio", SCOPE, null);
 
-    assertUnauthorized();
+    assertStatus(HttpStatus.FORBIDDEN);
   }
 
   @Test
-  void theRightServiceWithoutTheScopeIsA401() {
+  void theRightServiceWithoutTheScopeIsA403() {
     caller(SERVICE, "llm.evaluation.read", null);
 
-    assertUnauthorized();
+    assertStatus(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void aHumanOnAServiceOnlyRouteIsA403NotAnExpiredSession() {
+    caller(UUID.randomUUID().toString(), "ROLE_USER", null);
+
+    assertStatus(HttpStatus.FORBIDDEN);
   }
 
   @Test
   void noCallerAtAllIsA401() {
-    assertUnauthorized();
+    assertStatus(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void anAnonymousCallerIsA401() {
+    SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+        "key", "anonymousUser", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
+
+    assertStatus(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void aDelegatingServiceWithoutTheScopeIsA403() {
+    caller("backoffice-service", "llm.other.scope", UUID.randomUUID().toString());
+
+    assertThatThrownBy(() -> GatewayIdentitySupport.requireAdminAndScope(
+            SERVICE, SCOPE, Set.of("backoffice-service")))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test
@@ -99,10 +126,10 @@ class GatewayIdentitySupportTest {
         .isEqualTo("workbench");
   }
 
-  private static void assertUnauthorized() {
+  private static void assertStatus(HttpStatus expected) {
     assertThatThrownBy(() -> GatewayIdentitySupport.requireServiceOnly(SERVICE, SCOPE))
         .isInstanceOfSatisfying(
             CodedException.class,
-            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED));
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 }

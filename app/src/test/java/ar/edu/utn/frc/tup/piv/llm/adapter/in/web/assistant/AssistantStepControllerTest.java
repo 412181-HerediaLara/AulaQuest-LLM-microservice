@@ -151,11 +151,11 @@ class AssistantStepControllerTest {
 
   @Test
   void rejectsOtherServicesAndAMissingScope() throws Exception {
-    mvc.perform(call("MS,llm.tutor.interact", body("ASSISTED"))).andExpect(status().isUnauthorized());
+    mvc.perform(call("MS,llm.tutor.interact", body("ASSISTED"))).andExpect(status().isForbidden());
     mvc.perform(post(PATH).header("X-Principal-Type", "service").header("X-Service-Id", "other-service")
             .header("X-Service-Scopes", SCOPES).header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON).content(body("ASSISTED")))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     verify(service, never()).step(any(), any());
   }
 
@@ -236,7 +236,7 @@ class AssistantStepControllerTest {
     mvc.perform(cancel("step_known", SCOPES)).andExpect(status().isNoContent()).andExpect(content().string(""));
     // A step of another organization is reported like an unknown one.
     mvc.perform(cancel("step_other", SCOPES)).andExpect(status().isNotFound());
-    mvc.perform(cancel("step_known", "MS,llm.tutor.interact")).andExpect(status().isUnauthorized());
+    mvc.perform(cancel("step_known", "MS,llm.tutor.interact")).andExpect(status().isForbidden());
   }
 
   private String bodyWithCap(String cap) {

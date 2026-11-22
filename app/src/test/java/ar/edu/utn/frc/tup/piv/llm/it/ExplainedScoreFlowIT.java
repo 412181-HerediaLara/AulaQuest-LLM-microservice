@@ -107,7 +107,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutTheReadScopeTheEndpointIsRejected() throws Exception {
+  void withoutTheReadScopeTheEndpointIsForbidden() throws Exception {
     ClosedAttempt attempt = evaluate();
 
     mvc.perform(evaluationOf(attempt.attemptId())
@@ -115,7 +115,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
             .header("X-Service-Id", "practice-service")
             .header("X-Service-Scopes", "llm.tutor.interact")
             .header("X-Delegated-User", attempt.learnerId().toString()))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test
