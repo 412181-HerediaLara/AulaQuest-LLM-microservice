@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -29,9 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -42,9 +39,6 @@ import org.springframework.stereotype.Service;
 public class ProviderCredentialAdminService {
   /** Audit trail of operator changes to deployment limits; no secrets. */
   private static final Logger LOG = LoggerFactory.getLogger(ProviderCredentialAdminService.class);
-  /** Modelos registrados que admite cada proveedor. */
-  static final int MAX_MODELS_PER_PROVIDER = 3;
-
   /** Nanosegundos por milisegundo, para medir la prueba de conexión. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
   /** Espera máxima de la prueba de una key por inferencia. */
@@ -291,22 +285,11 @@ public class ProviderCredentialAdminService {
 
   private ConnectionResult testConnection(CredentialScope scope, UUID id) {
     Credential current = active(scope, id);
-    var result = results.cached(id, () -> probe(new ProviderCredentialMaterial(
+    return results.cached(id, () -> probe(new ProviderCredentialMaterial(
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
-    // Con el proveedor lleno (3 modelos activos) solo se ofrecen los
-    // registrados:
-    // los demás no se podrían registrar. Se filtra después de la caché porque
-    // quitar o registrar un modelo cambia el cupo sin invalidar el resultado.
-    var live = admin.liveModels(id);
-    if (live.size() < MAX_MODELS_PER_PROVIDER) {
-      return result;
-    }
-    Set<String> registered = live.stream().map(ProviderCredentialAdminPort.Model::modelId).collect(Collectors.toSet());
-    return new ConnectionResult(result.latencyMs(),
-        result.models().stream().filter(m -> registered.contains(m.modelId())).toList());
   }
 
-  /** Registra un modelo permitido para poder asignarlo; hasta 3 por proveedor.
+  /** Registra un modelo permitido para poder asignarlo.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param modelId modelo del proveedor
@@ -359,10 +342,6 @@ public class ProviderCredentialAdminService {
     if (!registrable) {
       throw new ModelNotRegistrableException(
           "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
-    }
-    if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
-      throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
-          + " Quitá uno para agregar otro.");
     }
     var saved = admin.register(id, current.providerKey(), model, resolvedKind);
     return new RegisteredModel(saved.id(), saved.modelId(), saved.kind());
