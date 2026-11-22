@@ -307,6 +307,7 @@ public class CalibrationDraftController {
   /** Starts one calibration run from a complete private draft.
    * @param courseId curso dueño del borrador.
    * @param draftId borrador completo a ejecutar.
+   * @param request modelo opcional elegido por el docente.
    * @param http pedido HTTP, con las cabeceras de idempotencia y correlación.
    * @return 202 con la corrida encolada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -318,6 +319,7 @@ public class CalibrationDraftController {
       startRun(
           @PathVariable UUID courseId,
           @PathVariable UUID draftId,
+          @RequestBody(required = false) StartRunRequest request,
           HttpServletRequest http) {
     String requestId = http.getHeader(HEADER_REQUEST_ID);
     String traceparent = http.getHeader(HEADER_TRACEPARENT);
@@ -327,7 +329,9 @@ public class CalibrationDraftController {
     if (courseAiGuard != null) {
       courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
-    var response = drafts.startRun(courseId, draftId, idempotencyKey, actor);
+    var response = request == null || request.deploymentId() == null
+        ? drafts.startRun(courseId, draftId, idempotencyKey, actor)
+        : drafts.startRun(courseId, draftId, idempotencyKey, actor, request.deploymentId());
     var body = new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse(
         response.id(), response.courseId(), response.stage(), response.state(), response.progress(),
         response.rubricVersionId(), response.goldenSetVersionId(), response.modelDeploymentId(),
@@ -336,6 +340,20 @@ public class CalibrationDraftController {
     return ResponseEntity.accepted()
         .location(URI.create("/api/llm/courses/" + courseId + "/calibration-runs/" + body.id()))
         .body(body);
+  }
+
+  /** Optional model to use when starting a run.
+   * @param deploymentId deployment offered to the course */
+  public record StartRunRequest(@JsonProperty("deployment_id") UUID deploymentId) { }
+
+  /** Compatibility for callers without a request body.
+   * @param courseId course scope
+   * @param draftId draft identifier
+   * @param http request headers
+   * @return queued run */
+  public ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>
+      startRun(UUID courseId, UUID draftId, HttpServletRequest http) {
+    return startRun(courseId, draftId, null, http);
   }
 
   /** Draft create body.

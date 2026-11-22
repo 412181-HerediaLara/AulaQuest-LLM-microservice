@@ -392,6 +392,7 @@ public class CalibrationDraftService {
     // Buscarla después de exigir "editable" daba un 409.
     var existing = runDispatcher.find(courseId, draftId);
     if (existing.isPresent()) {
+      CalibrationCandidateChoice.requireSameModel(deploymentId, existing.get().modelDeploymentId());
       return existing.get();
     }
     requireEditable(draft);

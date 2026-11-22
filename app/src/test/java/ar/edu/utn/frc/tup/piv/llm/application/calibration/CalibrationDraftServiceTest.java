@@ -195,6 +195,20 @@ class CalibrationDraftServiceTest {
   }
 
   @Test
+  void startRun_existingDraftRejectsAnotherSelectedModel() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.CONSUMED, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID model = UUID.randomUUID();
+    var queued = new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+        UUID.randomUUID(), UUID.randomUUID(), model, null, null, "DRAFT", Instant.now(), null, null, null, null);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.of(queued));
+
+    assertThat(service.startRun(courseId, draftId, UUID.randomUUID(), actor, model)).isEqualTo(queued);
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor, UUID.randomUUID()))
+        .isInstanceOf(CodedException.class);
+  }
+
+  @Test
   void startRun_pickedCandidate_winsOverTheCourseEvaluatorAndTheGlobalTarget() {
     CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
     when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
