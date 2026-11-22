@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.Fetched;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.CoursesRosterHttp.ReadScope;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
-import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,8 +15,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.ClientHttpRequestFactory;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -101,30 +98,14 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       @Value("${llm.courses.roster-timeout-ms:5000}") long timeoutMs,
       Clock clockParam,
       CourseCallOrganization callOrganizationParam) {
-    RestClient client = builder
-        .baseUrl(gatewayBaseUrl)
-        .requestFactory(bounded(Duration.ofMillis(timeoutMs)))
-        .build();
     this.ttl = Duration.ofSeconds(ttlSeconds);
     this.clock = clockParam;
     for (int i = 0; i < LOCK_STRIPES; i++) {
       locks[i] = new ReentrantLock();
     }
-    this.transport = new CoursesRosterHttp(client, bearerTokenParam, callOrganizationParam);
+    this.transport = new CoursesRosterHttp(builder, gatewayBaseUrl, bearerTokenParam,
+        callOrganizationParam, Duration.ofMillis(timeoutMs));
     this.reports = new CoursesRosterReports(transport);
-  }
-
-  /** @param timeout límite de conexión y de lectura
-   * @return factory acotada que no sigue redirects: seguirlos mandaría el
-   *     Bearer de este cliente a otro host */
-  private static ClientHttpRequestFactory bounded(Duration timeout) {
-    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-        HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(timeout)
-            .build());
-    factory.setReadTimeout(timeout);
-    return factory;
   }
 
   /** {@inheritDoc} */

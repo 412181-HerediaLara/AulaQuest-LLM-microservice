@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Organiz
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -42,19 +44,36 @@ final class CoursesRosterHttp {
 
   /** Cliente acotado hacia el Gateway. */
   private final RestClient client;
+  /** Comparte las conexiones entre páginas, sin enviar el token en redirecciones. */
+  private final HttpClient httpClient;
+  /** Límite habitual de una petición a Cursos. */
+  private final Duration requestTimeout;
   /** Token M2M con alcance de matrículas de Cursos. */
   private final OrganizationServiceToken bearerToken;
   /** Organización confiable de la cohorte. */
   private final CourseCallOrganization callOrganization;
 
-  /** @param clientParam cliente HTTP
+  /** @param builder builder del cliente para el Gateway
+   * @param gatewayBaseUrl URL base del Gateway
    * @param tokenParam proveedor de token M2M
-   * @param organizationParam resolución de la organización */
-  CoursesRosterHttp(
-      RestClient clientParam, OrganizationServiceToken tokenParam, CourseCallOrganization organizationParam) {
-    client = clientParam;
+   * @param organizationParam resolución de la organización
+   * @param timeout límite habitual de conexión y lectura */
+  CoursesRosterHttp(RestClient.Builder builder, String gatewayBaseUrl, OrganizationServiceToken tokenParam,
+      CourseCallOrganization organizationParam, Duration timeout) {
+    requestTimeout = timeout;
+    httpClient = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(timeout)
+        .build();
+    client = builder.baseUrl(gatewayBaseUrl).requestFactory(requestFactory(timeout)).build();
     bearerToken = tokenParam;
     callOrganization = organizationParam;
+  }
+
+  private JdkClientHttpRequestFactory requestFactory(Duration timeout) {
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+    factory.setReadTimeout(timeout);
+    return factory;
   }
 
   /** @param scope cohorte y organización autorizadas
@@ -67,7 +86,7 @@ final class CoursesRosterHttp {
       return client.get()
           .uri(uri -> uri.path("/api/course/course-cohorts/{courseCohortId}")
               .queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId).build(course))
-          .headers(headers -> propagateCorrelation(headers, caller, organizationId))
+          .headers(headers -> propagateCorrelation(headers, caller, bearerToken.forCourses(organizationId)))
           .accept(MediaType.APPLICATION_JSON)
           .retrieve().body(CohortDetails.class);
     } catch (RestClientResponseException exception) {
@@ -98,18 +117,23 @@ final class CoursesRosterHttp {
   Fetched fetch(ReadScope scope, CallerIdentity caller, boolean includeNames, boolean completeRead) {
     Fetched fetched = new Fetched(new HashMap<>(), new HashMap<>(), new ArrayList<>(), true);
     int pageLimit = completeRead ? Integer.MAX_VALUE : LEGACY_MAX_PAGES;
-    long started = System.nanoTime();
+    long deadline = System.nanoTime() + REPORT_BUDGET_NANOS;
     try {
-      for (int page = 0; page < pageLimit; page++) {
-        if (completeRead && System.nanoTime() - started >= REPORT_BUDGET_NANOS) {
+      for (int index = 0; index < pageLimit; index++) {
+        String token = bearerToken.forCourses(scope.organization());
+        long remaining = completeRead ? deadline - System.nanoTime() : requestTimeout.toNanos();
+        if (remaining <= 0) {
           break;
         }
-        ParticipantPage body = page(scope.course(), page, caller, scope.organization());
-        if (!matchesPage(body, page, completeRead)) {
+        ParticipantPage body = page(scope, index, caller, token, remaining);
+        if (completeRead && deadline - System.nanoTime() <= 0) {
+          break;
+        }
+        if (!matchesPage(body, index, completeRead)) {
           return fetched.incomplete();
         }
         collect(body.content(), fetched, includeNames);
-        if (isLast(body, page)) {
+        if (isLast(body, index)) {
           return fetched;
         }
       }
@@ -124,7 +148,7 @@ final class CoursesRosterHttp {
 
   private static boolean matchesPage(ParticipantPage body, int requested, boolean completeRead) {
     return body != null && body.content() != null
-        && (!completeRead || body.page() != null && body.page() == requested)
+        && (!completeRead || body.page() == null || body.page() == requested)
         && (!completeRead || !body.content().isEmpty() || isLast(body, requested));
   }
 
@@ -153,18 +177,20 @@ final class CoursesRosterHttp {
   }
 
   private ParticipantPage page(
-      UUID courseCohortId, int page, CallerIdentity caller, UUID organizationId) {
-    // The token carries the organization; organization_id is only compared by
-    // Courses against the header the Gateway writes from the token claim.
-    return client
+      ReadScope scope, int page, CallerIdentity caller, String token, long remainingNanos) {
+    RestClient pageClient = remainingNanos < requestTimeout.toNanos()
+        ? client.mutate().requestFactory(requestFactory(Duration.ofNanos(remainingNanos))).build()
+        : client;
+    // Courses compares the organization parameter with the header the Gateway derives from the token.
+    return pageClient
         .get()
         .uri(uri -> {
           uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
               .queryParam("page", page).queryParam("size", PAGE_SIZE);
-          uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
-          return uri.build(courseCohortId);
+          uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, scope.organization());
+          return uri.build(scope.course());
         })
-        .headers(headers -> propagateCorrelation(headers, caller, organizationId))
+        .headers(headers -> propagateCorrelation(headers, caller, token))
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()
         .body(ParticipantPage.class);
@@ -189,9 +215,9 @@ final class CoursesRosterHttp {
     throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
   }
 
-  private void propagateCorrelation(
-      MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.forCourses(organizationId));
+  private static void propagateCorrelation(
+      MultiValueMap<String, String> headers, CallerIdentity caller, String token) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null
@@ -236,7 +262,7 @@ final class CoursesRosterHttp {
 
   /** Página de participantes; el resto de los campos se ignora.
    * @param content participantes de la página
-   * @param page índice devuelto por Cursos
+   * @param page índice opcional devuelto por Cursos
    * @param totalPages páginas totales */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record ParticipantPage(

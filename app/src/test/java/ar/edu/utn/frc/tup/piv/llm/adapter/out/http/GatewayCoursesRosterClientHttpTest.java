@@ -103,7 +103,12 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   private static String page(Integer totalPages, String... participants) {
-    return "{\"content\":[" + String.join(",", participants) + "],\"page\":0,\"size\":100"
+    return pageAt(0, totalPages, participants);
+  }
+
+  private static String pageAt(Integer index, Integer totalPages, String... participants) {
+    return "{\"content\":[" + String.join(",", participants) + "],\"size\":100"
+        + (index == null ? "" : ",\"page\":" + index)
         + (totalPages == null ? "" : ",\"total_pages\":" + totalPages) + "}";
   }
 
@@ -193,13 +198,35 @@ class GatewayCoursesRosterClientHttpTest {
   void walksEveryPageOfTheCohortOnce() {
     UUID first = UUID.randomUUID();
     UUID last = UUID.randomUUID();
-    pages = p -> p == 0 ? page(3, participant(first, "STUDENT"))
-        : page(3, participant(p == 2 ? last : UUID.randomUUID(), "GESTOR"));
+    pages = p -> p == 0 ? pageAt(p, 3, participant(first, "STUDENT"))
+        : pageAt(p, 3, participant(p == 2 ? last : UUID.randomUUID(), "GESTOR"));
 
-    Map<UUID, String> roles = client.rolesOf(COHORT, CALLER);
+    Map<UUID, String> roles = client.reportRoles(COHORT, CALLER);
 
     assertThat(requests).hasSize(3);
     assertThat(roles).hasSize(3).containsEntry(first, "STUDENT").containsEntry(last, "GESTOR");
+  }
+
+  @Test
+  void aCompleteReportAcceptsAnOmittedPageIndex() {
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    pages = p -> pageAt(null, 2, participant(p == 0 ? first : second, "STUDENT"));
+
+    assertThat(client.reportRoles(COHORT, CALLER))
+        .containsOnly(Map.entry(first, "STUDENT"), Map.entry(second, "STUDENT"));
+    assertThat(requests).hasSize(2);
+  }
+
+  @Test
+  void aCompleteReportRejectsAnIncorrectPageIndex() {
+    pages = p -> page(2, participant(UUID.randomUUID(), "STUDENT"));
+
+    assertThatThrownBy(() -> client.reportRoles(COHORT, CALLER))
+        .isInstanceOfSatisfying(CodedException.class,
+            unavailable -> assertThat(LlmErrorCode.statusOf(unavailable)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(requests).hasSize(2);
+    assertThat(client.cachedCohorts()).isZero();
   }
 
   @Test
@@ -235,8 +262,7 @@ class GatewayCoursesRosterClientHttpTest {
 
   @Test
   void aCompleteReportFollowsValidPagesBeyondTheLegacyLimit() {
-    pages = p -> page(101, participant(UUID.randomUUID(), "STUDENT"))
-        .replace("\"page\":0", "\"page\":" + p);
+    pages = p -> pageAt(p, 101, participant(UUID.randomUUID(), "STUDENT"));
 
     assertThat(client.reportRoles(COHORT, CALLER)).hasSize(101);
     assertThat(requests).hasSize(101);
