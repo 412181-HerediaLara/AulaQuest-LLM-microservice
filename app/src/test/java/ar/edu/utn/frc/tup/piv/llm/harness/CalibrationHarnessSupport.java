@@ -208,6 +208,9 @@ abstract class CalibrationHarnessSupport extends AbstractIntegrationIT {
       if (fake != null) {
         fake.close();
       }
+      // B y el árbitro apuntan al proveedor de esta tanda: si quedaran asignados, cualquier evaluación posterior
+      // sobre la misma base los llamaría (con el proveedor falso, a un servidor ya cerrado).
+      clearTeam();
       writeReport(settings, checkpoint, stop);
     }
     if (stop != null) {
