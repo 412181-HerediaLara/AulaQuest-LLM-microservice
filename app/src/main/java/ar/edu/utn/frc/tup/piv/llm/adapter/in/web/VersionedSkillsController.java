@@ -7,6 +7,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GuardedBodyValidation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CreateSkillRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CreateSkillVersionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CloneSkillRequest;
@@ -53,6 +54,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -616,8 +618,11 @@ public class VersionedSkillsController {
           PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/courses/{courseId}/evaluator-skill-attachments")
   public ResponseEntity<List<SkillVersionResponse>> replaceAttachments(
-      @PathVariable UUID courseId, @Valid @RequestBody SkillAttachmentReplaceRequest request) {
+      @PathVariable UUID courseId, @RequestBody SkillAttachmentReplaceRequest request)
+      throws MethodArgumentNotValidException {
+    // La guarda va antes que la validación del cuerpo: un servicio no recibe un 400.
     CallerIdentity actor = actor();
+    GuardedBodyValidation.validate(request);
     authorizeCourseMutation(courseId, actor);
     request.skillVersionIds().forEach(versionId -> {
       management.content(versionId);

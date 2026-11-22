@@ -8,6 +8,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GuardedBodyValidation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.FrozenRule;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherRuleStore.Rule;
@@ -18,13 +19,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.teacherrules.TeacherRuleSe
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -77,8 +78,12 @@ public class TeacherRuleController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/teacher-rule-proposals")
-  public ResponseEntity<RuleView> propose(@PathVariable UUID courseId, @Valid @RequestBody ProposalRequest body) {
-    return ResponseEntity.status(HttpStatus.CREATED).body(view(service.propose(scope(courseId, true), body.attemptId())));
+  public ResponseEntity<RuleView> propose(@PathVariable UUID courseId, @RequestBody ProposalRequest body)
+      throws MethodArgumentNotValidException {
+    // La guarda va antes que la validación del cuerpo: un servicio no recibe un 400.
+    Scope scope = scope(courseId, true);
+    GuardedBodyValidation.validate(body);
+    return ResponseEntity.status(HttpStatus.CREATED).body(view(service.propose(scope, body.attemptId())));
   }
 
   /** @param courseId owning course
@@ -89,8 +94,10 @@ public class TeacherRuleController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/teacher-rules/{ruleId}/decision")
   public DecisionView decide(@PathVariable UUID courseId, @PathVariable UUID ruleId,
-      @Valid @RequestBody DecisionRequest body) {
+      @RequestBody DecisionRequest body) throws MethodArgumentNotValidException {
+    // La guarda va antes que la validación del cuerpo: un servicio no recibe un 400.
     Scope scope = scope(courseId, true);
+    GuardedBodyValidation.validate(body);
     var decision = service.decide(scope, new Command(ruleId, body.action(), body.criterion(),
         body.retireRuleIds() == null ? List.of() : body.retireRuleIds()));
     boolean outdated = decision.changed() && status.activeCalibration(courseId).map(status::skillsOutdated).orElse(false);
