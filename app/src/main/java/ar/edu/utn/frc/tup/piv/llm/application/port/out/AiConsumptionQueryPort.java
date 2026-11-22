@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.LatencyPercentiles;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
-import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
@@ -82,10 +82,16 @@ public interface AiConsumptionQueryPort {
    * @return el costo exacto acumulado de todo el curso */
   BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi);
 
-  /** @param query curso opcional y si incluye consumo sin IA
-   * @return candidatos agregados por usuario/cohorte, ordenados por costo;
-   *     la aplicación resuelve el rol real antes de contar y paginar */
-  List<UserConsumption> userCandidates(UserQuery query);
+  /** @param query filtros de consumo
+   * @return cohortes con consumo o asignaciones en la organización */
+  List<UUID> userCandidateCourses(UserQuery query);
+
+  /** @param query filtros y página
+   * @param eligible miembros del rol solicitado, por cohorte
+   * @param ranks posiciones alfabéticas de usuarios o cohortes
+   * @return página agregada y total antes del límite */
+  UserConsumptionPage userPage(
+      UserQuery query, Map<UUID, ? extends Collection<UUID>> eligible, Map<UUID, Integer> ranks);
 
   /** @param byCredential gasto de cada key con llamadas, por id de key
    * @param withoutCredential gasto de las llamadas sin key, por proveedor */

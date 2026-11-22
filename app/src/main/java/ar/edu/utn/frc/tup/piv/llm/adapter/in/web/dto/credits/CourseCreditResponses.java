@@ -5,12 +5,24 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.PageInfo;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /** Contratos docentes allowlisted; no DTO ADMIN con campos ocultos. */
 public final class CourseCreditResponses {
+
+  /** Identificador de alumno en las respuestas docentes. */
+  private static final String STUDENT_ID = "student_id";
+
+  /** @param items alumnos de esta página
+   * @param page posición y total del padrón filtrado */
+  public record RosterPage(List<RosterStudent> items, PageInfo page) { }
+
+  /** @param studentId identificador del alumno
+   * @param record datos de créditos y actividad, si están disponibles */
+  public record RosterStudent(@JsonProperty(STUDENT_ID) UUID studentId, Student record) { }
   private CourseCreditResponses() { }
 
   /** @param stats hechos físicos
@@ -82,7 +94,7 @@ public final class CourseCreditResponses {
    * @param physical campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Student(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      @JsonProperty("student_id") UUID studentId,
+      @JsonProperty(STUDENT_ID) UUID studentId,
       @JsonUnwrapped CreditResponses.AdminFinance financial,
       @JsonProperty("physical") PhysicalReport physical) { }
 
@@ -105,7 +117,7 @@ public final class CourseCreditResponses {
    * @param evidence campo contractual
    * @param source origen público de la entrada de créditos */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record Movement(@JsonProperty("student_id") UUID studentId,
+  public record Movement(@JsonProperty(STUDENT_ID) UUID studentId,
       @JsonProperty("domain") String domain,
       @JsonUnwrapped CreditResponses.MovementIdentity identity,
       @JsonUnwrapped CreditResponses.AdminPosting posting,
@@ -120,7 +132,7 @@ public final class CourseCreditResponses {
    * @param nextCursor campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record History(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      @JsonProperty("student_id") UUID studentId,
+      @JsonProperty(STUDENT_ID) UUID studentId,
       @JsonProperty("view") String view,
       @JsonProperty("items") List<Movement> items,
       @JsonProperty("coverage") Map<String, String> coverage,

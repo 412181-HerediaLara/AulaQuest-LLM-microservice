@@ -5,24 +5,25 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
-import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionOrder;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.text.Collator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -83,22 +84,74 @@ public class UserConsumptionService {
     audit(query, actor);
     // Una lectura del roster por cohorte, no una consulta por usuario: el rol
     // se resuelve antes de contar y paginar porque define la pestaña.
-    List<UserConsumption> candidates = queries.userCandidates(query);
-    Set<UUID> courses = new LinkedHashSet<>();
-    candidates.forEach(item -> courses.add(item.courseCohortId()));
-    Map<UUID, Map<UUID, String>> rosters = roster.rolesOf(courses, actor);
-    List<UserConsumption> matching = candidates.stream()
-        .filter(item -> query.role() == roleOf(rosters.get(item.courseCohortId()).get(item.userId())))
-        .toList();
-    List<UserConsumption> items = matching.stream().skip(query.offset()).limit(query.size()).toList();
-    UserConsumptionPage page = new UserConsumptionPage(items, matching.size());
+    Map<UUID, List<UUID>> eligible = new HashMap<>();
+    List<UUID> candidates = queries.userCandidateCourses(query);
+    boolean orderByUser = query.order().column() == ConsumptionOrder.Column.USER;
+    Map<UUID, CourseRosterPort.ReportDirectory> directories = orderByUser ? roster.directories(candidates, actor) : Map.of();
+    Map<UUID, Map<UUID, String>> rolesByCourse = orderByUser ? directories.entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().roles()))
+        : roster.rolesOf(candidates, actor);
+    rolesByCourse.forEach((course, roles) -> {
+      List<UUID> members = roles.entrySet().stream()
+          .filter(member -> query.role() == roleOf(member.getValue()))
+          .map(Map.Entry::getKey).toList();
+      if (!members.isEmpty()) {
+        eligible.put(course, members);
+      }
+    });
+    var ranks = orderByUser ? alphabeticRanks(userNames(eligible, candidates, directories))
+        : courseRanks(query, eligible, actor);
+    UserConsumptionPage page = queries.userPage(query, eligible, ranks);
     Map<UUID, CoursePool> pools = new LinkedHashMap<>();
     page.items().forEach(item -> pools.put(item.courseCohortId(), EMPTY_POOL));
-    if (!pools.isEmpty()) {
+    if (!query.groupByCourse() && !pools.isEmpty()) {
       Map<UUID, CoursePool> found = budgets.poolsOf(pools.keySet());
       pools.replaceAll((course, empty) -> found.getOrDefault(course, empty));
     }
     return new UserConsumptionResult(page, pools);
+  }
+
+  private Map<UUID, Integer> courseRanks(
+      UserQuery query, Map<UUID, List<UUID>> eligible, CallerIdentity actor) {
+    return query.order().column() == ConsumptionOrder.Column.COURSE
+        ? alphabeticRanks(roster.courseNames(eligible.keySet(), actor)) : Map.of();
+  }
+
+  private static Map<UUID, String> userNames(Map<UUID, List<UUID>> eligible, List<UUID> courses,
+      Map<UUID, CourseRosterPort.ReportDirectory> directories) {
+    Map<UUID, String> labels = new HashMap<>();
+    for (UUID course : courses) {
+      if (!eligible.containsKey(course)) {
+        continue;
+      }
+      var names = directories.get(course).names();
+      for (UUID user : eligible.get(course)) {
+        String label = names.get(user);
+        if (label != null && !label.isBlank()) {
+          labels.putIfAbsent(user, label);
+        }
+      }
+    }
+    return labels;
+  }
+
+  private static Map<UUID, Integer> alphabeticRanks(Map<UUID, String> labels) {
+    Collator spanish = Collator.getInstance(Locale.forLanguageTag("es"));
+    List<Map.Entry<UUID, String>> ordered = labels.entrySet().stream()
+        .filter(entry -> !entry.getValue().isBlank())
+        .sorted(Map.Entry.<UUID, String>comparingByValue(spanish).thenComparing(Map.Entry.comparingByKey()))
+        .toList();
+    Map<UUID, Integer> ranks = new HashMap<>();
+    int position = 0;
+    String previous = "";
+    for (var entry : ordered) {
+      if (spanish.compare(previous, entry.getValue()) != 0) {
+        position++;
+        previous = entry.getValue();
+      }
+      ranks.put(entry.getKey(), position);
+    }
+    return ranks;
   }
 
   private static ConsumptionRole roleOf(String role) {
@@ -121,7 +174,13 @@ public class UserConsumptionService {
             .put("role", query.role().name())
             .put("include_non_ai", query.includeNonAi())
             .put("page", query.page())
-            .put("size", query.size());
+            .put("size", query.size())
+            .put("sort", query.order().column().name())
+            .put("descending", query.order().descending())
+            .put("group_by_course", query.groupByCourse());
+    if (query.userId() != null) {
+      filters.put("user_id", query.userId().toString());
+    }
     filters.put(
         "course_cohort_id",
         query.courseCohortId() == null ? null : query.courseCohortId().toString());

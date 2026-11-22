@@ -36,6 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class UserConsumptionControllerIT extends AbstractIntegrationIT {
 
   private static final String USERS = "/api/llm/admin/consumption/users";
+  private static final String COURSES = "/api/llm/admin/consumption/courses";
   private static final Path EXAMPLES = Path.of("..", "docs", "contracts", "examples", "consumo-ia");
   private static final UUID C1 = UUID.fromString("c0a80101-0000-4000-8000-000000000001");
   private static final UUID C2 = UUID.fromString("c0a80101-0000-4000-8000-000000000003");
@@ -63,7 +64,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
+    when(roster.reportRoles(any(), any())).thenReturn(rosterOfEveryCohort());
     purgeCallLog(null);
     // Las cohortes pertenecen a la organización de test antes de los inserts de consumo.
     ownCourse(C1);
@@ -122,6 +123,13 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN");
+  }
+
+  private JsonNode coursePage(int page, String sort) throws Exception {
+    var response = mvc.perform(admin(get(COURSES).param("include_non_ai", "true")
+        .param("page", String.valueOf(page)).param("size", "1").param("sort", sort)))
+        .andExpect(status().isOk()).andReturn().getResponse();
+    return json.readTree(response.getContentAsString());
   }
 
   private JsonNode query(String... params) throws Exception {
@@ -199,6 +207,50 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void groupsCoursesBeforePagingAndKeepsTheTotalOnAnEmptyPage() throws Exception {
+    var first = coursePage(0, "consumed,desc");
+    var second = coursePage(1, "consumed,desc");
+    var beyond = coursePage(2, "consumed,desc");
+
+    assertThat(first.path("page").path("total_items").asInt()).isEqualTo(2);
+    var course = first.path("items").get(0);
+    assertThat(course.path("course_cohort_id").asText()).isEqualTo(id(C1));
+    assertThat(course.path("consumed_usd").asText()).isEqualTo("1.5000");
+    assertThat(keys(course)).doesNotContain("user_id", "name");
+    assertThat(second.path("items").get(0).path("course_cohort_id").asText()).isEqualTo(id(C2));
+    assertThat(beyond.path("items")).isEmpty();
+    assertThat(beyond.path("page").path("total_items").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void ordersByAvailableCourseAndProfessorNamesWithoutReturningNames() throws Exception {
+    when(roster.courseName(eq(C1), any())).thenReturn("Zoología");
+    when(roster.courseName(eq(C2), any())).thenReturn("Álgebra");
+    assertThat(coursePage(0, "course,asc").path("items").get(0).path("course_cohort_id").asText())
+        .isEqualTo(id(C2));
+
+    var other = UUID.randomUUID();
+    call(other, C1, "generator", "0.05", 200, true);
+    var roles = rosterOfEveryCohort();
+    roles.put(other, "TEACHER");
+    when(roster.reportDirectory(eq(C1), any())).thenReturn(new CourseRosterPort.ReportDirectory(
+        roles, Map.of(other, "Álvaro", PROFESSOR, "Zoe")));
+    var first = query("role", "PROFESSOR", "size", "1", "sort", "user,asc");
+    var second = query("role", "PROFESSOR", "size", "1", "page", "1", "sort", "user,asc");
+    assertThat(ids(first)).containsExactly(id(other));
+    assertThat(ids(second)).containsExactly(id(PROFESSOR));
+    assertThat(first.toString()).doesNotContain("Álvaro", "Zoe");
+    verify(roster, times(2)).reportDirectory(eq(C1), any());
+    assertThat(ids(query("role", "PROFESSOR", "user_id", id(PROFESSOR)))).containsExactly(id(PROFESSOR));
+  }
+
+  @Test
+  void invalidCourseSortUsesTheConsumptionProblemContract() throws Exception {
+    mvc.perform(admin(get(COURSES).param("sort", "cost,wrong")))
+        .andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
   @DisplayName("CA2: la pestaña de profesores usa la membresía real, sin dinero asignado")
   void professorsHaveNoAllocation() throws Exception {
     var body = query("role", "PROFESSOR");
@@ -237,7 +289,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   void aStudentUsingRagIsIncludedAccordingToCoursesRatherThanDomain() throws Exception {
     Map<UUID, String> withRag = rosterOfEveryCohort();
     withRag.put(RAG_ONLY, "STUDENT");
-    when(roster.rolesOf(any(), any())).thenReturn(withRag);
+    when(roster.reportRoles(any(), any())).thenReturn(withRag);
     assertThat(ids(query("role", "STUDENT"))).contains(id(RAG_ONLY));
     assertThat(ids(query("role", "PROFESSOR"))).doesNotContain(id(RAG_ONLY));
   }
@@ -245,7 +297,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("Una cohorte inactiva en Cursos deja a sus usuarios afuera sin tirar la página")
   void anInactiveCohortDoesNotBreakTheView() throws Exception {
-    when(roster.rolesOf(eq(C2), any())).thenReturn(Map.of());
+    when(roster.reportRoles(eq(C2), any())).thenReturn(Map.of());
     assertThat(raw("role", "STUDENT", "include_non_ai", "true").getStatus()).isEqualTo(200);
     assertThat(ids(query("role", "STUDENT", "include_non_ai", "true")))
         .contains(id(S1)).doesNotContain(id(S4));
@@ -255,13 +307,13 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   @DisplayName("Cursos se consulta una vez por cohorte, no una vez por usuario")
   void coursesIsAskedOncePerCohort() throws Exception {
     query("role", "STUDENT", "include_non_ai", "true");
-    verify(roster, times(1)).rolesOf(eq(C1), any());
-    verify(roster, times(1)).rolesOf(eq(C2), any());
+    verify(roster, times(1)).reportRoles(eq(C1), any());
+    verify(roster, times(1)).reportRoles(eq(C2), any());
   }
 
   @Test
   void coursesFailureIsAnExplicit503InsteadOfAnEmptyPage() throws Exception {
-    when(roster.rolesOf(any(), any()))
+    when(roster.reportRoles(any(), any()))
         .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
             "Courses no disponible", "courses", null));
     assertThat(raw("role", "STUDENT").getStatus()).isEqualTo(503);

@@ -44,7 +44,7 @@ class AiConsumptionUnavailableIT extends AbstractIntegrationIT {
     when(queries.consumedByProvider(anyBoolean())).thenThrow(failure);
     when(queries.consumedByCredentialSince(any(), any(), anyBoolean())).thenThrow(failure);
     when(queries.consumedWithoutCredential(anyBoolean())).thenThrow(failure);
-    when(queries.userCandidates(any())).thenThrow(failure);
+    when(queries.userCandidateCourses(any())).thenThrow(failure);
     jdbc.update("delete from llm.ai_provider_funds");
   }
 

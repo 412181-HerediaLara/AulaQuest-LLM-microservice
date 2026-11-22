@@ -164,7 +164,7 @@ public final class IndividualBudgetService {
    * @param cursor fila previa
    * @param limit tamaño de página
    * @return historial append-only */
-  public List<IndividualBudgetPort.Credit> credits(UUID course, UUID student, UUID cursor, int limit) {
+  public IndividualBudgetPort.CreditPage credits(UUID course, UUID student, UUID cursor, int limit) {
     try {
       return budgets.credits(course, student, cursor, limit);
     } catch (IllegalArgumentException invalid) {

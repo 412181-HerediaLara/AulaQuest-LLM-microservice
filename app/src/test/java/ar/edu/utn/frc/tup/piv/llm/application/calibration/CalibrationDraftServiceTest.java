@@ -654,6 +654,17 @@ class CalibrationDraftServiceTest {
   }
 
   @Test
+  void adminQueries_useLongOffsetForMaximumPageNumber() {
+    when(drafts.findPage((long) Integer.MAX_VALUE * 100, 100)).thenReturn(List.of());
+    when(drafts.countAll()).thenReturn(1L);
+
+    var page = service.listAdmin(Integer.MAX_VALUE, 100, "audit reason", actor);
+
+    assertThat(page.items()).isEmpty();
+    assertThat(page.totalElements()).isEqualTo(1);
+  }
+
+  @Test
   void adminQueries_rejectEachInvalidParameterWithItsOwnFieldError() {
     assertThatThrownBy(() -> service.listAdmin(-1, 10, "audit reason", actor))
         .satisfies(error -> {

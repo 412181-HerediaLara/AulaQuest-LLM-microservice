@@ -135,10 +135,29 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
     assertThat(count("select count(*) from llm.calibration_runs where id = ? and calibration_seed is not null",
         run)).isEqualTo(1);
 
+    assertPagedCalibrationHistory(course, run);
     var again = body(confirm(course, key, body).andExpect(status().isCreated()));
     assertThat(again.path("calibration_run_id").asText()).isEqualTo(run.toString());
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
     assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(1);
+  }
+
+  private void assertPagedCalibrationHistory(UUID course, UUID run) throws Exception {
+    String path = "/api/llm/courses/" + course + "/calibration-history";
+    var first = body(mvc.perform(asHumanTeacher(get(path).param("size", "1"), course)
+            .header("X-Request-Id", "calibration-history-first"))
+        .andExpect(status().isOk()));
+    assertThat(first.path("total_elements").asLong()).isEqualTo(1);
+    assertThat(first.path("items")).hasSize(1);
+    assertThat(first.path("items").get(0).path("id").asText()).isEqualTo(run.toString());
+    var next = body(mvc.perform(asHumanTeacher(get(path).param("page", "1").param("size", "1"), course)
+            .header("X-Request-Id", "calibration-history-next"))
+        .andExpect(status().isOk()));
+    assertThat(next.path("items")).isEmpty();
+    assertThat(next.path("total_elements").asLong()).isEqualTo(1);
+    mvc.perform(asHumanTeacher(get(path).param("size", "101"), course)
+            .header("X-Request-Id", "calibration-history-invalid"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test

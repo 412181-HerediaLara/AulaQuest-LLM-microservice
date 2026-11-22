@@ -304,10 +304,9 @@ public class IndividualBudgetController {
     UUID course = uuid(COHORT_ID, courseId);
     UUID student = uuid(STUDENT_ID, studentId);
     CallerIdentity actor = manager(course, false);
-    var rows = service.credits(course, student, cursor == null ? null : uuid("cursor", cursor), limit);
+    var page = service.credits(course, student, cursor == null ? null : uuid("cursor", cursor), limit);
     service.auditRead(course, student, actor, "AI_BUDGET_CREDITS_VIEWED");
-    return new CreditPage(rows.stream().map(BudgetCreditResponse::from).toList(),
-        rows.size() == limit ? rows.getLast().id() : null);
+    return new CreditPage(page.items().stream().map(BudgetCreditResponse::from).toList(), page.nextCursor());
   }
 
   private CallerIdentity manager(UUID course, boolean write) {

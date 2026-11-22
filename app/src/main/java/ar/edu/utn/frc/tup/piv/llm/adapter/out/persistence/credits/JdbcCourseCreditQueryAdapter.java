@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Ba
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditRosterQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
@@ -114,6 +115,32 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
 
   /** {@inheritDoc} */
   @Override
+  public CourseCreditReadModel.RosterPage rosterPage(CourseCreditQuery query, CourseCreditRosterQuery page,
+      List<CourseCreditReadModel.RosterMember> members) {
+    return reads.execute(status -> {
+      var sqlParams = params(query);
+      var roster = new CourseCreditRosterReader(jdbc, cosmetic());
+      var result = roster.page(page, members, sqlParams, query.course());
+      List<UUID> ids = result.items().stream().filter(CourseCreditRosterReader.Position::hasRecord)
+          .map(CourseCreditRosterReader.Position::id).toList();
+      var details = rosterDetails(query.course(), ids, sqlParams, roster);
+      var items = result.items().stream().map(row ->
+          new CourseCreditReadModel.RosterEntry(row.id(), details.get(row.id()))).toList();
+      return new CourseCreditReadModel.RosterPage(items, result.total());
+    });
+  }
+
+  private Map<UUID, CourseCreditReadModel.Student> rosterDetails(UUID course, List<UUID> ids,
+      MapSqlParameterSource params, CourseCreditRosterReader roster) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    var folds = cosmetic().active() ? roster.cosmeticFolds(course, ids) : null;
+    return new CourseCreditRosterDetails(jdbc).read(course, ids, params, now(), folds);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public CourseCreditReadModel.History history(CourseCreditQuery query) {
     return reads.execute(status -> cosmetic().active() ? cosmeticHistory(query, now())
         : new CourseCreditHistoryReader(jdbc).history(query, now()));
@@ -174,35 +201,15 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
   }
 
   private CourseCreditReadModel.PhysicalReport physical(String sql, MapSqlParameterSource params) {
-    var total = new ArrayList<CourseCreditReadModel.PhysicalStats>();
-    var domains = new ArrayList<CourseCreditReadModel.Group>();
-    var periods = new ArrayList<CourseCreditReadModel.Group>();
-    jdbc.query(sql, params, rs -> {
-      var group = new CourseCreditReadModel.Group(rs.getString("domain"), statistics(rs));
-      switch (rs.getString("dimension")) {
-        case "DOMAIN" -> domains.add(group);
-        case "PERIOD" -> periods.add(new CourseCreditReadModel.Group(rs.getString("period_start"), group.totals()));
-        default -> total.add(group.totals());
-      }
-    });
-    return new CourseCreditReadModel.PhysicalReport(total.getFirst(), List.copyOf(domains), List.copyOf(periods));
-  }
-
-  private static CourseCreditReadModel.PhysicalStats statistics(ResultSet rs) throws SQLException {
-    var tokens = new CreditReadModel.Tokens(rs.getLong("attempts"), rs.getObject("input", Long.class),
-        rs.getObject("output", Long.class), rs.getLong("known_input"), rs.getLong("known_output"));
-    var flags = new CreditReadModel.UsageFlags(rs.getBoolean("estimates"), rs.getBoolean("legacy"),
-        rs.getLong("partial"), rs.getLong("unknown"), rs.getLong("pending"));
-    return new CourseCreditReadModel.PhysicalStats(new CreditReadModel.Usage(tokens, flags), rs.getBigDecimal("cost"),
-        rs.getBigDecimal("known_cost"), rs.getLong("reported"), rs.getLong("estimated_costs"), rs.getLong("unknown_costs"));
+    var rows = new CourseCreditPhysicalRows();
+    jdbc.query(sql, params, rows::accept);
+    return rows.report();
   }
 
   private static CreditReadModel.Finance finance(ResultSet rs) throws SQLException {
     var balance = new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
         rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), true);
-    var evidence = new CreditReadModel.FinancialEvidence(rs.getBigDecimal("top_ups"), rs.getBigDecimal("adjustments"),
-        rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending"));
-    return new CreditReadModel.Finance(balance, "AGGREGATED", evidence);
+    return new CreditReadModel.Finance(balance, "AGGREGATED", JdbcCreditQueryAdapter.readEvidence(rs));
   }
 
   private static MapSqlParameterSource params(CourseCreditQuery query) {

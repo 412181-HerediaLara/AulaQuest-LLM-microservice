@@ -976,8 +976,11 @@ class EconomicLedgerIT {
     assertEquals(1, jdbc.queryForObject("select count(*) from llm.audit_events where resource_id = ?",
         Integer.class, results.getFirst().id()));
     var page = first.credits(course, student, null, 1);
-    assertEquals(results.getFirst().id(), page.getFirst().id());
-    assertEquals(1, first.credits(course, student, page.getFirst().id(), 1).size());
+    assertEquals(results.getFirst().id(), page.items().getFirst().id());
+    assertEquals(page.items().getFirst().id(), page.nextCursor());
+    var last = first.credits(course, student, page.nextCursor(), 1);
+    assertEquals(1, last.items().size());
+    assertNull(last.nextCursor());
     assertThrows(IllegalArgumentException.class, () -> first.credits(course, student, UUID.randomUUID(), 1));
     assertThrows(IllegalArgumentException.class, () -> first.credits(course, student, null, 101));
     assertThrows(BudgetExceededException.class, () -> first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("10"))));

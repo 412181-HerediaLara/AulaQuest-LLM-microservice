@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -62,6 +63,8 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
   private UUID classmate;
   @MockitoBean
   private CourseMembershipPort memberships;
+  @MockitoBean
+  private CourseRosterPort roster;
   @Autowired
   private AiCallLogPort callLog;
   @Autowired
@@ -115,6 +118,22 @@ class CosmeticCreditConsumptionIT extends AbstractIntegrationIT {
     topUp(student, 7, "0.15", "0.05");
     call("tutor", 8, "turn-8", "TUTOR", PRICED, "0.01", null);
     assignment(classmate, 9, "0.03");
+  }
+
+  @Test
+  void paginatesByTheCosmeticBalanceFromTheSameCreditDetails() throws Exception {
+    when(roster.students(any(), any())).thenReturn(Map.of(
+        student, new CourseRosterPort.Student("Ana", true),
+        classmate, new CourseRosterPort.Student("Bruno", true)));
+    String url = "/api/llm/courses/" + course + "/ai-consumption/credits/roster";
+    var first = response(human(get(url).param("sort", "consumed,desc").param("size", "1"), TEACHER, "PROFESSOR"));
+    var row = first.path(ITEMS).get(0);
+    assertThat(row.path(STUDENT_ID).asText()).isEqualTo(student.toString());
+    assertThat(credits(row.path("record").path(BALANCE), "consumed")).isEqualTo("11000");
+    assertThat(first.path("page").path("total_items").asInt()).isEqualTo(2);
+    var next = response(human(get(url).param("sort", "consumed,desc").param("size", "1").param("page", "1"),
+        TEACHER, "PROFESSOR"));
+    assertThat(next.path(ITEMS).get(0).path(STUDENT_ID).asText()).isEqualTo(classmate.toString());
   }
 
   @Test
