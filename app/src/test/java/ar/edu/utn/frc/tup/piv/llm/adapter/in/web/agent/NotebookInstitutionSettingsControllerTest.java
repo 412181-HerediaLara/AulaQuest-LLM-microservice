@@ -53,8 +53,8 @@ class NotebookInstitutionSettingsControllerTest {
   private static final String BODY = """
       {"notebook_enabled":true,"student_key_enabled":false,
        "questions":{"period":"WEEKLY","limit":200,"reset_day":1,"reset_hour":8,"reset_minute":30},
-       "files":{"max_files":10,"max_file_mb":20},
-       "teacher_limits":{"questions":{"daily":200,"weekly":1000,"monthly":3000},"max_files":50,"max_file_mb":24}}
+       "files":{"max_files":10,"max_file_mb":20,"max_links_and_notes":8},
+       "teacher_limits":{"questions":{"daily":200,"weekly":1000,"monthly":3000},"max_files":50,"max_file_mb":24,"max_links_and_notes":30}}
       """;
 
   private NotebookInstitutionSettingsPort port;
@@ -101,6 +101,9 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(jsonPath("$.questions.reset_hour").value(0))
         .andExpect(jsonPath("$.files.max_files").value(10))
         .andExpect(jsonPath("$.files.max_file_mb").value(20))
+        .andExpect(jsonPath("$.files.max_links_and_notes").value(10))
+        .andExpect(jsonPath("$.teacher_limits.max_links_and_notes").value(10))
+        .andExpect(jsonPath("$.technical.max_links_and_notes").value(500))
         .andExpect(jsonPath("$.price_credits").doesNotExist())
         .andExpect(jsonPath("$.teacher_limits.questions.weekly").value(1000))
         .andExpect(jsonPath("$.teacher_limits.max_file_mb").value(24))
@@ -123,9 +126,13 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(jsonPath("$.questions.period").value("WEEKLY"))
         .andExpect(jsonPath("$.questions.reset_day").value(1))
         .andExpect(jsonPath("$.questions.reset_minute").value(30))
+        .andExpect(jsonPath("$.files.max_links_and_notes").value(8))
+        .andExpect(jsonPath("$.teacher_limits.max_links_and_notes").value(30))
         .andExpect(jsonPath("$.updated_by").value(ADMIN.toString()));
 
     var saved = captor.getValue();
+    assertThat(saved.defaults().files().maxLinksAndNotes()).isEqualTo(8);
+    assertThat(saved.bounds().fileCeiling().maxLinksAndNotes()).isEqualTo(30);
     assertThat(saved.reset()).isEqualTo(new NotebookResetTime(1, 8, 30));
     assertThat(saved.defaults().files().maxFileBytes()).isEqualTo(20 * MB);
     assertThat(saved.bounds().fileCeiling().maxFileBytes()).isEqualTo(24 * MB);
@@ -173,8 +180,11 @@ class NotebookInstitutionSettingsControllerTest {
       "\"reset_minute\":30|\"reset_minute\":\"30\"|questions.reset_minute",
       "\"max_file_mb\":20|\"max_file_mb\":25|files.max_file_mb",
       "\"max_file_mb\":24|\"max_file_mb\":25|teacher_limits.max_file_mb",
+      "\"max_links_and_notes\":8|\"max_links_and_notes\":0|files.max_links_and_notes",
+      "\"max_links_and_notes\":8|\"max_links_and_notes\":31|files.max_links_and_notes",
+      "\"max_links_and_notes\":30|\"max_links_and_notes\":501|teacher_limits.max_links_and_notes",
       "\"monthly\":3000|\"monthly\":0|teacher_limits.questions.monthly",
-      "\"files\":{\"max_files\":10,\"max_file_mb\":20}|\"files\":5|files"})
+      "\"files\":{\"max_files\":10,\"max_file_mb\":20,\"max_links_and_notes\":8}|\"files\":5|files"})
   void invalidValuesAre422WithTheField(String original, String replacement, String field) throws Exception {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY.replace(original, replacement)))
         .andExpect(status().isUnprocessableEntity())

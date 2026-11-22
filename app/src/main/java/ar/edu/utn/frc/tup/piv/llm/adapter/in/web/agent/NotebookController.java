@@ -90,8 +90,8 @@ public class NotebookController {
     var files = own.fileLimits(courseId);
     var settings = status.settings();
     // El total sigue siendo de todas las fuentes propias, como ya lo lee el front.
-    var limits = new LimitsView(files.maxFiles() + own.maxLinksAndNotes(), files.maxFileBytes(), types,
-        settings.maxNoteChars(), files.maxFiles(), own.maxLinksAndNotes());
+    var limits = new LimitsView(files.maxFiles() + files.maxLinksAndNotes(), files.maxFileBytes(), types,
+        settings.maxNoteChars(), files.maxFiles(), files.maxLinksAndNotes());
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
         NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),

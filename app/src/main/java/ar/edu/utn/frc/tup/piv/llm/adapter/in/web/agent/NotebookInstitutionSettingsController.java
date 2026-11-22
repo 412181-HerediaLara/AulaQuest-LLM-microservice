@@ -66,7 +66,7 @@ public class NotebookInstitutionSettingsController {
 
   /** @param period cada cuánto vuelven a cero
    * @param limit preguntas por período
-   * @param resetDay semana 1 a 7 (lunes 1); mes 1 a 28 o 0 = último; día null
+   * @param resetDay semana 1 a 7 (lunes 1); mes 1 a 31 o 0 = último; día null
    * @param resetHour hora del reinicio
    * @param resetMinute minutos del reinicio */
   @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -74,10 +74,12 @@ public class NotebookInstitutionSettingsController {
       @JsonProperty("reset_hour") int resetHour, @JsonProperty("reset_minute") int resetMinute) { }
 
   /** @param maxFiles archivos por alumno
-   * @param maxFileMb tamaño de cada archivo, en MB */
-  public record FilesView(@JsonProperty("max_files") int maxFiles, @JsonProperty("max_file_mb") long maxFileMb) {
+   * @param maxFileMb tamaño de cada archivo, en MB
+   * @param maxLinksAndNotes links, videos y notas por alumno */
+  public record FilesView(@JsonProperty("max_files") int maxFiles, @JsonProperty("max_file_mb") long maxFileMb,
+      @JsonProperty("max_links_and_notes") int maxLinksAndNotes) {
     static FilesView of(NotebookFileLimits files) {
-      return new FilesView(files.maxFiles(), files.maxFileMb());
+      return new FilesView(files.maxFiles(), files.maxFileMb(), files.maxLinksAndNotes());
     }
   }
 
@@ -109,9 +111,10 @@ public class NotebookInstitutionSettingsController {
 
   /** @param maxFileMb tamaño más alto, por el multipart
    * @param maxFiles archivos más altos
-   * @param maxQuestions preguntas por período más altas */
+   * @param maxQuestions preguntas por período más altas
+   * @param maxLinksAndNotes links y notas más altos */
   public record TechnicalView(@JsonProperty("max_file_mb") long maxFileMb, @JsonProperty("max_files") int maxFiles,
-      @JsonProperty("max_questions") int maxQuestions) { }
+      @JsonProperty("max_questions") int maxQuestions, @JsonProperty("max_links_and_notes") int maxLinksAndNotes) { }
 
   /** @param values lo que rige en la organización
    * @param serviceDefaults lo que rige sin nada guardado
@@ -128,7 +131,7 @@ public class NotebookInstitutionSettingsController {
       var stored = view.stored();
       return new SettingsView(Values.of(view.current()), Values.of(view.serviceDefaults()),
           new TechnicalView(technical.maxFileBytes() / NotebookFileLimits.BYTES_PER_MB, technical.maxFiles(),
-              technical.maxQuestions()), view.customizedCourses(),
+              technical.maxQuestions(), technical.maxLinksAndNotes()), view.customizedCourses(),
           stored == null ? null : stored.updatedAt(), stored == null ? null : stored.updatedBy());
     }
   }

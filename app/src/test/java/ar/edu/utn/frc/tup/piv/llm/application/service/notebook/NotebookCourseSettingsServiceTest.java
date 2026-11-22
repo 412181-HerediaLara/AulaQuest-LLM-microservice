@@ -65,7 +65,8 @@ class NotebookCourseSettingsServiceTest {
     assertThat(view.defaults()).isEqualTo(DEFAULTS);
     assertThat(view.institution()).isEqualTo(view.effective().rules());
     assertThat(view.uploadLimitBytes()).isEqualTo(NotebookCourseSettingsFixtures.UPLOAD_LIMIT);
-    assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(24 * MB, 50));
+    // El techo de links y notas del servicio es el de archivos, nunca debajo de su default.
+    assertThat(view.ceilings().files()).isEqualTo(new NotebookFileLimits(24 * MB, 50, 50));
     assertThat(view.ceilings().interactions()).isEqualTo(Map.of(InteractionPeriod.DAILY, 200,
         InteractionPeriod.WEEKLY, 1000, InteractionPeriod.MONTHLY, 3000));
     assertThat(service.policy(COURSE)).isEqualTo(DEFAULTS);
@@ -130,7 +131,7 @@ class NotebookCourseSettingsServiceTest {
     assertRefused(teacherKey, new Change(null, null, null, null, extrasWithDay(3)), "reset_day");
     assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.WEEKLY, extrasWithDay(9)), "reset_day");
     assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.DAILY, extrasWithDay(2)), "reset_day");
-    assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.MONTHLY, extrasWithDay(29)), "reset_day");
+    assertRefused(teacherKey, new Change(null, null, null, InteractionPeriod.MONTHLY, extrasWithDay(32)), "reset_day");
   }
 
   @Test

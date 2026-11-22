@@ -447,6 +447,28 @@ class OpenApiContractTest {
         "upload_limit_mb", "reset_hour", "reset_minute");
   }
 
+  // El tope de links y notas (V305) publica la 4.118.0 en el ADMIN, el curso y los techos.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookLinksAndNotesTopPublished4118ForTheAdminAndTheCourse() throws IOException {
+    Map<String, Object> doc = loadContract();
+    String description = ((Map<String, Object>) doc.get("info")).get("description").toString();
+    Map<String, Object> files = (Map<String, Object>) schemas().get("NotebookInstitutionFiles");
+    Map<String, Object> teacher = (Map<String, Object>) schemas().get("NotebookInstitutionTeacherLimits");
+    Map<String, Object> input = (Map<String, Object>) ((Map<String, Object>) schemas()
+        .get("NotebookCourseSettingsInput")).get("properties");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
+
+    assertThat(description).contains("## Cambios de la 4.118.0").contains("V305").contains("max_links_and_notes")
+        .contains("V306");
+    assertThat((List<String>) files.get("required")).contains("max_links_and_notes");
+    assertThat((List<String>) teacher.get("required")).contains("max_links_and_notes");
+    assertThat(input).containsKey("max_links_and_notes");
+    assertThat((List<String>) settings.get("required")).contains("max_links_and_notes");
+    assertThat((List<String>) ((Map<String, Object>) schemas().get("NotebookCeilings")).get("required"))
+        .contains("max_links_and_notes");
+  }
+
   // Topes de archivos del cuaderno por curso (V293) publican la 4.107.0.
   @Test
   @SuppressWarnings("unchecked")

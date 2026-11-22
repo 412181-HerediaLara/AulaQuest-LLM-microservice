@@ -119,8 +119,8 @@ class CreditMarketChannelIT {
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
     // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales), que no tocan el Mercado de Créditos. y V259 a V265 (modos por función: política de disponibilidad, retenciones y razón de ruteo ORG_FALLBACK), V266 (excepciones de política por curso) y V267 (espera al proveedor de la inferencia) y V270 (BYOK con cualquier proveedor), y V271 a V274 (cuaderno del alumno: fuentes propias, conversaciones, notas e intentos de reindexado), V276 (política y modelo propios del agente del curso), V277 (precios de los modelos de producción) V278 (key del docente para el agente de código), V279 (perfil del profesor del cuaderno), V280 (resúmenes del cuaderno), V281 y V282 (fuentes y turnos de las conversaciones del cuaderno) y V286 (índice léxico por idioma) y V288 a V290 (corrector de prácticos), V291 (catálogo BYOK de Codex), V292 (ventanas de disponibilidad del RAG), V293 (lo que fija el docente del cuaderno por curso) V294 (interacciones del cuaderno por período) y V295 (interruptores de las keys de alumnos).
     // V300: conversaciones del cuaderno. V301: atribución cosmética del cuaderno. V302: catálogo BYOK.
-    // V303 y V304: configuración institucional y por curso del cuaderno.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(63);
+    // V303 y V304: configuración institucional y por curso del cuaderno. V305: tope de links y notas. V306: reinicio mensual del 1 al 31.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(65);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
