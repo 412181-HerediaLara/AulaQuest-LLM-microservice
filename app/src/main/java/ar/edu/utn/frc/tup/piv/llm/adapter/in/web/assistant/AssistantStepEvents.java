@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.io.IOException;
@@ -110,12 +109,6 @@ final class AssistantStepEvents {
   }
 
   private static ProblemDetail problem(Throwable failure) {
-    if (failure instanceof QuotaExceededException quota) {
-      ProblemDetail problem = ProblemDetailsFactory.build(HttpStatus.TOO_MANY_REQUESTS, quota.getMessage(),
-          LlmErrorCode.LLM_QUOTA_EXCEEDED.code(), null);
-      problem.setProperty("retry_after", quota.getRetryAfterSeconds());
-      return problem;
-    }
     if (failure instanceof CodedException coded) {
       return ProblemDetailsFactory.coded(coded, null);
     }

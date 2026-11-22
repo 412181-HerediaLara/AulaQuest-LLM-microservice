@@ -166,7 +166,7 @@ class FlywayUpgradePostgresTest {
       assertThat(organizationOf(jdbc, "golden_set_families", "id", golden)).isEqualTo(EXISTING_DATA_ORGANIZATION);
       assertThat(jdbc.queryForList("select organization_id from llm.institutional_calibration_profiles",
           UUID.class)).containsExactly(EXISTING_DATA_ORGANIZATION);
-      // V303 retira llm.evaluator_skills: tras migrar a la última versión sus filas viven en
+      // V309 retira llm.evaluator_skills: tras migrar a la última versión sus filas viven en
       // llm.evaluator_skill_artifacts, con la misma organización.
       String skillTable = target != null ? "evaluator_skills" : "evaluator_skill_artifacts";
       assertThat(organizationOf(jdbc, skillTable, "skill_key", "code_quality")).isNull();
@@ -179,7 +179,7 @@ class FlywayUpgradePostgresTest {
         assertThat(jdbc.queryForList("select organization_id from llm.course_institutional_adoption",
             UUID.class)).containsExactlyInAnyOrder(OTHER_ORGANIZATION, EXISTING_DATA_ORGANIZATION);
       } else {
-        // V284 retira la tabla de adopción: tras migrar hasta la última versión ya no existe.
+        // V306 retira la tabla de adopción: tras migrar hasta la última versión ya no existe.
         assertThat(jdbc.queryForObject("select to_regclass('llm.course_institutional_adoption') is null",
             Boolean.class)).isTrue();
       }

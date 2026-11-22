@@ -172,10 +172,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
   // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
   // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
-  // 479: descubrimiento real medido el 2026-11-21 con la segunda integración con develop (operaciones descubiertas = 479).
-  // Nuestra línea tenía 471; develop suma 8 rutas del catálogo BYOK sin credencial (3 de /admin/byok-providers y 5 de
-  // /courses/{courseId}/student-key-catalog, ADR-036) y se cuentan una sola vez en la unión.
-  private static final int INVENTARIO_ESPERADO = 479;
+  // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
+  // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
+  // que suma develop (4.114.0).
+  private static final int INVENTARIO_ESPERADO = 481;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -296,6 +296,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
     assertThat(operaciones.stream().map(Operacion::clave))
         .as("Las rutas públicas declaradas deben existir en el servicio (exención no vencida)")
         .containsAll(PUBLICAS.keySet());
+    assertThat(operaciones.stream().map(Operacion::clave))
+        .contains("GET /api/llm/admin/notebook/settings", "PUT /api/llm/admin/notebook/settings");
     assertThat(operaciones.stream().map(Operacion::clave))
         .as("Las rutas de Créditos deben formar parte del inventario protegido")
         .containsAll(CREDITOS);

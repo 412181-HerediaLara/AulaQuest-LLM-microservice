@@ -49,7 +49,7 @@ final class AssistantStepRunner {
   private final AssistantSettings settings;
   /** Gates: classifier, individual budget and running steps. */
   private final AssistantStepService.Gates gates;
-  /** Quota and registry of the steps. */
+  /** Registry of the steps. */
   private final AssistantStepLedger ledger;
   /** prompts. */
   private final AssistancePromptCatalog prompts = new AssistancePromptCatalog();
@@ -57,7 +57,7 @@ final class AssistantStepRunner {
   /** @param modelsParam model gateway
    * @param settingsParam limits
    * @param gatesParam classifier, budget and running steps
-   * @param ledgerParam quota and registry */
+   * @param ledgerParam registry of the steps */
   AssistantStepRunner(ModelInvocationService modelsParam, AssistantSettings settingsParam,
       AssistantStepService.Gates gatesParam, AssistantStepLedger ledgerParam) {
     this.models = modelsParam;
@@ -84,15 +84,7 @@ final class AssistantStepRunner {
         inFlight.cancel(stepUuid, admission.organization());
       }
       onStarted.accept(admission.stepId());
-      Result result = answer(admission, session);
-      if (AssistantStepService.FINISH_CANCELLED.equals(result.finishReason())
-          && !AssistantResults.delivered(result)) {
-        ledger.giveBack(command, admission.day());
-      }
-      return result;
-    } catch (RuntimeException failure) {
-      ledger.giveBack(command, admission.day());
-      throw failure;
+      return answer(admission, session);
     } finally {
       inFlight.finish(stepUuid);
     }

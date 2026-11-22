@@ -8,7 +8,7 @@
 --                            artefacto (se conserva el versionado ya fijado).
 --   * fila legacy inactiva -> los adjuntos activos del artefacto en ese curso se desactivan.
 --   * sin fila legacy: no se toca nada (ya era versionado nativo).
--- enabled_by_default no se migra: V283 dejó de usarlo y solo rigen las filas explícitas.
+-- enabled_by_default no se migra: V305 dejó de usarlo y solo rigen las filas explícitas.
 
 -- 1. Metadatos del catálogo sobre el artefacto (antes vivían en llm.evaluator_skills).
 ALTER TABLE llm.evaluator_skill_artifacts

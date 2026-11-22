@@ -31,7 +31,8 @@
       "late": true,
       "related_attempt_id": "44444444-4444-4444-8444-444444444444",
       "student_id": "22222222-2222-4222-8222-222222222222",
-      "domain": "tutor"
+      "domain": "tutor",
+      "source": null
     },
     {
       "id": "entry:55555555-5555-4555-8555-555555555555",
@@ -48,7 +49,8 @@
       "late": false,
       "related_attempt_id": "44444444-4444-4444-8444-444444444444",
       "student_id": "22222222-2222-4222-8222-222222222222",
-      "domain": "tutor"
+      "domain": "tutor",
+      "source": null
     },
     {
       "id": "allocation:66666666-6666-4666-8666-666666666666",
@@ -65,7 +67,8 @@
       "late": false,
       "related_attempt_id": null,
       "student_id": "22222222-2222-4222-8222-222222222222",
-      "domain": null
+      "domain": null,
+      "source": "INITIAL"
     }
   ],
   "coverage": {

@@ -56,7 +56,7 @@ class NotebookNoteServiceTest {
         java.util.Map.of(ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod.DAILY, 200,
             ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod.WEEKLY, 1000,
             ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod.MONTHLY, 3000));
-    var files = new NotebookFileGate(new NotebookCourseSettingsService(
+    var files = new NotebookFileGate(NotebookCourseSettingsFixtures.service(
         org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.class),
         bounds), sources, settings);
     service = new NotebookNoteService(notes, sources, settings, files);

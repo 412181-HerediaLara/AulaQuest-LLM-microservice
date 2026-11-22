@@ -73,3 +73,35 @@ Nota: el número de tests afectados es **16**, no 14 como figuraba en la consult
 ## 5. Gate
 
 Pendiente. Se corre `./mvnw -B -o -DskipTests verify` (Checkstyle y PMD en la fase `verify`) bajo `tpi-limited` con `TPI_LIMIT_WORKERS=2` y `TPI_LIMIT_JAVA_HEAP=4g`. Está en cola por RAM. Los resultados se anotarán aquí al terminar.
+
+---
+
+## Tercera integración con `develop` (2026-11-21, `origin/develop` `93517b0e9`)
+
+### Renumeración de migraciones (V305–V325)
+
+`develop` incorporó `V303__notebook_platform_settings.sql` y `V304__notebook_course_settings_schedule_and_switches.sql`. Además, cuatro migraciones propias (`V283`, `V284`, `V285`, `V287`) quedaban por debajo de la cabeza de `develop` (`V304`), lo que impediría migrar sin `outOfOrder` sobre una base al día con `develop`. Todas las 21 migraciones propias se renumeraron de forma contigua a `V305`–`V325`, preservando intactas las migraciones de `develop` hasta `V304`:
+
+| Anterior | Nueva | Archivo |
+|---|---|---|
+| V283 | V305 | `neutralize_default_evaluator_skills.sql` |
+| V284 | V306 | `drop_overlays_and_institutional_adoption.sql` |
+| V285 | V307 | `drop_calibration_stability_groups.sql` |
+| V287 | V308 | `golden_case_score_sources_and_draft_idempotency.sql` |
+| V303 | V309 | `single_skill_system.sql` |
+| V304 | V310 | `calibration_score_corrections.sql` |
+| V305 | V311 | `golden_case_rehearsal_scores.sql` |
+| V306 | V312 | `calibration_copilot_function.sql` |
+| V307 | V313 | `calibration_copilot_sessions.sql` |
+| V308 | V314 | `challenge_subcalibration_runs_by_draft.sql` |
+| V309 | V315 | `retire_challenge_overlay_mechanism.sql` |
+| V310 | V316 | `evaluation_doubts.sql` |
+| V311 | V317 | `evaluation_team_functions.sql` |
+| V313 | V318 | `evaluation_doubts_team.sql` |
+| V314 | V319 | `teacher_evaluator_rules.sql` |
+| V315 | V320 | `resolved_verification_candidates.sql` |
+| V316 | V321 | `calibration_drift_state.sql` |
+| V317 | V322 | `calibration_effect_baselines.sql` |
+| V318 | V323 | `golden_case_rehearsal_team.sql` |
+| V319 | V324 | `retire_dead_tables_and_columns.sql` |
+| V320 | V325 | `evaluator_base_guide.sql` |

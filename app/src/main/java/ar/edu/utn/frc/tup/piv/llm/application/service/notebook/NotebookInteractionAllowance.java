@@ -6,10 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatAllowance;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookResetTime;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,21 +57,19 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** {@inheritDoc} */
   @Override
   public void ensureAvailable(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var rule = rule(courseCohortId, lane);
-    LocalDate today = today();
-    if (counter.used(slot(courseCohortId, learnerId, rule, today, lane)) >= rule.limit()) {
-      throw exhausted(rule, today, lane);
+    var current = windowOf(courseCohortId, lane);
+    if (counter.used(current.slot(courseCohortId, learnerId, lane)) >= current.rule().limit()) {
+      throw exhausted(current, lane);
     }
   }
 
   /** {@inheritDoc} */
   @Override
   public Slot consume(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var rule = rule(courseCohortId, lane);
-    LocalDate today = today();
-    Slot charged = slot(courseCohortId, learnerId, rule, today, lane);
-    if (!counter.consume(charged, rule.limit())) {
-      throw exhausted(rule, today, lane);
+    var current = windowOf(courseCohortId, lane);
+    Slot charged = current.slot(courseCohortId, learnerId, lane);
+    if (!counter.consume(charged, current.rule().limit())) {
+      throw exhausted(current, lane);
     }
     return charged;
   }
@@ -87,32 +86,43 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** {@inheritDoc} */
   @Override
   public Usage usage(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var rule = rule(courseCohortId, lane);
-    LocalDate today = today();
-    int used = counter.used(slot(courseCohortId, learnerId, rule, today, lane));
-    return new Usage(rule.limit(), used, rule.period().name(),
-        rule.period().nextReset(today, window.zone()).toOffsetDateTime(), lane);
+    var current = windowOf(courseCohortId, lane);
+    int used = counter.used(current.slot(courseCohortId, learnerId, lane));
+    return new Usage(current.rule().limit(), used, current.rule().period().name(),
+        current.nextReset().toOffsetDateTime(), lane);
   }
 
-  private NotebookInteractionRule rule(UUID courseCohortId, Lane lane) {
-    return lane == Lane.STUDENT_KEY ? new NotebookInteractionRule(window.ownKeyDaily(), InteractionPeriod.DAILY)
-        : settings.policy(courseCohortId).interactions();
+  // La ventana que contiene a ahora: con la key propia, el techo diario a las
+  // 00:00; con la del curso, el límite y el día y la hora que rigen en el curso.
+  private Current windowOf(UUID courseCohortId, Lane lane) {
+    ZonedDateTime now = ZonedDateTime.now(clock.withZone(window.zone()));
+    if (lane == Lane.STUDENT_KEY) {
+      return new Current(new NotebookInteractionRule(window.ownKeyDaily(), InteractionPeriod.DAILY),
+          NotebookResetTime.MIDNIGHT, now);
+    }
+    var effective = settings.effective(courseCohortId);
+    return new Current(effective.policy().interactions(), effective.rules().reset(), now);
   }
 
-  private static Slot slot(UUID courseCohortId, UUID learnerId, NotebookInteractionRule rule, LocalDate today,
-      Lane lane) {
-    return new Slot(courseCohortId, learnerId, rule.period().name(), rule.period().start(today), lane);
-  }
-
-  private LocalDate today() {
-    return LocalDate.now(clock.withZone(window.zone()));
-  }
-
-  private InteractionLimitReachedException exhausted(NotebookInteractionRule rule, LocalDate today, Lane lane) {
-    var resetsAt = rule.period().nextReset(today, window.zone());
+  private InteractionLimitReachedException exhausted(Current current, Lane lane) {
+    var resetsAt = current.nextReset();
     long seconds = Duration.between(clock.instant(), resetsAt.toInstant()).getSeconds();
-    return new InteractionLimitReachedException(new InteractionLimitReachedException.Reached(rule.limit(),
-        rule.period().name(), lane.name(), resetsAt.toOffsetDateTime()), seconds);
+    return new InteractionLimitReachedException(new InteractionLimitReachedException.Reached(current.rule().limit(),
+        current.rule().period().name(), lane.name(), resetsAt.toOffsetDateTime()), seconds);
+  }
+
+  /** @param rule límite y período
+   * @param reset día y hora del reinicio
+   * @param now ahora, en la zona del período */
+  private record Current(NotebookInteractionRule rule, NotebookResetTime reset, ZonedDateTime now) {
+    Slot slot(UUID courseCohortId, UUID learnerId, Lane lane) {
+      return new Slot(courseCohortId, learnerId, rule.period().name(),
+          reset.periodStart(rule.period(), now).toLocalDate(), lane);
+    }
+
+    ZonedDateTime nextReset() {
+      return reset.nextReset(rule.period(), now);
+    }
   }
 
   /** @param zone zona en la que empieza cada período

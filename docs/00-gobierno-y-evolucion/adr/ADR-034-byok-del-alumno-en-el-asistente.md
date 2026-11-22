@@ -12,8 +12,9 @@ Modificada parcialmente por ADR-036 (catálogo BYOK sin credencial de la organiz
 Un curso puede querer que el alumno pague su propio uso del asistente (tutor socrático, `ASSISTED` y `AGENT`) con su
 key de OpenAI o Gemini, en lugar de los créditos de la plataforma. ADR-029 solo admite la key personal del
 **docente**, que nunca aplica al asistente. Hace falta un camino para la key del **alumno** sin aflojar ninguna
-otra regla del asistente: prompt, herramientas, filtro de salida, clasificador, topes por paso y cuotas diarias
-quedan idénticos.
+otra regla del asistente: prompt, herramientas, filtro de salida, clasificador y topes por paso
+quedan idénticos. (Las cuotas diarias de pasos se eliminaron en 2026-11 para todas las keys: el asistente no tiene
+tope de cantidad de pasos; ver `docs/contracts/assistant-steps.md`.)
 
 ## Decisiones
 
@@ -60,8 +61,8 @@ quedan idénticos.
    credencial el cuerpo no cambia.
 8. **Fuera de los créditos de la plataforma.** La llamada no pasa por `IndividualBudgetInvocation`, corre como
    llamada personal (`PersonalKeyCall`: sin topes ni cobro de la plataforma) y `ai_call_log` registra
-   `credential_scope = STUDENT`, excluido de los consumos de créditos y de topes del sistema. Las cuotas diarias de
-   pasos del asistente no cambian.
+   `credential_scope = STUDENT`, excluido de los consumos de créditos y de topes del sistema. El asistente no tiene
+   tope de cantidad de pasos con ninguna key (la cuota diaria de pasos se eliminó en 2026-11).
 9. **Errores sin texto del proveedor.** Un fallo de la key responde 424 `LLM_STUDENT_KEY` con `reason`,
    `next_turn_source` (`STUDENT_PRIMARY`, `STUDENT_BACKUP`, `SYSTEM` o `NONE`) y `skipped_keys`, nunca 429 y nunca con
    texto del proveedor. `INVALID` y `QUOTA` marcan la key `FAILING`; `FAILED` (5xx, timeout, otros) solo anota la falla y
@@ -90,7 +91,7 @@ quedan idénticos.
 11. **Tope de tokens por desafío.** Prácticos congela el tope del nivel y lo manda en `attempt_context.token_cap`
     (ausente o `null` = sin tope). Se compara contra los tokens del modelo y del clasificador de todos los pasos del
     intento en ese nivel y solo cuando el paso empieza un turno; superado, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`. Vale
-    para cualquier key y no tiene respaldo. Tope y compuerta se resuelven en la admisión, antes de la cuota diaria y de
+    para cualquier key y no tiene respaldo. Tope y compuerta se resuelven en la admisión, antes de
     abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos.
 12. **Clasificador con contador único (decisión 9).** El clasificador de intención y el paso comparten un solo contador
     por nivel y el clasificador queda atribuido al intento y al nivel (sus tokens salen en `usage`). En

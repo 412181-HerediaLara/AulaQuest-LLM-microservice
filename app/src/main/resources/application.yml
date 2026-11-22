@@ -789,7 +789,7 @@ llm:
       max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
       max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
       # Tope de salida propio del corrector de prácticos (el razonamiento del modelo se descuenta de acá).
-      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:2048}}
+      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:8192}}
       # Muestreo del corrector. Vacío (por defecto) significa "no mandar": producción lo fija por variable de entorno.
       temperature: ${LLM_INFERENCE_PRACTICAL_TEMPERATURE:}
       seed: ${LLM_INFERENCE_PRACTICAL_SEED:}
@@ -926,14 +926,12 @@ llm:
     metrics:
       max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
   # Asistente por niveles (POST /assistant/steps, ADR-033): solo practical-challenge-service con el
-  # scope llm.assistant.step. Cuotas diarias persistentes por alumno y nivel, topes del pedido y del
-  # historial que llega al proveedor, y tope de líneas de un bloque de código devuelto.
+  # scope llm.assistant.step. Topes del pedido y del historial que llega al proveedor, y tope de
+  # líneas de un bloque de código devuelto.
+  # The number of steps is not capped (not per turn, attempt or day); the per-attempt token_cap
+  # sent by the caller still applies.
   assistant:
     trusted-service: ${LLM_ASSISTANT_TRUSTED_SERVICE:practical-challenge-service}
-    daily-steps:
-      assisted: ${LLM_ASSISTANT_DAILY_STEPS_ASSISTED:150}
-      agent: ${LLM_ASSISTANT_DAILY_STEPS_AGENT:300}
-      socratic: ${LLM_ASSISTANT_DAILY_STEPS_SOCRATIC:60}
     max-output-tokens: ${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:4096}
     step-timeout-ms: ${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}
     max-block-lines: ${LLM_ASSISTANT_MAX_BLOCK_LINES:30}

@@ -187,7 +187,7 @@ class FlywaySchemaTest {
         v59Index.next();
         assertThat(v59Index.getInt(1)).isEqualTo(1);
 
-        // V313 (evaluador sostenible, R2): evidencia del equipo en la duda; JSONB y nullable
+        // V318 (evaluador sostenible, R2): evidencia del equipo en la duda; JSONB y nullable
         // porque las dudas por inestabilidad de A sola no la tienen.
         var v304Team = statement.executeQuery(
             "select data_type, is_nullable from information_schema.columns where table_schema = 'llm'"

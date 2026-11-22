@@ -78,7 +78,7 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
 
   /** Salida guardada de un caso que una corrida derivada reutiliza.
    * @param median notas finales del modelo por clave
-   * @param repetitions repeticiones válidas por clave, o nulo (previo a V304)
+   * @param repetitions repeticiones válidas por clave, o nulo (previo a V310)
    * @param team lectura del equipo (JSON), o nulo si no usó equipo */
   record ReusedCase(Map<String, Integer> median, List<Map<String, Integer>> repetitions, String team) {
     /** Caso reutilizado de una corrida sin equipo.

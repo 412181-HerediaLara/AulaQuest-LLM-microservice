@@ -313,7 +313,7 @@ class EvaluationDoubtReleaseIT extends AbstractIntegrationIT {
 
   @Test
   void theTeamVerdictSavedByTheEvaluatorIsReturnedPerDimensionInTheShapeTheFrontReads() throws Exception {
-    // La evidencia viaja por el mismo camino que usa el evaluador de intentos: dominio tipado, V313 y lectura.
+    // La evidencia viaja por el mismo camino que usa el evaluador de intentos: dominio tipado, V318 y lectura.
     var team = new DoubtTeamEvidence(Map.of("clarity", new DoubtTeamEvidence.Dimension(
         new DoubtTeamEvidence.Side("high", 80, "x"), new DoubtTeamEvidence.Side("medium", 60, "y"),
         new DoubtTeamEvidence.Arbiter("DOUBT", null, "z"))));

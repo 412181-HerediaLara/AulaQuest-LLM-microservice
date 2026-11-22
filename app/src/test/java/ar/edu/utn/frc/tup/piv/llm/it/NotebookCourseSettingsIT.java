@@ -32,6 +32,9 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   @Autowired NotebookSourceService sources;
   @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcNotebookTurns turns;
   @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook.JdbcInteractionUsage usage;
+  // El docente solo cambia el cuaderno de un curso que responde con su key.
+  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+  ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy keys;
 
   private final UUID course = UUID.randomUUID();
   private final UUID teacher = UUID.randomUUID();
@@ -40,6 +43,7 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
   @BeforeEach
   void setUp() {
     ownCourse(course);
+    org.mockito.Mockito.doReturn(true).when(keys).personalFirst(course);
   }
 
   @AfterEach
@@ -71,6 +75,21 @@ class NotebookCourseSettingsIT extends AbstractIntegrationIT {
     assertThat(repository.delete(course)).isTrue();
     assertThat(repository.delete(course)).isFalse();
     assertThat(repository.find(course)).isEmpty();
+  }
+
+  @Test
+  void theScheduleAndSwitchesRoundTripAndTheDayMustMatchThePeriod() {
+    var extras = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras(0, 8, 30, false, false);
+    var monthly = new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(null, InteractionPeriod.MONTHLY), extras);
+
+    repository.save(course, monthly, teacher);
+
+    assertThat(repository.find(course)).get().extracting(stored -> stored.overrides()).isEqualTo(monthly);
+    var daily = new Overrides(new NotebookFileLimits.Overrides(null, null),
+        new NotebookInteractionRule.Overrides(null, InteractionPeriod.DAILY), extras);
+    assertThatThrownBy(() -> repository.save(course, daily, teacher))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
 
   @Test

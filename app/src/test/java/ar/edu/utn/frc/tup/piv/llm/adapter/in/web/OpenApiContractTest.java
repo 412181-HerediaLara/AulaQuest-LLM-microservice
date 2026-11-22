@@ -183,6 +183,7 @@ class OpenApiContractTest {
   // la 4.107.0 suma el cuaderno del alumno; la 4.108.0 suma los interruptores de las keys de alumnos y saca al tutor socrático de esas keys;
   // la 4.109.0 deja ver las fuentes propias del cuaderno.
   // la 4.111.0 guarda la aceptación con la habilitación del modelo, conserva los fijados deshabilitados y afloja el modo en vivo.
+  // la 4.114.0 suma la configuración del cuaderno de la organización y la sección Cuaderno del docente.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -190,7 +191,6 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.121.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -272,6 +272,21 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
+  // 4.116.0 removes the daily steps quota of the assistant: no 429 on the step route.
+  @Test
+  @SuppressWarnings("unchecked")
+  void theAssistantStepRouteHasNoDailyQuotaSince4116() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> step = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) doc.get("paths"))
+        .get("/assistant/steps")).get("post");
+    Map<String, Object> responses = (Map<String, Object>) step.get("responses");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.116.0");
+    assertThat(responses).doesNotContainKey("429").containsKeys("200", "409", "422", "424", "503");
+    assertThat(step.get("description").toString()).doesNotContain("429");
+  }
+
   // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")
@@ -281,7 +296,6 @@ class OpenApiContractTest {
     String entry = description.substring(description.indexOf("## Cambios de la 4.111.0 (CAMBIA)"),
         description.indexOf("## Cambios de la 4.110.0"));
 
-    assertThat(info.get("version")).isEqualTo("4.121.0");
     assertThat(entry)
         .contains("accepted_for_assisted_levels", "VALIDATION_INVALID_VALUE", "PUT /admin/byok-models")
         .contains("student-key-policy", "valid: false", "conserva")
@@ -320,7 +334,7 @@ class OpenApiContractTest {
     }
   }
 
-  // La identidad del material en Cursos (content_id) publica la 4.99.0; la vigente es la 4.121.0.
+  // La identidad del material en Cursos (content_id) publica la 4.99.0.
   @Test
   @SuppressWarnings("unchecked")
   void notebookContentIdContractPublished499AsAnOptionalNullableField() throws IOException {
@@ -330,17 +344,10 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    // La 4.121.0 (segunda integración con develop, con el catálogo BYOK sin credencial) es la vigente; la 4.120.0 (integración con develop), la 4.119.0 (cursos que usan un modelo candidato), la 4.118.0 (destino elegido
-    // en la plataforma), la 4.117.0 (glosario único) y la 4.116.0
-    // (edición en la revisión) siguen en el historial.
-    // La 4.115.0 (integración de la ola B: guía base, equipo de evaluación y skills versionadas)
-    // unifica las 4.113.0 y 4.114.0 que cada rama publicó por separado; la 4.112.0 (integración de la ola A y
-    // del camino 2) sigue en el historial; la 4.111.0 quedó unificada en ella; la 4.110.0 (alta manual de límites), la 4.109.0 (efecto demostrable), la 4.108.0 (memoria
-    // del docente), la 4.107.0 (notas dudosas),
-    // la 4.106.0 (ola 1), la 4.105.0 (retiro del Modo A del curso), la 4.103.0 (corrector de prácticos) y la
-    // 4.104.0 (calibración de desafíos) siguen en el historial.
-    assertThat(info.get("version")).isEqualTo("4.121.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.121.0")
+    // La 4.122.0 (tercera integración con develop) y las entradas previas de nuestra línea siguen en el historial.
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.122.0")
+        .contains("## Cambios de la 4.121.0")
         .contains("## Cambios de la 4.119.0")
         .contains("## Cambios de la 4.118.0")
         .contains("## Cambios de la 4.117.0")
@@ -412,6 +419,44 @@ class OpenApiContractTest {
     assertThat((List<String>) conversation.get("required")).doesNotContain("pinned_at");
     assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/conversations/{conversationId}/pin"))
         .containsOnlyKeys("put", "delete");
+  }
+
+  // La configuración del cuaderno de la organización (V303) publica la 4.114.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookInstitutionSettingsPublished4114WithTheAdminRouteAndStrictBody() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> input = (Map<String, Object>) schemas().get("NotebookInstitutionSettingsInput");
+    Map<String, Object> teacher = (Map<String, Object>) schemas().get("NotebookInstitutionTeacherLimits");
+    Map<String, Object> questions =
+        (Map<String, Object>) ((Map<String, Object>) teacher.get("properties")).get("questions");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.114.0").contains("V303").contains("/admin/notebook/settings");
+    assertThat((Map<String, Object>) paths.get("/admin/notebook/settings")).containsOnlyKeys("get", "put");
+    assertThat(input.get("additionalProperties")).isEqualTo(false);
+    assertThat((List<String>) input.get("required")).containsExactly("notebook_enabled", "student_key_enabled",
+        "questions", "files", "teacher_limits");
+    assertThat((Map<String, Object>) input.get("properties")).doesNotContainKey("price_credits");
+    assertThat((List<String>) questions.get("required")).containsExactly("daily", "weekly", "monthly");
+  }
+
+  // La sección Cuaderno del docente (V304) publica la 4.114.0 junto con la de la organización: reinicio, interruptores y key.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookCourseSectionPublished4114WithTheScheduleSwitchesAndKey() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> input = (Map<String, Object>) ((Map<String, Object>) schemas()
+        .get("NotebookCourseSettingsInput")).get("properties");
+    Map<String, Object> settings = (Map<String, Object>) schemas().get("NotebookCourseSettings");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.114.0").contains("V304");
+    assertThat(input).containsKeys("reset_day", "reset_hour", "reset_minute", "notebook_enabled",
+        "student_key_enabled").doesNotContainKey("price_credits");
+    assertThat((List<String>) settings.get("required")).contains("answers_with", "editable",
+        "upload_limit_mb", "reset_hour", "reset_minute");
   }
 
   // Topes de archivos del cuaderno por curso (V293) publican la 4.107.0.

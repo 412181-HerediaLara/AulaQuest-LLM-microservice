@@ -80,7 +80,6 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     jdbc.update("delete from llm.function_availability_policy");
-    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.assistant_step where turn_id in (select id from llm.assistant_turn"
         + " where learner_id = ?)", student);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
@@ -245,9 +244,9 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
     assertThat(row.get("last_failure_reason")).isNull();
   }
 
-  private int dailySteps() {
-    Integer steps = jdbc.queryForObject("select coalesce(sum(steps), 0) from llm.assistant_usage_daily"
-        + " where learner_id = ?", Integer.class, student);
+  private int recordedSteps() {
+    Integer steps = jdbc.queryForObject("select count(*) from llm.assistant_step s join llm.assistant_turn t on t.id = s.turn_id"
+        + " where t.learner_id = ?", Integer.class, student);
     return steps == null ? 0 : steps;
   }
 
@@ -264,7 +263,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
     problem(send(body(Assistance.AGENT, false, null)), "LLM_FUNCTION_DISABLED");
 
     assertThat(providerCalls()).isZero();
-    assertThat(dailySteps()).isZero();
+    assertThat(recordedSteps()).isZero();
     studentKeyUntouched();
   }
 
@@ -336,7 +335,6 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
 
     assertThat(body.path("assistance").asText()).isEqualTo("SOCRATIC_TUTOR");
     assertThat(modelCalls()).isZero();
-    assertThat(dailySteps()).as("the cut step gives the quota back").isZero();
     assertThat(jdbc.queryForObject("select count(*) from llm.assistant_step where status = 'FAILED'"
         + " and prompt_tokens is null and classifier_prompt_tokens = 0", Integer.class))
         .as("the cut step is kept with the tokens of the classifier").isEqualTo(1);

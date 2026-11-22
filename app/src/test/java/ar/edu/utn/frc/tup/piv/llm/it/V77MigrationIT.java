@@ -24,7 +24,7 @@ class V77MigrationIT extends AbstractIntegrationIT {
       flyway(postgres).migrate();
       JdbcTemplate jdbc = jdbc(postgres);
 
-      assertThat(tableExists(jdbc, "verification_policies")).as("retirada en V319").isFalse();
+      assertThat(tableExists(jdbc, "verification_policies")).as("retirada en V324").isFalse();
       assertThat(tableExists(jdbc, "calibration_verification_windows")).isTrue();
       assertThat(tableExists(jdbc, "calibration_verification_results")).isTrue();
       assertThat(tableExists(jdbc, "calibration_verification_audit")).isTrue();

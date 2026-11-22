@@ -20,7 +20,7 @@ Si el docente corrige notas de referencia, se crea una corrida derivada. Esta co
 
 ## Intentos, dudas y memoria
 
-En intentos reales el equipo evalúa con la calibración vigente. Una duda se retiene para resolución docente; las reglas docentes aprobadas pueden formar la memoria del curso, versionada y asociada a calibraciones. La migración V314 define ese almacenamiento y el adaptador de lectura recupera las reglas asociadas. Hoy la propuesta de reglas parte de casos resueltos por el docente; la alimentación desde la calibración está planificada y no implementada.
+En intentos reales el equipo evalúa con la calibración vigente. Una duda se retiene para resolución docente; las reglas docentes aprobadas pueden formar la memoria del curso, versionada y asociada a calibraciones. La migración V319 define ese almacenamiento y el adaptador de lectura recupera las reglas asociadas. Hoy la propuesta de reglas parte de casos resueltos por el docente; la alimentación desde la calibración está planificada y no implementada.
 
 ## Trabajo planificado
 
