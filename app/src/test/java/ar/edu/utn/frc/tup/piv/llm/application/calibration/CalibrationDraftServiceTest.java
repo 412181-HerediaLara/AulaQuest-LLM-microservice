@@ -204,8 +204,13 @@ class CalibrationDraftServiceTest {
     when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.of(queued));
 
     assertThat(service.startRun(courseId, draftId, UUID.randomUUID(), actor, model)).isEqualTo(queued);
+    assertThat(service.startRun(courseId, draftId, UUID.randomUUID(), actor, null)).isEqualTo(queued);
     assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor, UUID.randomUUID()))
-        .isInstanceOf(CodedException.class);
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("CALIBRATION_DRAFT_RUN_MODEL_MISMATCH");
+          assertThat(error.getMessage()).isEqualTo("Este borrador ya tiene una corrida con otro modelo");
+          assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.CONFLICT);
+        });
   }
 
   @Test
