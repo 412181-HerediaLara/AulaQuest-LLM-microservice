@@ -95,7 +95,8 @@ public class CourseModelAssignmentController {
       request.backups().stream().sorted(java.util.Comparator.comparingInt(Backup::priority))
           .map(Backup::modelDeploymentId).forEach(chain::add);
     }
-    return view(service.assign(courseId, parse(function), chain, actor.delegatedUserId()));
+    var result = service.assignChecked(courseId, parse(function), chain, actor.delegatedUserId());
+    return view(result.view(), result.warning());
   }
 
   /** "Volver a la configuración global".
@@ -157,12 +158,18 @@ public class CourseModelAssignmentController {
   }
 
   static AssignmentView view(CourseModelAssignmentService.FunctionView view) {
+    return view(view, null);
+  }
+
+  static AssignmentView view(CourseModelAssignmentService.FunctionView view,
+      ar.edu.utn.frc.tup.piv.llm.application.model.AssignmentWarning warning) {
     List<Backup> backups = new java.util.ArrayList<>();
     for (int i = 0; i < view.backups().size(); i++) {
       backups.add(new Backup(view.backups().get(i), i + 1));
     }
     return new AssignmentView(view.function().name(), view.source(), view.principal(), backups, view.activationState(),
-        view.inheritedFrom(), new AssignedView(view.assignedBy(), view.assignedAt()));
+        view.inheritedFrom(), new AssignedView(view.assignedBy(), view.assignedAt()),
+        ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.AssignmentWarningView.of(warning));
   }
 
   /** @param principal modelo principal
@@ -184,7 +191,9 @@ public class CourseModelAssignmentController {
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,
       List<Backup> backups, @JsonProperty("activation_state") String activationState,
       @JsonProperty("inherited_from") String inheritedFrom,
-      @com.fasterxml.jackson.annotation.JsonUnwrapped AssignedView assigned) { }
+      @com.fasterxml.jackson.annotation.JsonUnwrapped AssignedView assigned,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.AssignmentWarningView warning) { }
 
   /** Gana la última asignación; nulos si la función usa la configuración global.
    * @param assignedBy quién la asignó en el curso

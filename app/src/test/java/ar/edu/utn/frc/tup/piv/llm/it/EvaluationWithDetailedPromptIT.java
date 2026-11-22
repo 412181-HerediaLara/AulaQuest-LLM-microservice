@@ -16,7 +16,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,10 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  * prompt efectivo con su hash. Solo si la calibración vigente se hizo con esas
  * instrucciones (V217): una anterior a ese cambio sigue corrigiendo sin ellas.
  * Sin ninguno, no cambia. */
-@TestPropertySource(properties = {
-    "llm.evaluation.rubric-from-calibration.enabled=true",
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
   private static final String APPROVED = "Priorizá que el alumno explique por qué elige cada estructura";
@@ -42,14 +37,11 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
   @BeforeEach
   void keepRubric() {
     originalRubricId = (UUID) ReflectionTestUtils.getField(evaluation, "rubricVersionId");
-    // La rúbrica del docente es modular; ese flag está apagado por defecto.
-    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", true);
   }
 
   @AfterEach
   void restoreRubric() {
     ReflectionTestUtils.setField(evaluation, "rubricVersionId", originalRubricId);
-    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
   }
 
   @Test
@@ -66,7 +58,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
     Map<String, Object> stored = evaluate(version, course);
 
     String prompt = (String) stored.get("effective_prompt");
-    assertThat(prompt).contains("\nINSTRUCCIONES DOCENTE:\n" + APPROVED + "\n");
+    assertThat(prompt).contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + APPROVED + "\n</prompt_docente>\n");
     assertThat(stored.get("prompt_version")).isEqualTo(sha256(prompt));
     assertThat(stored.get("rubric_version_id")).isEqualTo(version);
   }
@@ -83,8 +75,8 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     // Sin prompt aprobado entra el del docente, como en la calibración.
     assertThat((String) stored.get("effective_prompt"))
-        .contains("\nINSTRUCCIONES DOCENTE:\nprompt crudo\n")
-        .contains("\"justification\"");
+        .contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nprompt crudo\n</prompt_docente>\n")
+        .contains("team-1.0");
   }
 
   @Test
@@ -100,7 +92,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     assertThat((String) stored.get("effective_prompt"))
         .doesNotContain("INSTRUCCIONES DOCENTE", "prompt crudo")
-        .contains("\"justification\"");
+        .contains("team-1.0");
     assertThat(stored.get("rubric_version_id")).isEqualTo(version);
   }
 
@@ -116,7 +108,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     assertThat((String) stored.get("effective_prompt"))
         .doesNotContain("INSTRUCCIONES DOCENTE")
-        .contains("\"justification\"");
+        .contains("team-1.0");
   }
 
   private UUID draftRubric(UUID course) {

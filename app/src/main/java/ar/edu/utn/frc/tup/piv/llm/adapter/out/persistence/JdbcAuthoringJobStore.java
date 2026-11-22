@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
@@ -22,7 +21,6 @@ import org.springframework.stereotype.Repository;
  * SKIP LOCKED}; al cerrar un trabajo se borra su entrada.
  */
 @Repository
-@DetailedPromptEnabled
 public class JdbcAuthoringJobStore implements AuthoringJobStore {
   /** Columnas que lee {@link #map}. */
   private static final String COLUMNS = "id, course_cohort_id, requested_by, kind, status, attempts,"

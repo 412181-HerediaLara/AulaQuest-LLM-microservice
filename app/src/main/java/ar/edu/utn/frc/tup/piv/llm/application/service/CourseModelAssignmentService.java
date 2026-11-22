@@ -2,12 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.AssignmentWarning;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
-import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
@@ -21,6 +21,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
  * Embeddings, Evaluador de prácticos, Copiloto de autoría y Corrector de
@@ -32,7 +33,8 @@ public class CourseModelAssignmentService {
   static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
       ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
       ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER, ModelFunction.GENERATOR,
-      ModelFunction.AGENT, ModelFunction.CODE_AGENT);
+      ModelFunction.AGENT, ModelFunction.CODE_AGENT, ModelFunction.CALIBRATION_COPILOT,
+      ModelFunction.EVALUATOR_B, ModelFunction.EVALUATOR_ARBITER);
 
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
@@ -56,9 +58,9 @@ public class CourseModelAssignmentService {
   /** Proveedores instalados: lo mismo que exige la asignación global (HU 10113). */
   private final ProviderAvailabilityPort providers;
 
-  /** Encola la recalibración del curso cuando vuelve al evaluador global; nulo
-   * en tests. */
-  private final RecalibrationScheduler.RecalibrationTrigger recalibration;
+  /** Aviso a los docentes cuando cambia el segundo evaluador o el árbitro del
+   * curso; nulo si no está cableado. */
+  private EvaluationTeamChangeNotifier teamChanges;
 
   /** @param coursesParam asignaciones por curso
    * @param globalChainsParam cadenas globales
@@ -66,22 +68,21 @@ public class CourseModelAssignmentService {
   public CourseModelAssignmentService(
       CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
       ProviderAvailabilityPort providersParam) {
-    this(coursesParam, globalChainsParam, providersParam, null);
-  }
-
-  /** @param coursesParam asignaciones por curso
-   * @param globalChainsParam cadenas globales
-   * @param providersParam proveedores instalados
-   * @param recalibrationParam recalibración al volver al evaluador global */
-  @org.springframework.beans.factory.annotation.Autowired
-  public CourseModelAssignmentService(
-      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
-      ProviderAvailabilityPort providersParam, RecalibrationScheduler.RecalibrationTrigger recalibrationParam) {
     this.courses = coursesParam;
     this.globalChains = globalChainsParam;
     this.providers = providersParam;
-    this.recalibration = recalibrationParam;
   }
+
+  /** @param teamChangesParam aviso de cambio del equipo */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTeamChanges(EvaluationTeamChangeNotifier teamChangesParam) {
+    this.teamChanges = teamChangesParam;
+  }
+
+  /** Función como queda tras asignarla, con su advertencia.
+   * @param view la función como queda
+   * @param warning advertencia que no bloquea, o nulo */
+  public record Result(FunctionView view, AssignmentWarning warning) { }
 
   /** @param course curso
    * @return cada función con el modelo que rige y si es del curso o global */
@@ -103,6 +104,20 @@ public class CourseModelAssignmentService {
    * @param actor usuario que la cambia
    * @return la función como queda */
   public FunctionView assign(UUID course, ModelFunction function, List<UUID> requested, UUID actor) {
+    return assignChecked(course, function, requested, actor).view();
+  }
+
+  // Si cambió el segundo evaluador o el árbitro de un curso con calibración
+  // vigente, avisa a sus docentes que conviene recalibrar; si el segundo
+  // evaluador es de la familia del principal, lo advierte sin bloquear.
+  /** Personaliza la función y avisa de lo que no la bloquea.
+   * @param course curso
+   * @param function función a personalizar
+   * @param requested principal primero y después los respaldos (solo Tutor)
+   * @param actor usuario que la cambia
+   * @return la función como queda y la advertencia, si la hay */
+  @Transactional
+  public Result assignChecked(UUID course, ModelFunction function, List<UUID> requested, UUID actor) {
     if (requested == null || requested.isEmpty()) {
       throw principalRequired();
     }
@@ -126,25 +141,38 @@ public class CourseModelAssignmentService {
     }
     String state = function == ModelFunction.EVALUATOR ? "PENDING_CALIBRATION" : ACTIVE;
     var assignment = new Assignment(principal, chain.subList(1, chain.size()), state);
+    UUID previous = effectivePrincipal(course, function);
     courses.replace(course, key(function), assignment, actor);
-    return new FunctionView(function, "COURSE", principal, assignment.backups(), state,
-        new Assigned(actor, java.time.Instant.now()));
+    if (teamChanges != null) {
+      teamChanges.courseChanged(course, function, previous, principal);
+    }
+    var warning = teamChanges == null ? null
+        : teamChanges.courseWarning(function, effectivePrincipal(course, ModelFunction.EVALUATOR), principal);
+    return new Result(new FunctionView(function, "COURSE", principal, assignment.backups(), state,
+        new Assigned(actor, java.time.Instant.now())), warning);
+  }
+
+  // El modelo que rige hoy para la función en el curso: el propio o el global.
+  private UUID effectivePrincipal(UUID course, ModelFunction function) {
+    return courses.find(course, key(function)).map(Assignment::principal)
+        .orElseGet(() -> global(function).principal());
   }
 
   /** "Volver a la configuración global".
    * @param course curso
    * @param function función
    * @return la función como queda (global) */
+  @Transactional
   public FunctionView reset(UUID course, ModelFunction function) {
     requireCourseFunction(function);
+    UUID previous = effectivePrincipal(course, function);
     boolean hadOwn = courses.delete(course, key(function));
     var global = global(function);
-    // Decisión del 16/10: la calibración del curso se hizo con su evaluador; al
-    // volver al global hay que recalibrar con ese modelo (misma rúbrica y
-    // golden set, motivo MODEL_CHANGED).
-    if (hadOwn && function == ModelFunction.EVALUATOR && recalibration != null && global.principal() != null) {
-      recalibration.enqueueForCourseModelChange(course, global.principal());
+    if (hadOwn && teamChanges != null) {
+      teamChanges.courseChanged(course, function, previous, global.principal());
     }
+    // Sin recalibración automática (decisión 7): si cambia el modelo, la
+    // calibración se suspende y el docente recalibra cuando quiere.
     return global;
   }
 

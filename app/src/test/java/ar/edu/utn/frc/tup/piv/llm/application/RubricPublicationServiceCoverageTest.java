@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -58,7 +59,7 @@ class RubricPublicationServiceCoverageTest {
   }
 
   @Test
-  void publishesDraftExpiringCalibrationsAndAuditing() {
+  void publishesDraftWithoutExpiringCalibrationsAndAuditing() {
     var rubrics = mock(RubricVersionManagementPort.class);
     var audit = mock(RubricPublicationAuditPort.class);
     var expirations = mock(CalibrationExpirationService.class);
@@ -67,8 +68,12 @@ class RubricPublicationServiceCoverageTest {
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.of(versionWith(family, version)));
     when(rubrics.publishDraft(course, version)).thenReturn(true);
-    service.publish(course, version, actor);
-    org.mockito.Mockito.verify(expirations).expireByRubric(family);
+    when(expirations.rubricPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(true));
+    var notice = service.publish(course, version, actor);
+    assertThat(notice.required()).isTrue();
+    org.mockito.Mockito.verify(expirations, org.mockito.Mockito.never()).expireByRubric(family);
+    org.mockito.Mockito.verify(expirations).rubricPublished(family);
     org.mockito.Mockito.verify(audit)
         .record(
             org.mockito.ArgumentMatchers.eq("rubric.published"),
@@ -276,5 +281,81 @@ class RubricPublicationServiceCoverageTest {
 
   private DimensionDefinition def(Dimension key, int weight) {
     return new DimensionDefinition(key, BigDecimal.valueOf(weight));
+  }
+
+  /** Rúbrica de bundle/pack: dimensiones de clave libre en rubric_custom_dimensions. */
+  private static RubricVersion customDraft(UUID family, UUID id, String state) {
+    return new RubricVersion(id, family, 1, "Bundle", state, 0, null, List.of());
+  }
+
+  private static void withCustomDimension(RubricVersionManagementPort rubrics, UUID version, BigDecimal weight,
+      Anchors anchors) {
+    when(rubrics.challengeCustomDimensions(version)).thenReturn(List.of(
+        new RubricDraftService.DimensionCustomInput("autonomia", "Autonomía", "criterio", anchors, weight)));
+  }
+
+  private static Anchors fullAnchors() {
+    return new Anchors(new Anchor("bajo", 20, "ej"), new Anchor("medio", 55, "ej"), new Anchor("alto", 90, "ej"));
+  }
+
+  @Test
+  void publishesABundleDraftWithFreeKeyDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var expirations = mock(CalibrationExpirationService.class);
+    var service = new RubricPublicationService(rubrics, mock(RubricPublicationAuditPort.class), expirations);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "DRAFT")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    when(rubrics.hasPreparedReferences(version, List.of("autonomia"))).thenReturn(true);
+    when(rubrics.publishDraft(course, version)).thenReturn(true);
+    when(expirations.rubricPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(false));
+    assertThat(service.publish(course, version, actor).required()).isFalse();
+    org.mockito.Mockito.verify(rubrics).publishDraft(course, version);
+  }
+
+  @Test
+  void refusesABundleRubricThatIsNotADraftOrHasNoDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "PUBLISHED")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor)).satisfies(error -> assertCoded(
+        error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "rubric")));
+  }
+
+  @Test
+  void refusesABundleDraftWithIncompleteLevelsOrWeightsOrReferences() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(family, version, "DRAFT")));
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), Anchors.none());
+    assertThatThrownBy(() -> service.publish(course, version, actor))
+        .satisfies(error -> assertThat(error).hasMessageContaining("anclas"));
+    withCustomDimension(rubrics, version, BigDecimal.ZERO, fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor)).isNotNull();
+    withCustomDimension(rubrics, version, BigDecimal.valueOf(100), fullAnchors());
+    assertThatThrownBy(() -> service.publish(course, version, actor))
+        .satisfies(error -> assertCoded(error, "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of()));
+  }
+
+  @Test
+  void refusesAVersionWithNeitherStandardNorFreeKeyDimensions() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service = new RubricPublicationService(
+        rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
+    when(rubrics.find(course, version)).thenReturn(Optional.of(customDraft(UUID.randomUUID(), version, "DRAFT")));
+    assertThatThrownBy(() -> service.publish(course, version, actor)).satisfies(error -> assertCoded(
+        error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "rubric")));
   }
 }

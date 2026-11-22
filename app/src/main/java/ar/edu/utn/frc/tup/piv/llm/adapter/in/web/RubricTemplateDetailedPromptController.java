@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalDetailedPromptService;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort.PromptView;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -18,7 +17,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Prompt de una plantilla institucional, para que el admin lo vea al
  * editarla: el aprobado o, si no lo tiene, el user prompt guardado. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/admin/rubric-templates/{rubricVersionId}/detailed-prompt")
 public class RubricTemplateDetailedPromptController {
   /** Scope de servicio que acepta el contrato de esta ruta. */

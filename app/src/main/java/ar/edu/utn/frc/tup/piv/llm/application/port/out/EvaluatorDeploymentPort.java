@@ -24,14 +24,4 @@ public interface EvaluatorDeploymentPort {
    * @return resumen del despliegue si existe
    */
   Optional<ModelDeploymentSummary> resolveDeployment(UUID deploymentId);
-
-  /**
-   * Intento de resolver un fallback para la función evaluadora (D-88).
-   *
-   * @param currentDeploymentId deployment evaluador actual
-   * @return nunca retorna normalmente
-   */
-  default ModelDeploymentSummary resolveEvaluatorFallback(UUID currentDeploymentId) {
-    throw new IllegalStateException("EVALUATOR_FALLBACK_FORBIDDEN");
-  }
 }

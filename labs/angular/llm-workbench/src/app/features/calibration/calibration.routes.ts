@@ -51,24 +51,6 @@ export const CALIBRATION_ROUTES: Routes = [
           )
       },
       {
-        // Sin desafío en la URL: la pantalla lista los desafíos del curso y el docente elige uno.
-        path: 'courses/:courseId/hierarchical',
-        pathMatch: 'full',
-        loadComponent: () =>
-          import('./feature/hierarchical-calibration.component').then(
-            (m) => m.HierarchicalCalibrationComponent
-          ),
-        data: { title: 'Subcalibración jerárquica por desafío' }
-      },
-      {
-        path: 'courses/:courseId/hierarchical/:challengeId',
-        loadComponent: () =>
-          import('./feature/hierarchical-calibration.component').then(
-            (m) => m.HierarchicalCalibrationComponent
-          ),
-        data: { title: 'Subcalibración jerárquica por desafío' }
-      },
-      {
         path: 'courses/:courseId/assignments',
         loadComponent: () =>
           import('./feature/calibration-assignments-page.component').then(

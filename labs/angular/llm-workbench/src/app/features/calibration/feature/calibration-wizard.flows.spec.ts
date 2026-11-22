@@ -13,7 +13,6 @@ import { RubricPackApiService } from '../../rubric-packs/data-access/rubric-pack
 import { EvaluatorSkillApiService } from '../../skills/data-access/skill-api.service';
 import { ShadowModelsApiService } from '../../shadow-models/data-access/shadow-models-api.service';
 import { CalibrationStore } from '../data-access/calibration-store';
-import { SubcalibrationStore } from '../data-access/subcalibration-store';
 import { ResourceSelectorComponent } from '../ui/resource-selector.component';
 import { CalibrationWizardComponent } from './calibration-wizard.component';
 
@@ -21,7 +20,6 @@ interface Options {
   catalog?: readonly { skillKey: string; name: string; isActive?: boolean; description?: string }[];
   startCalibration?: (...args: unknown[]) => unknown;
   updateCourseSkills?: (...args: unknown[]) => unknown;
-  save?: (...args: unknown[]) => unknown;
   target?: { modelId: string } | null;
   targetError?: boolean;
 }
@@ -29,19 +27,11 @@ interface Options {
 function build(options: Options = {}) {
   const startCalibration = options.startCalibration ?? vi.fn(() => of({ id: 'run-9' }));
   const updateCourseSkills = options.updateCourseSkills ?? vi.fn(() => of(undefined));
-  const save = options.save ?? vi.fn(() => of({}));
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: WorkbenchContextStore, useValue: { isLive: () => true, courseId: () => 'course-1', mode: () => 'LIVE' } },
       { provide: CalibrationStore, useValue: { loading: signal(false), error: signal(null), startCalibration } },
-      {
-        provide: SubcalibrationStore,
-        useValue: {
-          loading: signal(false), saving: signal(false), error: signal(null), savedAt: signal(null),
-          selection: signal(null), load: vi.fn(), save
-        }
-      },
       {
         provide: RubricApiService,
         useValue: {
@@ -81,7 +71,7 @@ function build(options: Options = {}) {
   const fixture = TestBed.createComponent(CalibrationWizardComponent);
   fixture.componentRef.setInput('courseId', 'course-1');
   fixture.detectChanges();
-  return { fixture, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement, startCalibration, updateCourseSkills, save };
+  return { fixture, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement, startCalibration, updateCourseSkills };
 }
 
 async function readyToStart() {
@@ -299,53 +289,6 @@ describe('CalibrationWizardComponent · ejecución', () => {
   });
 });
 
-describe('CalibrationWizardComponent · subcalibración', () => {
-  it('guarda el borrador del desafío cuando el perfil está completo', async () => {
-    const harness = build();
-    const { fixture, component, save } = harness;
-    fixture.componentRef.setInput('challengeId', 'challenge-1');
-    fixture.componentRef.setInput('challengeTitle', 'Calculadora');
-    component.selectedRubricId.set('rub-1');
-    component.selectedGoldenSetId.set('set-1');
-    component.contextEstimate.set({
-      model: 'gpt-4o', estimatedTokens: 100, limitTokens: 16000, components: {}, exactTokenizer: true, withinLimit: true
-    });
-    fixture.detectChanges();
-    await settle(component);
-
-    component.saveChallengeDraft();
-
-    expect(save).toHaveBeenCalledWith('course-1', 'challenge-1', {
-      rubricVersionId: 'rub-1', goldenSetVersionId: 'set-1', skillKeys: []
-    });
-  });
-
-  it('no guarda sin desafío ni sin perfil completo', () => {
-    const { component, save } = build();
-
-    component.saveChallengeDraft();
-
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it('marca el wizard como de desafío y muestra sus etiquetas de herencia', () => {
-    const harness = build();
-    const { fixture, component, element } = harness;
-    fixture.componentRef.setInput('challengeId', 'challenge-1');
-    fixture.componentRef.setInput('challengeTitle', 'Calculadora');
-    fixture.componentRef.setInput('inheritedSelection', {
-      rubricVersionId: 'rub-1', goldenSetVersionId: 'set-1', skillKeys: ['clarity']
-    });
-    fixture.detectChanges();
-    component.step.set(3);
-    fixture.detectChanges();
-
-    expect(component.isChallengeWizard()).toBe(true);
-    expect(element.querySelector('.wb-wizard__hint')?.textContent).toContain('Calculadora');
-    expect(element.textContent).toContain('Heredadas de la calibración global');
-  });
-});
-
 describe('CalibrationWizardComponent · estados de carga y error', () => {
   it('muestra el error del catálogo cuando falla la carga de recursos', () => {
     const { fixture, component, element } = build();
@@ -373,21 +316,6 @@ describe('CalibrationWizardComponent · estados de carga y error', () => {
 
     expect(element.textContent).toContain('Cargando los recursos publicados');
     expect(element.textContent).toContain('Cargando el modelo objetivo');
-  });
-
-  it('muestra el error del desafío y la confirmación de guardado', () => {
-    const harness = build();
-    const { fixture, element } = harness;
-    const subStore = TestBed.inject(SubcalibrationStore) as unknown as {
-      error: { set: (v: string) => void };
-      savedAt: { set: (v: string) => void };
-    };
-    subStore.error.set('No se pudo guardar el borrador.');
-    subStore.savedAt.set('10:00');
-    fixture.detectChanges();
-
-    expect(element.querySelector('.wb-wizard__problem')?.textContent).toContain('No se pudo guardar el borrador');
-    expect(element.querySelector('.wb-wizard__saved')?.textContent).toContain('Subcalibración guardada 10:00');
   });
 
   it('cae a un mensaje de error cuando falla el modelo objetivo', () => {

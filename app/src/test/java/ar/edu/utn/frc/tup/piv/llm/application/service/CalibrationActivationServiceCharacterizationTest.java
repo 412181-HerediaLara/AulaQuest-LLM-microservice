@@ -152,7 +152,6 @@ class CalibrationActivationServiceCharacterizationTest {
         new CalibrationChallengeMigration(assignments, confirmations),
         audit,
         mock(CalibrationSkillsVersions.class),
-        mock(CalibrationExpirationService.class),
         new CalibrationBaselinePersistence(
             runs,
             mock(CalibrationHierarchyPort.class),

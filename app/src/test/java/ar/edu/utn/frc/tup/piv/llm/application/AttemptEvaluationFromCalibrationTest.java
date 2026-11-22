@@ -51,7 +51,7 @@ import org.mockito.ArgumentCaptor;
  * no hay, curso) y sin calibración se usa la institucional configurada. */
 class AttemptEvaluationFromCalibrationTest {
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
   /** Rúbrica de la config: encendido el interruptor, solo sin calibración. */
   private final UUID configuredVersion = UUID.randomUUID();
@@ -95,14 +95,20 @@ class AttemptEvaluationFromCalibrationTest {
                 new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
   }
 
-  private AttemptEvaluationService service(boolean fromCalibration, boolean modular) {
+  private static final UUID RUN = UUID.randomUUID();
+
+  private static CalibratedRubricPort.GoverningCalibration governing(UUID version) {
+    return new CalibratedRubricPort.GoverningCalibration(version, RUN, false);
+  }
+
+  private AttemptEvaluationService service() {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS, fromCalibration ? calibrated : null),
+        new PromptSources(rubrics, NO_SKILLS, calibrated),
         models,
         published,
         mapper,
         new EvaluationConfig(
-            configuredVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), modular, 40),
+            configuredVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
         outcomes);
   }
 
@@ -118,11 +124,11 @@ class AttemptEvaluationFromCalibrationTest {
 
   @Test
   void aChallengeCalibrationDefinesTheDimensionsAndTheRubricVersionOfTheEvent() {
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
-        .thenReturn(Optional.of(calibratedVersion));
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     var payload = ArgumentCaptor.forClass(Object.class);
@@ -146,14 +152,14 @@ class AttemptEvaluationFromCalibrationTest {
             attempt.learnerId(),
             null,
             attempt.transcript());
-    when(calibrated.rubricVersionOf(null, attempt.courseCohortId()))
-        .thenReturn(Optional.of(calibratedVersion));
+    when(calibrated.governingOf(null, attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(noChallenge);
+    var outcome = service().evaluate(noChallenge);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
-    verify(calibrated).rubricVersionOf(null, attempt.courseCohortId());
+    verify(calibrated).governingOf(null, attempt.courseCohortId());
   }
 
   private void configuredRubricHasTwoDimensions() {
@@ -174,11 +180,11 @@ class AttemptEvaluationFromCalibrationTest {
 
   @Test
   void withoutACalibrationTheConfiguredInstitutionalRubricIsUsed() {
-    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.empty());
+    when(calibrated.governingOf(any(), any())).thenReturn(Optional.empty());
     configuredRubricHasTwoDimensions();
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(scoreCalculated().rubricVersionId()).isEqualTo(configuredVersion);
@@ -186,24 +192,9 @@ class AttemptEvaluationFromCalibrationTest {
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
   }
 
-  @Test
-  void aModularCalibratedRubricWithTheModularFlagOffFallsBackToTheConfiguredRubric() {
-    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(calibratedVersion));
-    configuredRubricHasTwoDimensions();
-    modelAnswersTwoDimensions();
-
-    var outcome = service(true, false).evaluate(attempt);
-
-    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
-    var score = scoreCalculated();
-    assertThat(score.rubricVersionId()).isEqualTo(configuredVersion);
-    assertThat(score.rubricKind()).isEqualTo(RubricKind.DEFAULT_INSTITUTIONAL);
-    verify(rubrics, never()).effectiveDimensions(calibratedVersion);
-    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
-  }
 
   @Test
-  void aCalibratedTeacherRubricWithTheInstitutionalKeysIsUsedWithTheModularFlagOff() {
+  void aCalibratedTeacherRubricWithTheInstitutionalKeysIsUsed() {
     UUID teacherVersion = UUID.randomUUID();
     when(rubrics.rubricKindOf(teacherVersion)).thenReturn("DEFAULT_INSTITUTIONAL");
     when(rubrics.effectiveDimensions(teacherVersion))
@@ -211,10 +202,10 @@ class AttemptEvaluationFromCalibrationTest {
             List.of(
                 new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
                 new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
-    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(teacherVersion));
+    when(calibrated.governingOf(any(), any())).thenReturn(Optional.of(governing(teacherVersion)));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, false).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(scoreCalculated().rubricVersionId()).isEqualTo(teacherVersion);
@@ -222,14 +213,65 @@ class AttemptEvaluationFromCalibrationTest {
   }
 
   @Test
-  void withTheSwitchOffTheConfiguredRubricIsUsedAndTheCalibrationIsNotConsulted() {
-    when(rubrics.weightsAndPrompts(configuredVersion)).thenReturn(List.of());
-    when(rubrics.effectiveDimensions(configuredVersion)).thenReturn(List.of());
+  void theFirstGradedAttemptFreezesTheRunThatGovernedItsEvaluation() {
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
+    modelAnswersTwoDimensions();
 
-    var outcome = service(false, true).evaluate(attempt);
+    assertThat(service().evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
-    assertThat(outcome).isEqualTo(EvaluationOutcome.DEFERRED);
-    verify(calibrated, never()).rubricVersionOf(any(), any());
-    verify(rubrics).rubricKindOf(configuredVersion);
+    verify(calibrated).freezeOnFirstGradedAttempt(
+        attempt.courseCohortId(), attempt.challengeId(), attempt.attemptId(), RUN);
+  }
+
+  @Test
+  void aFailureWhileFreezingDoesNotStopTheScore() {
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
+    when(calibrated.freezeOnFirstGradedAttempt(any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("la base no responde"));
+    modelAnswersTwoDimensions();
+
+    assertThat(service().evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    assertThat(scoreCalculated().rubricVersionId()).isEqualTo(calibratedVersion);
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_DEFERRED"), any(ScoreDeferred.class), any());
+  }
+
+  @Test
+  void theInstitutionalRubricHasNoRunSoNothingIsFrozen() {
+    when(calibrated.governingOf(any(), any())).thenReturn(Optional.empty());
+    configuredRubricHasTwoDimensions();
+    modelAnswersTwoDimensions();
+
+    assertThat(service().evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    verify(calibrated, never()).freezeOnFirstGradedAttempt(any(), any(), any(), any());
+  }
+
+  @Test
+  void anAttemptWithoutChallengeIsNotFrozen() {
+    var noChallenge = new ClosedAttempt(attempt.attemptId(), attempt.courseCohortId(),
+        attempt.learnerId(), null, attempt.transcript());
+    when(calibrated.governingOf(null, attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
+    modelAnswersTwoDimensions();
+
+    assertThat(service().evaluate(noChallenge)).isEqualTo(EvaluationOutcome.COMPLETED);
+
+    verify(calibrated, never()).freezeOnFirstGradedAttempt(any(), any(), any(), any());
+  }
+
+  @Test
+  void anAttemptAlreadyScoredInParallelDoesNotFreeze() {
+    when(published.publish(any(PublishedEvaluation.class), any(EvaluationExplanation.class)))
+        .thenReturn(Optional.empty());
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(governing(calibratedVersion)));
+    modelAnswersTwoDimensions();
+
+    service().evaluate(attempt);
+
+    verify(calibrated, never()).freezeOnFirstGradedAttempt(any(), any(), any(), any());
   }
 }

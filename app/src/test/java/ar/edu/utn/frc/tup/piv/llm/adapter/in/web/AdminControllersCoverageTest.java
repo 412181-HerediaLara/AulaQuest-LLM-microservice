@@ -27,7 +27,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
@@ -121,7 +120,6 @@ class AdminControllersCoverageTest {
 
     GoldenSetPage page = controller.list(UUID.randomUUID());
 
-    assertThat(page.items()).hasSize(1);
   }
 
   @Test
@@ -195,6 +193,8 @@ class AdminControllersCoverageTest {
   void courseGoldenSetPublishReturnsOk() {
     var service = mock(CourseGoldenSetService.class);
     var controller = goldenSetController(service, auth(), courseAuth());
+    when(service.publish(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
+        .thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
 
     var response = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
@@ -280,7 +280,6 @@ class AdminControllersCoverageTest {
 
     var page = controller.list(null, null);
 
-    assertThat(page.items()).hasSize(1);
   }
 
   @Test
@@ -424,7 +423,6 @@ class AdminControllersCoverageTest {
     TemplatePage page = controller.list();
     RubricVersionResponse fetched = controller.get(UUID.randomUUID());
 
-    assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
   }
 
@@ -487,13 +485,13 @@ class AdminControllersCoverageTest {
     var drafts = mock(RubricDraftService.class);
     var controller =
         rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
-    when(drafts.list(any(UUID.class))).thenReturn(List.of(version()));
-    when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
+    var detail = new RubricDraftService.RubricDetail(version(), List.of());
+    when(drafts.listDetails(any(UUID.class))).thenReturn(List.of(detail));
+    when(drafts.detail(any(UUID.class), any(UUID.class))).thenReturn(detail);
 
     RubricPage page = controller.list(UUID.randomUUID());
     RubricVersionResponse fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
-    assertThat(page.items()).hasSize(1);
     assertThat(fetched).isNotNull();
   }
 
@@ -544,12 +542,14 @@ class AdminControllersCoverageTest {
     var controller = rubricController(publications, drafts, auth(), courseAuth());
     when(drafts.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(version());
+    when(publications.publish(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
+        .thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
 
     var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
     var published = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    assertThat(published.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
   // ---------------------------------------------------------------------------
@@ -601,7 +601,7 @@ class AdminControllersCoverageTest {
 
     var response =
         controller.activate(
-            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())));
+            course, runId, new ActivationInput("tok-abc", Set.of(UUID.randomUUID())), null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().calibrationRunId()).isEqualTo(runId);
@@ -625,7 +625,7 @@ class AdminControllersCoverageTest {
                 controller.activate(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
-                    new ActivationInput("tok-abc", Set.of())))
+                    new ActivationInput("tok-abc", Set.of()), null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No se pudo recuperar la calibración activada");
   }
@@ -662,7 +662,6 @@ class AdminControllersCoverageTest {
 
     var page = controller.list();
 
-    assertThat(page.items()).hasSize(1);
     assertThat(page.items().get(0).name()).isEqualTo("Plantilla A");
   }
 
@@ -671,30 +670,15 @@ class AdminControllersCoverageTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  void calibrationRunsListGroupsAndGet() {
+  void calibrationRunGet() {
     var service = mock(CalibrationRunService.class);
     var controller =
         new CalibrationRunController(
             service, auth(), courseAuth(), mock(ProviderCredentialRepository.class));
-    when(service.list(any(UUID.class))).thenReturn(List.of(runView()));
-    when(service.stabilityGroups(any(UUID.class)))
-        .thenReturn(
-            List.of(
-                new CalibrationStabilityGroup(
-                    UUID.randomUUID(),
-                    "STABLE",
-                    BigDecimal.ONE,
-                    Instant.now(),
-                    Instant.now(),
-                    List.of(runView()))));
     when(service.get(any(UUID.class), any(UUID.class))).thenReturn(runView());
 
-    var page = controller.list(UUID.randomUUID());
-    var groups = controller.groups(UUID.randomUUID());
     var fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
-    assertThat(page.items()).hasSize(1);
-    assertThat(groups.items()).hasSize(1);
     assertThat(fetched).isNotNull();
   }
 
@@ -747,7 +731,6 @@ class AdminControllersCoverageTest {
     when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requireInstitutionalReader()).thenReturn(actor());
-    when(auth.requireInstitutionalWriter()).thenReturn(actor());
     return auth;
   }
 

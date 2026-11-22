@@ -18,6 +18,10 @@ final class CalibrationFailureReport {
   private static final int SERVER_ERROR_MAX_STATUS = 600;
   /** Código de una respuesta del modelo que no tiene el formato pedido. */
   private static final String MALFORMED_MODEL_RESPONSE = "MALFORMED_MODEL_RESPONSE";
+  /** Código del tope de tiempo de la corrida (no es una falla del proveedor). */
+  private static final String TIME_BUDGET_EXCEEDED = CalibrationCaseEvaluator.FAILURE_TIME_BUDGET_EXCEEDED;
+  /** Profundidad máxima de causas que se recorren. */
+  private static final int MAX_CAUSE_DEPTH = 8;
   /** Logger para fallas de ejecución de una corrida. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationFailureReport.class);
 
@@ -73,6 +77,25 @@ final class CalibrationFailureReport {
           MALFORMED_MODEL_RESPONSE,
           "El modelo respondió, pero no en el formato de evaluación requerido.");
     }
+    if (isTimeBudgetExceeded(failure)) {
+      return new Diagnostic(
+          TIME_BUDGET_EXCEEDED,
+          "La calibración superó el tiempo máximo porque el proveedor respondió lento."
+              + " Reintentá en unos minutos.");
+    }
+    if (isProviderTimeout(failure)) {
+      return new Diagnostic(
+          "PROVIDER_TIMEOUT",
+          "El proveedor tardó demasiado en responder. Reintentá en unos minutos.");
+    }
+    Diagnostic provider = providerDiagnosis(failure);
+    return provider != null ? provider : new Diagnostic(
+        "CALIBRATION_EXECUTION_FAILED",
+        "La calibración no pudo completarse. Revisá la configuración del modelo e intentá"
+            + " nuevamente.");
+  }
+
+  private static Diagnostic providerDiagnosis(Exception failure) {
     if (failure instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException provider
         && provider.metadata().httpStatus() != null
         && provider.metadata().httpStatus() == RATE_LIMIT_STATUS) {
@@ -96,10 +119,36 @@ final class CalibrationFailureReport {
           "No se pudo conectar con el proveedor. Verificá la credencial, el modelo y la"
               + " conectividad.");
     }
-    return new Diagnostic(
-        "CALIBRATION_EXECUTION_FAILED",
-        "La calibración no pudo completarse. Revisá la configuración del modelo e intentá"
-            + " nuevamente.");
+    return null;
+  }
+
+  // El proveedor no respondió a tiempo, también si la falla llega envuelta. El
+  // tope de tiempo de la corrida conserva su diagnóstico de siempre.
+  private static boolean isProviderTimeout(Throwable failure) {
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException provider
+          && provider.metadata().category()
+              == ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.TIMEOUT
+          && !TIME_BUDGET_EXCEEDED.equals(provider.code())) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
+  }
+
+  // El tope de tiempo de la corrida tiene su diagnóstico, aunque llegue envuelto.
+  private static boolean isTimeBudgetExceeded(Throwable failure) {
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException provider
+          && TIME_BUDGET_EXCEEDED.equals(provider.code())) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 
   private static boolean backofficeUnavailable(Exception failure) {

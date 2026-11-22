@@ -281,7 +281,7 @@ class InstitutionalCalibrationControllerTest {
             run.id(), run.courseId(), run.stage(), run.state(), run.progress(),
             run.rubricVersionId(), run.goldenSetVersionId(), run.modelDeploymentId(),
             run.maeFinal(), run.maxIndividualError(), run.reason(), run.createdAt(),
-            run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason());
+            run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason(), null, null, null);
     var detail =
         new InstitutionalCalibrationController.RunDetail(
             response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN),

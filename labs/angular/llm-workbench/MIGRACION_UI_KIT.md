@@ -46,7 +46,7 @@ Copias locales de consulta: ver scratchpad de la sesión (`fe/`, `kit/`, `kit-ap
 - [x] Borrar los `core/ui/*` locales sin uso y sus `.scss`; actualizar imports
 
 ### Fase 3 — Features (un worker por feature; cada uno: plantillas, estilos `.css`, specs que dependan de clases/selectores)
-- [x] `calibration/feature` (wizard, runs-list, run-detail, assignments, hierarchical)
+- [x] `calibration/feature` (wizard, runs-list, run-detail, assignments)
 - [x] `calibration/ui` (≈20 componentes)
 - [x] `golden-sets`
 - [x] `rubrics` + `rubric-packs`

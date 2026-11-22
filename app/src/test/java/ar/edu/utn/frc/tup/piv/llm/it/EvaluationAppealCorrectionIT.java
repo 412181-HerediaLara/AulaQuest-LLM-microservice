@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -19,13 +22,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** US #4424 de punta a punta: el alumno apela, el docente revisa y corrige (Postgres real). */
+/** US #4424 de punta a punta: el alumno apela, el docente revisa y corrige (Postgres real).
+ * El alta HTTP de la apelación (`POST /attempts/{id}/appeal`) se retiró con la poda de endpoints sin
+ * llamador (decisión 19, `6093a9efd`): el alta se hace por {@link EvaluationAppealService}, que sigue en
+ * el código, y todo lo que sigue (listado, corrección, vistas, inmutabilidad) se prueba por HTTP. */
 class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   private static final String SEEDED_RUBRIC = "10000000-0000-0000-0000-000000000002";
   private static final String PROMPT = "PROMPT-INTERNO-NO-DEBE-SALIR";
+
+  @Autowired private EvaluationAppealService appealService;
 
   private final UUID course = UUID.randomUUID();
   private final UUID learner = UUID.randomUUID();
@@ -34,15 +43,13 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   void theLearnerAppealsOnceAndSeesItOpenForTheTeacher() throws Exception {
     UUID attempt = published(course, learner, 70, Instant.now());
 
-    JsonNode appeal = body(mvc.perform(learner(learner, appealOf(attempt, "No coincide con lo hablado")))
-        .andExpect(status().isCreated()));
-    mvc.perform(learner(learner, appealOf(attempt, "otra vez"))).andExpect(status().isConflict());
+    var appeal = appealService.submit(attempt, learner, "No coincide con lo hablado");
+    assertThat(thrownBy(() -> appealService.submit(attempt, learner, "otra vez")).code())
+        .isEqualTo(CatalogCodes.LLM_APPEAL_ALREADY_EXISTS);
     JsonNode listing = body(mvc.perform(teacher(appeals(course).param("status", "OPEN")))
         .andExpect(status().isOk()));
 
-    assertThat(appeal.get("status").asText()).isEqualTo("OPEN");
-    assertThat(appeal.get("attempt_id").asText()).isEqualTo(attempt.toString());
-    assertThat(appeal.has("learner_id")).isFalse();
+    assertThat(appeal.owner().attemptId()).isEqualTo(attempt);
     assertThat(listing.get("total").asInt()).isEqualTo(1);
     JsonNode item = listing.get("items").get(0);
     assertThat(item.get("learner_id").asText()).isEqualTo(learner.toString());
@@ -52,7 +59,7 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutTheLearnerCodesInUsersTheLearnerNeitherReadsNorAppeals() throws Exception {
+  void withoutTheLearnerCodesInUsersTheLearnerDoesNotRead() throws Exception {
     UUID withoutPack = UUID.randomUUID();
     org.mockito.Mockito.when(permissions.load(withoutPack)).thenReturn(
         new ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot(
@@ -61,56 +68,36 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
 
     mvc.perform(learner(withoutPack, get("/api/llm/attempts/{a}/evaluation", attempt)))
         .andExpect(status().isForbidden());
-    mvc.perform(learner(withoutPack, appealOf(attempt, "no coincide"))).andExpect(status().isForbidden());
-
-    assertThat(count("evaluation_appeals")).isZero();
   }
 
   @Test
-  void aBlankReasonIsA400AndAForeignOrMissingAttemptIsTheSame404() throws Exception {
+  void aBlankReasonIsRejectedAndAForeignOrMissingAttemptIsTheSameNotFound() {
     UUID attempt = published(course, learner, 70, Instant.now());
 
-    mvc.perform(learner(learner, appealOf(attempt, "  "))).andExpect(status().isBadRequest());
-    JsonNode foreign = body(mvc.perform(learner(UUID.randomUUID(), appealOf(attempt, "mío")))
-        .andExpect(status().isNotFound()));
-    JsonNode missing = body(mvc.perform(learner(learner, appealOf(UUID.randomUUID(), "mío")))
-        .andExpect(status().isNotFound()));
+    assertThat(thrownBy(() -> appealService.submit(attempt, learner, "  ")).code())
+        .isEqualTo(CatalogCodes.VALIDATION_ERROR);
+    CodedException foreign = thrownBy(() -> appealService.submit(attempt, UUID.randomUUID(), "mío"));
+    CodedException missing = thrownBy(() -> appealService.submit(UUID.randomUUID(), learner, "mío"));
 
-    assertThat(foreign.get("detail").asText()).isEqualTo(missing.get("detail").asText());
+    assertThat(foreign.code()).isEqualTo(CatalogCodes.LLM_EVALUATION_NOT_FOUND).isEqualTo(missing.code());
+    assertThat(foreign.getMessage()).isEqualTo(missing.getMessage());
     assertThat(count("evaluation_appeals")).isZero();
   }
 
   @Test
-  void theAppealWindowCountsFromThePublication() throws Exception {
+  void theAppealWindowCountsFromThePublication() {
     UUID old = published(course, learner, 70, Instant.now().minus(15, ChronoUnit.DAYS));
     UUID recent = published(course, learner, 70, Instant.now().minus(13, ChronoUnit.DAYS));
 
-    mvc.perform(learner(learner, appealOf(old, "tarde"))).andExpect(status().isUnprocessableEntity());
-    mvc.perform(learner(learner, appealOf(recent, "a tiempo"))).andExpect(status().isCreated());
-  }
-
-  @Test
-  void theAppealNeedsItsOwnScopeAndTheDelegatedLearner() throws Exception {
-    UUID attempt = published(course, learner, 70, Instant.now());
-
-    mvc.perform(appealOf(attempt, "x")
-            .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "practice-service")
-            .header("X-Service-Scopes", "llm.evaluation.read")
-            .header("X-Delegated-User", learner.toString()))
-        .andExpect(status().isUnauthorized());
-    mvc.perform(appealOf(attempt, "x")
-            .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "practice-service")
-            .header("X-Service-Scopes", "llm.evaluation.appeal"))
-        .andExpect(status().isForbidden());
-    assertThat(count("evaluation_appeals")).isZero();
+    assertThat(thrownBy(() -> appealService.submit(old, learner, "tarde")).code())
+        .isEqualTo(CatalogCodes.LLM_APPEAL_WINDOW_EXPIRED);
+    assertThat(appealService.submit(recent, learner, "a tiempo").owner().attemptId()).isEqualTo(recent);
   }
 
   @Test
   void correctingAnAppealAddsARecordKeepsTheOriginalAndUpdatesTheViews() throws Exception {
     UUID attempt = published(course, learner, 70, Instant.now());
-    mvc.perform(learner(learner, appealOf(attempt, "no coincide"))).andExpect(status().isCreated());
+    appealService.submit(attempt, learner, "no coincide");
     Map<String, Object> before = jdbc.queryForMap("SELECT * FROM llm.published_evaluations WHERE attempt_id = ?", attempt);
 
     JsonNode correction = body(mvc.perform(teacher(correct(course, attempt,
@@ -146,7 +133,7 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   @Test
   void upholdingAnAppealRejectsItAndLeavesTheScoreAlone() throws Exception {
     UUID attempt = published(course, learner, 70, Instant.now());
-    mvc.perform(learner(learner, appealOf(attempt, "no coincide"))).andExpect(status().isCreated());
+    appealService.submit(attempt, learner, "no coincide");
 
     JsonNode kept = body(mvc.perform(teacher(correct(course, attempt,
             Map.of("origin", "APPEAL", "outcome", "UPHELD", "reason", "La nota es correcta"))))
@@ -166,7 +153,7 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
     UUID attempt = published(course, learner, 70, Instant.now());
     mvc.perform(teacher(correct(course, attempt, corrected("APPEAL", 90, 95, 85, "sin apelación"))))
         .andExpect(status().isConflict());
-    mvc.perform(learner(learner, appealOf(attempt, "no coincide"))).andExpect(status().isCreated());
+    appealService.submit(attempt, learner, "no coincide");
     mvc.perform(teacher(correct(course, attempt, corrected("APPEAL", 90, 95, 85, "primera"))))
         .andExpect(status().isCreated());
 
@@ -267,7 +254,7 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   @Test
   void appealsAndCorrectionsCannotBeEditedDeletedNorTruncated() throws Exception {
     UUID attempt = published(course, learner, 70, Instant.now());
-    mvc.perform(learner(learner, appealOf(attempt, "no coincide"))).andExpect(status().isCreated());
+    appealService.submit(attempt, learner, "no coincide");
     mvc.perform(teacher(correct(course, attempt, corrected("APPEAL", 90, 95, 85, "motivo"))))
         .andExpect(status().isCreated());
 
@@ -320,6 +307,15 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
         .isZero();
   }
 
+  private static CodedException thrownBy(Runnable call) {
+    try {
+      call.run();
+    } catch (CodedException expected) {
+      return expected;
+    }
+    throw new AssertionError("la llamada debía fallar con un CodedException");
+  }
+
   private int concurrentCorrection(CountDownLatch go, MockHttpServletRequestBuilder request)
       throws Exception {
     go.await();
@@ -345,12 +341,6 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
         "score", score,
         "dimensions", Map.of("clarity", clarity, "efficiency", efficiency),
         "reason", reason);
-  }
-
-  private MockHttpServletRequestBuilder appealOf(UUID attempt, String reason) throws Exception {
-    return post("/api/llm/attempts/{a}/appeal", attempt)
-        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-        .content(json.writeValueAsString(Map.of("reason", reason)));
   }
 
   private MockHttpServletRequestBuilder correct(UUID courseId, UUID attempt, Map<String, Object> request)

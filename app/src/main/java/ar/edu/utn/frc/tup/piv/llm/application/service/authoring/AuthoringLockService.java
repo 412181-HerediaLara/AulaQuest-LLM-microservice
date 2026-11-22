@@ -16,7 +16,6 @@ import org.springframework.stereotype.Service;
  * última hace menos de los minutos de bloqueo, bloquean hasta que pasen.
  * Solo cuentan las COMPLETED: una falla del proveedor no castiga al docente. */
 @Service
-@DetailedPromptEnabled
 public class AuthoringLockService {
   /** Trabajos del asistente. */
   private final AuthoringJobStore store;

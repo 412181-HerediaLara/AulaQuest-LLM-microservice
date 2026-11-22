@@ -23,7 +23,8 @@ public final class UserPromptBuilder {
   }
 
   /** @param dimensions dimensiones ya validadas
-   * @param caseCount casos a pedir, de 3 a 5
+   * @param caseCount casos a pedir, de {@value RubricBundle#MIN_CASES} a
+   *     {@value RubricBundle#MAX_CASES}
    * @return el user prompt sugerido */
   public static String build(List<DimensionDraft> dimensions, int caseCount) {
     requireCaseCount(caseCount);
@@ -35,10 +36,13 @@ public final class UserPromptBuilder {
   }
 
   /** @param caseCount casos pedidos
-   * @return los mismos casos, si están entre 3 y 5 */
+   * @return los mismos casos, si están entre {@value RubricBundle#MIN_CASES} y
+   *     {@value RubricBundle#MAX_CASES}
+   * @throws IllegalArgumentException si están fuera de ese rango */
   public static int requireCaseCount(int caseCount) {
     if (caseCount < RubricBundle.MIN_CASES || caseCount > RubricBundle.MAX_CASES) {
-      throw new IllegalArgumentException("case_count must be between 3 and 5");
+      throw new IllegalArgumentException(
+          "case_count must be between " + RubricBundle.MIN_CASES + " and " + RubricBundle.MAX_CASES);
     }
     return caseCount;
   }

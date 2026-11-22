@@ -43,19 +43,22 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void anEvaluatedAttemptLeavesOneRowForTheEvaluatorWithItsCourseAndLearner() {
+  void everyCallOfTheStagedEvaluationLeavesARowWithTheSameCourseAndLearner() {
     ClosedAttempt attempt = attempt();
 
     assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
+    // El perfil por defecto es escalonado: dos llamadas que coinciden alcanzan. Cada una queda
+    // registrada y con la misma atribución.
     List<Map<String, Object>> rows = callRows();
-    assertThat(rows).hasSize(1);
-    Map<String, Object> row = rows.getFirst();
-    assertThat(row.get("domain")).isEqualTo("evaluator");
-    assertThat(row.get("function_key")).isEqualTo("EVALUATOR");
-    assertThat(row.get("course_cohort_id")).isEqualTo(attempt.courseCohortId());
-    assertThat(row.get("user_id")).isEqualTo(attempt.learnerId());
-    assertThat(row.get("outcome")).isEqualTo("OK");
+    assertThat(rows).hasSize(2);
+    assertThat(rows).allSatisfy(row -> {
+      assertThat(row.get("domain")).isEqualTo("evaluator");
+      assertThat(row.get("function_key")).isEqualTo("EVALUATOR");
+      assertThat(row.get("course_cohort_id")).isEqualTo(attempt.courseCohortId());
+      assertThat(row.get("user_id")).isEqualTo(attempt.learnerId());
+      assertThat(row.get("outcome")).isEqualTo("OK");
+    });
   }
 
   @Test
@@ -63,10 +66,10 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
     ClosedAttempt attempt = attempt();
     evaluateAsConsumer(attempt);
 
-    String stored =
-        jdbc.queryForObject("SELECT t::text FROM llm.ai_call_log t", String.class);
+    List<String> stored = jdbc.queryForList("SELECT t::text FROM llm.ai_call_log t", String.class);
 
-    assertThat(stored).doesNotContain(TRANSCRIPT_TEXT, attempt.attemptId().toString());
+    assertThat(stored).hasSize(2).allSatisfy(
+        row -> assertThat(row).doesNotContain(TRANSCRIPT_TEXT, attempt.attemptId().toString()));
   }
 
   @Test
@@ -84,10 +87,12 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
     worker.retryDue();
 
     List<Map<String, Object>> rows = callRows();
-    assertThat(rows).hasSize(1);
-    assertThat(rows.getFirst().get("domain")).isEqualTo("evaluator");
-    assertThat(rows.getFirst().get("course_cohort_id")).isEqualTo(attempt.courseCohortId());
-    assertThat(rows.getFirst().get("user_id")).isEqualTo(attempt.learnerId());
+    assertThat(rows).hasSize(2);
+    assertThat(rows).allSatisfy(row -> {
+      assertThat(row.get("domain")).isEqualTo("evaluator");
+      assertThat(row.get("course_cohort_id")).isEqualTo(attempt.courseCohortId());
+      assertThat(row.get("user_id")).isEqualTo(attempt.learnerId());
+    });
     assertThat(published(attempt)).isEqualTo(1);
   }
 
@@ -98,7 +103,7 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
 
     assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
-    assertThat(callRows()).hasSize(1);
+    assertThat(callRows()).hasSize(2);
     assertThat(published(attempt)).isEqualTo(1);
   }
 

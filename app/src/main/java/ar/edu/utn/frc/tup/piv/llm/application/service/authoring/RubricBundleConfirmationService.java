@@ -21,11 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Confirma un bundle (modos A, C y a mano): crea y publica golden set y
  * rúbrica (nueva o versión siguiente), aprueba el user prompt si hay y lanza la
- * calibración, todo en una transacción. Si algo falla no queda nada a medias. */
+ * calibración, todo en una transacción. Si algo falla no queda nada a medias.
+ */
 @Service
-@DetailedPromptEnabled
 public class RubricBundleConfirmationService {
-  /** Línea de base mínima del borrador de calibración: la selección va aparte. */
+  /** Línea de base mínima del borrador de calibración: la selección va aparte.
+   */
   static final String BASELINE = "{\"source\":\"rubric-authoring\"}";
   /** Largo máximo del nombre, el del pack. */
   private static final int MAX_NAME = 160;
@@ -75,7 +76,8 @@ public class RubricBundleConfirmationService {
 
   /** Como {@link #confirm(Confirmation, CallerIdentity)}, con modelo elegido.
    * @param request curso, origen, nombre, prompt, bundle y clave
-   * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
+   * @param deploymentId modelo candidato elegido, o {@code null} para el del
+   *     curso
    * @param actor docente, con su traza
    * @return rúbrica, golden set y corrida; un modelo inválido no crea nada */
   @Transactional
@@ -122,7 +124,6 @@ public class RubricBundleConfirmationService {
    * @param aiGuard guarda de IA
    * @param locks bloqueo de pedidos asistidos */
   @org.springframework.stereotype.Component
-  @DetailedPromptEnabled
   public record Guards(CourseAiGuard aiGuard, AuthoringLockService locks) { }
 
   static Checked check(Confirmation request) {

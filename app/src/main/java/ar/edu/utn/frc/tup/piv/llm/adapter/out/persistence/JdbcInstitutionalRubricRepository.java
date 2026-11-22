@@ -53,7 +53,17 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id,"
         + " organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)", familyId, content.name(), actorId,
         organizations.organizationForWrite());
-    return publish(familyId, 1, content, new Lineage(null, actorId));
+    return write(familyId, 1, content, new Lineage(null, actorId), true);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Saved createDraft(Content content, UUID actorId) {
+    UUID familyId = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id,"
+        + " organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)", familyId, content.name(), actorId,
+        organizations.organizationForWrite());
+    return write(familyId, 1, content, new Lineage(null, actorId), false);
   }
 
   /** {@inheritDoc} */
@@ -70,9 +80,9 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     UUID familyId = rubrics.ownFamilyFor(family.get(0), actorId);
     String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
     int next = rubrics.reserveNextVersion(familyId);
-    return Optional.of(publish(familyId, next,
+    return Optional.of(write(familyId, next,
         new Content(name, content.userPrompt(), content.dimensions(), content.detailed()),
-        new Lineage(baseVersionId, actorId)));
+        new Lineage(baseVersionId, actorId), true));
   }
 
   /** {@inheritDoc} */
@@ -117,7 +127,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
         }, versionId, organizations.organizationFilter()).stream().flatMap(Optional::stream).findFirst();
   }
 
-  private Saved publish(UUID familyId, int version, Content content, Lineage lineage) {
+  private Saved write(UUID familyId, int version, Content content, Lineage lineage, boolean published) {
     UUID id = UUID.randomUUID();
     String prompt = content.userPrompt() == null ? "" : content.userPrompt();
     var approval = ApprovalColumns.of(prompt, content.detailed(), lineage.actorId());
@@ -129,7 +139,11 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
         approval.prompt(), approval.origin(), approval.generatorVersion(), approval.approvedBy(),
         approval.approvedAt());
     rubrics.replaceChallengeCustomDimensions(id, content.dimensions());
-    jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", id);
+    if (published) {
+      jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", id);
+    } else {
+      jdbc.update("update llm.rubric_version_v2 set state = 'DRAFT' where id = ?", id);
+    }
     return new Saved(id, content.name(), version);
   }
 

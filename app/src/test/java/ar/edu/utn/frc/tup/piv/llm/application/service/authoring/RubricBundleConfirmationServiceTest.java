@@ -361,7 +361,8 @@ class RubricBundleConfirmationServiceTest {
       var item = BundleFixtures.goldenCase(i);
       item.with("reference_scores").put("autonomia", autonomiaScore);
       cases.add(new GoldenSetDetail.CaseItem(UUID.randomUUID(), i, item.get("transcript"),
-          item.get("reference_scores"), null, null, "TEACHER", "APPROVED", item.get("score_justifications")));
+          item.get("reference_scores"), null, null, "TEACHER", "APPROVED", item.get("score_justifications"),
+          null, null, null));
     }
     when(goldenSets.get(COURSE, goldenId)).thenReturn(new GoldenSetDetail(goldenId, UUID.randomUUID(), "g", 1,
         "PUBLISHED", null, cases));

@@ -27,20 +27,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
+@TestPropertySource(properties = {"llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8"})
 class CalibrationFlowIT extends AbstractIntegrationIT {
-  /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
-  @BeforeEach
-  void seedPlatformPar14() {
-    var limits = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
-        .put("average", 3.5).put("dimension", 8);
-    par14.update(null, limits, System.currentTimeMillis());
-    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
-  }
-
-  @org.springframework.beans.factory.annotation.Autowired
-  private ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
-
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
   static final String BAD =
@@ -91,13 +81,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         UUID.randomUUID());
   }
 
-  /**
-   * Cada enqueue crea un grupo de estabilidad de tres corridas (PAR-14): hay que procesarlas todas.
-   */
-  private void dispatchStabilityGroup() {
-    for (int i = 0; i < 3; i++) {
-      worker.dispatch();
-    }
+  /** Cada enqueue crea una sola corrida: basta un despacho del worker para procesarla. */
+  private void dispatchCalibrationRun() {
+    worker.dispatch();
   }
 
   @AfterEach
@@ -237,7 +223,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .path("id")
             .asText();
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/rubrics/" + rid + "/publish"), c))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     return new Setup(c, gid, rid);
   }
 
@@ -276,14 +262,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         .isEqualTo(runId);
     assertThat(run(s, runId).path("state").asText()).isEqualTo("QUEUED");
 
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("PASSED");
     String base = "/api/llm/courses/" + s.course();
-    assertThat(
-            body(mvc.perform(asHumanTeacher(get(base + "/calibrations"), s.course()))
-                    .andExpect(status().isOk()))
-                .path("items"))
-        .hasSize(3);
 
     var preview =
         body(
@@ -299,13 +280,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
     // Back Office lee las corridas como servicio con el alumno delegado, igual que el estado.
-    mvc.perform(asTeacher(get(base + "/calibrations"), s.course()))
-        .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
-        .andExpect(status().isOk());
-    mvc.perform(asTeacher(get(base + "/pending-evaluations"), s.course()))
         .andExpect(status().isOk());
   }
 
@@ -361,7 +338,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                 + goldenId + "\"}"))
         .andExpect(status().isAccepted()));
     UUID runId = UUID.fromString(queued.path("id").asText());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
 
     assertThat(jdbc.queryForObject("select count(*) from llm.calibration_case_results "
         + "where calibration_run_id = ?", Integer.class, runId)).isEqualTo(3);
@@ -517,7 +494,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     String base = "/api/llm/courses/" + s.course();
     var preview =
         body(
@@ -589,7 +566,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     mvc.perform(
             asHumanTeacher(
                     post("/api/llm/courses/" + s.course() + "/calibrations/" + runId + "/activate"),
@@ -620,7 +597,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, BAD);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("FAILED");
   }
 
@@ -629,7 +606,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, "no soy json");
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     var run = run(s, runId);
     assertThat(run.path("state").asText()).isEqualTo("FAILED");
   }
@@ -639,7 +616,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(503, "");
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("FAILED");
   }
 
@@ -653,7 +630,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isNotFound());
   }
 
-  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService workflow;
 
   @Test
   void incompleteGoldenSetIsRejected() throws Exception {
@@ -678,7 +654,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .path("id")
             .asText();
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/rubrics/" + rid + "/publish"), c))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
 
     String reqBody = "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}";
     mvc.perform(
@@ -692,11 +668,11 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void expirationByNewRubricKeepsHistoryAndRejectsEvaluations() throws Exception {
+  void newRubricVersionKeepsTheActiveCalibrationAndAsksForRecalibration() throws Exception {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     String base = "/api/llm/courses/" + s.course();
     var preview =
         body(
@@ -712,22 +688,6 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
 
-    UUID challenge = UUID.randomUUID();
-    jdbc.update(
-        "insert into llm.challenge_calibration_assignments(challenge_id, course_id,"
-            + " calibration_run_id) values (?, ?, ?)",
-        challenge,
-        s.course(),
-        UUID.fromString(runId));
-
-    workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
-    int pending1 =
-        jdbc.queryForObject(
-            "select count(*) from llm.pending_evaluations where assignment_challenge_id=?",
-            Integer.class,
-            challenge);
-    assertThat(pending1).isZero();
-
     String newRid =
         body(mvc.perform(
                     asHumanTeacher(
@@ -735,21 +695,17 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
-    mvc.perform(asHumanTeacher(post(base + "/rubrics/" + newRid + "/publish"), s.course()))
-        .andExpect(status().isNoContent());
+    var published =
+        body(mvc.perform(asHumanTeacher(post(base + "/rubrics/" + newRid + "/publish"), s.course()))
+            .andExpect(status().isOk()));
+    assertThat(published.path("recalibration_required").asBoolean()).isTrue();
+    assertThat(published.path("message").asText()).isNotBlank();
 
+    // Publicar no expira la calibración vigente: sigue gobernando hasta que una recalibración se apruebe.
     var run = run(s, runId);
-    assertThat(run.path("state").asText()).isEqualTo("EXPIRED");
-    assertThat(run.path("expiration_reason").asText()).isEqualTo("NEW_RUBRIC_VERSION");
+    assertThat(run.path("state").asText()).isEqualTo("PASSED");
+    assertThat(run.path("expiration_reason").isNull() || run.path("expiration_reason").isMissingNode()).isTrue();
     assertThat(run.path("mae_final").isNull()).isFalse();
-
-    workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
-    int pending2 =
-        jdbc.queryForObject(
-            "select count(*) from llm.pending_evaluations where assignment_challenge_id=?",
-            Integer.class,
-            challenge);
-    assertThat(pending2).isOne();
   }
 
   /**

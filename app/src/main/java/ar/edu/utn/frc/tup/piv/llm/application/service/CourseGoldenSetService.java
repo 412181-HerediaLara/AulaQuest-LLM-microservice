@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetCasePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
@@ -28,12 +29,16 @@ import org.springframework.transaction.annotation.Transactional;
 /** Gestiona los golden sets de curso: casos, versiones y publicación. */
 @Service
 public class CourseGoldenSetService {
+  /** Publicación de lanzamiento en curso en este hilo: no expira calibraciones. */
+  private static final ThreadLocal<Boolean> LAUNCHING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+  /** Corrección de notas en curso en este hilo: no exige cobertura de niveles. */
+  private static final ThreadLocal<Boolean> CORRECTING = ThreadLocal.withInitial(() -> Boolean.FALSE);
   /** Tipo de recurso que se informa en los conflictos del golden set. */
   private static final String RESOURCE_TYPE = "goldenSet";
   /** Cantidad mínima de casos para publicar un golden set. */
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Cantidad máxima de casos permitida en un golden set. */
-  private static final int MAX_CASES = 5;
+  private static final int MAX_CASES = 12;
   /** Plantilla JSON con curso y versión afectados, usada en el detalle de
    * auditoría. */
   private static final String AUDIT_DETAILS_TEMPLATE =
@@ -56,8 +61,12 @@ public class CourseGoldenSetService {
   private final CalibrationExpirationService expirations;
   /** Base copiable y borrado de casos, por el puerto de aplicación. */
   private final CourseGoldenSetMaintenancePort maintenance;
+  /** Conteo y alta de casos borrador, por el puerto de aplicación. */
+  private final CourseGoldenSetCasePort cases;
   /** Auditoría por el puerto de aplicación; puede ser {@code null} en tests. */
   private final AuditRecordPort auditRecords;
+  /** Cobertura de niveles de las altas y publicaciones; nula en tests. */
+  private GoldenSetCoverageGate coverage;
 
   /** @param goldenSetsParam repositorio del golden set por curso
    * @param auditParam registro de auditoría
@@ -72,7 +81,14 @@ public class CourseGoldenSetService {
     this.audit = auditParam;
     this.expirations = expirationsParam;
     this.maintenance = goldenSetsParam;
+    this.cases = goldenSetsParam;
     this.auditRecords = auditParam;
+  }
+
+  /** @param coverageParam cobertura de niveles por criterio */
+  @Autowired(required = false)
+  void setCoverage(GoldenSetCoverageGate coverageParam) {
+    this.coverage = coverageParam;
   }
 
   /** Constructor de conveniencia sin auditoría ni expiración de calibraciones
@@ -183,9 +199,30 @@ public class CourseGoldenSetService {
   @Transactional
   public GoldenSetCaseSummary addCase(
       UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
+    return add(courseId, versionId, input, actor, true);
+  }
+
+  /** Caso de un set ya medido entero: no mide el parcial.
+   * @param courseId curso propietario
+   * @param versionId versión de golden set
+   * @param input caso a agregar
+   * @param actor docente solicitante
+   * @return resumen del caso creado */
+  @Transactional
+  public GoldenSetCaseSummary addCaseOfValidatedSet(
+      UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
+    return add(courseId, versionId, input, actor, false);
+  }
+
+  private GoldenSetCaseSummary add(
+      UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor, boolean measureCoverage) {
     ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
-    if (goldenSets.countCases(versionId) >= MAX_CASES) {
-      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+    if (cases.countCases(versionId) >= MAX_CASES) {
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo doce casos");
+    }
+    if (measureCoverage && coverage != null) {
+      coverage.require(versionId, rubricOf(courseId, versionId),
+          GoldenSetCoverageGate.scoresOf(input.referenceScores()));
     }
     GoldenSetCaseInput sanitized =
         new GoldenSetCaseInput(
@@ -196,15 +233,18 @@ public class CourseGoldenSetService {
                 : input.metadata(),
             actor == null ? input.author() : actor.delegatedUserId().toString(),
             input.referenceScores(),
-            input.scoreJustifications());
+            input.scoreJustifications(),
+            input.scoreSources(),
+            input.rehearsalScores(),
+            input.rehearsalTeam());
     GoldenSetCaseSummary created =
-        goldenSets
+        cases
             .addDraftCase(courseId, versionId, sanitized)
             .orElseThrow(
                 () ->
                     notDraft("El caso sólo puede crearse en un Golden Set borrador del curso"));
-    if (audit != null && actor != null) {
-      audit.record(
+    if (auditRecords != null && actor != null) {
+      auditRecords.record(
           "golden_set.case_added",
           "golden-set-case",
           created.id(),
@@ -224,28 +264,29 @@ public class CourseGoldenSetService {
     return addCase(courseId, versionId, input, null);
   }
 
-  /** @param courseId id del curso/cohorte
-   * @param versionId id de la versión de golden set a publicar
+  /** Publica; no expira la calibración vigente.
+   * @param courseId id del curso/cohorte
+   * @param versionId id de la versión de golden set
    * @param actor docente que publica
-   * @throws GoldenSetSizeException si no tiene entre tres y cinco casos
-   * @throws ResourceNotFoundException si el golden set no existe
-   * @throws CodedException si ya no es un borrador */
+   * @return aviso de recalibración */
   @Transactional
-  public void publish(UUID courseId, UUID versionId, CallerIdentity actor) {
-    int cases = goldenSets.countCases(versionId);
-    if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
+  public CalibrationExpirationService.RecalibrationNotice publish(
+      UUID courseId, UUID versionId, CallerIdentity actor) {
+    boolean requireCoverage = !CORRECTING.get();
+    int caseCount = goldenSets.countCases(versionId);
+    if (caseCount < MIN_CASES_TO_PUBLISH || caseCount > MAX_CASES) {
       throw new GoldenSetSizeException(
-          "Para publicar el Golden Set necesitás entre tres y cinco casos");
+          "Para publicar el Golden Set necesitás entre tres y doce casos");
     }
     var version =
         goldenSets
             .findDetail(courseId, versionId)
             .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe"));
+    if (requireCoverage && coverage != null) {
+      coverage.require(versionId, version.preparedForRubricVersionId(), null);
+    }
     if (!goldenSets.publishDraft(courseId, versionId)) {
       throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
-    }
-    if (expirations != null) {
-      expirations.expireByGoldenSet(version.familyId());
     }
     if (audit != null) {
       audit.record(
@@ -255,6 +296,41 @@ public class CourseGoldenSetService {
           actor,
           AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
+    if (expirations == null || LAUNCHING.get()) {
+      return new CalibrationExpirationService.RecalibrationNotice(false);
+    }
+    return expirations.goldenSetPublished(version.familyId());
+  }
+
+  /** Publica el golden set al lanzar una calibración, sin expirar la vigente.
+   * @param courseId id del curso/cohorte
+   * @param versionId id de la versión de golden set
+   * @param actor docente que lanza la calibración */
+  @Transactional
+  public void publishForCalibration(UUID courseId, UUID versionId, CallerIdentity actor) {
+    LAUNCHING.set(Boolean.TRUE);
+    try {
+      publish(courseId, versionId, actor);
+    } finally {
+      LAUNCHING.remove();
+    }
+  }
+
+  /** Publica la versión derivada de corregir notas, sin exigir cobertura de niveles
+   * (se sigue exigiendo al lanzar una calibración nueva).
+   * @param courseId id del curso/cohorte
+   * @param versionId id de la versión derivada
+   * @param actor docente que corrige */
+  @Transactional
+  public void publishCorrection(UUID courseId, UUID versionId, CallerIdentity actor) {
+    LAUNCHING.set(Boolean.TRUE);
+    CORRECTING.set(Boolean.TRUE);
+    try {
+      publish(courseId, versionId, actor);
+    } finally {
+      CORRECTING.remove();
+      LAUNCHING.remove();
+    }
   }
 
   /** @param courseId id del curso/cohorte
@@ -263,9 +339,10 @@ public class CourseGoldenSetService {
    * @throws ResourceNotFoundException si no existe en el curso */
   @Transactional(readOnly = true)
   public GoldenSetDetail get(UUID courseId, UUID versionId) {
-    return goldenSets
+    GoldenSetDetail detail = goldenSets
         .findDetail(courseId, versionId)
         .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe en el curso"));
+    return coverage == null ? detail : detail.withLevelCoverage(coverage.report(detail));
   }
 
   /** @param courseId id del curso/cohorte
@@ -330,7 +407,10 @@ public class CourseGoldenSetService {
                 : input.metadata(),
             actor.delegatedUserId().toString(),
             input.referenceScores(),
-            input.scoreJustifications());
+            input.scoreJustifications(),
+            input.scoreSources(),
+            input.rehearsalScores(),
+            input.rehearsalTeam());
     GoldenSetCaseSummary updated =
         goldenSets
             .updateDraftCase(courseId, versionId, caseId, sanitized)
@@ -428,6 +508,15 @@ public class CourseGoldenSetService {
 
   /** @param courseId curso propietario
    * @param versionId versión de golden set
+   * @return la rúbrica a la que está preparada la versión, o nulo si no lo está */
+  private UUID rubricOf(UUID courseId, UUID versionId) {
+    return details.findVersion(courseId, versionId)
+        .map(CourseGoldenSetVersion::preparedForRubricVersionId)
+        .orElse(null);
+  }
+
+  /** @param courseId curso propietario
+   * @param versionId versión de golden set
    * @return las claves del pack para el que se derivó la versión, vacías si no
    *     se derivó para ninguno */
   private List<String> packKeys(UUID courseId, UUID versionId) {
@@ -460,7 +549,7 @@ public class CourseGoldenSetService {
   }
 
   /** Se lanza cuando el golden set no tiene la cantidad de casos exigida (entre
-   * 3 y 5). */
+   * 3 y 12). */
   public static class GoldenSetSizeException extends RuntimeException {
     /** Versión de serialización, fija porque la clase no persiste estado. */
     private static final long serialVersionUID = 1L;

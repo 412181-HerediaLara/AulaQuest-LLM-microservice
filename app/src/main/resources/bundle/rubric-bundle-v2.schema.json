@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rubric-bundle-v2.schema.json",
+  "title": "Bundle de rúbrica v2",
+  "description": "Formato único de rúbrica, golden set y skills de los tres caminos (docente con su IA, copiloto de la plataforma y pegado externo). El destino (curso entero o un desafío) lo elige el docente en la plataforma al cargar el archivo: kind y challenge_id son opcionales y se completan con esa elección; si el archivo trae un destino distinto, la plataforma lo rechaza. Los campos que no aparecen acá se ignoran con un aviso y no son error, por eso additionalProperties no está en false. Con kind COURSE, dimensions es obligatorio. Con kind CHALLENGE es opcional: si falta, el desafío hereda la rúbrica de la calibración activa del curso (y no va teacher_prompt); si está, la rúbrica es propia del desafío. Reglas que este esquema no puede expresar y que el validador sí aplica: las claves de las notas de cada caso deben ser exactamente las claves de las dimensiones (o, con la rúbrica heredada, las de la rúbrica de la calibración activa del curso); la suma del markdown de las skills en línea no pasa de 12000 caracteres; los pesos que no suman 100 se normalizan con aviso; los niveles bajo, medio y alto tienen notas en orden creciente; un caso trae transcript con turnos STUDENT y TUTOR.",
+  "type": "object",
+  "required": ["schema_version", "golden_cases"],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "kind": {
+      "enum": ["COURSE", "CHALLENGE"],
+      "description": "Curso entero o desafío puntual. Opcional: la plataforma lo completa con lo que el docente eligió calibrar; si viene, tiene que coincidir con esa elección."
+    },
+    "challenge_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "UUID del desafío, el que figura en contexto.json (el docente nunca lo escribe). Opcional: la plataforma lo completa con el desafío que el docente eligió calibrar; si viene, tiene que ser ese. Solo con kind CHALLENGE."
+    },
+    "context": {
+      "type": ["object", "null"],
+      "description": "Datos libres del curso o desafío (course_name, topic, level, statement...). Texto no confiable.",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "teacher_prompt": {
+      "type": ["string", "null"],
+      "maxLength": 8000,
+      "description": "Instrucciones del docente al evaluador."
+    },
+    "skills": {
+      "type": "array",
+      "description": "Cada item es una referencia al catálogo ({key}) o una skill en línea ({name, markdown}), nunca las dos formas. Con COURSE, ausente equivale a ninguna. Con CHALLENGE: ausente = el desafío hereda las skills que rigen al curso (las versiones exactas de la calibración activa); [] = ninguna; una lista las reemplaza.",
+      "items": {
+        "$ref": "#/$defs/skill"
+      }
+    },
+    "dimensions": {
+      "description": "Obligatorio con COURSE. Con CHALLENGE, opcional: ausente = hereda la rúbrica de la calibración activa del curso; presente = rúbrica propia del desafío (entre 1 y 10).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/dimension"
+      }
+    },
+    "golden_cases": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/goldenCase"
+      }
+    },
+    "provenance": {
+      "type": ["object", "null"],
+      "description": "Informativo: el servidor lo reemplaza."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"kind": {"const": "CHALLENGE"}},
+        "required": ["kind"]
+      },
+      "then": {
+        "properties": {
+          "challenge_id": {"type": ["string", "null"]}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"kind": {"const": "COURSE"}},
+        "required": ["kind"]
+      },
+      "then": {
+        "required": ["dimensions"],
+        "properties": {
+          "challenge_id": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"kind": {"const": "CHALLENGE"}},
+        "required": ["kind"],
+        "not": {"required": ["dimensions"]}
+      },
+      "then": {
+        "properties": {
+          "teacher_prompt": {"type": "null"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "skill": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["key"],
+          "not": {
+            "anyOf": [
+              {"required": ["name"]},
+              {"required": ["markdown"]}
+            ]
+          },
+          "properties": {
+            "key": {"type": "string", "minLength": 1, "maxLength": 120}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["name", "markdown"],
+          "not": {
+            "required": ["key"]
+          },
+          "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "markdown": {"type": "string", "minLength": 1, "maxLength": 4000}
+          }
+        }
+      ]
+    },
+    "dimension": {
+      "type": "object",
+      "required": ["key", "name", "weight", "description", "levels"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{2,40}$",
+          "description": "Clave snake_case propia del docente, única en el bundle."
+        },
+        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "weight": {"type": "number", "exclusiveMinimum": 0},
+        "description": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "levels": {"$ref": "#/$defs/levels", "description": "Obligatorio: los tres niveles, cada uno con conducta y ejemplo."}
+      }
+    },
+    "levels": {
+      "type": "object",
+      "required": ["low", "medium", "high"],
+      "properties": {
+        "low": {"$ref": "#/$defs/anchor"},
+        "medium": {"$ref": "#/$defs/anchor"},
+        "high": {"$ref": "#/$defs/anchor"}
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "required": ["behavior", "example"],
+      "properties": {
+        "behavior": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "example": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "reference_score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Opcional. Si falta, la plataforma usa 25 (bajo), 60 (medio) o 90 (alto)."
+        }
+      }
+    },
+    "turn": {
+      "type": "object",
+      "required": ["role", "content"],
+      "properties": {
+        "role": {"enum": ["STUDENT", "TUTOR"]},
+        "content": {"type": "string", "minLength": 1, "maxLength": 2000}
+      }
+    },
+    "goldenCase": {
+      "type": "object",
+      "required": ["transcript", "reference_scores"],
+      "properties": {
+        "level_hint": {"enum": ["LOW", "MEDIUM", "HIGH", null]},
+        "transcript": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 12,
+          "items": {"$ref": "#/$defs/turn"}
+        },
+        "reference_scores": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Una nota entera de 0 a 100 por cada clave de dimensión; ninguna falta.",
+          "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 100}
+        },
+        "score_justifications": {
+          "type": ["object", "null"],
+          "description": "Opcional. Si falta, el validador pone una justificación genérica.",
+          "additionalProperties": {"type": "string", "maxLength": 2000}
+        },
+        "score_source": {
+          "type": ["object", "null"],
+          "description": "Procedencia por clave de dimensión. Si falta, todas cuentan como TEACHER con aviso.",
+          "additionalProperties": {"enum": ["TEACHER", "TARGET", "MODEL_ACCEPTED"]}
+        },
+        "challenge_context": {
+          "type": ["string", "null"],
+          "maxLength": 4000,
+          "description": "Enunciado del desafío para este caso. Texto no confiable."
+        }
+      }
+    }
+  }
+}

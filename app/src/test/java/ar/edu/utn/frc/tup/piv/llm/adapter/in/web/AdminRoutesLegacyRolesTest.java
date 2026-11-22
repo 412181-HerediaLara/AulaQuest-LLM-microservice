@@ -36,7 +36,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /** With the authz starter off, the legacy roles of develop decide the routes that were split off
  * their shared teacher codes: ADMIN passes and the teacher roles do not. */
 class AdminRoutesLegacyRolesTest {
-  private AdminCalibrationDraftController adminDrafts;
   private RubricTemplateController adminTemplates;
 
   @BeforeEach
@@ -53,7 +52,6 @@ class AdminRoutesLegacyRolesTest {
     var draftService = mock(CalibrationDraftService.class);
     when(draftService.listAdmin(anyInt(), anyInt(), anyString(), any()))
         .thenReturn(new CalibrationDraftService.AdminDraftPage(List.of(), 0, 20, 0));
-    adminDrafts = proxy(new AdminCalibrationDraftController(draftService), advisor);
 
     var templates = mock(RubricTemplateService.class);
     when(templates.list()).thenReturn(List.of());
@@ -70,7 +68,6 @@ class AdminRoutesLegacyRolesTest {
   void adminReachesTheAdminOnlyRoutes() {
     callWithRole("ADMIN");
 
-    assertThat(adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null).items()).isEmpty();
     assertThat(adminTemplates.list().items()).isEmpty();
   }
 
@@ -78,8 +75,6 @@ class AdminRoutesLegacyRolesTest {
   void teacherRolesAreDeniedOnTheAdminOnlyRoutes() {
     for (String role : List.of("PROFESSOR", "GESTOR", "STUDENT")) {
       callWithRole(role);
-      assertThatThrownBy(() -> adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null))
-          .as(role).isInstanceOf(PermissionDeniedException.class);
       assertThatThrownBy(() -> adminTemplates.list()).as(role).isInstanceOf(PermissionDeniedException.class);
     }
   }

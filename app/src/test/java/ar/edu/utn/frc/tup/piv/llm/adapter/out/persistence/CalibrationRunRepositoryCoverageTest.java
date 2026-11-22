@@ -240,150 +240,6 @@ class CalibrationRunRepositoryCoverageTest {
   }
 
   @Test
-  void createStabilityCreatesAGroupWithSeededRuns() throws SQLException {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID(), key = UUID.randomUUID();
-    CalibrationRunRepository.Run first = run();
-    when(jdbc.query(
-            contains("select id from llm.calibration_stability_groups"),
-            any(RowMapper.class),
-            any(UUID.class),
-            any(UUID.class)))
-        .thenReturn(List.of());
-    when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
-    when(jdbc.update(
-            anyString(),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(Integer.class),
-            any(Long.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class)))
-        .thenReturn(1);
-    when(jdbc.query(
-            contains("where r.stability_group_id=?"), any(RowMapper.class), any(UUID.class)))
-        .thenAnswer(runRows(first, 3));
-
-    List<CalibrationRunRepository.Run> result =
-        repository.createStability(
-            course,
-            new CalibrationRunRepository.CalibrationTarget(
-                first.rubricVersionId(), first.goldenSetVersionId(), first.modelDeploymentId()),
-            key,
-            UUID.randomUUID(),
-            List.of(1L, 2L, 3L));
-
-    assertThat(result).hasSize(3);
-    verify(jdbc)
-        .update(contains("insert into llm.calibration_stability_groups"), any(), any(), any());
-    verify(jdbc, times(3))
-        .update(
-            contains("stability_group_id"),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any());
-  }
-
-  @Test
-  void createStabilityReusesTheExistingGroup() throws SQLException {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID(), key = UUID.randomUUID(), groupId = UUID.randomUUID();
-    CalibrationRunRepository.Run first = run();
-    when(jdbc.query(
-            contains("select id from llm.calibration_stability_groups"),
-            any(RowMapper.class),
-            any(UUID.class),
-            any(UUID.class)))
-        .thenAnswer(
-            invocation -> {
-              RowMapper<?> mapper = invocation.getArgument(1);
-              ResultSet rs = mock(ResultSet.class);
-              when(rs.getObject(1, UUID.class)).thenReturn(groupId);
-              return List.of(mapper.mapRow(rs, 0));
-            });
-    when(jdbc.query(
-            contains("where r.stability_group_id=?"), any(RowMapper.class), any(UUID.class)))
-        .thenAnswer(runRows(first, 1));
-
-    List<CalibrationRunRepository.Run> result =
-        repository.createStability(
-            course,
-            new CalibrationRunRepository.CalibrationTarget(
-                first.rubricVersionId(), first.goldenSetVersionId(), first.modelDeploymentId()),
-            key,
-            UUID.randomUUID(),
-            List.of(1L, 2L, 3L));
-
-    assertThat(result).hasSize(1);
-    verify(jdbc, never())
-        .update(contains("insert into llm.calibration_stability_groups"), any(), any(), any());
-  }
-
-  @Test
-  void createStabilityThrowsWhenAStableRunCannotBeInserted() {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID(), key = UUID.randomUUID();
-    when(jdbc.query(
-            contains("select id from llm.calibration_stability_groups"),
-            any(RowMapper.class),
-            any(UUID.class),
-            any(UUID.class)))
-        .thenReturn(List.of());
-    when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
-    when(jdbc.update(
-            anyString(),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(Integer.class),
-            any(Long.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class),
-            any(UUID.class)))
-        .thenReturn(1)
-        .thenReturn(0);
-
-    assertThatThrownBy(
-            () ->
-                repository.createStability(
-                    course,
-                    new CalibrationRunRepository.CalibrationTarget(
-                        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
-                    key,
-                    UUID.randomUUID(),
-                    List.of(1L, 2L, 3L)))
-        .isInstanceOf(IllegalStateException.class);
-  }
-
-  @Test
   void createDraftRunWhenRunAlreadyExistsReturnsIt() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
@@ -402,108 +258,6 @@ class CalibrationRunRepositoryCoverageTest {
     var result = repository.createDraftRun(course, draftId, target, UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(result).isEqualTo(expected);
-    verify(jdbc, never()).update(contains("insert into llm.calibration_stability_groups"), any(), any(), any());
-  }
-
-  @Test
-  void createDraftRunWhenGroupInsertConflictsReturnsExistingRun() throws SQLException {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID();
-    UUID draftId = UUID.randomUUID();
-    UUID key = UUID.randomUUID();
-    CalibrationRunRepository.Run expected = run();
-
-    when(jdbc.query(
-            contains("r.calibration_draft_id=?"),
-            any(RowMapper.class),
-            eq(course),
-            eq(draftId)))
-        .thenReturn(List.of())
-        .thenAnswer(runRows(expected, 1));
-
-    when(jdbc.query(
-            contains("select id from llm.calibration_stability_groups"),
-            any(RowMapper.class),
-            eq(course),
-            eq(key)))
-        .thenReturn(List.of());
-
-    when(jdbc.update(
-            contains("insert into llm.calibration_stability_groups"),
-            any(UUID.class),
-            eq(course),
-            eq(key)))
-        .thenReturn(0);
-
-    var target = new CalibrationRunRepository.CalibrationTarget(
-        expected.rubricVersionId(), expected.goldenSetVersionId(), expected.modelDeploymentId());
-    var result = repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
-
-    assertThat(result).isEqualTo(expected);
-  }
-
-  @Test
-  void createDraftRunConcurrentSubmitsBothReturnRunWithoutThrowing() throws Exception {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID();
-    UUID draftId = UUID.randomUUID();
-    UUID key = UUID.randomUUID();
-    CalibrationRunRepository.Run expected = run();
-
-    when(jdbc.query(
-            contains("r.calibration_draft_id=?"),
-            any(RowMapper.class),
-            eq(course),
-            eq(draftId)))
-        .thenReturn(List.of())
-        .thenAnswer(runRows(expected, 1));
-
-    when(jdbc.query(
-            contains("select id from llm.calibration_stability_groups"),
-            any(RowMapper.class),
-            eq(course),
-            eq(key)))
-        .thenReturn(List.of());
-
-    AtomicInteger groupInserts = new AtomicInteger();
-    when(jdbc.update(
-            contains("insert into llm.calibration_stability_groups"),
-            any(UUID.class),
-            eq(course),
-            eq(key)))
-        .thenAnswer(inv -> groupInserts.getAndIncrement() == 0 ? 1 : 0);
-
-    when(jdbc.update(
-            contains("llm.calibration_runs"),
-            any(), any(), any(), any(), any(), any(), any(), any(),
-            any(), any(), any(), any(), any(), any(), any()))
-        .thenReturn(1);
-
-    when(jdbc.query(contains("where r.id=?"), any(RowMapper.class), any(UUID.class)))
-        .thenAnswer(runRows(expected, 1));
-
-    var target = new CalibrationRunRepository.CalibrationTarget(
-        expected.rubricVersionId(), expected.goldenSetVersionId(), expected.modelDeploymentId());
-
-    var executor = Executors.newFixedThreadPool(2);
-    var barrier = new CyclicBarrier(2);
-    var f1 = executor.submit(() -> {
-      barrier.await();
-      return repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
-    });
-    var f2 = executor.submit(() -> {
-      barrier.await();
-      return repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
-    });
-
-    var r1 = f1.get(5, TimeUnit.SECONDS);
-    var r2 = f2.get(5, TimeUnit.SECONDS);
-
-    assertThat(r1).isEqualTo(expected);
-    assertThat(r2).isEqualTo(expected);
-    executor.shutdown();
   }
 
   @Test
@@ -727,36 +481,6 @@ class CalibrationRunRepositoryCoverageTest {
     assertThat(repository.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).isEqualTo(7L);
     when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(null);
     assertThat(repository.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).isZero();
-  }
-
-  @Test
-  void stabilityGroupsMapsGroupsAndTheirNestedRuns() throws Exception {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
-    UUID course = UUID.randomUUID(), groupId = UUID.randomUUID();
-    CalibrationRunRepository.Run nested = run();
-    ResultSet groupRs = mock(ResultSet.class);
-    when(groupRs.getObject("id", UUID.class)).thenReturn(groupId);
-    when(groupRs.getString("state")).thenReturn("RUNNING");
-    when(groupRs.getBigDecimal("mae_spread")).thenReturn(BigDecimal.ONE);
-    when(groupRs.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.now()));
-    when(groupRs.getTimestamp("finished_at")).thenReturn(null, Timestamp.from(Instant.now()));
-    when(jdbc.query(
-            contains("state,mae_spread,created_at,finished_at"),
-            any(RowMapper.class),
-            any(UUID.class)))
-        .thenAnswer(rows(groupRs, 2));
-    when(jdbc.query(
-            contains("where r.stability_group_id=?"), any(RowMapper.class), any(UUID.class)))
-        .thenAnswer(runRows(nested, 1));
-
-    var groups = repository.stabilityGroups(course);
-
-    assertThat(groups).hasSize(2);
-    assertThat(groups.get(0).id()).isEqualTo(groupId);
-    assertThat(groups.get(0).runs()).hasSize(1);
-    assertThat(groups.get(0).finishedAt()).isNull();
-    assertThat(groups.get(1).finishedAt()).isNotNull();
   }
 
   @Test
@@ -1049,5 +773,51 @@ class CalibrationRunRepositoryCoverageTest {
     when(deploymentRs.getString("provider_key")).thenReturn("openai-compatible");
     when(deploymentRs.getString("model_id")).thenReturn("gpt-4o-mini");
     return deploymentRs;
+  }
+
+  @Test
+  void createCourseRunInsertsOneRunWithItsSeed() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
+    UUID course = UUID.randomUUID(), key = UUID.randomUUID();
+    CalibrationRunRepository.Run created = run();
+    when(jdbc.query(contains("r.idempotency_key=?"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
+        .thenReturn(List.of());
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(1);
+    when(jdbc.query(contains("where r.id=?"), any(RowMapper.class), any(UUID.class)))
+        .thenAnswer(runRows(created, 1));
+    var target = new CalibrationRunRepository.CalibrationTarget(
+        created.rubricVersionId(), created.goldenSetVersionId(), created.modelDeploymentId());
+
+    var result = repository.createCourseRun(course, target, key, UUID.randomUUID(), 42L);
+
+    assertThat(result).isEqualTo(created);
+    verify(jdbc).update(contains("calibration_seed"), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void createDraftRunInsertsOneRunLinkedToTheDraft() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
+    UUID course = UUID.randomUUID(), draftId = UUID.randomUUID(), key = UUID.randomUUID();
+    CalibrationRunRepository.Run created = run();
+    when(jdbc.query(contains("r.calibration_draft_id=?"), any(RowMapper.class), eq(course), eq(draftId)))
+        .thenReturn(List.of());
+    when(jdbc.query(contains("r.idempotency_key=?"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
+        .thenReturn(List.of());
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(1);
+    when(jdbc.query(contains("where r.id=?"), any(RowMapper.class), any(UUID.class)))
+        .thenAnswer(runRows(created, 1));
+    var target = new CalibrationRunRepository.CalibrationTarget(
+        created.rubricVersionId(), created.goldenSetVersionId(), created.modelDeploymentId());
+
+    var result = repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
+
+    assertThat(result).isEqualTo(created);
+    verify(jdbc).update(contains("calibration_draft_id"), any(), any(), any(), any(), any(), any(),
+        any(), any(), any(), any(), any(), any(), any());
   }
 }

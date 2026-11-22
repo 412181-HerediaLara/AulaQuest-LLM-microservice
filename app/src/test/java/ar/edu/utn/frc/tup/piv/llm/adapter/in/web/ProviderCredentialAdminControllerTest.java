@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.DeploymentCapabilityLimitsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import java.time.Instant;
 import java.util.List;
@@ -24,8 +25,9 @@ class ProviderCredentialAdminControllerTest {
 
   private final ProviderCredentialAdminService service = mock(ProviderCredentialAdminService.class);
   private final GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
+  private final DeploymentCapabilityLimitsService limits = mock(DeploymentCapabilityLimitsService.class);
   private final ProviderCredentialAdminController controller =
-      new ProviderCredentialAdminController(service, authorization);
+      new ProviderCredentialAdminController(service, limits, authorization);
 
   @BeforeEach
   void setUp() {
@@ -120,5 +122,33 @@ class ProviderCredentialAdminControllerTest {
     assertThat(status.reachable()).isTrue();
     verify(authorization, org.mockito.Mockito.times(3)).requirePermittedAccountOrService();
     verify(service, org.mockito.Mockito.never()).testConnection(any(UUID.class), any(UUID.class));
+  }
+
+  @Test
+  void capabilityLimitsAreDeclaredByTheIdentifiedAdminAndCleared() {
+    UUID deployment = UUID.randomUUID();
+    var declaration = new DeploymentCapabilityLimitsService.Declaration(204_800L, "utf8-codepoint/4", "motivo suficiente");
+    when(limits.declare(ID, deployment, declaration, CallerIdentity.ofUser(ACTOR, "req", "tp")))
+        .thenReturn(new DeploymentCapabilityLimitsService.LimitsSnapshot(204_800L, "utf8-codepoint/4",
+            "deployment-capabilities/1", "sha256:x", Instant.parse("2026-11-18T12:00:00Z"), "MANUAL", ACTOR,
+            "motivo suficiente"));
+
+    var response = controller.declareCapabilityLimits(ID, deployment,
+        new ProviderCredentialAdminController.CapabilityLimitsRequest(204_800, "utf8-codepoint/4", "motivo suficiente"));
+    controller.clearCapabilityLimits(ID, deployment);
+
+    assertThat(response.contextWindowTokens()).isEqualTo(204_800L);
+    assertThat(response.source()).isEqualTo("MANUAL");
+    assertThat(response.declaredByUserId()).isEqualTo(ACTOR);
+    verify(limits).clear(ID, deployment, CallerIdentity.ofUser(ACTOR, "req", "tp"));
+  }
+
+  @Test
+  void aServiceWithoutADelegatedUserCannotDeclareLimits() {
+    when(authorization.requirePermittedAccountOrService())
+        .thenReturn(new CallerIdentity("backoffice-service", null, "req", "tp"));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.clearCapabilityLimits(ID, UUID.randomUUID()))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
   }
 }

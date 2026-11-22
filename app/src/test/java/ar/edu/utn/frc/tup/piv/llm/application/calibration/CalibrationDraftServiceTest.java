@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLaunchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -47,6 +48,7 @@ class CalibrationDraftServiceTest {
   private SkillManagementUseCase skills;
   private CalibrationBudgetService budget;
   private CalibrationDraftRunPort runDispatcher;
+  private CalibrationLaunchPort launches;
 
   private CalibrationDraftService service;
   private ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
@@ -87,6 +89,81 @@ class CalibrationDraftServiceTest {
     assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
     verify(budget).requireProviderCapabilities(draftId, courseModel);
     verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+    verify(runDispatcher, org.mockito.Mockito.never()).registerChallengeRun(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void startRun_challengeDraft_tiesTheRunToItsChallenge() {
+    Instant now = Instant.now();
+    CalibrationDraft current = new CalibrationDraft(
+        new DraftIdentity(draftId, new DraftScope(courseId, challengeId), TargetType.CHALLENGE, ownerId),
+        new DraftProgress(1, CalibrationDraftState.DRAFT, "{}"), new DraftTimestamps(now, now, null));
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, challengeId, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    UUID runId = UUID.randomUUID();
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null,
+            null));
+    when(drafts.consume(draftId, 1))
+        .thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    verify(runDispatcher).registerChallengeRun(runId, courseId, challengeId, draftId, ownerId);
+  }
+
+  @Test
+  void startRun_publishesTheDraftVersionsBeforeQueueingTheRun() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1)).thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    var order = org.mockito.Mockito.inOrder(launches, runDispatcher);
+    order.verify(launches).publishDraftVersions(courseId, rubricVer, goldenVer, actor);
+    order.verify(runDispatcher).create(eq(courseId), eq(draftId), any(), any(), eq(ownerId));
+  }
+
+  @Test
+  void startRun_aRunAlreadyQueuedForTheDraftIsReturnedWithoutPublishingAgain() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    var queued = new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+        rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null, null);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.of(queued));
+
+    assertThat(service.startRun(courseId, draftId, UUID.randomUUID(), actor)).isEqualTo(queued);
+    verifyNoInteractions(launches);
   }
 
   @Test
@@ -160,7 +237,7 @@ class CalibrationDraftServiceTest {
   }
 
   @Test
-  void startRun_snapshotsEveryRunOfTheStabilityGroup() {
+  void startRun_snapshotsTheQueuedRun() {
     CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
     when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
     UUID rubricVer = UUID.randomUUID();
@@ -172,11 +249,10 @@ class CalibrationDraftServiceTest {
         .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(model)));
     when(runDispatcher.countCases(goldenVer)).thenReturn(3);
     when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
-    List<UUID> group = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    UUID runId = UUID.randomUUID();
     when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
-        .thenReturn(new CalibrationDraftRun(group.get(0), courseId, "COURSE", "QUEUED", 0,
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
             rubricVer, goldenVer, model, null, null, "DRAFT", Instant.now(), null, null, null, null));
-    when(runDispatcher.runIds(courseId, draftId)).thenReturn(group);
     UUID profile = UUID.randomUUID();
     when(skillProfileSnapshots.capture(any())).thenReturn(profile);
     when(drafts.consume(draftId, 1))
@@ -184,12 +260,40 @@ class CalibrationDraftServiceTest {
 
     var run = service.startRun(courseId, draftId, UUID.randomUUID(), actor);
 
-    assertThat(run.id()).isEqualTo(group.get(0));
-    for (UUID id : group) {
-      verify(runDispatcher).bindEffectiveProfile(id, profile);
-      verify(runDispatcher).snapshot(id);
+    assertThat(run.id()).isEqualTo(runId);
+    verify(runDispatcher).bindEffectiveProfile(runId, profile);
+    verify(runDispatcher).snapshot(runId);
+    verify(runDispatcher).recordQueued(runId, courseId, draftId, actor);
+  }
+
+  @Test
+  void startRun_freezesTheTeacherRulesInTheSameTransactionThatStartsTheRun() {
+    var rules = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort.class);
+    var organizations = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+    UUID organization = UUID.randomUUID();
+    service.setTeacherRules(rules, organizations);
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID model = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(model)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(3);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    UUID runId = UUID.randomUUID();
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, model, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1)).thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    try (var binding = organizations.bindOrganization(organization)) {
+      service.startRun(courseId, draftId, UUID.randomUUID(), actor);
     }
-    verify(runDispatcher).recordQueued(group.get(0), courseId, draftId, actor);
+
+    verify(rules).snapshotForRun(organization, courseId, runId);
   }
 
   @BeforeEach
@@ -205,8 +309,10 @@ class CalibrationDraftServiceTest {
 
     runDispatcher = mock(CalibrationDraftRunPort.class);
 
+    launches = mock(CalibrationLaunchPort.class);
     service = new CalibrationDraftService(
-        authorization, drafts, audit, skills, budget, runDispatcher, skillProfileSnapshots);
+        authorization, drafts, audit, skills, budget, runDispatcher,
+        new CalibrationLaunchSupport(skillProfileSnapshots, launches));
   }
 
   private CalibrationDraft createDraft(CalibrationDraftState state, long revision, String baseline) {
@@ -356,7 +462,7 @@ class CalibrationDraftServiceTest {
     UUID skillVersionId = UUID.randomUUID();
     when(skills.create(any())).thenReturn(new SkillManagementUseCase.Result(
         skillVersionId, UUID.randomUUID(), "k", "name", "desc", 1, "# text", "hash",
-        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
 
     CalibrationDraft updatedDraft = createDraft(CalibrationDraftState.DRAFT, 3, "{}");
     when(drafts.update(eq(draftId), eq(2L), any(), any())).thenReturn(updatedDraft);

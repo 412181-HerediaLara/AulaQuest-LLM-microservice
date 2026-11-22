@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillUsageQueryUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.CourseSkillAttachmentService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCatalogQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCloneService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextBudgetService;
@@ -68,6 +70,7 @@ class VersionedSkillsControllerEndpointsTest {
   private final SkillTagService tags = mock(SkillTagService.class);
   private final SkillCloneService clones = mock(SkillCloneService.class);
   private final SkillContextBudgetService budget = mock(SkillContextBudgetService.class);
+  private final CourseSkillAttachmentService attachments = mock(CourseSkillAttachmentService.class);
   private final CallerIdentity actor = new CallerIdentity(
       "gateway", UUID.randomUUID(), "req-1", "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01");
   private MockMvc mvc;
@@ -80,7 +83,7 @@ class VersionedSkillsControllerEndpointsTest {
     when(visibility.version(any())).thenReturn(Optional.empty());
     mvc = MockMvcBuilders.standaloneSetup(
             new VersionedSkillsController(management, usage, authorization,
-                new SkillControllerServices(catalog, clones, tags, visibility, budget),
+                new SkillControllerServices(catalog, clones, tags, visibility, budget, attachments),
                 resourceAuthorization))
         .setControllerAdvice(new SkillProblemHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
@@ -94,7 +97,7 @@ class VersionedSkillsControllerEndpointsTest {
     UUID versionId = UUID.randomUUID();
     when(catalog.search(any())).thenReturn(List.of(new SkillCatalogPort.CatalogEntry(versionId,
         UUID.randomUUID(), KEY, "Review", "Revisa", "PUBLIC", "AVAILABLE", author, 2,
-        List.of("java"))));
+        List.of("java"), 4)));
 
     mvc.perform(get("/api/llm/evaluator-skill-catalog")
             .param("course_cohort_id", course.toString())
@@ -429,6 +432,81 @@ class VersionedSkillsControllerEndpointsTest {
   }
 
   @Test
+  void catalogWithIncludeOwnAsksForThePublicAndTheCallersPrivateSkills() throws Exception {
+    when(catalog.searchWithOwn(any(), any())).thenReturn(List.of(new SkillCatalogPort.CatalogEntry(
+        UUID.randomUUID(), UUID.randomUUID(), KEY, "Review", "Revisa", "PRIVATE", "AVAILABLE",
+        actor.delegatedUserId(), 0, List.of(), 3)));
+
+    mvc.perform(get("/api/llm/evaluator-skill-catalog").param("include_own", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].version").value(3));
+
+    verify(catalog).searchWithOwn(new SkillCatalogPort.CatalogQuery(null, null, null, null, null,
+        null, "GLOBAL_PUBLIC"), actor.delegatedUserId());
+  }
+
+  @Test
+  void listsTheActiveVersionsOfACourseWithoutContent() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(attachments.active(course)).thenReturn(List.of(result()));
+
+    mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-attachments", course))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].skill_key").value(KEY))
+        .andExpect(jsonPath("$[0].content_markdown").doesNotExist());
+
+    verify(resourceAuthorization).requireCourseTeacher(course, actor);
+  }
+
+  @Test
+  void replacingTheActiveSetReturnsItAndWarnsWhenARecalibrationIsNeeded() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID versionId = UUID.randomUUID();
+    when(visibility.skillKey(any())).thenReturn(KEY);
+    when(visibility.version(versionId)).thenReturn(Optional.of(metadata(
+        version(versionId, SkillState.AVAILABLE, UUID.randomUUID()), "PUBLIC")));
+    when(attachments.replace(course, List.of(versionId))).thenReturn(
+        new CourseSkillAttachmentService.Replacement(List.of(result()), true));
+
+    mvc.perform(put("/api/llm/courses/{course}/evaluator-skill-attachments", course)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"skill_version_ids\":[\"" + versionId + "\"]}"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Recalibration-Required", "true"))
+        .andExpect(jsonPath("$[0].skill_key").value(KEY));
+
+    verify(resourceAuthorization).requireCourseMutation(course, actor);
+  }
+
+  @Test
+  void replacingWithAnEmptySetClearsItWithoutTheWarning() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(attachments.replace(course, List.of())).thenReturn(
+        new CourseSkillAttachmentService.Replacement(List.of(), false));
+
+    mvc.perform(put("/api/llm/courses/{course}/evaluator-skill-attachments", course)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"skill_version_ids\":[]}"))
+        .andExpect(status().isOk())
+        .andExpect(header().doesNotExist("X-Recalibration-Required"))
+        .andExpect(jsonPath("$").isEmpty());
+  }
+
+  @Test
+  void replacingWithAnUnknownVersionIsNotFoundAndWithoutIdsIsABadRequest() throws Exception {
+    UUID missing = UUID.randomUUID();
+    when(management.content(missing)).thenThrow(
+        new SkillManagementService.SkillNotFoundException("SKILL_VERSION_NOT_FOUND"));
+
+    mvc.perform(put("/api/llm/courses/{course}/evaluator-skill-attachments", UUID.randomUUID())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"skill_version_ids\":[\"" + missing + "\"]}"))
+        .andExpect(status().isNotFound());
+    mvc.perform(put("/api/llm/courses/{course}/evaluator-skill-attachments", UUID.randomUUID())
+            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void attachingAnUnknownVersionIsForbidden() throws Exception {
     mvc.perform(post("/api/llm/courses/{course}/evaluator-skill-attachments", UUID.randomUUID())
             .contentType(MediaType.APPLICATION_JSON)
@@ -549,6 +627,6 @@ class VersionedSkillsControllerEndpointsTest {
 
   private static SkillManagementUseCase.Result result() {
     return new SkillManagementUseCase.Result(UUID.randomUUID(), UUID.randomUUID(), KEY,
-        "Review", "", 1, "# Safe", HASH, SkillState.AVAILABLE, null);
+        "Review", "", 1, "# Safe", HASH, SkillState.AVAILABLE, null, false);
   }
 }

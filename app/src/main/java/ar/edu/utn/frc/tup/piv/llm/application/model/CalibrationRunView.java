@@ -4,23 +4,50 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Calibration run view consumed by course calibration queries.
- * @param identity run identity
- * @param runProgress run state and progress
- * @param targets selected rubric, Golden Set and deployment
+/** @param identity run identity
+ * @param runProgress state and progress
+ * @param targets rubric, golden set, model
  * @param metrics final metrics
- * @param audit run audit fields */
+ * @param audit audit fields
+ * @param skillsOutdated true si cambiaron las skills */
 public record CalibrationRunView(
     Identity identity,
     Progress runProgress,
     Targets targets,
     Metrics metrics,
-    Audit audit) {
+    Audit audit,
+    Boolean skillsOutdated) {
+
+  /** @param identityParam run identity
+   * @param progressParam run state and progress
+   * @param targetsParam selected rubric, Golden Set and deployment
+   * @param metricsParam final metrics
+   * @param auditParam run audit fields */
+  public CalibrationRunView(Identity identityParam, Progress progressParam,
+      Targets targetsParam, Metrics metricsParam, Audit auditParam) {
+    this(identityParam, progressParam, targetsParam, metricsParam, auditParam, null);
+  }
+
+  /** @param outdated si las skills del curso cambiaron desde la calibración
+   * @return la misma corrida marcada como desactualizada, o sin marca */
+  public CalibrationRunView withSkillsOutdated(boolean outdated) {
+    return new CalibrationRunView(identity, runProgress, targets, metrics, audit,
+        outdated ? Boolean.TRUE : null);
+  }
 
   /** @param id run identifier
    * @param courseId owning course, or null
-   * @param stage COURSE or PLATFORM */
-  public record Identity(UUID id, UUID courseId, String stage) { }
+   * @param stage COURSE or PLATFORM
+   * @param draftId draft the run came from, or null
+   * @param parentRunId original run of a score correction, or null */
+  public record Identity(UUID id, UUID courseId, String stage, UUID draftId, UUID parentRunId) {
+    /** @param idParam run identifier
+     * @param courseIdParam owning course, or null
+     * @param stageParam COURSE or PLATFORM */
+    public Identity(UUID idParam, UUID courseIdParam, String stageParam) {
+      this(idParam, courseIdParam, stageParam, null, null);
+    }
+  }
 
   /** @param state run state
    * @param progress completion percentage */
@@ -54,7 +81,8 @@ public record CalibrationRunView(
         new Progress(stateParam, progressParam),
         new Targets(null, null, null),
         new Metrics(null, null),
-        new Audit("MANUAL", Instant.now(), null, null, null, null));
+        new Audit("MANUAL", Instant.now(), null, null, null, null),
+        null);
   }
 
   /** @return run identifier */
@@ -65,6 +93,16 @@ public record CalibrationRunView(
   /** @return owning course, or null */
   public UUID courseId() {
     return identity.courseId();
+  }
+
+  /** @return draft the run came from, or null */
+  public UUID draftId() {
+    return identity.draftId();
+  }
+
+  /** @return original run of a score correction, or null */
+  public UUID parentRunId() {
+    return identity.parentRunId();
   }
 
   /** @return COURSE or PLATFORM */

@@ -19,7 +19,7 @@ public class TruncatedModelResponseException extends InvalidModelResponseExcepti
    * @throws TruncatedModelResponseException si es del evaluador y se cortó */
   public static ModelInvocationResult rejectTruncatedEvaluator(
       ModelFunction function, ModelInvocationResult result) {
-    if (function == ModelFunction.EVALUATOR && result.truncated()) {
+    if ((function == ModelFunction.EVALUATOR || function.evaluationTeam()) && result.truncated()) {
       throw new TruncatedModelResponseException();
     }
     return result;

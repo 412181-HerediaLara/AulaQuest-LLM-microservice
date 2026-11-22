@@ -26,14 +26,11 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void coursesReadsTheRunsAndTheChallengeAssignmentsOfTheCohort() throws Exception {
-    JsonNode runs = body(mvc.perform(asCourses(get("/api/llm/courses/{c}/calibrations", course)))
-        .andExpect(status().isOk()));
+  void coursesReadsTheChallengeAssignmentsOfTheCohort() throws Exception {
     JsonNode assignments = body(
         mvc.perform(asCourses(get("/api/llm/courses/{c}/challenge-calibration-assignments", course)))
             .andExpect(status().isOk()));
 
-    assertThat(runs.get("items").isArray()).isTrue();
     assertThat(assignments.get("items").isArray()).isTrue();
   }
 
@@ -55,13 +52,11 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
             .content("{\"rubric_version_id\":\"" + UUID.randomUUID()
                 + "\",\"golden_set_version_id\":\"" + UUID.randomUUID() + "\"}"))
         .andExpect(status().isForbidden());
-    mvc.perform(asCourses(get("/api/llm/courses/{c}/pending-evaluations", course)))
-        .andExpect(status().isForbidden());
   }
 
   @Test
   void anInvalidDelegatedUserIsStillA403() throws Exception {
-    mvc.perform(asCourses(get("/api/llm/courses/{c}/calibrations", course))
+    mvc.perform(asCourses(get("/api/llm/courses/{c}/active-calibration", course))
             .header("X-Delegated-User", "no-es-un-uuid"))
         .andExpect(status().isForbidden());
   }

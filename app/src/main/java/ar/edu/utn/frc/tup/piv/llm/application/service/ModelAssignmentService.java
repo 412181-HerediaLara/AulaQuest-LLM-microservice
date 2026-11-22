@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.AssignmentWarning;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
@@ -43,6 +44,9 @@ public class ModelAssignmentService {
   private final ProviderAvailabilityPort providers;
   /** Cursos que el cambio del evaluador global deja fijados y avisados. */
   private final CourseEvaluatorNoticePort notices;
+  /** Aviso a los cursos calibrados cuando cambia el segundo evaluador o el
+   * árbitro; nulo si no está cableado. */
+  private EvaluationTeamChangeNotifier teamChanges;
 
   /** @param configsParam repositorio de asignaciones
    * @param candidatesParam repositorio de candidatos
@@ -58,6 +62,16 @@ public class ModelAssignmentService {
     this.providers = providersParam;
     this.notices = noticesParam;
   }
+
+  /** @param teamChangesParam aviso de cambio del equipo */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTeamChanges(EvaluationTeamChangeNotifier teamChangesParam) {
+    this.teamChanges = teamChangesParam;
+  }
+
+  /** Resultado de una asignación global.
+   * @param warning advertencia que no bloquea, o nulo */
+  public record Outcome(AssignmentWarning warning) { }
 
   /** El evaluador global nuevo rige solo para los cursos que aún no usan IA:
    * los que ya la usan quedan con el anterior y reciben un aviso.
@@ -76,9 +90,11 @@ public class ModelAssignmentService {
   /** Reemplaza el principal legacy y elimina los respaldos opcionales.
    * @param function función objetivo
    * @param principalId id del deployment
-   * @param actor llamador */
+   * @param actor llamador
+   * @return la advertencia de familia si asignó el segundo evaluador de la misma
+   *     familia que el principal; sin advertencia no hay nada que informar */
   @Transactional
-  public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
+  public Outcome replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
     try {
       candidates.lock(function);
       var deployments = candidates.lockDeployments(List.of(principalId));
@@ -93,6 +109,11 @@ public class ModelAssignmentService {
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
       keepCoursesOnPreviousEvaluator(function, previous, principalId, actor);
+      if (teamChanges == null) {
+        return new Outcome(null);
+      }
+      teamChanges.globalChanged(function, previous.orElse(null), principalId);
+      return new Outcome(teamChanges.globalWarning(function, principalId));
     } catch (DataAccessException exception) {
       throw new ModelAssignmentPersistenceException(exception);
     }

@@ -4,4 +4,4 @@ llm-service:
   team: g03
   database: postgres
   offers: [llm.golden-set.manage, llm.rubric-template.manage, llm.institutional-calibration.manage, llm.model-assignment.manage, llm.tutor.interact, llm.rag.query, llm.moderation.decide, llm.evaluation.read, llm.evaluation.appeal, llm.evaluation.pending.read, llm.open-answer.grade, llm.calibration.read]
-  needs: [course.enrollment.read, course.activities.read, course.cohorts.read, course.sections.read, course.restrictions.read, backoffice.parameters.read]
+  needs: [course.enrollment.read, course.activities.read, course.cohorts.read, course.sections.read, course.restrictions.read]

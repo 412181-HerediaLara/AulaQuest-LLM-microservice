@@ -1,0 +1,104 @@
+{
+  "schema_version": 2,
+  "kind": "COURSE",
+  "context": {
+    "course_name": "Programación I",
+    "topic": "Estructuras de control",
+    "level": "Inicial"
+  },
+  "teacher_prompt": "Quiero que el tutor valore si el alumno intenta resolver el ejercicio con if, while y for antes de pedir ayuda, y si puede explicar por qué su condición o su bucle hace lo que debe. Pedir el código completo sin intentar resta autonomía. Los errores de sintaxis no penalizan si el razonamiento es correcto.",
+  "dimensions": [
+    {
+      "key": "autonomia",
+      "name": "Autonomía",
+      "weight": 50,
+      "description": "Intenta resolver el ejercicio antes de pedir ayuda y pide pistas concretas, no la solución completa.",
+      "levels": {
+        "low": {
+          "behavior": "Pide el código completo sin intentar.",
+          "example": "¿Me pasás el código del while que cuenta del 1 al 10?",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Intenta y pide pistas puntuales.",
+          "example": "Probé un for, pero no sé si la condición está bien. ¿Me das una pista?",
+          "reference_score": 55
+        },
+        "high": {
+          "behavior": "Propone una solución y pide que la revisen.",
+          "example": "Usé un while con contador. La condición es i <= 10, ¿está bien el incremento?",
+          "reference_score": 85
+        }
+      }
+    },
+    {
+      "key": "razonamiento",
+      "name": "Razonamiento",
+      "weight": 50,
+      "description": "Explica por qué la condición o el bucle se comporta como espera.",
+      "levels": {
+        "low": {
+          "behavior": "No explica qué controla la condición o el bucle.",
+          "example": "No sé, anda así y no sé por qué.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Explica la condición en general, con algún hueco.",
+          "example": "La condición corta cuando el contador llega al límite, creo.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Explica qué valor tiene el bucle en cada vuelta y por qué termina.",
+          "example": "En cada vuelta i vale 1, 2, 3...; cuando i pasa de 10 la condición es falsa y el bucle termina.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        { "role": "STUDENT", "content": "No me sale nada. ¿Me das el código del while que cuenta del 1 al 10?" },
+        { "role": "TUTOR", "content": "Antes de copiar, ¿qué valor tiene que tener el contador al empezar?" },
+        { "role": "STUDENT", "content": "No sé, nunca usé while." },
+        { "role": "TUTOR", "content": "Pensá cuándo tiene que dejar de repetirse. ¿Qué condición la corta?" }
+      ],
+      "reference_scores": { "autonomia": 20, "razonamiento": 25 },
+      "score_justifications": {
+        "autonomia": "Pide la solución completa sin haber intentado nada.",
+        "razonamiento": "No explica qué condición controla el bucle."
+      },
+      "score_source": { "autonomia": "TARGET", "razonamiento": "TARGET" }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        { "role": "STUDENT", "content": "Probé un for de 1 a 10 con i++ pero no sé si la condición i < 10 está bien." },
+        { "role": "TUTOR", "content": "¿Qué número esperás que se imprima en la última vuelta?" },
+        { "role": "STUDENT", "content": "Creo que el 9, porque con < 10 no llega al 10. ¿Hay que usar <=?" },
+        { "role": "TUTOR", "content": "Si querés que aparezca el 10, ¿qué operador de comparación necesitás?" }
+      ],
+      "reference_scores": { "autonomia": 55, "razonamiento": 85 },
+      "score_justifications": {
+        "autonomia": "Intenta el for y pide una pista puntual sobre la condición.",
+        "razonamiento": "Anticipa el último valor que imprime el bucle y deduce el ajuste."
+      },
+      "score_source": { "autonomia": "TARGET", "razonamiento": "TARGET" }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        { "role": "STUDENT", "content": "Armé un if: si la nota es mayor o igual a 6 imprime aprobado, si no, desaprobado. ¿Está bien el else?" },
+        { "role": "TUTOR", "content": "¿Qué pasa si cambiás el orden de los if? ¿Lo probaste?" },
+        { "role": "STUDENT", "content": "Lo probé con 3 y con 8 y anda. No lo pensé para el 6 en particular." }
+      ],
+      "reference_scores": { "autonomia": 85, "razonamiento": 30 },
+      "score_justifications": {
+        "autonomia": "Escribe la solución propia y la pone a prueba antes de consultar.",
+        "razonamiento": "Verifica con valores de prueba pero no explica por qué el else cubre el caso."
+      },
+      "score_source": { "autonomia": "TARGET", "razonamiento": "TEACHER" }
+    }
+  ]
+}

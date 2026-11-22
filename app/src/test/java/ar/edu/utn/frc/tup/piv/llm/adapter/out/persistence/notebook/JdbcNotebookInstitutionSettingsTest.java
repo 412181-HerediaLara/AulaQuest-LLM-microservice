@@ -52,11 +52,13 @@ class JdbcNotebookInstitutionSettingsTest {
     when(rs.getInt("interaction_limit")).thenReturn(500);
     when(rs.getInt("max_files")).thenReturn(5);
     when(rs.getLong("max_file_bytes")).thenReturn(10 * MB);
+    when(rs.getInt("max_links_and_notes")).thenReturn(8);
     when(rs.getInt("ceiling_daily")).thenReturn(100);
     when(rs.getInt("ceiling_weekly")).thenReturn(400);
     when(rs.getInt("ceiling_monthly")).thenReturn(1500);
     when(rs.getInt("ceiling_max_files")).thenReturn(20);
     when(rs.getLong("ceiling_file_bytes")).thenReturn(24 * MB);
+    when(rs.getInt("ceiling_links_and_notes")).thenReturn(30);
     when(rs.getObject("updated_by", UUID.class)).thenReturn(ADMIN);
     when(rs.getObject("updated_at", OffsetDateTime.class)).thenReturn(AT);
     return rs;
@@ -78,6 +80,8 @@ class JdbcNotebookInstitutionSettingsTest {
     assertThat(policy.reset()).isEqualTo(new NotebookResetTime(0, 23, 45));
     assertThat(policy.defaults().interactions().limit()).isEqualTo(500);
     assertThat(policy.defaults().files().maxFileMb()).isEqualTo(10);
+    assertThat(policy.defaults().files().maxLinksAndNotes()).isEqualTo(8);
+    assertThat(policy.bounds().fileCeiling().maxLinksAndNotes()).isEqualTo(30);
     assertThat(policy.bounds().interactionCeilings()).containsEntry(InteractionPeriod.MONTHLY, 1500);
     assertThat(policy.bounds().interactionDefaults()).containsEntry(InteractionPeriod.MONTHLY, 500)
         .containsEntry(InteractionPeriod.WEEKLY, 200).containsEntry(InteractionPeriod.DAILY, 40);
@@ -115,8 +119,8 @@ class JdbcNotebookInstitutionSettingsTest {
     var saved = settings.save(ORG, policy, ADMIN);
 
     verify(jdbc).query(contains("on conflict (organization_id) do update"), any(RowMapper.class), eq(ORG),
-        eq(false), eq(true), eq("MONTHLY"), eq(0), eq(23), eq(45), eq(500), eq(5), eq(10 * MB), eq(100),
-        eq(400), eq(1500), eq(20), eq(24 * MB), eq(ADMIN));
+        eq(false), eq(true), eq("MONTHLY"), eq(0), eq(23), eq(45), eq(500), eq(5), eq(10 * MB), eq(8), eq(100),
+        eq(400), eq(1500), eq(20), eq(24 * MB), eq(30), eq(ADMIN));
     assertThat(saved.policy()).isEqualTo(policy);
   }
 

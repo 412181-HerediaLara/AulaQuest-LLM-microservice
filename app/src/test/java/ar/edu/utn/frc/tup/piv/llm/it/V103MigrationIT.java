@@ -44,10 +44,12 @@ class V103MigrationIT extends AbstractIntegrationIT {
       UUID challenge = UUID.randomUUID();
       jdbc.update("insert into llm.challenge_calibration_assignments(challenge_id,course_id,calibration_run_id) values(?,?,?)", challenge, course, run);
 
-      flyway(postgres).migrate();
+      flyway(postgres, "316").migrate();
       assertThat(jdbc.queryForObject("select revision from llm.challenge_calibration_assignments where challenge_id=?", Long.class, challenge)).isEqualTo(1L);
       assertThat(jdbc.queryForObject("select effective_scope from llm.calibration_runs where id=?", String.class, run)).isEqualTo("COURSE");
 
+      jdbc.update("insert into llm.course_organizations(course_id,organization_id)"
+          + " values(?,'a0000000-0000-4000-8000-000000000001') on conflict do nothing", course);
       UUID baseline = UUID.randomUUID();
       jdbc.update("insert into llm.calibration_course_baselines(baseline_id,course_id,calibration_run_id,rubric_version_id,golden_set_version_id,snapshot,created_by_user_id) values(?,?,?,?,?,'{}'::jsonb,?)", baseline, course, run, rubric, golden, actor);
       UUID overlay = UUID.randomUUID();
@@ -73,7 +75,8 @@ class V103MigrationIT extends AbstractIntegrationIT {
       jdbc.update("insert into llm.calibration_policies(policy_id,updated_by_user_id) values(?,?)", policy, actor);
       assertConstraintRejects(jdbc, "insert into llm.calibration_policies(policy_id,updated_by_user_id) values(?,?)", UUID.randomUUID(), actor);
 
-      flyway(postgres).migrate();
+      // V317 retira los overlays y aborta si quedan filas: este IT prueba V103, así que migra hasta V316.
+      flyway(postgres, "316").migrate();
       assertThat(jdbc.queryForObject("select count(*) from llm.challenge_subcalibration_runs where subrun_id=?", Integer.class, subrun)).isEqualTo(1);
     }
   }

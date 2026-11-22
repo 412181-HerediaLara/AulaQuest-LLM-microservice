@@ -52,7 +52,7 @@ class TeacherEvaluationControllerTest {
     when(service.list(course, filter, 1, 5))
         .thenReturn(new TeacherEvaluationPage(List.of(summary), 6, 1, 5));
 
-    var response = controller.list(course, new TeacherEvaluationQuery("PUBLISHED", 10, 90, 1, 5));
+    var response = controller.list(course, new TeacherEvaluationQuery("PUBLISHED", 10, 90, null, 1, 5));
 
     var order = inOrder(identity, courses, service);
     order.verify(identity).require();
@@ -72,7 +72,7 @@ class TeacherEvaluationControllerTest {
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
-    assertThatThrownBy(() -> controller.list(course, new TeacherEvaluationQuery(null, null, null, null, null)))
+    assertThatThrownBy(() -> controller.list(course, new TeacherEvaluationQuery(null, null, null, null, null, null)))
         .isInstanceOf(ResponseStatusException.class);
     verifyNoInteractions(service);
   }

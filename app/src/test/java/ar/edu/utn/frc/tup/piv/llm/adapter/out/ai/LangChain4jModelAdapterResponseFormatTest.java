@@ -77,7 +77,7 @@ class LangChain4jModelAdapterResponseFormatTest {
   }
 
   @Test
-  void onlyTheIntentClassifierAsksForLowReasoning() {
+  void theIntentClassifierDoesNotAskForReasoningFromAModelThatIsNotGptOss() {
     var adapter = adapter();
     adapter.invoke(invocation(ModelFunction.MODERATOR, null));
     adapter.invoke(invocation(ModelFunction.TUTOR, null));
@@ -85,7 +85,17 @@ class LangChain4jModelAdapterResponseFormatTest {
     var sent = ArgumentCaptor.forClass(ProviderInvocation.class);
     verify(gateway, times(2)).invoke(eq(deploymentId), any(Credential.class), sent.capture());
     assertThat(sent.getAllValues()).extracting(value -> value.settings().reasoningEffort())
-        .containsExactly("low", null);
+        .containsExactly(null, null);
+  }
+
+  @Test
+  void theAttemptEvaluatorNeverAsksForReasoningEffort() {
+    var adapter = adapter();
+    adapter.invoke(invocation(ModelFunction.EVALUATOR, null));
+
+    var sent = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), sent.capture());
+    assertThat(sent.getValue().settings().reasoningEffort()).isNull();
   }
 
   @Test

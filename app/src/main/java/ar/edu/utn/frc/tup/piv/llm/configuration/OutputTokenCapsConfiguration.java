@@ -9,19 +9,16 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OutputTokenCapsConfiguration {
 
-  /** @param evaluator EVALUATOR output-token cap
-   * @param generator GENERATOR output-token cap
-   * @param authoring AUTHORING output-token cap
-   * @param agent AGENT output-token cap
-   * @param practical PRACTICAL_GRADER output-token cap
-   * @return the caps of every function */
+  // Un tope por función; el del copiloto es por turno. `//` y no Javadoc: el
+  // límite de líneas de comentario no alcanza para un @param por tope.
   @Bean
-  OutputTokenCaps outputTokenCaps(
-      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluator,
-      @Value("${llm.generator.max-output-tokens:2048}") int generator,
+  static OutputTokenCaps outputTokenCaps(
+      @Value("${llm.evaluation.max-output-tokens:8192}") int evaluator,
+      @Value("${llm.generator.max-output-tokens:8192}") int generator,
       @Value("${llm.authoring.max-output-tokens:8192}") int authoring,
       @Value("${llm.agent.max-output-tokens:1024}") int agent,
-      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:2048}}") int practical) {
-    return new OutputTokenCaps(evaluator, generator, authoring, agent, practical);
+      @Value("${llm.inference.practical.max-output-tokens:${llm.evaluation.max-output-tokens:8192}}") int practical,
+      @Value("${llm.calibration-copilot.max-output-tokens:2000}") int copilot) {
+    return new OutputTokenCaps(evaluator, generator, authoring, agent, practical, copilot);
   }
 }

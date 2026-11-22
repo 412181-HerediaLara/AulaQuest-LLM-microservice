@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import java.util.Locale;
 
 // - request: pedido neutral de la invocación ya resuelta
@@ -12,6 +13,8 @@ import java.util.Locale;
 // - responseSchema: esquema JSON que debe respetar la salida, o {@code null}
 // - credentialId: credencial con la que se llama en vez de la del despliegue
 //   (la key del     alumno), o {@code null}
+// - inference: settings de inferencia explícitos (el perfil de evaluación de
+//   la calibración); si es {@code null} el adaptador decide por función
 public record ResolvedModelInvocation(
     ModelInvocationRequest request,
     ModelDeploymentSummary deployment,
@@ -19,7 +22,16 @@ public record ResolvedModelInvocation(
     Integer maxOutputTokens,
     Integer outputCapOverride,
     String responseSchema,
-    java.util.UUID credentialId) {
+    java.util.UUID credentialId,
+    InferenceSettings inference) {
+
+  /** Construye una invocación con credencial y sin settings explícitos. */
+  public ResolvedModelInvocation(ModelInvocationRequest requestParam, ModelDeploymentSummary deploymentParam,
+      OperationDeadline operationParam, Integer maxOutputTokensParam, Integer outputCapOverrideParam,
+      String responseSchemaParam, java.util.UUID credentialIdParam) {
+    this(requestParam, deploymentParam, operationParam, maxOutputTokensParam, outputCapOverrideParam,
+        responseSchemaParam, credentialIdParam, null);
+  }
 
   /** Construye una invocación con la credencial del despliegue. */
   public ResolvedModelInvocation(ModelInvocationRequest requestParam, ModelDeploymentSummary deploymentParam,
@@ -72,7 +84,14 @@ public record ResolvedModelInvocation(
    * @return la misma invocación con esa credencial en vez de la del despliegue */
   public ResolvedModelInvocation withCredential(java.util.UUID credential) {
     return new ResolvedModelInvocation(request, deployment, operation, maxOutputTokens, outputCapOverride,
-        responseSchema, credential);
+        responseSchema, credential, inference);
+  }
+
+  /** @param settings settings de inferencia explícitos, o {@code null}
+   * @return la misma invocación con esos settings en vez de los de la función */
+  public ResolvedModelInvocation withInference(InferenceSettings settings) {
+    return new ResolvedModelInvocation(request, deployment, operation, maxOutputTokens, outputCapOverride,
+        responseSchema, credentialId, settings);
   }
 
   /** @return clave normalizada del proveedor asociado al despliegue resuelto */

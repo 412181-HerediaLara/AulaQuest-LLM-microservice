@@ -87,9 +87,9 @@ the UI/API, not environment variables:
    deployment to each function that the installation intends to use (for example,
    `TUTOR`, `EVALUATOR`, `EMBEDDING`, or `GENERATOR`). Keep the assignment global
    or course-scoped according to the cost and ownership decision.
-5. If a course needs a different model, create an explicit course override. There
-   is no silent fallback from a course key to a global key; configure every
-   intended backup explicitly.
+5. Configure course overrides only for functions that support them. For evaluation,
+   the deployed course calibration fixes its certified team; do not assume that
+   changing a global assignment changes the team of an active calibration.
 6. Confirm that the UI shows only the credential mask and Vault reference/status,
    never the key. A provider outage, missing assignment, or missing Vault secret
    must remain an actionable unavailable state rather than selecting a fake model.
@@ -190,3 +190,12 @@ remove a shared or production volume.
 - `docs/00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md`
 - `docs/02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md`
 - `docs/contracts/llm-service.openapi.yaml`
+
+## 6. Calibration and evaluation deployment checklist (2026-11-20)
+
+This section describes configuration in this branch, not proof of the values in a running environment. Confirm the effective container configuration and the exact image before deployment.
+
+- The intended three-member team uses the OpenCode Go credential: A `deepseek-v4.1-flash`, B `gpt-6-luna`, arbiter `qwen3.8-flash`. Provision the credential in Vault and the corresponding deployments and assignments; do not put the secret in this document or Compose. A is an operational assignment, not a hard-coded default. `CalibrationTeamResolver.usable` resolves each deployment and its active credential. The code defaults for B and arbiter are in `application.yml` under `llm.evaluation-team`; verify the actual assignments and provider access before use.
+- `LLM_CALIBRATION_VERDICT_MODE` defaults to `points`; point thresholds default to mean 5, final case 10 and dimension 20 (`LLM_CALIBRATION_VERDICT_MAX_MEAN_ERROR`, `LLM_CALIBRATION_VERDICT_MAX_CASE_FINAL_ERROR`, `LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR`). Calibration defaults include 5 repetitions, 90 s call timeout and 8192 output tokens. Verify effective values against `application.yml` and overrides.
+- In `compose.server.yaml`, `LLM_KAFKA_ENABLED` is required; `LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED`, `LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED` and `LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED` default to `false`. Confirm intended values and interoperability with the consuming services. Compose only passes explicitly listed variables: putting an unlisted variable in `.env` alone does not pass it to the container.
+- Before rollout confirm the quality gate and smoke evidence for the exact integrated image, the compatible release order of practice and notifications before llm, migration preconditions and backup/recovery procedures, Vault access, credential and assignments, event delivery, and success and failure paths. Production values, current data and real-team certification are **not verified** by this document. The dated evidence and plans under `~/Compartido-Mac/analisis-calibracion/` must be checked for the current status.

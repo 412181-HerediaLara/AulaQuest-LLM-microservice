@@ -88,6 +88,13 @@ public enum LlmErrorCode {
   /** Idempotency-Key usada con otro contenido o en curso. */
   LLM_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT),
 
+  /** El docente debe resolver contradicciones antes de aprobar. */
+  LLM_TEACHER_RULE_CONFLICT(HttpStatus.CONFLICT),
+  /** El curso alcanzó su presupuesto de reglas activas. */
+  LLM_TEACHER_RULE_LIMIT(HttpStatus.CONFLICT),
+  /** El copiloto no pudo proponer o comparar una regla. */
+  LLM_TEACHER_RULE_COPILOT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+
   // Copiloto de autoría de desafíos prácticos -------------------------------
 
   /** El ChangeSet todavía se está generando. */
@@ -213,6 +220,10 @@ public enum LlmErrorCode {
   LLM_APPEAL_ALREADY_RESOLVED(HttpStatus.CONFLICT),
   /** La nota no tiene apelación para resolver. */
   LLM_APPEAL_NOT_FOUND_FOR_GRADE(HttpStatus.CONFLICT),
+  /** La nota está retenida en revisión: no se puede apelar ni auditar. */
+  LLM_GRADE_UNDER_REVIEW(HttpStatus.CONFLICT),
+  /** La duda de la IA ya se resolvió o se liberó por vencimiento. */
+  LLM_DOUBT_ALREADY_RELEASED(HttpStatus.CONFLICT),
   /** Evaluación inexistente. */
   LLM_EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Interacción elegible inexistente. */
@@ -273,6 +284,8 @@ public enum LlmErrorCode {
   LLM_SKILL_SOURCE_NOT_PUBLIC(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La clave destino de la clonación ya está en uso. */
   LLM_SKILL_TARGET_ALREADY_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Una skill o el conjunto adjunto supera el tope de contexto del prompt. */
+  LLM_SKILL_CONTEXT_LIMIT(HttpStatus.UNPROCESSABLE_ENTITY),
 
   // Credenciales y modelos candidatos ---------------------------------------
 
@@ -365,8 +378,6 @@ public enum LlmErrorCode {
   CALIBRATION_OPERATION_NOT_ALLOWED(HttpStatus.FORBIDDEN),
   /** Golden set derivado incompleto. */
   CALIBRATION_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
-  /** Cancelación de calibración no soportada. */
-  CALIBRATION_CANCELLATION_UNSUPPORTED(HttpStatus.CONFLICT),
   /** Presupuesto de calibración excedido. */
   CALIBRATION_BUDGET_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE),
   /** Activación concurrente de calibración perdida. */
@@ -377,10 +388,6 @@ public enum LlmErrorCode {
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
   /** La revisión del borrador de calibración cambió. */
   CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
-  /** La revisión del overlay del desafío cambió. */
-  CALIBRATION_OVERLAY_REVISION_CONFLICT(HttpStatus.CONFLICT),
-  /** El baseline del curso no existe. */
-  CALIBRATION_BASELINE_NOT_FOUND(HttpStatus.CONFLICT),
   /** No hay un usuario delegado que firme la operación. */
   CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
@@ -395,26 +402,21 @@ public enum LlmErrorCode {
   CALIBRATION_RUN_NOT_FOUND(HttpStatus.CONFLICT),
   /** La corrida no tiene rúbrica o golden set. */
   CALIBRATION_RUN_TARGETS_MISSING(HttpStatus.CONFLICT),
-  /** El desafío no es elegible para calibrarse. */
-  CALIBRATION_CHALLENGE_NOT_ELIGIBLE(HttpStatus.CONFLICT),
-  /** El overlay cambió o el baseline no existe al hacer rebase. */
-  CALIBRATION_REBASE_CONFLICT(HttpStatus.CONFLICT),
-  /** Falta la calibración base del curso. */
-  CALIBRATION_PRECONDITION_REQUIRED(HttpStatus.CONFLICT),
-  /** El overlay del desafío es inválido. */
-  CALIBRATION_OVERLAY_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** Los pesos del overlay son inválidos. */
-  CALIBRATION_OVERLAY_WEIGHT_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** Las skills del overlay son inválidas. */
-  CALIBRATION_OVERLAY_SKILL_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** El borrador de calibración venció. */
-  CALIBRATION_DRAFT_EXPIRED(HttpStatus.CONFLICT),
-  /** El golden set elegido no está disponible en el curso. */
-  CALIBRATION_GOLDEN_SET_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Faltan rúbrica o golden set en el borrador de calibración. */
   LLM_CALIBRATION_DRAFT_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El borrador de calibración ya no se puede editar. */
   LLM_CALIBRATION_DRAFT_NOT_EDITABLE(HttpStatus.CONFLICT),
+  /** El texto o el motivo de la guía base del evaluador no es válido. */
+  LLM_BASE_GUIDE_INVALID(HttpStatus.BAD_REQUEST),
+  /** La versión de la guía base del evaluador no existe. */
+  LLM_BASE_GUIDE_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /**
+   * Otra persona guardó la guía base del evaluador después de la versión que se
+   * leyó.
+   */
+  LLM_BASE_GUIDE_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** El cambio de la guía base toca el piso y falta la confirmación explícita. */
+  LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED(HttpStatus.CONFLICT),
   /** El curso no tiene una calibración activa para comparar. */
   LLM_SHADOW_NO_ACTIVE_CALIBRATION(HttpStatus.CONFLICT),
   /** La rúbrica candidata es la activa del curso. */
@@ -603,7 +605,33 @@ public enum LlmErrorCode {
   /** Versión de skill no invocable. */
   SKILL_VERSION_NOT_INVOCABLE(HttpStatus.CONFLICT),
   /** Ya hay un reproceso abierto. */
-  REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT);
+  REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT),
+
+  // Copiloto de calibración (contrato v1).
+  // Los códigos de fallo del turno no son HTTP y no van aquí.
+
+  /** Cuerpo, cabeceras o texto inválidos del copiloto. */
+  COPILOT_VALIDATION(HttpStatus.BAD_REQUEST),
+  /** El curso no tiene IA habilitada para el copiloto. */
+  COPILOT_AI_DISABLED(HttpStatus.FORBIDDEN),
+  /** Sesión inexistente o ajena. */
+  COPILOT_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Turno inexistente o ajeno. */
+  COPILOT_TURN_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La revisión que mandó el docente ya no es la vigente. */
+  COPILOT_REVISION_CONFLICT(HttpStatus.CONFLICT),
+  /** Ya hay un turno en curso en la sesión. */
+  COPILOT_TURN_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** Se pidió avanzar sin completar la etapa. */
+  COPILOT_STAGE_INCOMPLETE(HttpStatus.CONFLICT),
+  /** La propuesta no existe o ya fue resuelta. */
+  COPILOT_PROPOSAL_NOT_PENDING(HttpStatus.CONFLICT),
+  /** La sesión venció por inactividad. */
+  COPILOT_SESSION_EXPIRED(HttpStatus.GONE),
+  /** La sesión agotó sus mensajes con modelo. */
+  COPILOT_TURN_LIMIT_REACHED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Sin saldo o presupuesto del AI Gateway. */
+  COPILOT_QUOTA_EXCEEDED(HttpStatus.PAYMENT_REQUIRED);
 
   /** Nombre del parámetro de cable que lleva el identificador. */
   public static final String PROPERTY = "code";

@@ -57,6 +57,28 @@ class RubricDraftServiceCoverageTest {
   }
 
   @Test
+  void detailExposesTheFreeKeyDimensionsOfABundleRubricAndNoneForAStandardOne() {
+    var repository = mock(RubricVersionManagementPort.class);
+    var service = new RubricDraftService(repository);
+    UUID course = UUID.randomUUID(), bundleId = UUID.randomUUID();
+    var bundle = new RubricVersion(bundleId, UUID.randomUUID(), 1, "Bundle", "DRAFT", 1, null, List.of());
+    var custom = new RubricDraftService.DimensionCustomInput(
+        "autonomia", "Autonomía", "criterio", RubricDraftService.Anchors.none(), java.math.BigDecimal.valueOf(100));
+    when(repository.find(course, bundleId)).thenReturn(Optional.of(bundle));
+    when(repository.challengeCustomDimensions(bundleId)).thenReturn(List.of(custom));
+    assertThat(service.detail(course, bundleId).customDimensions()).containsExactly(custom);
+
+    var standard = new RubricVersion(UUID.randomUUID(), UUID.randomUUID(), 1, "Estándar", "DRAFT", 1, null,
+        List.of(new RubricDraftService.DimensionInput(ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics
+            .Dimension.AUTONOMY, "l", "c", RubricDraftService.Anchors.none(), java.math.BigDecimal.TEN)));
+    when(repository.list(course)).thenReturn(List.of(standard, bundle));
+    var details = service.listDetails(course);
+    assertThat(details).hasSize(2);
+    assertThat(details.get(0).customDimensions()).isEmpty();
+    assertThat(details.get(1).customDimensions()).containsExactly(custom);
+  }
+
+  @Test
   void rejectsBlankTemplateNames() {
     var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);

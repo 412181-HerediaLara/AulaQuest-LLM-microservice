@@ -1,5 +1,7 @@
 # 08 — Preguntas, investigación y sincronizaciones
 
+> **Registro histórico:** esta carpeta conserva planificación, investigación o decisiones de su fecha; no acredita el funcionamiento ni el estado actual. Consultá la [documentación de calibración vigente](../03-capacidades-de-ia/golden-set-y-calibracion/) y los [contratos](../contracts/README.md).
+
 Esta carpeta conserva el razonamiento detrás de decisiones e investigaciones. Ayuda a entender **por qué** una regla existe; no reemplaza la fuente vigente de Gobierno, contratos o seguridad.
 
 ## Qué vas a encontrar

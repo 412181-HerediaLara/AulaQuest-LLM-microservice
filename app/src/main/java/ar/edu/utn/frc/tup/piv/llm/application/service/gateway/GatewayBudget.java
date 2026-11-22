@@ -38,10 +38,21 @@ public class GatewayBudget {
   private static final int TUTOR_MAX_CALLS = 5000;
   /** Tope diario de costo (USD) para la función TUTOR. */
   private static final BigDecimal TUTOR_MAX_COST_USD = BigDecimal.valueOf(10);
-  /** Tope diario de llamadas para la función EVALUATOR. */
-  private static final int EVALUATOR_MAX_CALLS = 2000;
+  /** Tope diario de llamadas para la función EVALUATOR (evaluador A). Cada
+   * intento hace de 2 a 5 llamadas; se ajusta con
+   * llm.gateway.budget.limits.evaluator.max-calls. */
+  private static final int EVALUATOR_MAX_CALLS = 7500;
   /** Tope diario de costo (USD) para la función EVALUATOR. */
-  private static final BigDecimal EVALUATOR_MAX_COST_USD = BigDecimal.valueOf(20);
+  private static final BigDecimal EVALUATOR_MAX_COST_USD = BigDecimal.valueOf(40);
+  /** Tope diario de llamadas del evaluador B del equipo: una por intento. */
+  private static final int EVALUATOR_B_MAX_CALLS = 3000;
+  /** Tope diario de costo (USD) del evaluador B del equipo. */
+  private static final BigDecimal EVALUATOR_B_MAX_COST_USD = BigDecimal.valueOf(25);
+  /** Tope diario de llamadas del árbitro del equipo: solo los intentos donde A
+   * y B difieren de nivel. */
+  private static final int EVALUATOR_ARBITER_MAX_CALLS = 1500;
+  /** Tope diario de costo (USD) del árbitro del equipo. */
+  private static final BigDecimal EVALUATOR_ARBITER_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función MODERATOR. */
   private static final int MODERATOR_MAX_CALLS = 20000;
   /** Tope diario de costo (USD) para la función MODERATOR. */
@@ -54,6 +65,10 @@ public class GatewayBudget {
   private static final int AUTHORING_MAX_CALLS = 500;
   /** Daily cost cap (USD) for the authoring copilot. */
   private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Daily call cap for the calibration copilot (provisional, per K0 usage). */
+  private static final int CALIBRATION_COPILOT_MAX_CALLS = 500;
+  /** Daily cost cap (USD) for the calibration copilot (provisional). */
+  private static final BigDecimal CALIBRATION_COPILOT_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
   /** Tope diario de llamadas de la moderación social en vivo y en cola. Es
@@ -148,9 +163,14 @@ public class GatewayBudget {
     limits.put(ModelFunction.TUTOR, new Limit(TUTOR_MAX_CALLS, TUTOR_MAX_COST_USD));
     limits.put(ModelFunction.CODE_AGENT, new Limit(CODE_AGENT_MAX_CALLS, CODE_AGENT_MAX_COST_USD));
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
+    limits.put(ModelFunction.EVALUATOR_B, new Limit(EVALUATOR_B_MAX_CALLS, EVALUATOR_B_MAX_COST_USD));
+    limits.put(ModelFunction.EVALUATOR_ARBITER,
+        new Limit(EVALUATOR_ARBITER_MAX_CALLS, EVALUATOR_ARBITER_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
     limits.put(ModelFunction.AUTHORING, new Limit(AUTHORING_MAX_CALLS, AUTHORING_MAX_COST_USD));
+    limits.put(ModelFunction.CALIBRATION_COPILOT,
+        new Limit(CALIBRATION_COPILOT_MAX_CALLS, CALIBRATION_COPILOT_MAX_COST_USD));
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
     limits.put(
         ModelFunction.SOCIAL_MODERATION,

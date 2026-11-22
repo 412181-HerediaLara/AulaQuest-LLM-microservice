@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Consulta de despliegues de modelo habilitados por curso y de adapters admin. */
+/** Consulta de despliegues de modelo habilitados por curso y de adapters admin.
+ */
 @RestController
 public class ModelDeploymentController {
   /** Scope de servicio que acepta el contrato de estas rutas. */
@@ -99,10 +100,8 @@ public class ModelDeploymentController {
             .toList());
   }
 
-  /** @param items modelos habilitados. */
-  public record ModelDeploymentPage(List<ModelDeploymentResponse> items) { }
-
-  /** @param items modelos que se pueden elegir en el curso, con su tipo y su key */
+  /** @param items modelos que se pueden elegir en el curso, con su tipo y su
+   * key */
   public record CourseModelDeploymentPage(List<CourseModelDeploymentResponse> items) { }
 
   /** @param items adaptadores de proveedor instalados. */

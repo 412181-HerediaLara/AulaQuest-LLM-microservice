@@ -1,5 +1,7 @@
 # Especificación funcional de Golden Set y calibración
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** vigente para implementación  
 > **Fecha:** 2026-09-06  
 > **Base normativa:** PRD RF-IA-12, RF-IA-13, RF-IA-23, RF-IA-30, RF-IA-31, RF-IA-32, RF-IA-36 y PAR-14; adendas [ADR-017 y ADR-018](../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)
@@ -174,23 +176,26 @@ error_dimension(c,d) = abs(score_modelo(c,d) - score_humano(c,d))
 final(c) = suma(score(c,d) * peso(d) / 100)
 error_final(c) = abs(final_modelo(c) - final_humano(c))
 MAE_final = promedio(error_final(c))
-max_error_individual = max(error_dimension(c,d))
+max_error_final_caso = max(error_final(c))
+max_error_dimension = max(error_dimension(c,d))
 ```
 
-La ejecución queda `PASSED` únicamente cuando se cumplen ambas condiciones:
+La ejecución queda `PASSED` únicamente cuando se cumplen las tres condiciones:
 
 1. `MAE_final <= 5`;
-2. `max_error_individual <= 10`.
+2. `max_error_final_caso <= 10`;
+3. `max_error_dimension <= 20`.
 
-El promedio por dimensión puede mostrarse como diagnóstico, pero no reemplaza el máximo individual.
+Los umbrales son propios de llm-service (`llm.calibration.verdict.*`), fijos para todas las organizaciones; no se leen de Backoffice. El promedio por dimensión puede mostrarse como diagnóstico, pero no reemplaza el máximo por dimensión.
 
 Ejemplos:
 
-| MAE final | Máximo individual | Resultado | Motivo |
-|---:|---:|---|---|
-| 4,8 | 10 | `PASSED` | Cumple ambas condiciones. |
-| 5,1 | 7 | `FAILED` | Supera el MAE final. |
-| 3,2 | 11 | `FAILED` | Existe un caso/dimensión fuera de tolerancia. |
+| MAE final | Máximo desvío de nota final por caso | Máximo por dimensión | Resultado | Motivo |
+|---:|---:|---:|---|---|
+| 4,8 | 10 | 20 | `PASSED` | Cumple las tres condiciones. |
+| 5,1 | 7 | 9 | `FAILED` | Supera el MAE final. |
+| 3,2 | 11 | 6 | `FAILED` | Un caso supera 10 puntos de nota final. |
+| 3,2 | 6 | 21 | `FAILED` | Una dimensión supera 20 puntos. |
 
 ## 11. Activación y asociación con desafíos
 
@@ -257,7 +262,7 @@ explicar la transición sin guardar PII eliminada.
 - El backend rechaza una rúbrica sin las cinco dimensiones o cuyos pesos no suman 100 %.
 - El backend rechaza puntuaciones fuera de 0–100 o no enteras.
 - Un caso real no conserva identidad ni referencia reversible al alumno.
-- Una calibración que falla cualquiera de las dos condiciones de PAR-14 no puede activarse.
+- Una calibración que falla cualquiera de las tres condiciones de PAR-14 no puede activarse.
 - El cambio de calibración requiere confirmación para migrar desafíos habilitados sin intentos.
 - Un desafío con un intento iniciado nunca cambia de calibración.
 - Una evaluación histórica conserva sus versiones exactas.

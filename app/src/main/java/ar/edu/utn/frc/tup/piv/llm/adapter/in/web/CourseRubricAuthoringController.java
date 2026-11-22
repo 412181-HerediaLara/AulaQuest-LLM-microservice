@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermiss
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringLockService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
@@ -43,7 +42,6 @@ import org.springframework.web.bind.annotation.RestController;
  * externa) y la confirmación que publica todo y lanza la calibración. Solo
  * personas docentes del curso; un token de servicio no entra. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-authoring")
 public class CourseRubricAuthoringController {
   /** Cabecera de idempotencia. */

@@ -75,7 +75,7 @@ class LangChain4jModelAdapterPracticalTest {
   @Test
   void theEvaluatorKeepsItsOwnCap() {
     assertThat(sent(ModelFunction.EVALUATOR, PracticalGraderSampling.NONE, 16_384, ALL).maxOutputTokens())
-        .isEqualTo(2048);
+        .isEqualTo(8192);
   }
 
   @Test

@@ -19,6 +19,22 @@ public final class SkillCatalogQueryService {
   public List<SkillCatalogPort.CatalogEntry> search(SkillCatalogPort.CatalogQuery query) {
     return catalog.search(query);
   }
+  /** Public skills plus the private ones of the caller, without course scope.
+   * @param query filters (course scope is ignored)
+   * @param callerId author whose private skills are included
+   * @return public entries first, then the caller's private ones, once each */
+  public List<SkillCatalogPort.CatalogEntry> searchWithOwn(
+      SkillCatalogPort.CatalogQuery query, UUID callerId) {
+    List<SkillCatalogPort.CatalogEntry> found = new java.util.ArrayList<>(catalog.search(query));
+    boolean ownVisible = !"PUBLIC".equalsIgnoreCase(query.visibility())
+        && (query.authorId() == null || query.authorId().equals(callerId));
+    if (ownVisible) {
+      found.addAll(catalog.search(new SkillCatalogPort.CatalogQuery(null, query.text(),
+          query.tag(), "PRIVATE", query.state(), callerId, "OWN")));
+    }
+    java.util.Set<UUID> seen = new java.util.HashSet<>();
+    return found.stream().filter(entry -> seen.add(entry.skillVersionId())).toList();
+  }
   /** Associates a version with a course.
    * @param versionId version identifier
    * @param courseId course identifier

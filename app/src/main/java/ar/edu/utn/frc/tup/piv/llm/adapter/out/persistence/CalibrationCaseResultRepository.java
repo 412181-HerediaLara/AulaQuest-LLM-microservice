@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import java.math.BigDecimal;
 import java.util.UUID;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCaseResultData;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -12,7 +11,7 @@ import org.springframework.stereotype.Repository;
  * 0 resultados). Una fila por caso del golden set evaluado en un run de
  * calibración. */
 @Repository
-public class CalibrationCaseResultRepository implements CalibrationCaseResultPort {
+public class CalibrationCaseResultRepository {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -23,7 +22,6 @@ public class CalibrationCaseResultRepository implements CalibrationCaseResultPor
 
   /** Persiste el resultado de dominio de un caso de calibración.
    * @param data resultado calculado a persistir */
-  @Override
   public void record(CalibrationCaseResultData data) {
     record(
         new CaseResult(

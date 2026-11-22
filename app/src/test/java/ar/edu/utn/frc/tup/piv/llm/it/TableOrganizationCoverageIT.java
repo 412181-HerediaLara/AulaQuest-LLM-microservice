@@ -19,9 +19,8 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
   private static final String VIA_CALIBRATION_RUN = "Hereda de calibration_runs";
   private static final String VIA_CALIBRATION_DRAFT = "Hereda de calibration_drafts";
   private static final String VIA_REQUIRED_RESOURCE = "Hereda de calibration_required_resources";
-  private static final String VIA_OVERLAY = "Hereda de challenge_calibration_overlays";
   private static final String VIA_DEFERRED = "Hereda de deferred_evaluations";
-  private static final String VIA_SKILL = "Hereda de evaluator_skills";
+  private static final String VIA_SKILL = "Hereda de evaluator_skill_artifacts";
   private static final String VIA_ECONOMIC_ACCOUNT = "Hereda de gateway_economic_accounts";
   private static final String VIA_GOLDEN_FAMILY = "Hereda de golden_set_families";
   private static final String VIA_RUBRIC_FAMILY = "Hereda de rubric_families";
@@ -46,7 +45,6 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("help_manual_images", "Hereda de help_manuals"),
       entry("help_manual_step_details", "Hereda de help_manuals"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
-      entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       entry("credential_economic_availability", VIA_CREDENTIAL),
       entry("model_deployment_fingerprint_observations", VIA_DEPLOYMENT),
       entry("calibration_case_results", VIA_CALIBRATION_RUN),
@@ -56,13 +54,8 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("calibration_draft_resources", VIA_CALIBRATION_DRAFT),
       entry("calibration_draft_skills", VIA_CALIBRATION_DRAFT),
       entry("calibration_required_resource_activity", VIA_REQUIRED_RESOURCE),
-      entry("calibration_rebase_conflicts", VIA_OVERLAY),
-      entry("challenge_calibration_overlay_skills", VIA_OVERLAY),
       entry("deferred_evaluation_failures", VIA_DEFERRED),
       entry("deferred_evaluation_resumptions", VIA_DEFERRED),
-      entry("evaluator_skill_artifacts", VIA_SKILL),
-      entry("evaluator_skill_favorites", VIA_SKILL),
-      entry("evaluator_skill_tags", VIA_SKILL),
       entry("evaluator_skill_versions", VIA_SKILL),
       entry("evaluator_skill_version_favorites", VIA_SKILL),
       entry("evaluator_skill_version_state_history", VIA_SKILL),
@@ -78,12 +71,9 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("gateway_economic_exposure_resolutions", VIA_ECONOMIC_ACCOUNT),
       entry("golden_set_versions", VIA_GOLDEN_FAMILY),
       entry("golden_set_cases", VIA_GOLDEN_FAMILY),
-      entry("golden_set_case_subcriterion_references", VIA_GOLDEN_FAMILY),
-      entry("golden_set_derivations", VIA_GOLDEN_FAMILY),
       entry("rubric_version_v2", VIA_RUBRIC_FAMILY),
       entry("rubric_dimension_v2", VIA_RUBRIC_FAMILY),
       entry("rubric_custom_dimensions", VIA_RUBRIC_FAMILY),
-      entry("rubric_subcriteria", VIA_RUBRIC_FAMILY),
       entry("messages", "Hereda de conversations"),
       entry("moderation_appeals", VIA_INCIDENT),
       entry("moderation_resolutions", VIA_INCIDENT),

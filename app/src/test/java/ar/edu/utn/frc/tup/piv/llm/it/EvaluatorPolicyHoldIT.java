@@ -1,11 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationSummaryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
@@ -35,6 +33,7 @@ class EvaluatorPolicyHoldIT extends AbstractIntegrationIT {
   @Autowired private AiHoldWakeup wakeup;
   @Autowired private AiHoldExpiryWorker expiry;
   @Autowired private OrganizationScopeContext organizationScope;
+  @Autowired private DeferredEvaluationSummaryPort summaries;
 
   private final UUID course = UUID.randomUUID();
   private OrganizationScopeContext.Binding organizationBinding;
@@ -161,26 +160,25 @@ class EvaluatorPolicyHoldIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theSummaryShowsTheHeldAttemptsWithTheirCauseAndTheSoonestDeadline() throws Exception {
+  void theSummaryShowsTheHeldAttemptsWithTheirCauseAndTheSoonestDeadline() {
     policy("TEACHER_KEY_ONLY", 24);
     evaluation.evaluate(attemptOf());
     evaluation.evaluate(attemptOf());
 
-    mvc.perform(asHumanTeacher(get("/api/llm/courses/{c}/deferred-evaluation-summary", course), course))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.pending_count").value(2))
-        .andExpect(jsonPath("$.held_count").value(2))
-        .andExpect(jsonPath("$.held_by_cause.FUNCTION_REQUIRES_TEACHER_KEY").value(2))
-        .andExpect(jsonPath("$.next_hold_expires_at").exists())
-        .andExpect(jsonPath("$.attempt_id").doesNotExist());
+    var summary = summaries.summarize(course);
+
+    assertThat(summary.pendingCount()).isEqualTo(2);
+    assertThat(summary.held().count()).isEqualTo(2);
+    assertThat(summary.held().byCause()).containsEntry("FUNCTION_REQUIRES_TEACHER_KEY", 2L);
+    assertThat(summary.held().earliestUntil()).isNotNull();
   }
 
   @Test
-  void theSummaryOfACourseWithNothingHeldReportsZeroAndNoDeadline() throws Exception {
-    mvc.perform(asHumanTeacher(get("/api/llm/courses/{c}/deferred-evaluation-summary", course), course))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.held_count").value(0))
-        .andExpect(jsonPath("$.next_hold_expires_at").doesNotExist());
+  void theSummaryOfACourseWithNothingHeldReportsZeroAndNoDeadline() {
+    var summary = summaries.summarize(course);
+
+    assertThat(summary.held().count()).isZero();
+    assertThat(summary.held().earliestUntil()).isNull();
   }
 
   @Test

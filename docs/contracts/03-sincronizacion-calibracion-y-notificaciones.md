@@ -123,12 +123,14 @@ ubicarse en el servicio que realmente gobierna esa decisión.
 cualquier servicio puede invocar mediante el API Gateway; ningún consumidor
 concreto queda codificado en el contrato.
 
-**Recursos acordados:**
+**Recurso acordado:**
 
 ```http
-GET /api/llm/courses/{courseId}/calibration-status
 GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status
 ```
+
+La variante por curso (`/courses/{courseId}/calibration-status`) se retiró del
+OpenAPI porque nadie la llamaba; queda la consulta por desafío.
 
 La respuesta informa exclusivamente `registered`, `calibrationState` y, si
 existe, el identificador de calibración efectiva. Si el recurso no fue marcado
@@ -308,10 +310,10 @@ se expresarán como RFC 7807 con un `codigo` estable.
 
 #### Consulta de estado de calibración
 
-Se propone conservar los recursos ya acordados:
+Se conserva el recurso por desafío ya acordado (la variante por curso se
+retiró del OpenAPI):
 
 ```http
-GET /api/llm/courses/{courseId}/calibration-status
 GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status
 ```
 
@@ -383,7 +385,11 @@ definida todavía (queda pendiente de congelar junto con el resto de D-164).
 
 #### Indicadores de scores diferidos
 
-Se propone un recurso de sólo lectura para el servicio que gobierna el cierre y
+> **Retirado.** `GET /api/llm/courses/{courseId}/deferred-evaluation-summary`
+> ya no está en el OpenAPI: se retiró por no tener llamador. Lo que sigue queda
+> como registro de la propuesta original.
+
+Se propuso un recurso de sólo lectura para el servicio que gobierna el cierre y
 para las vistas autorizadas:
 
 ```http
@@ -416,9 +422,9 @@ partir de un borrador persistente y privado. Se proponen estos recursos:
 | Operación propuesta | Cuerpo final propuesto | Resultado |
 |---|---|---|
 | `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Sin body; el servidor materializa el snapshot del borrador. | `202`, corrida y `Location` de consulta. |
-| `POST /api/llm/courses/{courseId}/calibration-runs/{runId}/activation-previews` | Sin body. | `201`, `previewId`, `expiresAt`, corridas/asignaciones esperadas y desafíos migrables o bloqueados. |
-| `POST /api/llm/courses/{courseId}/calibration-activations` | `calibrationRunId`, `previewId`, `migrateChallengeIds` y `reason` opcional sólo para reactivación histórica. | `201`, activación creada. |
-| `POST /api/llm/admin/calibration-activations/{activationId}/verifications` | `reason` obligatorio para origen manual. | `202`, verificación y `Location`. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate-preview` | Sin body; `Idempotency-Key`. | `200`, `ActivationPreview`: token de la previsualización y desafíos migrables o bloqueados. |
+| `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate` | `preview_token` y `challenge_ids`; `Idempotency-Key`. | `200`, calibración activa. |
+| `POST /api/llm/courses/{courseId}/calibration-verifications` | `reason` obligatorio para origen manual; `Idempotency-Key`. | `202`, verificación encolada o reutilizada. |
 
 El `draftId` identifica de manera suficiente el objetivo (`COURSE` o un único
 `CHALLENGE`), recursos seleccionados y baseline esperado; por eso no se aceptan
@@ -472,7 +478,7 @@ los eventos de dominio de abajo, igual que cualquier otro consumidor, y decide
 | Topic | `event_type` | Hecho | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|---|
 | `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que consultan o proyectan disponibilidad; `notification-service`. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación dejó de ser apta por cambio de rúbrica, Golden Set, skills o vencimiento. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación dejó de ser apta por cambio de rúbrica, Golden Set, skills o vencimiento. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED` \| `MODEL_IDENTITY_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
 | `llm.events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI: `attempt_id`, `course_cohort_id`, `learner_id`, `rubric_version_id`, `rubric_kind`, `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator` (US #368). | `practice-service`. |
 | `llm.events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `attempt_id`, `course_cohort_id`, `learner_id`, `reason`, `retry_from`. | `practice-service` y quien controla el cierre; por confirmar. |
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `course_id`, `challenge_id`, `attempt_id`, `attempt_count`, `occurred_at`. | `notification-service` (suscripción directa) y operación; por confirmar. |

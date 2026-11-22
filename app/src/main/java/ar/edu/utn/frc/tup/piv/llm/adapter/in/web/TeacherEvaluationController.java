@@ -54,7 +54,7 @@ public class TeacherEvaluationController {
 
   /** Lista los intentos del curso, del más reciente al más antiguo.
    * @param courseId curso a consultar
-   * @param query filtros (estado y rango de puntaje) y página
+   * @param query filtros (estado, rango de puntaje y duda de la IA) y página
    * @return la página de evaluaciones */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = EVALUATION_READ,
@@ -64,7 +64,7 @@ public class TeacherEvaluationController {
   public TeacherEvaluationPageResponse list(
       @PathVariable UUID courseId, @ModelAttribute TeacherEvaluationQuery query) {
     authorize(courseId);
-    var filter = new Filter(query.state(), query.minScore(), query.maxScore());
+    var filter = new Filter(query.state(), query.minScore(), query.maxScore(), query.doubt());
     return TeacherEvaluationPageResponse.from(
         evaluations.list(courseId, filter, query.pageOrDefault(), query.sizeOrDefault()));
   }

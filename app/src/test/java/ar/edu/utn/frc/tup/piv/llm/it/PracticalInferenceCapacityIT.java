@@ -32,7 +32,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
     "llm.inference.practical.reconcile-delay-ms=3600000",
     "llm.inference.practical.events.enabled=true",
     "llm.inference.practical.provider-retry-window-from-first-failure=true",
-    "llm.evaluation.max-output-tokens=5"})
+    "llm.evaluation.max-output-tokens=5",
+    // La calibración hereda el tope del evaluador y exige 512 como mínimo: sin fijarlo, el 5 de arriba
+    // impide levantar el contexto.
+    "llm.calibration.max-output-tokens=8192"})
 class PracticalInferenceCapacityIT extends AbstractIntegrationIT {
   private static final String SCHEMA = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"score\"],"
       + "\"properties\":{\"score\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100}}}";

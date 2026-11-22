@@ -21,13 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** La plantilla institucional que arma el admin y la oferta que ven los cursos, contra Postgres real. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   private static final String ADMIN = "/api/llm/admin/rubric-authoring";
   private static final String TEMPLATES = "/api/llm/admin/rubric-templates";
@@ -203,22 +199,6 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aTemplateWhoseFirstRunFailedCanStillReceiveCases() throws Exception {
-    var base = publish(unique("Vigente"));
-    finish(base.path("calibration_run_id").asText(), true);
-    var failed = publish(unique("Primera corrida fallida"));
-    finish(failed.path("calibration_run_id").asText(), false);
-    assertThat(profileRubric()).isEqualTo(base.path("rubric_version_id").asText());
-
-    var created = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + failed.path("rubric_version_id").asText()
-        + "/golden-set-confirmations")).header("Idempotency-Key", UUID.randomUUID().toString())
-        .content(newCases(unique("Mas casos"), 3))).andExpect(status().isCreated()));
-
-    assertThat(created.path("calibration_run_id").asText()).isNotBlank();
-    assertThat(profileRubric()).isEqualTo(base.path("rubric_version_id").asText());
-  }
-
-  @Test
   void aTemplateCanHaveASingleDimension() throws Exception {
     var created = body(confirm(UUID.randomUUID().toString(), manual(unique("Una sola"), null, singleDimension()))
         .andExpect(status().isCreated()));
@@ -325,34 +305,6 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select f.next_version from llm.rubric_families f"
         + " join llm.rubric_version_v2 v on v.family_id = f.id where v.id = ?", Integer.class,
         UUID.fromString(created.path("id").asText()))).isEqualTo(3);
-  }
-
-  @Test
-  void newCasesRecalibrateOnlyTheTemplateOfTheCurrentProfile() throws Exception {
-    UUID first = UUID.fromString(publish(unique("Vieja")).path("rubric_version_id").asText());
-    var second = body(confirm(UUID.randomUUID().toString(), manual(null, first, BundleFixtures.bundle(3)))
-        .andExpect(status().isCreated()));
-    UUID current = UUID.fromString(second.path("rubric_version_id").asText());
-    finish(second.path("calibration_run_id").asText(), true);
-
-    var stale = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + first + "/golden-set-confirmations"))
-        .header("Idempotency-Key", UUID.randomUUID().toString()).content(newCases(unique("Casos"), 3)))
-        .andExpect(status().isConflict()));
-    assertThat(stale.path("code").asText()).isEqualTo("LLM_INSTITUTIONAL_OFFER_STALE");
-    assertThat(body(mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
-        .andExpect(status().isOk())).path("rubric_version_id").asText()).isEqualTo(current.toString());
-
-    String name = unique("Casos");
-    var created = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + current + "/golden-set-confirmations"))
-        .header("Idempotency-Key", UUID.randomUUID().toString()).content(newCases(name, 4)))
-        .andExpect(status().isCreated()));
-    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
-    assertThat(count("select count(*) from llm.golden_set_cases where golden_set_version_id = ?", golden))
-        .isEqualTo(4);
-    assertThat(jdbc.queryForObject("select prepared_for_rubric_version_id from llm.golden_set_versions where id = ?",
-        UUID.class, golden)).isEqualTo(current);
-    mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + current + "/golden-set-confirmations"))
-        .content(newCases(unique("Sin clave"), 3))).andExpect(status().isUnprocessableEntity());
   }
 
   @Test
@@ -508,83 +460,6 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void invalidNewCasesAre422AndCreateNothing() throws Exception {
-    UUID rubric = publishAsProfile(unique("Casos inválidos"));
-    ObjectNode invalid = (ObjectNode) json.readTree(newCases(unique("Inválidos"), 3));
-    ((ObjectNode) invalid.path("golden_cases").get(0).path("reference_scores")).remove("claridad");
-    int before = count("select count(*) from llm.golden_set_families where scope = 'PLATFORM'");
-
-    var rejected = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + rubric + "/golden-set-confirmations"))
-        .header("Idempotency-Key", UUID.randomUUID().toString()).content(invalid.toString()))
-        .andExpect(status().isUnprocessableEntity()));
-
-    assertThat(rejected.path("code").asText()).isEqualTo("RUBRIC_BUNDLE_INVALID");
-    assertThat(count("select count(*) from llm.golden_set_families where scope = 'PLATFORM'")).isEqualTo(before);
-  }
-
-  @Test
-  void aCourseSeesTheOfferAndItsTeacherAcceptsOrRejectsTheCurrentTemplate() throws Exception {
-    var created = publish(unique("Oferta"));
-    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    var notYet = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
-    assertThat(notYet.path("rubric_version_id").asText()).isNotEqualTo(rubric.toString());
-    finish(created.path("calibration_run_id").asText(), true);
-
-    var pending = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
-    assertThat(pending.path("status").asText()).isEqualTo("PENDING");
-    assertThat(pending.path("rubric_version_id").asText()).isEqualTo(rubric.toString());
-
-    var accepted = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isOk()));
-    assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
-    assertThat(accepted.path("decided_at").asText()).isNotBlank();
-    var rejected = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"REJECTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isOk()));
-    assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isEqualTo(1);
-  }
-
-  @Test
-  void aDecisionNeedsAValidAnswerTheCurrentTemplateAndTheCoursesTeacher() throws Exception {
-    UUID rubric = publishAsProfile(unique("Decisión"));
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"TAL_VEZ\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isUnprocessableEntity());
-    mvc.perform(asHumanTeacher(put(base + "/decision"), course).content("{\"decision\":\"ACCEPTED\"}"))
-        .andExpect(status().isUnprocessableEntity());
-    var stale = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + UUID.randomUUID() + "\"}"))
-        .andExpect(status().isConflict()));
-    assertThat(stale.path("code").asText()).isEqualTo("LLM_INSTITUTIONAL_OFFER_STALE");
-    mvc.perform(asHumanTeacher(get(base + "/offer"), UUID.randomUUID())).andExpect(status().isForbidden());
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isZero();
-  }
-
-  @Test
-  void aReadOnlyTeacherCannotRecordTheCourseDecision() throws Exception {
-    UUID rubric = publishAsProfile(unique("Solo lectura"));
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    var request = asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}");
-    CURSOS_SOLO_LECTURA.add(course);
-    mvc.perform(request).andExpect(status().isForbidden());
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isZero();
-  }
-
-  @Test
   void twoAdminsConfirmingTheSameNewNameAtOnceCreateOnlyOneTemplate() throws Exception {
     String name = unique("Concurrente");
     var start = new java.util.concurrent.CountDownLatch(1);
@@ -629,13 +504,6 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
       assertThat(count("select count(*) from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
           + " where v.id = ?::uuid and f.organization_id = ?", theirs.path("rubric_version_id").asText(), other))
           .isEqualTo(1);
-      // Una versión ajena y una inexistente dan lo mismo aquí (409 "no publicada").
-      for (String version : java.util.List.of(theirs.path("rubric_version_id").asText(),
-          UUID.randomUUID().toString())) {
-        mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + version + "/golden-set-authoring/prompt-previews"))
-            .content("{}"))
-            .andExpect(status().isConflict());
-      }
       var listedByOther = mvc.perform(asHumanAdminOf(other, get(TEMPLATES))).andReturn().getResponse()
           .getContentAsString();
       assertThat(listedByOther).doesNotContain(mine.path("rubric_version_id").asText());

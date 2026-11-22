@@ -26,7 +26,7 @@ final class BundleResources {
    * @return el borrador del pack con sus dimensiones y anclas */
   static CourseRubricPackService.PackInput pack(String name, RubricBundle bundle) {
     return new CourseRubricPackService.PackInput(name, bundle.dimensions().stream()
-        .map(BundleResources::dimension).toList());
+        .map(spec -> dimension(spec)).toList());
   }
 
   /** @param bundle bundle validado
@@ -47,8 +47,9 @@ final class BundleResources {
 
   private static RubricDraftService.DimensionCustomInput dimension(RubricDimensionSpec spec) {
     return new RubricDraftService.DimensionCustomInput(spec.key(), spec.name(), spec.description(),
-        new RubricDraftService.Anchors(anchor(spec.anchors().low()), anchor(spec.anchors().medium()),
-            anchor(spec.anchors().high())), spec.weight());
+        spec.anchors() == null ? RubricDraftService.Anchors.none()
+            : new RubricDraftService.Anchors(anchor(spec.anchors().low()), anchor(spec.anchors().medium()),
+                anchor(spec.anchors().high())), spec.weight());
   }
 
   private static RubricDraftService.Anchor anchor(RubricAnchor anchor) {
@@ -65,6 +66,13 @@ final class BundleResources {
       reasons.put(key, item.scoreJustifications().get(key));
     });
     ObjectNode metadata = NODES.objectNode().put("origin", origin).put("level_hint", item.targetLevel());
-    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons);
+    ObjectNode rehearsal = null;
+    if (!item.rehearsalScores().isEmpty()) {
+      rehearsal = NODES.objectNode();
+      for (String key : keys) {
+        rehearsal.put(key, item.rehearsalScores().get(key));
+      }
+    }
+    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons, null, rehearsal, null);
   }
 }

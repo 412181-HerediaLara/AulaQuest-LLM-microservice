@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
@@ -18,21 +17,19 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Lo que pide el front simple de calibración, contra Postgres real: rúbrica a
  * mano, versión siguiente de una rúbrica, nombres y contenidos repetidos, y
  * casos de prueba nuevos para una rúbrica publicada. */
 @TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+    "llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8"})
 class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository runs;
-  @Autowired Par14Thresholds par14;
 
   /** Courses no está levantado: el permiso de calibración se resuelve como ALLOWED. */
   @BeforeEach
@@ -162,90 +159,6 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void newTestCasesForAPublishedRubricAreCalibratedRightAway() throws Exception {
-    UUID course = UUID.randomUUID();
-    var rubric = body(confirm(course, manual("Con casos", null, BundleFixtures.bundle(3)))
-        .andExpect(status().isCreated()));
-    UUID pack = UUID.fromString(rubric.path("rubric_version_id").asText());
-    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL").put("name", "Casos nuevos");
-    body.set("golden_cases", BundleFixtures.bundle(4).get("golden_cases"));
-    String cases = "/rubric-packs/" + pack + "/golden-set-confirmations";
-
-    var created = body(post(course, cases, body.toString()).andExpect(status().isCreated()));
-
-    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
-    assertThat(jdbc.queryForObject("select prepared_for_rubric_version_id from llm.golden_set_versions"
-        + " where id = ?", UUID.class, golden)).isEqualTo(pack);
-    assertThat(count("select count(*) from llm.golden_set_cases where golden_set_version_id = ?", golden))
-        .isEqualTo(4);
-    assertThat(jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?",
-        UUID.class, UUID.fromString(created.path("calibration_run_id").asText()))).isEqualTo(golden);
-
-    JsonNode taken = body(post(course, cases, body.toString()).andExpect(status().isConflict()));
-    assertThat(taken.path("code").asText()).isEqualTo("LLM_GOLDEN_SET_NAME_TAKEN");
-
-    body.put("name", "Otros casos");
-    ((ObjectNode) body.path("golden_cases").get(0).path("reference_scores")).remove("claridad");
-    JsonNode invalid = body(post(course, cases, body.toString()).andExpect(status().isUnprocessableEntity()));
-    assertThat(invalid.path("code").asText()).isEqualTo("RUBRIC_BUNDLE_INVALID");
-    post(course, "/rubric-packs/" + UUID.randomUUID() + "/golden-set-confirmations", body.toString())
-        .andExpect(status().isNotFound());
-    assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(2);
-  }
-
-  @Test
-  void theSameKeyRepeatsTheCasesOnlyForTheSamePackAndEndpoint() throws Exception {
-    UUID course = UUID.randomUUID();
-    UUID pack = published(course, "Clave");
-    ObjectNode otherLevels = BundleFixtures.bundle(3);
-    ((ObjectNode) otherLevels.path("dimensions").get(0).path("levels").path("low")).put("behavior", "Otra cosa");
-    var otherRubric = body(confirm(course, manual("Otra clave", null, otherLevels)).andExpect(status().isCreated()));
-    UUID other = UUID.fromString(otherRubric.path("rubric_version_id").asText());
-    String key = UUID.randomUUID().toString();
-    String cases = "/rubric-packs/" + pack + "/golden-set-confirmations";
-
-    var first = body(post(course, cases, key, newCases("Repetibles", 3)).andExpect(status().isCreated()));
-    var again = body(post(course, cases, key, newCases("Repetibles", 3)).andExpect(status().isCreated()));
-
-    assertThat(again.path("golden_set_version_id")).isEqualTo(first.path("golden_set_version_id"));
-    assertThat(again.path("calibration_run_id")).isEqualTo(first.path("calibration_run_id"));
-    assertThat(count("select count(*) from llm.golden_set_families where course_id = ? and name = 'Repetibles'", course))
-        .isEqualTo(1);
-
-    JsonNode otherPack = body(post(course, "/rubric-packs/" + other + "/golden-set-confirmations", key,
-        newCases("Repetibles", 3)).andExpect(status().isConflict()));
-    assertThat(otherPack.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
-    JsonNode otherEndpoint = body(post(course, "/rubric-authoring/confirmations", key,
-        manual("Con otra clave", null, BundleFixtures.bundle(3))).andExpect(status().isConflict()));
-    assertThat(otherEndpoint.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
-  }
-
-  @Test
-  void aKeyOfABundleCannotBeReusedForNewCases() throws Exception {
-    UUID course = UUID.randomUUID();
-    String key = UUID.randomUUID().toString();
-    var created = body(post(course, "/rubric-authoring/confirmations", key,
-        manual("Bundle", null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
-    String cases = "/rubric-packs/" + created.path("rubric_version_id").asText() + "/golden-set-confirmations";
-
-    JsonNode reused = body(post(course, cases, key, newCases("Otros", 3)).andExpect(status().isConflict()));
-
-    assertThat(reused.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
-  }
-
-  @Test
-  void aMalformedKeyIsRejectedBeforeCreatingAnything() throws Exception {
-    UUID course = UUID.randomUUID();
-    UUID pack = published(course, "Clave rota");
-
-    post(course, "/rubric-packs/" + pack + "/golden-set-confirmations", "no-es-uuid", newCases("Rotos", 3))
-        .andExpect(status().isUnprocessableEntity());
-
-    assertThat(count("select count(*) from llm.golden_set_families where course_id = ? and name = 'Rotos'", course))
-        .isZero();
-  }
-
-  @Test
   void theNameIndexOfARubricPackAnswersConflict() throws Exception {
     UUID course = UUID.randomUUID();
     String pack = "{\"name\":\"Repetido\",\"dimensions\":[]}";
@@ -322,9 +235,6 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
    * fake no acierta los puntajes de esta rúbrica: PAR14_NOT_MET prueba que la corrida llegó a medirse. */
   @Test
   void aManualRubricWithoutPromptIsEvaluatedToTheEnd() throws Exception {
-    var limits = BundleFixtures.MAPPER.createObjectNode().put("average", 3.5).put("dimension", 8);
-    par14.update(null, limits, System.currentTimeMillis());
-    par14.update(TestOrganization.ID, limits, System.currentTimeMillis());
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
     jdbc.update("insert into llm.gateway_budget_policies (organization_id, policy_id, function_key, period_kind, max_calls, max_tokens,"
         + " max_cost_usd, reason) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",

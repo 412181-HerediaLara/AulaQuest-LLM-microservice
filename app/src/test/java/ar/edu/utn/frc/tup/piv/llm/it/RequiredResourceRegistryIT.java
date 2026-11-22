@@ -117,14 +117,12 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
   void syncRegistersResourcesAndStatusReadsRegistry() throws Exception {
     performSyncBody(registryBody(1, UUID.randomUUID(), true)).andExpect(status().isOk());
 
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COHORT)
-            .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "course-service")
-            .header("X-Organization-Id", TestOrganization.ID.toString())
-            .header("X-Service-Scopes", SCOPE))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.registered").value(true))
-        .andExpect(jsonPath("$.calibration_state").value("NO_CALIBRATION"));
+    // Las lecturas del curso (calibration-status y required-resources) se retiraron con la poda de
+    // endpoints sin llamador (decisión 19): el registro se comprueba en su tabla.
+    assertThat(jdbc.queryForList(
+            "select resource_type from llm.calibration_required_resources where course_cohort_id = ?"
+                + " order by resource_type", String.class, COHORT))
+        .containsExactly("CHALLENGE", "COURSE");
 
     mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status",
             COHORT, UUID.randomUUID())
@@ -134,14 +132,6 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.registered").value(false));
-
-    mvc.perform(get("/api/llm/courses/{courseId}/required-resources", COHORT)
-            .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "course-service")
-            .header("X-Organization-Id", TestOrganization.ID.toString())
-            .header("X-Service-Scopes", SCOPE))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.challenges[0].resource_id").value(CHALLENGE.toString()));
   }
 
   @Test

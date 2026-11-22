@@ -97,8 +97,8 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   }
 
   @Override
-  public List<UUID> runIds(UUID courseId, UUID draftId) {
-    return runs.draftRunIds(courseId, draftId);
+  public void registerChallengeRun(UUID runId, UUID courseId, UUID challengeId, UUID draftId, UUID actorId) {
+    runs.registerChallengeRun(runId, courseId, challengeId, draftId, actorId);
   }
 
   @Override

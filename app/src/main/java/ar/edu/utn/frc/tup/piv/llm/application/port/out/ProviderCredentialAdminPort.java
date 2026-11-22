@@ -88,8 +88,17 @@ public interface ProviderCredentialAdminPort {
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding} */
-  record Model(UUID id, String modelId, String kind) { }
+   * @param kind {@code chat} o {@code embedding}
+   * @param limitsSource PROVIDER, MANUAL or null */
+  record Model(UUID id, String modelId, String kind, String limitsSource) {
+    /** Model without certified limits.
+     * @param idParam registered model
+     * @param modelIdParam provider model
+     * @param kindParam {@code chat} or {@code embedding} */
+    public Model(UUID idParam, String modelIdParam, String kindParam) {
+      this(idParam, modelIdParam, kindParam, null);
+    }
+  }
 
   /** Request limit a deployment had before it was replaced.
    * @param tokens previous limit in tokens, or {@code null} when it had none */

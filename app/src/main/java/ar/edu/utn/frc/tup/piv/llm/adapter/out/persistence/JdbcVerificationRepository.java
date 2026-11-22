@@ -48,6 +48,19 @@ public final class JdbcVerificationRepository implements VerificationRepository 
 
   /** {@inheritDoc} */
   @Override
+  public List<ActiveActivationOfCourse> findActiveCalibrations() {
+    return jdbc.query("SELECT r.course_id, r.id AS run_id, r.model_deployment_id FROM llm.calibration_runs r "
+        + "WHERE r.state = 'PASSED' AND (EXISTS (SELECT 1 FROM llm.active_calibrations a "
+        + "WHERE a.calibration_run_id = r.id) OR (r.effective_scope = 'CHALLENGE' AND ("
+        + "EXISTS (SELECT 1 FROM llm.challenge_subcalibration_runs s WHERE s.calibration_run_id = r.id "
+        + "AND s.active_slot) OR EXISTS (SELECT 1 FROM llm.challenge_calibration_assignments g "
+        + "WHERE g.calibration_run_id = r.id)))) ORDER BY r.id", (rs, row) -> new ActiveActivationOfCourse(
+            rs.getObject("course_id", UUID.class), rs.getObject("run_id", UUID.class),
+            rs.getObject("model_deployment_id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<UUID> findActiveCourseForActivation(UUID activationId) {
     return jdbc.query("SELECT course_id FROM llm.active_calibrations "
         + "WHERE calibration_run_id = ?", (rs, row) -> rs.getObject(1, UUID.class),

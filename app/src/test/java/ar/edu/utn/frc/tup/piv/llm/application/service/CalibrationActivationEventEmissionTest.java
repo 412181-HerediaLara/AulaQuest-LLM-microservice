@@ -110,7 +110,6 @@ class CalibrationActivationEventEmissionTest {
         new CalibrationChallengeMigration(assignments, confirmations),
         audit,
         mock(CalibrationSkillsVersions.class),
-        mock(CalibrationExpirationService.class),
         new CalibrationBaselinePersistence(
             runs, hierarchy, mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationEventPort.class)));
   }

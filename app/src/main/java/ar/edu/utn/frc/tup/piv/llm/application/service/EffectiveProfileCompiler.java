@@ -43,20 +43,30 @@ public final class EffectiveProfileCompiler implements CompileEffectiveProfileUs
    */
   @Override
   public CompiledProfileResult compile(CompileEffectiveProfileCommand command) {
-    validate(command);
-    String canonical = canonicalize(command);
-    String version = command.versions().schemaVersion() + "/"
-        + command.versions().compilerVersion() + "/"
-        + command.versions().policyVersion() + "/"
-        + command.versions().outputSchemaVersion();
-    CompiledEffectiveEvaluationProfile profile = new CompiledEffectiveEvaluationProfile(
-        command.scope().courseId(), version, ProfileHash.sha256(canonical), canonical);
+    CompiledEffectiveEvaluationProfile profile = preview(command);
     UUID snapshot = snapshots.save(profile, command.scope().courseId(), command.trace().requestId(),
         command.trace().traceparent());
     if (snapshot == null) {
       throw new IllegalStateException("Profile snapshot persistence returned no identifier");
     }
     return new CompiledProfileResult(profile, snapshot);
+  }
+
+  /** Compiles the profile exactly as {@link #compile} does, without
+   * persisting it: for rehearsals that never become a run.
+   * @param command profile inputs and tracing context
+   * @return the canonical profile and its hash
+   */
+  @Override
+  public CompiledEffectiveEvaluationProfile preview(CompileEffectiveProfileCommand command) {
+    validate(command);
+    String canonical = canonicalize(command);
+    String version = command.versions().schemaVersion() + "/"
+        + command.versions().compilerVersion() + "/"
+        + command.versions().policyVersion() + "/"
+        + command.versions().outputSchemaVersion();
+    return new CompiledEffectiveEvaluationProfile(
+        command.scope().courseId(), version, ProfileHash.sha256(canonical), canonical);
   }
 
   private static void validate(CompileEffectiveProfileCommand command) {

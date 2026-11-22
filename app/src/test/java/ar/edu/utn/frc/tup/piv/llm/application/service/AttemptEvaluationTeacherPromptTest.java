@@ -37,14 +37,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.ObjectProvider;
 
 /** Las instrucciones docentes entran al prompt de sistema de la evaluación real,
  * delimitadas como en calibración, solo si la calibración vigente las usó; sin
  * ellas, o con una calibración anterior a ese cambio, nada cambia. */
 class AttemptEvaluationTeacherPromptTest {
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
   private static final String APPROVED =
       "Valorá que el alumno justifique cada decisión de diseño antes de escribir código.";
   private final ObjectMapper mapper = new ObjectMapper();
@@ -92,10 +91,9 @@ class AttemptEvaluationTeacherPromptTest {
   }
 
   private void calibratedWith(boolean teacherPrompt) {
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
-        .thenReturn(Optional.of(version));
-    when(calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId()))
-        .thenReturn(teacherPrompt);
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(
+            new CalibratedRubricPort.GoverningCalibration(version, UUID.randomUUID(), teacherPrompt)));
   }
 
   private AttemptEvaluationService service(ApprovedEvaluatorPromptPort port) {
@@ -104,7 +102,7 @@ class AttemptEvaluationTeacherPromptTest {
         models,
         published,
         mapper,
-        new EvaluationConfig(version, Duration.ofSeconds(1), Duration.ofMinutes(30), true, 40),
+        new EvaluationConfig(version, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
         outcomes);
   }
 
@@ -130,11 +128,11 @@ class AttemptEvaluationTeacherPromptTest {
     when(baselineModels.invoke(any(), anyString(), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("caído"));
     new AttemptEvaluationService(
-            new PromptSources(rubrics, NO_SKILLS),
+            new PromptSources(rubrics, NO_SKILLS, calibrated),
             baselineModels,
             mock(AttemptEvaluationPublicationPort.class),
             mapper,
-            new EvaluationConfig(version, Duration.ofSeconds(1), Duration.ofMinutes(30), true, 40),
+            new EvaluationConfig(version, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
             outcomes)
         .evaluate(attempt);
     var prompt = ArgumentCaptor.forClass(String.class);
@@ -152,7 +150,7 @@ class AttemptEvaluationTeacherPromptTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     String sent = sentSystemPrompt();
-    assertThat(sent).contains("\nINSTRUCCIONES DOCENTE:\n" + APPROVED + "\n");
+    assertThat(sent).contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + APPROVED + "\n</prompt_docente>\n");
     assertThat(sent).isNotEqualTo(baseline);
     var row = ArgumentCaptor.forClass(PublishedEvaluation.class);
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
@@ -203,7 +201,7 @@ class AttemptEvaluationTeacherPromptTest {
   @Test
   void withoutAVigentCalibrationTheInstitutionalRubricGetsNoTeacherPrompt() {
     when(teacherPrompts.approvedPromptOf(version)).thenReturn(Optional.of(APPROVED));
-    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
         .thenReturn(Optional.empty());
     modelAnswers("Buen diseño del alumno");
 
@@ -215,21 +213,21 @@ class AttemptEvaluationTeacherPromptTest {
   }
 
   @Test
-  void whenTheCalibratedRubricIsReplacedByTheInstitutionalOneNoTeacherPromptIsUsed() {
+  void withoutACalibrationTheInstitutionalRubricCarriesNoTeacherPrompt() {
     UUID institutional = UUID.randomUUID();
-    when(rubrics.rubricKindOf(version)).thenReturn("MODULAR_CUSTOM");
-    var choice = new EvaluationRubricChoice(rubrics);
+    var choice = new EvaluationRubricChoice();
 
-    // Modulares apagadas: la calibrada cae en la institucional, que no se calibró.
-    var chosen = choice.choose(attempt, calibrated, institutional, false);
-
-    assertThat(chosen.version()).isEqualTo(institutional);
-    assertThat(choice.usesTeacherPrompt(attempt, calibrated, chosen)).isFalse();
-    var fromCalibration = choice.choose(attempt, calibrated, institutional, true);
+    var fromCalibration = choice.choose(attempt, calibrated, institutional);
     assertThat(fromCalibration.version()).isEqualTo(version);
-    assertThat(choice.usesTeacherPrompt(attempt, calibrated, fromCalibration)).isTrue();
-    assertThat(choice.usesTeacherPrompt(attempt, null, fromCalibration)).isFalse();
+    assertThat(choice.usesTeacherPrompt(fromCalibration)).isTrue();
+
+    when(calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.empty());
+    var chosen = choice.choose(attempt, calibrated, institutional);
+    assertThat(chosen.version()).isEqualTo(institutional);
+    assertThat(choice.usesTeacherPrompt(chosen)).isFalse();
   }
+
 
   @Test
   void aJustificationThatCopiesTheApprovedPromptIsRejected() {
@@ -255,41 +253,15 @@ class AttemptEvaluationTeacherPromptTest {
   }
 
   @Test
-  @SuppressWarnings("unchecked")
-  void withTheFlagOffThereIsNoPortAndNothingIsRead() {
-    ObjectProvider<ApprovedEvaluatorPromptPort> absent = mock(ObjectProvider.class);
-    var sources =
-        new AttemptEvaluationServiceConfig()
-            .attemptEvaluationPromptSources(
-                rubrics, NO_SKILLS, mock(CalibratedRubricPort.class), false, absent);
-
-    assertThat(sources.teacherPrompts()).isNull();
-    modelAnswers("Buen diseño del alumno");
-    new AttemptEvaluationService(
-            sources,
-            models,
-            published,
-            mapper,
-            new EvaluationConfig(version, Duration.ofSeconds(1), Duration.ofMinutes(30), true, 40),
-            outcomes)
-        .evaluate(attempt);
-    assertThat(sentSystemPrompt()).doesNotContain("INSTRUCCIONES DOCENTE");
-    verify(teacherPrompts, never()).approvedPromptOf(any());
-  }
-
-  @Test
-  @SuppressWarnings("unchecked")
-  void withTheFlagOnTheConfiguredPortIsUsed() {
-    ObjectProvider<ApprovedEvaluatorPromptPort> present = mock(ObjectProvider.class);
-    when(present.getIfAvailable()).thenReturn(teacherPrompts);
+  void theConfigurationWiresTheCalibrationAndTheTeacherPrompts() {
+    var calibration = mock(CalibratedRubricPort.class);
 
     var sources =
         new AttemptEvaluationServiceConfig()
-            .attemptEvaluationPromptSources(
-                rubrics, NO_SKILLS, mock(CalibratedRubricPort.class), false, present);
+            .attemptEvaluationPromptSources(rubrics, NO_SKILLS, calibration, teacherPrompts);
 
     assertThat(sources.teacherPrompts()).isSameAs(teacherPrompts);
-    assertThat(sources.calibrated()).isNull();
+    assertThat(sources.calibrated()).isSameAs(calibration);
   }
 
   @Test
@@ -297,6 +269,6 @@ class AttemptEvaluationTeacherPromptTest {
     assertThat(ExplainedEvaluatorPrompt.teacherSection(null)).isEmpty();
     assertThat(ExplainedEvaluatorPrompt.teacherSection("  ")).isEmpty();
     assertThat(ExplainedEvaluatorPrompt.teacherSection("x"))
-        .isEqualTo("\nINSTRUCCIONES DOCENTE:\nx\n");
+        .isEqualTo("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nx\n</prompt_docente>\n");
   }
 }

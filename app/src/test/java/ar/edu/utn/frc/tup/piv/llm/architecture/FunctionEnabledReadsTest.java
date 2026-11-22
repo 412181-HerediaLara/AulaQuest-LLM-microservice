@@ -39,9 +39,10 @@ class FunctionEnabledReadsTest {
       "FunctionModelConfigRepository.java", 2,
       "FunctionModelCandidateRepository.java", 2,
       "PgVectorStoreAdapter.java", 1,
-      // Solo elige el evaluador global vigente de la organización para ofrecérselo a los cursos fijados al
-      // candidato archivado; no decide si la función está habilitada para un curso.
-      "CourseEvaluatorNoticeRepository.java", 1);
+      // Aviso de cambio de evaluador: elige los cursos con un evaluador propio activo (una sentencia) y el
+      // evaluador global vigente para ofrecérselo a los cursos fijados al candidato archivado (otra). Ninguna
+      // decide si el evaluador está disponible para una llamada.
+      "CourseEvaluatorNoticeRepository.java", 2);
 
   // Loop desenrollado: la alternancia (?:a|b)* recursa una vez por carácter y desborda la pila con un
   // tramo largo entre comillas; así solo recursa en cada escape.

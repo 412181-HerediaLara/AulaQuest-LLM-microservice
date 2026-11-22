@@ -88,9 +88,10 @@ public final class EvaluationProfileSnapshotAssembler {
         || dimension.criterion() == null
         || dimension.weight() == null
         || dimension.anchors() == null
-        || dimension.anchors().low() == null
-        || dimension.anchors().medium() == null
-        || dimension.anchors().high() == null) {
+        || !(dimension.anchors().absent()
+            || dimension.anchors().low() != null
+                && dimension.anchors().medium() != null
+                && dimension.anchors().high() != null)) {
       throw new IllegalStateException(
           "La rúbrica " + rubricVersionId + " tiene una dimensión incompleta");
     }
@@ -130,7 +131,11 @@ public final class EvaluationProfileSnapshotAssembler {
     generator.writeFieldName("weight");
     generator.writeNumber(dimension.weight().setScale(WEIGHT_SCALE, RoundingMode.HALF_UP));
     generator.writeFieldName("anchors");
-    writeAnchors(generator, dimension.anchors());
+    if (dimension.anchors().absent()) {
+      generator.writeNull();
+    } else {
+      writeAnchors(generator, dimension.anchors());
+    }
     generator.writeEndObject();
   }
 

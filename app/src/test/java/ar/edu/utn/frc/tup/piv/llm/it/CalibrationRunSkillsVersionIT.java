@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
 import java.util.Set;
@@ -15,7 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * se guarda en la corrida y una corrida hecha con otras skills no se activa. */
 class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
 
-  @Autowired private EvaluatorSkillRepository skills;
+  @Autowired private EvaluatorSkillCatalogRepository skills;
   @Autowired private CalibrationActivationService activation;
 
   @Test
@@ -23,17 +23,17 @@ class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     UUID runId = seedPassedRun(course);
 
-    assertThat(skills.findRunSkillsVersion(runId)).isEmpty();
-    skills.saveRunSkillsVersion(runId, "a".repeat(64));
+    assertThat(skills.findCalibrationSkillsVersion(runId)).isEmpty();
+    skills.saveCalibrationSkillsVersion(runId, "a".repeat(64));
 
-    assertThat(skills.findRunSkillsVersion(runId)).contains("a".repeat(64));
+    assertThat(skills.findCalibrationSkillsVersion(runId)).contains("a".repeat(64));
   }
 
   @Test
-  void activatingARunCalibratedWithOtherSkillsIsRejectedAndTheRunExpires() {
+  void activatingARunCalibratedWithOtherSkillsIsRejectedAndTheRunKeepsItsResult() {
     UUID course = UUID.randomUUID();
     UUID runId = seedPassedRun(course);
-    skills.saveRunSkillsVersion(runId, "0".repeat(64));
+    skills.saveCalibrationSkillsVersion(runId, "0".repeat(64));
     CallerIdentity actor = new CallerIdentity("courses-service", TEACHER, "req", "trace");
 
     assertThatThrownBy(
@@ -41,8 +41,8 @@ class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("otro conjunto de skills");
 
-    assertThat(stateOf(runId)).isEqualTo("EXPIRED");
-    assertThat(expirationReasonOf(runId)).isEqualTo("SKILLS_CHANGED");
+    assertThat(stateOf(runId)).isEqualTo("PASSED");
+    assertThat(expirationReasonOf(runId)).isNull();
   }
 
   @Test

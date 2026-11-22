@@ -54,7 +54,7 @@ class RubricFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isConflict());
 
     mvc.perform(asHumanTeacher(post(base + "/" + id + "/publish"), course))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     var next =
         body(
             mvc.perform(asHumanTeacher(post(base + "/" + id + "/next-version"), course))
@@ -72,7 +72,7 @@ class RubricFlowIT extends AbstractIntegrationIT {
             .andExpect(status().isCreated()))
             .path("id").asText();
     mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     String key = UUID.randomUUID().toString();
 
     var first = body(mvc.perform(asHumanTeacher(post(base + "/" + published + "/next-version"), course)
@@ -103,7 +103,7 @@ class RubricFlowIT extends AbstractIntegrationIT {
             .andExpect(status().isCreated()))
             .path("id").asText();
     mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     String key = UUID.randomUUID().toString();
     String nextVersion = base + "/" + published + "/next-version";
     var first = body(mvc.perform(asHumanTeacher(post(nextVersion), course)

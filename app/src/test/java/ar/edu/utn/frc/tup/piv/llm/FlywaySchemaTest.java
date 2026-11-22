@@ -187,6 +187,15 @@ class FlywaySchemaTest {
         v59Index.next();
         assertThat(v59Index.getInt(1)).isEqualTo(1);
 
+        // V318 (evaluador sostenible, R2): evidencia del equipo en la duda; JSONB y nullable
+        // porque las dudas por inestabilidad de A sola no la tienen.
+        var v304Team = statement.executeQuery(
+            "select data_type, is_nullable from information_schema.columns where table_schema = 'llm'"
+                + " and table_name = 'evaluation_doubts' and column_name = 'team'");
+        v304Team.next();
+        assertThat(v304Team.getString(1)).isEqualTo("jsonb");
+        assertThat(v304Team.getString(2)).isEqualTo("YES");
+
         // V76 (WP4-B): permitir owner_user_id NULL en gateway_budget_reservations para reservas por cohorte.
         var v76NullableOwner = statement.executeQuery(
             "select is_nullable from information_schema.columns where table_schema = 'llm'"
@@ -215,14 +224,14 @@ class FlywaySchemaTest {
         UUID rubricFamilyId = UUID.randomUUID();
         UUID rubricVersionId = UUID.randomUUID();
         statement.executeUpdate(
-            "insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
-                + " values ('"
+            "insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id,"
+                + " organization_id) values ('"
                 + rubricFamilyId
                 + "', 'COURSE', '"
                 + courseId
                 + "', 'Rúbrica curso', '"
                 + actorId
-                + "')");
+                + "', 'a0000000-0000-4000-8000-000000000001')");
         statement.executeUpdate(
             "insert into llm.rubric_version_v2 (id, family_id, version_no, name, state,"
                 + " created_by_user_id, published_at) values ('"
@@ -250,14 +259,14 @@ class FlywaySchemaTest {
         UUID goldenFamilyId = UUID.randomUUID();
         UUID goldenVersionId = UUID.randomUUID();
         statement.executeUpdate(
-            "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-                + " values ('"
+            "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id,"
+                + " organization_id) values ('"
                 + goldenFamilyId
                 + "', 'COURSE', '"
                 + courseId
                 + "', 'Set curso', '"
                 + actorId
-                + "')");
+                + "', 'a0000000-0000-4000-8000-000000000001')");
         statement.executeUpdate(
             "insert into llm.golden_set_versions (id, family_id, version_no, state,"
                 + " created_by_user_id, published_at) values ('"
@@ -344,37 +353,37 @@ class FlywaySchemaTest {
                 + "')");
         statement.executeUpdate(
             "insert into llm.active_calibrations (course_id, calibration_run_id,"
-                + " activated_by_user_id) values ('"
+                + " activated_by_user_id, organization_id) values ('"
                 + courseId
                 + "', '"
                 + firstRunId
                 + "', '"
                 + actorId
-                + "')");
+                + "', 'a0000000-0000-4000-8000-000000000001')");
         assertThatThrownBy(
                 () ->
                     statement.executeUpdate(
                         "insert into llm.active_calibrations (course_id, calibration_run_id,"
-                            + " activated_by_user_id) values ('"
+                            + " activated_by_user_id, organization_id) values ('"
                             + courseId
                             + "', '"
                             + secondRunId
                             + "', '"
                             + actorId
-                            + "')"))
+                            + "', 'a0000000-0000-4000-8000-000000000001')"))
             .isInstanceOf(SQLException.class);
 
         // H02 / T7: Verificación de persistencia real de conversations y messages
         UUID convId = UUID.randomUUID();
         statement.executeUpdate(
-            "insert into llm.conversations (id, course_cohort_id, learner_id, titulo, estado)"
-                + " values ('"
+            "insert into llm.conversations (id, course_cohort_id, learner_id, titulo, estado,"
+                + " organization_id) values ('"
                 + convId
                 + "', '"
                 + courseId
                 + "', '"
                 + actorId
-                + "', 'Conversación test', 'ABIERTA')");
+                + "', 'Conversación test', 'ABIERTA', 'a0000000-0000-4000-8000-000000000001')");
         UUID msgId = UUID.randomUUID();
         statement.executeUpdate(
             "insert into llm.messages (id, conversation_id, rol, contenido) values ('"

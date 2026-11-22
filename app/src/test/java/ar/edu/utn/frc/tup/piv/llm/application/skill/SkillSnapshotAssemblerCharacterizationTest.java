@@ -103,6 +103,11 @@ class SkillSnapshotAssemblerCharacterizationTest {
     public SkillVersion saveVersion(SkillVersion version) {
       return version;
     }
+
+    @Override
+    public boolean hasCalibratedAttachment(UUID artifactId) {
+      return false;
+    }
   }
 
   private static final class RecordingSnapshots implements SkillSnapshotPort {

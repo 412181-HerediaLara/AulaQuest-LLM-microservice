@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SkillIncidentReprocessingException;
+import ar.edu.utn.frc.tup.piv.llm.support.SkillFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.ReprocessSkillIncidentUseCase.ReprocessSkillIncidentCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SkillIncidentReprocessingService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.SkillIncidentReprocessingController;
@@ -64,7 +65,6 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
          where v.artifact_id = ar.artifact_id and ar.skill_key like 'it-reproc-%'
         """);
     jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key like 'it-reproc-%'");
-    jdbc.update("delete from llm.evaluator_skills where skill_key like 'it-reproc-%'");
   }
 
   @Test
@@ -349,21 +349,8 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
 
   private UUID newSkillVersion(String state) {
     String skillKey = "it-reproc-" + UUID.randomUUID().toString().replace("-", "").substring(0, 18);
-    jdbc.update(
-        "insert into llm.evaluator_skills"
-            + " (skill_key,name,description,tool_type,system_instruction,enabled_by_default)"
-            + " values (?,?,?,?,?,false)",
-        skillKey,
-        "IT reproc",
-        "IT reproc",
-        "STATIC_ANALYSIS",
-        "# it");
     UUID artifact = UUID.randomUUID();
-    jdbc.update(
-        "insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type)"
-            + " values (?,?,'MARKDOWN')",
-        artifact,
-        skillKey);
+    SkillFixtures.insertArtifact(jdbc, artifact, skillKey, "IT reproc", "IT reproc", null);
     UUID version = UUID.randomUUID();
     jdbc.update(
         "insert into llm.evaluator_skill_versions"

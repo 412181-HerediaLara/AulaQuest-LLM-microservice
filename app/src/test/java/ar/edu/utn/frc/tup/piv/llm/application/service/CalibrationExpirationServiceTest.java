@@ -67,20 +67,7 @@ class CalibrationExpirationServiceTest {
   }
 
   @Test
-  void expiresPassedRunsBeyondTheTimeLimit() {
-    var jdbc = mock(JdbcTemplate.class);
-    var runs = mock(CalibrationRunRepository.class);
-    var events = mock(CalibrationActivationEventPort.class);
-    UUID runId = UUID.randomUUID();
-    when(jdbc.queryForList(anyString(), eq(UUID.class))).thenReturn(List.of(runId));
-
-    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory()).expireByTimeLimit();
-
-    verify(runs).expire(runId, "TIME_LIMIT_EXCEEDED");
-  }
-
-  @Test
-  void expiresTheActiveRunOfACourseWhenItsSkillsChange() {
+  void aSkillChangeDoesNotExpireTheActiveRunOfACourse() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);
     var events = mock(CalibrationActivationEventPort.class);
@@ -93,53 +80,28 @@ class CalibrationExpirationServiceTest {
         eq(UUID.class), eq(courseId), eq(runId))).thenReturn(activationId);
     when(runs.byId(runId)).thenReturn(Optional.of(run(runId, courseId, "COURSE")));
 
-    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory()).expireBySkills(courseId);
+    var service = new CalibrationExpirationService(
+        new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory());
 
-    verify(runs).expire(runId, "SKILLS_CHANGED");
-    ArgumentCaptor<Suspension> event = ArgumentCaptor.forClass(Suspension.class);
-    verify(events).suspended(event.capture(), any(Correlation.class));
-    assertThat(event.getValue().activationId()).isEqualTo(activationId);
-    assertThat(event.getValue().reasonCode()).isEqualTo("SKILLS_CHANGED");
+    // La vigente sigue gobernando: el cambio se avisa (recalibration_required), no se expira.
+    assertThat(service.hasActiveCalibration(courseId)).isTrue();
+    verify(runs, never()).expire(any(), any());
+    verify(events, never()).suspended(any(), any());
   }
 
   @Test
-  void leavesAlonePassedRunsWhenACourseHasNoActiveCalibration() {
+  void reportsNoActiveCalibrationWhenACourseHasNone() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);
     UUID courseId = UUID.randomUUID();
     when(jdbc.queryForList(anyString(), eq(UUID.class), eq(courseId))).thenReturn(List.of());
 
-    new CalibrationExpirationService(
+    var service = new CalibrationExpirationService(
         new CalibrationExpirationAdapter(jdbc, runs),
         mock(CalibrationActivationEventPort.class),
-        new CorrelationFactory()).expireBySkills(courseId);
+        new CorrelationFactory());
 
-    verify(runs, never()).expire(any(), any());
-  }
-
-  @Test
-  void expiresASingleRunWhenItsSkillsAreNoLongerTheCoursesOnes() {
-    var jdbc = mock(JdbcTemplate.class);
-    var runs = mock(CalibrationRunRepository.class);
-    UUID runId = UUID.randomUUID();
-
-    new CalibrationExpirationService(
-        new CalibrationExpirationAdapter(jdbc, runs),
-        mock(CalibrationActivationEventPort.class),
-        new CorrelationFactory()).expireRunBySkills(runId);
-
-    verify(runs).expire(runId, "SKILLS_CHANGED");
-  }
-
-  @Test
-  void ignoresEmptyExpirationScans() {
-    var jdbc = mock(JdbcTemplate.class);
-    var runs = mock(CalibrationRunRepository.class);
-    var events = mock(CalibrationActivationEventPort.class);
-    when(jdbc.queryForList(anyString(), eq(UUID.class))).thenReturn(List.of());
-
-    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory()).expireByTimeLimit();
-
+    assertThat(service.hasActiveCalibration(courseId)).isFalse();
     verify(runs, never()).expire(any(), any());
   }
 
@@ -225,12 +187,14 @@ class CalibrationExpirationServiceTest {
     var runs = mock(CalibrationRunRepository.class);
     var events = mock(CalibrationActivationEventPort.class);
     UUID runId = UUID.randomUUID();
-    when(jdbc.queryForList(anyString(), eq(UUID.class))).thenReturn(List.of(runId));
+    when(jdbc.queryForList(anyString(), eq(UUID.class), any(UUID.class), any(UUID.class)))
+        .thenReturn(List.of(runId));
     when(runs.byId(runId)).thenReturn(Optional.of(run(runId, null, "PLATFORM")));
 
-    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory()).expireByTimeLimit();
+    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory())
+        .expireByRubric(UUID.randomUUID());
 
-    verify(runs).expire(runId, "TIME_LIMIT_EXCEEDED");
+    verify(runs).expire(runId, "NEW_RUBRIC_VERSION");
     verify(events, never()).suspended(any(), any());
     ArgumentCaptor<RecalibrationRequired> event =
         ArgumentCaptor.forClass(RecalibrationRequired.class);
@@ -238,7 +202,7 @@ class CalibrationExpirationServiceTest {
     verify(events).recalibrationRequired(event.capture(), correlation.capture());
     assertThat(event.getValue().calibrationRunId()).isEqualTo(runId);
     assertThat(event.getValue().scope()).isEqualTo("PLATFORM");
-    assertThat(event.getValue().reasonCode()).isEqualTo("TIME_LIMIT_EXCEEDED");
+    assertThat(event.getValue().reasonCode()).isEqualTo("NEW_RUBRIC_VERSION");
     assertThat(event.getValue().occurredAt()).isNotNull();
     assertThat(correlation.getValue().requestId()).isNotBlank();
     assertThat(correlation.getValue().traceparent()).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-01");

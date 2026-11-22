@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationDraftRepository;
+import ar.edu.utn.frc.tup.piv.llm.support.SkillFixtures;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationLimitPolicyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
@@ -211,7 +212,6 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
         + versions + ")");
     jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key like '"
         + SKILL_PREFIX + "%'");
-    jdbc.update("delete from llm.evaluator_skills where skill_key like '" + SKILL_PREFIX + "%'");
   }
 
   /** Dos versiones de skill propias del test, en orden de ejecución. */
@@ -221,12 +221,8 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
 
   private UUID newSkillVersion() {
     String key = SKILL_PREFIX + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-    jdbc.update("insert into llm.evaluator_skills"
-        + " (skill_key,name,description,tool_type,system_instruction,enabled_by_default)"
-        + " values (?,?,?,'STATIC_ANALYSIS','# it',false)", key, "IT draft", "IT draft");
     UUID artifact = UUID.randomUUID();
-    jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type)"
-        + " values (?,?,'MARKDOWN')", artifact, key);
+    SkillFixtures.insertArtifact(jdbc, artifact, key, "IT draft", "IT draft", null);
     UUID version = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_versions (skill_version_id,artifact_id,"
         + "version_number,content_markdown,content_hash,state,created_by_user_id)"

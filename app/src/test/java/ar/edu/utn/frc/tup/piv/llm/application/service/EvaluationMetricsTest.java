@@ -94,4 +94,19 @@ class EvaluationMetricsTest {
                 .value())
         .isZero();
   }
+
+  @Test
+  void releaseFailuresAreCountedAndTheOverdueAndAlarmedGaugesFollowTheLastPass() {
+    metrics.recordReleaseFailure();
+    metrics.recordReleaseFailure();
+    metrics.updateReleaseCounts(4, 1);
+
+    assertThat(registry.get(EvaluationMetrics.RELEASE_FAILURES_COUNTER).counter().count()).isEqualTo(2d);
+    assertThat(registry.get(EvaluationMetrics.RELEASE_OVERDUE_GAUGE).gauge().value()).isEqualTo(4d);
+    assertThat(registry.get(EvaluationMetrics.RELEASE_ALARMED_GAUGE).gauge().value()).isEqualTo(1d);
+
+    metrics.updateReleaseCounts(0, 0);
+
+    assertThat(registry.get(EvaluationMetrics.RELEASE_OVERDUE_GAUGE).gauge().value()).isZero();
+  }
 }

@@ -9,10 +9,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
@@ -40,7 +41,7 @@ class AttemptEvaluationCourseBudgetTest {
   private static final String REASON = "COURSE_BUDGET_EXHAUSTED";
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillCatalogRepository.class), 500, 2000);
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final ClosedAttempt attempt =
@@ -69,12 +70,13 @@ class AttemptEvaluationCourseBudgetTest {
           availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          new PromptSources(mock(RubricVersionRepository.class), NO_SKILLS),
+          new PromptSources(
+              mock(RubricVersionRepository.class), NO_SKILLS, mock(CalibratedRubricPort.class)),
           models,
           mock(PublishedEvaluationRepository.class),
           mapper,
           new EvaluationConfig(
-              UUID.randomUUID(), Duration.ofSeconds(1), Duration.ofMinutes(30), false, 40),
+              UUID.randomUUID(), Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
           outcomes);
 
   @Test

@@ -128,7 +128,6 @@ class OpenAiDecisionClientTest {
     assertThat(reply.reportedUsage().inputTokens()).isEqualTo(410);
     assertThat(reply.reportedUsage().outputTokens()).isEqualTo(62);
     assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.STOP);
-    assertThat(reply.usageReported()).isTrue();
     assertThat(reply.providerFingerprint()).isNull();
   }
 
@@ -155,7 +154,6 @@ class OpenAiDecisionClientTest {
     assertThat(reply.outputTokens()).isZero();
     assertThat(reply.reportedUsage().inputTokens()).isNull();
     assertThat(reply.reportedUsage().outputTokens()).isNull();
-    assertThat(reply.usageReported()).isFalse();
     assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.STOP);
   }
 

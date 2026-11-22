@@ -19,8 +19,6 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
   @Test
   void tokenCodesKeepTypeTitleStatusDetailAndCode() {
     Map<String, String> expectedTypes = Map.of(
-        "CALIBRATION_OVERLAY_REVISION_CONFLICT", "calibration-overlay-revision-conflict",
-        "CALIBRATION_BASELINE_NOT_FOUND", "calibration-baseline-not-found",
         "CALIBRATION_CALLER_NOT_FOUND", "calibration-caller-not-found",
         "CALIBRATION_RESOURCE_NOT_ELIGIBLE", "calibration-resource-not-eligible");
 
@@ -86,18 +84,10 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
   }
 
   @Test
-  void hierarchyAndOverlayTokensKeepTypeStatusAndDetailWithoutErrorExtension() {
+  void runTokensKeepTypeStatusAndDetailWithoutErrorExtension() {
     Map<String, Integer> statuses = Map.of(
         "CALIBRATION_RUN_NOT_FOUND", 409,
-        "CALIBRATION_RUN_TARGETS_MISSING", 409,
-        "CALIBRATION_CHALLENGE_NOT_ELIGIBLE", 409,
-        "CALIBRATION_REBASE_CONFLICT", 409,
-        "CALIBRATION_PRECONDITION_REQUIRED", 409,
-        "CALIBRATION_DRAFT_EXPIRED", 409,
-        "CALIBRATION_OVERLAY_INVALID", 422,
-        "CALIBRATION_OVERLAY_WEIGHT_INVALID", 422,
-        "CALIBRATION_OVERLAY_SKILL_INVALID", 422,
-        "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE", 422);
+        "CALIBRATION_RUN_TARGETS_MISSING", 409);
 
     statuses.forEach((code, status) -> {
       ProblemDetail problem =

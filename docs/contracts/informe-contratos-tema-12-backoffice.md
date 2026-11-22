@@ -38,10 +38,10 @@ La API ejecutable exige principal humano (`ADMIN` o docente autorizado según re
 | Estado y resultado | Distinguir `FAILED` técnico (con `failure_code`) de fuera de tolerancia; enumerar `result` y definir si existe `CALIBRATION_RUN_FAILED`. |
 | Activación de modelo | Confirmar si basta corrida institucional aprobada o se requiere evidencia/calibración de curso. |
 | Modelo activo y deriva | Definir endpoint y schema del evaluador activo. La deriva no está expuesta ni implementada. |
-| PAR-14 | Código actual: `mae_final <= 5` y `max_individual_error <= 10`. Confirmar si fijo o consumido desde Backoffice. |
+| PAR-14 | Código actual: `mae_final <= 5`, desvío de la nota final por caso `<= 10` y error por dimensión `<= 20`, todos en `llm.calibration.verdict.*`. Son fijos para todas las organizaciones y llm-service ya no los lee de Backoffice. |
 | Eventos Kafka | Cerrar schemas, tópico, key y estado de `MODEL_CHANGED`, `CALIBRATION_*` y `LLM_BUDGET_ALERT`. |
 | OpenAPI de modelos | Tipar credenciales, deployments y modelos evaluadores; alinear `Idempotency-Key` y `404 not_found`. |
-| Registro y Skill Hub | Declarar `backoffice.parameters.read`, ofrecer `llm.model-assignment.manage` y publicar Skill Hub alineado. |
+| Registro y Skill Hub | Ofrecer `llm.model-assignment.manage` y publicar Skill Hub alineado. |
 
 ## Fuentes
 

@@ -43,7 +43,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
     "llm.inference.practical.reconcile-delay-ms=3600000",
     "llm.inference.practical.max-request-bytes=20000",
     "llm.inference.practical.budget.course-cap-usd=5",
-    "llm.evaluation.max-output-tokens=5"})
+    "llm.evaluation.max-output-tokens=5",
+    // La calibración hereda el tope del evaluador y exige 512 como mínimo: sin fijarlo, el 5 de arriba
+    // impide levantar el contexto.
+    "llm.calibration.max-output-tokens=8192"})
 class PracticalInferenceIT extends AbstractIntegrationIT {
   private static final String SCHEMA = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"score\"],"
       + "\"properties\":{\"score\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100}}}";

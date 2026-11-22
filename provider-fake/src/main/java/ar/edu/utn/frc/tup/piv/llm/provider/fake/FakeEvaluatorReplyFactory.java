@@ -21,6 +21,12 @@ final class FakeEvaluatorReplyFactory {
   private static final String STRUCTURED_MARKER = "schemaVersion=\"1.0\"";
   /** Campo que señala que se debe incluir justificación y confianza. */
   private static final String EXPLAINED_MARKER = "\"justification\"";
+  /** Versión del formato del equipo de evaluadores (nivel, puntaje y cita). */
+  private static final String TEAM_MARKER = "\"schemaVersion\":\"team-1.0\"";
+  /** Puntaje desde el que el nivel fake es medio. */
+  private static final int MEDIUM_FROM = 60;
+  /** Puntaje desde el que el nivel fake es alto. */
+  private static final int HIGH_FROM = 80;
   /** Confianza fija declarada por el proveedor de prueba. */
   private static final double FAKE_CONFIDENCE = 0.8;
   /** Puntaje mínimo inclusive de la salida fake. */
@@ -70,6 +76,9 @@ final class FakeEvaluatorReplyFactory {
       scores.put(keys.get(index), value);
       structuredScores.add(Map.of("unitId", keys.get(index), "score", value));
     }
+    if (prompt.contains(TEAM_MARKER)) {
+      return serializeEvaluatorReply(teamReply(keys, structuredScores));
+    }
     Matcher profileMatcher = PROFILE_HASH.matcher(prompt);
     boolean withHash = profileMatcher.find();
     if (withHash || prompt.contains(STRUCTURED_MARKER)) {
@@ -89,6 +98,27 @@ final class FakeEvaluatorReplyFactory {
       scores.put("confidence", FAKE_CONFIDENCE);
     }
     return serializeEvaluatorReply(scores);
+  }
+
+  // Formato del equipo: por dimensión nivel, puntaje y cita del turno 0.
+  private static Map<String, Object> teamReply(List<String> keys, List<Map<String, Object>> scores) {
+    List<Map<String, Object>> dimensions = new ArrayList<>();
+    for (int index = 0; index < keys.size(); index++) {
+      dimensions.add(teamDimension(keys.get(index), (Integer) scores.get(index).get("score")));
+    }
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("schemaVersion", "team-1.0");
+    body.put("dimensions", dimensions);
+    return body;
+  }
+
+  private static Map<String, Object> teamDimension(String key, int value) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("unitId", key);
+    entry.put("level", value >= HIGH_FROM ? "high" : value >= MEDIUM_FROM ? "medium" : "low");
+    entry.put("score", value);
+    entry.put("citation", Map.of("turn", 0, "text", "Cita fake de " + key));
+    return entry;
   }
 
   private static int score(String prompt, int index, int base) {

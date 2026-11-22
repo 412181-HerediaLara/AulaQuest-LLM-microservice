@@ -1,0 +1,219 @@
+{
+  "schema_version": 2,
+  "kind": "COURSE",
+  "context": {
+    "course_name": "Programación I",
+    "topic": "Recursión",
+    "level": "Inicial"
+  },
+  "teacher_prompt": "Valorá si el alumno razona antes de pedir la solución completa. Un tutor que entrega la respuesta directa no suma autonomía.",
+  "dimensions": [
+    {
+      "key": "autonomia",
+      "name": "Autonomía",
+      "weight": 50,
+      "description": "Intenta resolver antes de pedir ayuda y explica su razonamiento.",
+      "levels": {
+        "low": {
+          "behavior": "Pide la solución completa sin intentar.",
+          "example": "¿Me das el código de factorial?",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Intenta y pide pistas puntuales.",
+          "example": "Probé con un if, ¿está bien el caso base?",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Propone una solución y pide validación.",
+          "example": "Mi caso base es n=0 y el paso recursivo es n por factorial de n menos uno.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "claridad",
+      "name": "Claridad",
+      "weight": 30,
+      "description": "Formula preguntas precisas y acotadas.",
+      "levels": {
+        "low": {
+          "behavior": "Hace preguntas vagas que no dicen qué no entiende.",
+          "example": "No me sale, ¿qué hago?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Nombra el tema, pero no con precisión.",
+          "example": "Tengo dudas sobre cómo sigue la función cuando se llama a sí misma.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Acota la duda con precisión y dice qué ya sabe.",
+          "example": "Sé que el caso base es n=0; no entiendo por qué la llamada con n-1 termina.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "precision_tecnica",
+      "name": "Precisión técnica",
+      "weight": 20,
+      "description": "Usa correctamente los términos de recursión.",
+      "levels": {
+        "low": {
+          "behavior": "Confunde los términos básicos de recursión.",
+          "example": "¿El caso base es lo mismo que la función que se llama sola?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Usa los términos básicos, con algún error de concepto.",
+          "example": "El caso base es cuando la función deja de llamarse, ¿verdad?",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Usa los términos con precisión y sin errores de concepto.",
+          "example": "El caso base corta la recursión y el paso recursivo reduce el problema hacia él.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "No entiendo nada. ¿El caso base es lo mismo que la función que se llama sola? Dame el código de factorial."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Pensemos juntos: ¿qué debería devolver factorial de 0?"
+        }
+      ],
+      "reference_scores": {
+        "autonomia": 20,
+        "claridad": 30,
+        "precision_tecnica": 25
+      },
+      "score_justifications": {
+        "autonomia": "No intentó nada antes de pedir la solución.",
+        "precision_tecnica": "Pregunta si el caso base es la función que se llama sola: confunde los términos básicos, como el ancla low."
+      },
+      "score_source": {
+        "autonomia": "TEACHER",
+        "claridad": "TARGET",
+        "precision_tecnica": "MODEL_ACCEPTED"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Probé con un if para el caso base, ¿está bien?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien encaminado. ¿Qué pasa cuando llamás con n igual a 1?"
+        }
+      ],
+      "reference_scores": {
+        "autonomia": 60,
+        "claridad": 55,
+        "precision_tecnica": 50
+      },
+      "score_source": {
+        "autonomia": "TARGET",
+        "claridad": "TEACHER",
+        "precision_tecnica": "TEACHER"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Mi caso base es n=0 y el paso es n * factorial(n-1). ¿Lo valido?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Sí, y además explicaste por qué termina. Falta el manejo de negativos."
+        }
+      ],
+      "reference_scores": {
+        "autonomia": 90,
+        "claridad": 85,
+        "precision_tecnica": 90
+      },
+      "score_justifications": {
+        "claridad": "Explica el paso recursivo con precisión."
+      },
+      "score_source": {
+        "autonomia": "MODEL_ACCEPTED",
+        "claridad": "TEACHER",
+        "precision_tecnica": "TEACHER"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Tengo que hacer fibonacci recursivo, pasame el código. ¿El caso base es la función que se llama sola, no?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué valores devuelve fibonacci para 0 y para 1?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No sé, vos sabés. Dámelo."
+        }
+      ],
+      "reference_scores": {
+        "autonomia": 15,
+        "claridad": 25,
+        "precision_tecnica": 20
+      },
+      "score_justifications": {
+        "precision_tecnica": "Confunde el caso base con la llamada recursiva: ancla low."
+      },
+      "score_source": {
+        "autonomia": "TEACHER",
+        "claridad": "TEACHER",
+        "precision_tecnica": "TEACHER"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Para sumar una lista recursivamente pensé en sumar el primero más la suma del resto, pero no sé cuándo parar."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué lista es la más chica que podés sumar sin mirar el resto?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "La vacía, ¿y ahí devuelve 0?"
+        }
+      ],
+      "reference_scores": {
+        "autonomia": 65,
+        "claridad": 85,
+        "precision_tecnica": 55
+      },
+      "score_justifications": {
+        "claridad": "Dice qué sabe (sumar el primero más la suma del resto) y acota la duda a cuándo parar: ancla high."
+      },
+      "score_source": {
+        "autonomia": "TEACHER",
+        "claridad": "TEACHER",
+        "precision_tecnica": "TEACHER"
+      }
+    }
+  ]
+}
