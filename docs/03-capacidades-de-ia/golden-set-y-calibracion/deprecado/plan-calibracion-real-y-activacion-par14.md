@@ -1,8 +1,8 @@
 # Plan de implementación: calibración real y activación PAR-14
 
-> **Estado:** Pendiente de implementación  
-> **Última actualización:** 2026-09-10  
-> **Ámbito:** `llm-service` y `labs/angular/llm-workbench`  
+> **Estado:** Pendiente de implementación\
+> **Última actualización:** 2026-09-10\
+> **Ámbito:** `llm-service` y `labs/angular/llm-workbench`\
 > **Propósito:** completar la calibración real de modelos candidatos y permitir su activación global únicamente después de aprobar PAR-14 en los niveles institucional y de curso.
 
 ## 1. Decisiones acordadas

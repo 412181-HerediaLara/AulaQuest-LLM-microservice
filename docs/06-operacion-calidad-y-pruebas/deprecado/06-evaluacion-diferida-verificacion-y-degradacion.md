@@ -432,4 +432,3 @@ duplica en esta evidencia: se referencia el snapshot que ya le corresponde.
 respuesta debe incluir justificación visible al docente, límite de tamaño de
 salida y política de retención/acceso de la respuesta cruda. Hasta cerrarlos no
 se modifica el contrato del AI Gateway ni se implementa un parser de producción.
-

@@ -1,8 +1,8 @@
 # Plan de revisión de Golden Set y calibración
 
-> **Estado general:** Completado  
-> **Última actualización:** 2026-09-06  
-> **Documento rector:** `PRD-Plataforma-Gamificada-TP.pdf`, especialmente RF-IA-12, RF-IA-13, RF-IA-23, RF-IA-30, RF-IA-31, RF-IA-36 y PAR-14  
+> **Estado general:** Completado\
+> **Última actualización:** 2026-09-06\
+> **Documento rector:** `PRD-Plataforma-Gamificada-TP.pdf`, especialmente RF-IA-12, RF-IA-13, RF-IA-23, RF-IA-30, RF-IA-31, RF-IA-36 y PAR-14\
 > **Propósito:** servir como tablero de seguimiento para corregir documentación, contratos, backend y frontend.
 
 ## 1. Objetivo
