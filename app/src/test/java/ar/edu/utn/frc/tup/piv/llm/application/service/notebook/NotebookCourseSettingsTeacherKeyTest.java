@@ -3,11 +3,18 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Slot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
@@ -16,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyOrganization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
@@ -25,9 +33,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInteractionRule;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -56,11 +70,14 @@ class NotebookCourseSettingsTeacherKeyTest {
         new PersonalKeyRouting(activations, organizations), mock(CreditBalanceSettings.class));
   }
 
-  private void activateTeacherKey() {
+  private static Optional<Activation> teacherActivation() {
     var model = new Model(new ModelDeploymentSummary(UUID.randomUUID(), "fake", "teacher-model", "1", "ENABLED"),
         false, UUID.randomUUID(), "Mi key", "ACTIVE", TEACHER);
-    when(activations.find(COURSE, PersonalKeyUse.AGENT, null))
-        .thenReturn(Optional.of(new Activation(TEACHER, COURSE, PersonalKeyUse.AGENT, model, Instant.now())));
+    return Optional.of(new Activation(TEACHER, COURSE, PersonalKeyUse.AGENT, model, Instant.now()));
+  }
+
+  private void activateTeacherKey() {
+    when(activations.find(COURSE, PersonalKeyUse.AGENT, null)).thenReturn(teacherActivation());
   }
 
   @Test
@@ -93,19 +110,65 @@ class NotebookCourseSettingsTeacherKeyTest {
     assertThat(AiCallScope.with(thisCourse, () -> service.effective(COURSE).teacherKey())).isTrue();
   }
 
-  @Test
-  void aStudentAtTheirCapGetsTheInstitutionWindowBeforeAndWhileBeingCharged() {
-    when(port.find(COURSE)).thenReturn(Optional.empty());
+  private void studentAtTheirCap() {
+    when(port.find(COURSE)).thenReturn(Optional.of(new NotebookCourseSettingsPort.Stored(
+        new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, 3),
+            new NotebookInteractionRule.Overrides(20, InteractionPeriod.WEEKLY)), TEACHER, null)));
     activateTeacherKey();
     when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(BigDecimal.ONE));
     when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(BigDecimal.TEN);
+  }
 
-    // El chequeo previo corre fuera de la llamada y el cobro dentro: los dos
-    // miran la ventana de la institución para ese alumno.
-    assertThat(service.effective(COURSE, STUDENT).teacherKey()).isFalse();
-    var charge = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
-    assertThat(AiCallScope.with(charge, () -> service.effective(COURSE, STUDENT).teacherKey())).isFalse();
-    assertThat(service.effective(COURSE).teacherKey()).isTrue();
+  @Test
+  void aStudentAtTheirCapKeepsTheRulesOfTheCourseInFilesAndInteractions() {
+    studentAtTheirCap();
+    var outside = service.effective(COURSE);
+
+    // Dentro del chat del alumno que llegó a su tope rigen las mismas reglas.
+    var chat = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
+    var inside = AiCallScope.with(chat, () -> service.effective(COURSE));
+
+    assertThat(inside).isEqualTo(outside);
+    assertThat(inside.teacherKey()).isTrue();
+    assertThat(inside.policy().files().maxFiles()).isEqualTo(3);
+    assertThat(inside.policy().interactions()).isEqualTo(new NotebookInteractionRule(20, InteractionPeriod.WEEKLY));
+  }
+
+  @Test
+  void theCheckAndTheChargeOfAStudentAtTheirCapLookAtTheSameWindowOfTheCourse() {
+    studentAtTheirCap();
+    var usage = mock(InteractionUsagePort.class);
+    when(usage.consume(any(), anyInt())).thenReturn(true);
+    var allowance = new NotebookInteractionAllowance(service, usage,
+        Clock.fixed(Instant.parse("2026-11-19T15:00:00Z"), ZoneOffset.UTC),
+        new NotebookInteractionAllowance.Window(ZoneId.of("America/Argentina/Cordoba"), 300));
+
+    // El chequeo previo corre fuera de la llamada; el cobro, dentro del chat.
+    allowance.ensureAvailable(COURSE, STUDENT, Lane.COURSE);
+    var chat = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
+    Slot charged = AiCallScope.with(chat, () -> allowance.consume(COURSE, STUDENT, Lane.COURSE));
+
+    var week = new Slot(COURSE, STUDENT, "WEEKLY", LocalDate.of(2026, 11, 16), Lane.COURSE);
+    assertThat(charged).isEqualTo(week);
+    verify(usage).used(week);
+    verify(usage).consume(week, 20);
+  }
+
+  @Test
+  void patchChecksTheTeacherKeyUnderTheLockAndSavesNothingWhenItIsNoLongerActive() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+    // Activa al pedir; desactivada mientras el pedido esperaba el lock.
+    when(activations.find(COURSE, PersonalKeyUse.AGENT, null)).thenReturn(teacherActivation(), Optional.empty());
+    var patch = new NotebookSettingsPatch(Field.absent(), Field.of(3), Field.absent(), Field.absent());
+
+    assertThatThrownBy(() -> service.patch(COURSE, patch, TEACHER)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.errors()).anySatisfy(error -> assertThat(error).containsValue("answers_with")));
+
+    var order = inOrder(port, activations);
+    order.verify(activations).find(COURSE, PersonalKeyUse.AGENT, null);
+    order.verify(port).lock(COURSE);
+    order.verify(activations).find(COURSE, PersonalKeyUse.AGENT, null);
+    verify(port, never()).save(any(), any(), any());
   }
 
   @Test

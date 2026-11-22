@@ -73,17 +73,8 @@ public class NotebookCourseSettingsService {
   /** @param courseCohortId curso
    * @return todo lo que rige hoy en el curso */
   public Effective effective(UUID courseCohortId) {
-    return effective(courseCohortId, null);
-  }
-
-  /** @param courseCohortId curso
-   * @param studentId alumno al que se le aplica, o {@code null}: con él cuenta
-   *     su tope de la key del docente, como cuando se le cobra
-   * @return todo lo que rige hoy en el curso para ese alumno */
-  public Effective effective(UUID courseCohortId, UUID studentId) {
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
-    return resolve(institutions.forCourse(courseCohortId), stored,
-        courseKey(courseCohortId, studentId) == CourseKey.TEACHER);
+    return resolve(institutions.forCourse(courseCohortId), stored, teacherKey(courseCohortId));
   }
 
   /** @param courseCohortId curso
@@ -141,8 +132,11 @@ public class NotebookCourseSettingsService {
    * @return cómo queda */
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
+    // Antes del lock, para no tomarlo con la key de la institución; bajo el
+    // lock otra vez: si la key se desactivó mientras esperaba, no se guarda.
     requireTeacherKey(courseCohortId);
     settings.lock(courseCohortId);
+    requireTeacherKey(courseCohortId);
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
     return save(courseCohortId, patch.mergedWith(stored), actor);
   }
@@ -160,22 +154,17 @@ public class NotebookCourseSettingsService {
   private enum CourseKey { TEACHER, INSTITUTION, CUT }
 
   private boolean teacherKey(UUID courseCohortId) {
-    return courseKey(courseCohortId, null) == CourseKey.TEACHER;
+    return courseKey(courseCohortId) == CourseKey.TEACHER;
   }
 
-  // La key del uso agent es del curso y se busca con la atribución vigente.
-  // Dentro de una llamada del agente en este curso (el chat) se usa la suya,
-  // como antes; si no, se arma la del curso con el alumno, si lo hay, para que
-  // cuente su tope. Un corte de la política no responde con la key del docente:
-  // lo informa el chat, no los límites del cuaderno.
-  private CourseKey courseKey(UUID courseCohortId, UUID studentId) {
-    var current = AiCallScope.current();
-    if (courseCohortId.equals(current.courseCohortId()) && current.domain() == AiCallDomain.AGENT) {
-      return keys.personalFirst(courseCohortId) ? CourseKey.TEACHER : CourseKey.INSTITUTION;
-    }
-    UUID user = studentId != null ? studentId : current.userId();
+  // Las reglas del cuaderno son del curso: la key del uso agent se busca
+  // siempre con la atribución del curso, sin alumno, dentro o fuera de una
+  // llamada. El tope de un alumno solo decide por qué key sale su llamada, no
+  // la ventana ni los topes. Un corte de la política no responde con la key
+  // del docente: lo informa el chat, no los límites del cuaderno.
+  private CourseKey courseKey(UUID courseCohortId) {
     try {
-      return AiCallScope.with(new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, user),
+      return AiCallScope.with(new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, null),
           () -> keys.personalFirst(courseCohortId)) ? CourseKey.TEACHER : CourseKey.INSTITUTION;
     } catch (FunctionUnavailableException cut) {
       return CourseKey.CUT;
@@ -183,7 +172,7 @@ public class NotebookCourseSettingsService {
   }
 
   private void requireTeacherKey(UUID courseCohortId) {
-    var key = courseKey(courseCohortId, null);
+    var key = courseKey(courseCohortId);
     if (key == CourseKey.CUT) {
       throw invalid(ANSWERS_WITH, "La política del curso tiene cortado el agente (apagado, o solo con la key"
           + " del docente sin una activa): rige lo que fija el ADMIN y no se puede cambiar");
