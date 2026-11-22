@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.126.0
+  version: 4.127.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.127.0 (cuaderno: original de las fuentes propias para la vista previa)
+
+    Aditiva. El cuaderno conserva el archivo original de toda fuente propia que el alumno sube, tal cual y dentro del tope de tamaño que ya rige en el curso; antes se borraba al terminar de leerlo. Queda mientras exista la fuente y se borra con ella (y con el curso). Una fuente que falla de forma definitiva lo pierde, como hasta ahora. Las subidas anteriores no lo tienen.
+
+    `NotebookSource` suma `has_original` (si el original está guardado; siempre false en links, videos, notas y fuentes del curso). Nueva `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: solo el dueño; devuelve los bytes con su tipo, `Content-Disposition: inline` solo para un PDF válido (`application/pdf` con la firma `%PDF`) y `attachment` para el resto, con `filename*`, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Sin original guardado, o de otro alumno o curso, 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin migración: reutiliza `notebook_source_uploads` (V271).
 
     ## Cambios de la 4.126.0 (cuaderno: el alumno elige la key y el tope diario con key propia es configurable)
 
@@ -2518,11 +2524,19 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/text:
     get:
       summary: 'Read the text extracted from an own source of the notebook'
-      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
+      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original (since 4.127.0 an uploaded file keeps it: see .../file and has_original), and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
       operationId: getNotebookSourceText
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The text read from the source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceText'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
+    get:
+      summary: 'Get the original file of an own source of the notebook, as it was uploaded'
+      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.127.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.127.0'
+      operationId: getNotebookSourceFile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The original file, headers: {Content-Disposition: {description: 'inline for a valid PDF, attachment otherwise, with filename*', schema: {type: string}}, X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}, Cache-Control: {schema: {type: string, example: 'no-store, private'}}}, content: {application/pdf: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
@@ -12777,6 +12791,7 @@ components:
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
+        has_original: {type: boolean, description: 'Since 4.127.0: whether the original file of an own source is stored, to get it from .../sources/{sourceId}/file. Always false for links, videos, notes, course sources and files uploaded before 4.127.0.'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]

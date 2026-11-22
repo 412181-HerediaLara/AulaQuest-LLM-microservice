@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** El texto que se leyó de una fuente propia, para que el alumno la vea: el
- * original de un archivo no se guarda después de leerlo. */
+/** El texto que se leyó de una fuente propia, para que el alumno la vea. Sirve
+ * también para las fuentes sin original guardado y para links y notas. */
 @Service
 public class NotebookSourceTextService {
   /** Fuentes propias: valida que la fuente sea del alumno. */

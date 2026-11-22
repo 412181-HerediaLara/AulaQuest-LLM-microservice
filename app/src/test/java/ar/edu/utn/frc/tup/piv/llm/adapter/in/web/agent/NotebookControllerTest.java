@@ -221,8 +221,9 @@ class NotebookControllerTest {
         .get("items").get(0);
 
     assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "origin", "kind", "unit",
-        "content_id", "url", "state", "labels", "failure", "generated");
+        "content_id", "url", "state", "labels", "failure", "generated", "has_original");
     assertThat(json.get("content_id").asText()).isEqualTo("content-42");
+    assertThat(json.get("has_original").asBoolean()).isFalse();
     assertThat(json.get("url").isNull()).isTrue();
     assertThat(json.get("origin").asText()).isEqualTo("course");
     assertThat(json.get("state").asText()).isEqualTo("ready");

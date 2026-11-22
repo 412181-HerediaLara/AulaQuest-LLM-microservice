@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -77,6 +78,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   @Autowired TextChunker chunker;
   @Autowired EmbeddingInvocationService embeddings;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceTextService texts;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceOriginalService originals;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -97,7 +99,8 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
             new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService(notebook, allowance,
                 keyResolver, budgetService, creditQueries), sources, labels, conversations),
             new NotebookSourceController(access, sources, labels),
-            new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSourceTextController(access, texts))
+            new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSourceTextController(access, texts),
+            new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.NotebookSourceFileController(access, originals))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
@@ -137,18 +140,30 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aFileIsQueuedReadByTheWorkerAndLeftReadyWithoutKeepingItsBytes() throws Exception {
+  void aFileIsQueuedReadByTheWorkerAndLeftReadyKeepingItsOriginal() throws Exception {
     UUID id = UUID.fromString(upload("pilas.txt", TEXT).get("id").asText());
     assertThat(count("notebook_source_uploads", id)).isEqualTo(1);
 
     assertThat(worker.processNext()).isTrue();
 
     mvc.perform(get(base() + "/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("ready"))
-        .andExpect(jsonPath("$.name").value("pilas.txt"));
+        .andExpect(jsonPath("$.name").value("pilas.txt")).andExpect(jsonPath("$.has_original").value(true));
     assertThat(count("notebook_source_chunks", id)).isPositive();
-    assertThat(count("notebook_source_uploads", id)).isZero();
+    // Desde 2026-11-22 el original queda para la vista previa mientras exista la fuente.
+    assertThat(count("notebook_source_uploads", id)).isEqualTo(1);
     mvc.perform(get("/api/llm/courses/" + course + "/agent/notebook/sources")).andExpect(status().isOk())
-        .andExpect(jsonPath("$.items[?(@.origin=='own')].state").value("ready"));
+        .andExpect(jsonPath("$.items[?(@.origin=='own')].state").value("ready"))
+        .andExpect(jsonPath("$.items[?(@.origin=='own')].has_original").value(true));
+    // Un texto no es un PDF: se descarga, tal cual, sin caché compartida.
+    var file = mvc.perform(get(base() + "/" + id + "/file")).andExpect(status().isOk())
+        .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")))
+        .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("pilas.txt")))
+        .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+        .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.allOf(
+            org.hamcrest.Matchers.containsString("no-store"), org.hamcrest.Matchers.containsString("private"))))
+        .andReturn().getResponse();
+    assertThat(file.getContentAsByteArray()).isEqualTo(TEXT.getBytes(StandardCharsets.UTF_8));
+    assertThat(file.getContentType()).startsWith("text/plain");
   }
 
   @Test
@@ -190,7 +205,11 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.failure.retryable").value(false));
     mvc.perform(post(base() + "/" + id + "/retry")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE"));
+    // Un fallo definitivo no se puede ver ni reintentar: el original se borra.
     assertThat(count("notebook_source_uploads", UUID.fromString(id))).isZero();
+    mvc.perform(get(base() + "/" + id)).andExpect(jsonPath("$.has_original").value(false));
+    mvc.perform(get(base() + "/" + id + "/file")).andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_FOUND"));
   }
 
   @Test
@@ -202,6 +221,8 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     mvc.perform(get(base() + "/" + id)).andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_FOUND"));
     mvc.perform(delete(base() + "/" + id)).andExpect(status().isNotFound());
+    mvc.perform(get(base() + "/" + id + "/file")).andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_FOUND"));
     mvc.perform(get("/api/llm/courses/" + course + "/agent/notebook/sources")).andExpect(status().isOk())
         .andExpect(jsonPath("$.items[?(@.origin=='own')]").isEmpty());
   }
@@ -217,9 +238,16 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     mvc.perform(delete(base() + "/" + id)).andExpect(status().isNoContent());
     assertThat(count("notebook_sources", id)).isZero();
     assertThat(count("notebook_source_chunks", id)).isZero();
+    // El original se va con la fuente (ON DELETE CASCADE).
+    assertThat(count("notebook_source_uploads", id)).isZero();
+    mvc.perform(get(base() + "/" + id + "/file")).andExpect(status().isNotFound());
 
+    assertThat(jdbc.queryForObject("select count(*) from llm.notebook_source_uploads u join llm.notebook_sources s"
+        + " on s.id = u.source_id where s.course_cohort_id = ?", Integer.class, course)).isEqualTo(1);
     assertThat(sources.deleteCohort(course)).isEqualTo(1);
     assertThat(sources.deleteCohort(course)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.notebook_source_uploads u join llm.notebook_sources s"
+        + " on s.id = u.source_id where s.course_cohort_id = ?", Integer.class, course)).isZero();
   }
 
   @Test

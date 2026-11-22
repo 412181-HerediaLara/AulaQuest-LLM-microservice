@@ -19,9 +19,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,7 +85,7 @@ public class NotebookSourceService {
   /** @param courseCohortId curso
    * @param student alumno autenticado
    * @return IDs de las fuentes propias que están listas para responder */
-  public java.util.Set<UUID> readySourceIds(UUID courseCohortId, CallerIdentity student) {
+  public Set<UUID> readySourceIds(UUID courseCohortId, CallerIdentity student) {
     return sources.list(courseCohortId, student.delegatedUserId()).stream()
         .filter(s -> s.state() == NotebookSourceState.READY)
         .map(NotebookSource::id)
@@ -175,6 +177,14 @@ public class NotebookSourceService {
    * @return cuántas fuentes propias se borraron, de todos sus alumnos */
   public int deleteCohort(UUID courseCohortId) {
     return sources.deleteByCohort(courseCohortId);
+  }
+
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @param sourceIds fuentes del alumno
+   * @return las que tienen el archivo original guardado, para verlo */
+  public Set<UUID> withOriginal(UUID courseCohortId, CallerIdentity student, Collection<UUID> sourceIds) {
+    return sources.withOriginal(courseCohortId, student.delegatedUserId(), sourceIds);
   }
 
   private NotebookSource find(UUID courseCohortId, CallerIdentity student, UUID sourceId) {

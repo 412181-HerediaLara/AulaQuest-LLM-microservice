@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Fuentes propias de los alumnos en el cuaderno. Todo se acota por curso y
@@ -86,4 +88,21 @@ public interface NotebookSourcePort {
    * @param courseCohortId curso
    * @return cuántas fuentes se borraron */
   int deleteByCohort(UUID courseCohortId);
+
+  /** @param courseCohortId curso
+   * @param learnerId alumno
+   * @param ids fuentes del alumno
+   * @return las que tienen el archivo original guardado */
+  Set<UUID> withOriginal(UUID courseCohortId, UUID learnerId, Collection<UUID> ids);
+
+  /** @param id fuente
+   * @param courseCohortId curso
+   * @param learnerId alumno
+   * @return el archivo original, si es del alumno y se guardó */
+  Optional<Original> original(UUID id, UUID courseCohortId, UUID learnerId);
+
+  /** @param name nombre visible de la fuente
+   * @param mediaType tipo con que se subió
+   * @param bytes el archivo tal cual */
+  record Original(String name, String mediaType, byte[] bytes) { }
 }
