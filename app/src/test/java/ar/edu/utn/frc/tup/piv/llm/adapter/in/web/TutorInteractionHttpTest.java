@@ -101,10 +101,10 @@ class TutorInteractionHttpTest {
   @Test
   void rejectsAnotherServiceOrAMissingScope() throws Exception {
     mvc.perform(gateway("otro-service", "MS,llm.tutor.interact").content(interaction(learner)))
-        .andExpect(status().isUnauthorized())
+        .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     mvc.perform(gateway(TRUSTED, "MS,llm.rag.query").content(interaction(learner)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     verify(service, never()).respond(any(), any(), any());
   }
 

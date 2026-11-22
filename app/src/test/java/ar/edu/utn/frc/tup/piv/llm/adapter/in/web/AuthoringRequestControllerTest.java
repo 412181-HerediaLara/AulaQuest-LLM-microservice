@@ -275,7 +275,7 @@ class AuthoringRequestControllerTest {
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body()))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
 
     mvc.perform(
             post(base)
@@ -285,7 +285,7 @@ class AuthoringRequestControllerTest {
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body()))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
 
     mvc.perform(
             post(base)

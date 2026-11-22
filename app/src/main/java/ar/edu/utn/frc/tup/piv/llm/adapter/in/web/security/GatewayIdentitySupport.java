@@ -34,7 +34,7 @@ public final class GatewayIdentitySupport {
    * @param requiredScope scope requerido para la operación.
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401/403 según falte el permiso o la identidad delegada sea inválida */
+   *     401 unauthenticated; 403 missing service, scope or delegate */
   public static CallerIdentity requireServiceAndScope(String trustedService, String requiredScope) {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
@@ -44,7 +44,7 @@ public final class GatewayIdentitySupport {
    * @param requiredScope scope required by the operation.
    * @return the resolved delegated identity.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401/403 when the permission or delegated identity is missing or invalid */
+   *     401 unauthenticated; 403 missing service, scope or delegate */
   public static CallerIdentity requireServiceAndScope(
       Set<String> trustedServices, String requiredScope) {
     return callerIdentity(requireTrusted(trustedServices, requiredScope));
@@ -55,7 +55,7 @@ public final class GatewayIdentitySupport {
    * @param requiredScope scope requerido para la operación.
    * @return el llamador, con el usuario delegado si lo informó.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401 sin permiso; 403 delegado inválido */
+   *     401 unauthenticated; 403 missing permission or invalid delegate */
   public static CallerIdentity requireServiceOnly(String trustedService, String requiredScope) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
     GatewayCallerDetails details = detailsOf(auth);
@@ -67,7 +67,7 @@ public final class GatewayIdentitySupport {
   }
 
   /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
-   * Falla con 401 sin permiso y 403 con un delegado inválido.
+   * 401 unauthenticated; 403 missing permission or invalid delegate.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
@@ -108,13 +108,13 @@ public final class GatewayIdentitySupport {
                 && trustedServices.contains(auth.getName())
                 && hasAuthority(auth, requiredScope));
     if (!trusted) {
-      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");
+      throw GuardRejection.missingPermission(auth);
     }
     return auth;
   }
 
   /** Exige rol ADMIN además del servicio confiable y scope institucional.
-   * Falla con 403/401 si falta el rol, el permiso o el delegado es inválido.
+   * 403 without the role, the permission or a valid delegate.
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope institucional requerido.
    * @return la identidad delegada resuelta. */
@@ -127,7 +127,7 @@ public final class GatewayIdentitySupport {
   }
 
   /** Igual que la variante sin lista, aceptando servicios delegantes.
-   * Falla con 403 sin ADMIN o delegación y 401 sin scope.
+   * Fails with 403 without ADMIN, delegation or scope.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param delegatingServices servicios que delegan el rol ADMIN.
@@ -144,7 +144,7 @@ public final class GatewayIdentitySupport {
       return requireAdminAndScope(trustedService, requiredScope);
     }
     if (!hasAuthority(auth, requiredScope)) {
-      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");
+      throw LlmErrorCode.FORBIDDEN.exception("Falta el permiso requerido");
     }
     return callerIdentity(auth);
   }

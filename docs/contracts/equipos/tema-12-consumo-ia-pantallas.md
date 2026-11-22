@@ -810,7 +810,7 @@ efímeros y red/proveedores ficticios. Las credenciales del fixture no sirven en
 
 | Fixture/suite existente | Qué acredita |
 |---|---|
-| GatewayIdentityRealHttpIT | Tomcat HTTP real: ADMIN consumo, STUDENT/PROFESSOR 403, Bearer solo no autentica, servicio no confiable 401, privacidad OFF 404, M2M usage/calls intacto y humano 401; cinco hechos sintéticos de una operación, fallo/ganador, parcial/estimado/desconocido, replay, GLOBAL/COURSE/USER, subtotal 0.0650 |
+| GatewayIdentityRealHttpIT | Tomcat HTTP real: ADMIN consumo, STUDENT/PROFESSOR 403, Bearer solo no autentica, servicio no confiable 403, privacidad OFF 404, M2M usage/calls intacto y humano 403; cinco hechos sintéticos de una operación, fallo/ganador, parcial/estimado/desconocido, replay, GLOBAL/COURSE/USER, subtotal 0.0650 |
 | AiConsumptionControllerIT | Suite existente de agregados/dominios y forma de respuesta frente a ejemplos del contrato |
 | AiCredentialFundsControllerIT | Dos GLOBAL del mismo proveedor, COURSE/USER fuera del listado, total proveedor 100 separado de 10/20 por key; replay sin fila extra |
 | AiConsumptionErrorsIT / UserConsumptionControllerIT | Roles/401/403/404/422/503, privacidad ON, paginación/filtros, auditoría sin resultado personal |

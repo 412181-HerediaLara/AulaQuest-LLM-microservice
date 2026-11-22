@@ -194,8 +194,8 @@ catálogo común (`LLM_AUTHORING_NOT_READY`, `LLM_AUTHORING_EXPIRED`, `LLM_AUTHO
 | `error` | HTTP | Cuándo |
 |---|---|---|
 | `validation_error` | 400 | Cuerpo, header, UUID o hash inválido. |
-| — | 401 | Falta la identidad de servicio, el servicio no es confiable o falta el scope. |
-| `forbidden` | 403 | La identidad delegada del profesor falta o es inválida. |
+| — | 401 | Falta la identidad autenticada. |
+| `forbidden` | 403 | El servicio no es confiable, falta el scope, o la identidad delegada del profesor falta o es inválida. |
 | `not_found` | 404 | Pedido inexistente o fuera de la cohorte/delegado. |
 | `idempotency_key_reused` | 422 | Misma clave con otro cuerpo. |
 | `authoring_not_ready` | 409 | ChangeSet pedido antes de `READY`. |

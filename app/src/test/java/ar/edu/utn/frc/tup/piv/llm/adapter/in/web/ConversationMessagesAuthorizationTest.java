@@ -154,17 +154,17 @@ class ConversationMessagesAuthorizationTest {
   }
 
   @Test
-  void learnerService_untrustedServiceIs401() {
+  void learnerService_untrustedServiceIs403() {
     authenticate("evil-service", GatewayCallerDetails.empty(), SCOPE);
 
-    assertStatus(() -> controller.messages(conversationId, learner), HttpStatus.UNAUTHORIZED);
+    assertStatus(() -> controller.messages(conversationId, learner), HttpStatus.FORBIDDEN);
   }
 
   @Test
-  void learnerService_missingScopeIs401() {
+  void learnerService_missingScopeIs403() {
     authenticate(TRUSTED_SERVICE, GatewayCallerDetails.empty(), "otro:scope");
 
-    assertStatus(() -> controller.messages(conversationId, learner), HttpStatus.UNAUTHORIZED);
+    assertStatus(() -> controller.messages(conversationId, learner), HttpStatus.FORBIDDEN);
   }
 
   // --- Sin identidad ---

@@ -44,14 +44,14 @@ class PendingEvaluationAuthorizationTest {
         new GatewayCallerDetails(user.toString(), "req-1", null, java.util.Set.of("PROFESSOR")));
     SecurityContextHolder.getContext().setAuthentication(auth);
 
-    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
+    assertStatus(new PendingEvaluationAuthorization("course-service", SCOPE), HttpStatus.FORBIDDEN);
   }
 
   @Test
   void aServiceWithoutTheScopeIsRejected() {
     caller("course-service", "llm.rag.query");
 
-    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
+    assertStatus(new PendingEvaluationAuthorization("course-service", SCOPE), HttpStatus.FORBIDDEN);
   }
 
   @Test
@@ -79,9 +79,13 @@ class PendingEvaluationAuthorizationTest {
   }
 
   private static void assertUnauthorized(PendingEvaluationAuthorization authorization) {
+    assertStatus(authorization, HttpStatus.UNAUTHORIZED);
+  }
+
+  private static void assertStatus(PendingEvaluationAuthorization authorization, HttpStatus expected) {
     assertThatThrownBy(authorization::require)
         .isInstanceOfSatisfying(
             CodedException.class,
-            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED));
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 }

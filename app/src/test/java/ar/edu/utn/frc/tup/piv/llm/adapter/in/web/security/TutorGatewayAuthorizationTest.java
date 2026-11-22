@@ -53,19 +53,19 @@ class TutorGatewayAuthorizationTest {
   @Test
   void rejectsAnUntrustedService() {
     authenticate("evil-service", "other tutor:scope", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
   void rejectsMissingScopes() {
     authenticate("tutor-service", null, UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
   void rejectsMissingScope() {
     authenticate("tutor-service", "something-else", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
@@ -132,9 +132,9 @@ class TutorGatewayAuthorizationTest {
   @Test
   void rejectsAnUntrustedServiceOrMissingScopeForTheLearner() {
     authenticate("evil-service", "tutor:scope", null);
-    assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
+    assertForbidden(() -> authorization.requireLearner(UUID.randomUUID()));
     authenticate("tutor-service", "other", null);
-    assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
+    assertForbidden(() -> authorization.requireLearner(UUID.randomUUID()));
     SecurityContextHolder.clearContext();
     assertUnauthorized(() -> authorization.requireLearner(UUID.randomUUID()));
   }

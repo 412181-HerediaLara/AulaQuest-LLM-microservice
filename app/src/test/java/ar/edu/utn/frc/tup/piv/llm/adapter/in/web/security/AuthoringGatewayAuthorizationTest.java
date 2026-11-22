@@ -54,7 +54,7 @@ class AuthoringGatewayAuthorizationTest {
     assertThatThrownBy(authorization::require)
         .isInstanceOfSatisfying(
             CodedException.class,
-            error -> assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.UNAUTHORIZED));
+            error -> assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test

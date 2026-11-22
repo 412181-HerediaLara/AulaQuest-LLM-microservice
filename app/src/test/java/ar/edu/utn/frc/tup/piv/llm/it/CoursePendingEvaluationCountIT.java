@@ -122,7 +122,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     mvc.perform(service(count(course), SERVICE, "llm.evaluation.read"))
         .andExpect(status().isForbidden());
     mvc.perform(service(count(course), "practice-service", SCOPE))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(asTeacher(count(course), course)).andExpect(status().isForbidden());
   }
 
@@ -131,7 +131,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   void aHumanTeacherOfTheCourseIsA403BecauseTheCountIsServiceOnly() throws Exception {
     deferred(course, "DEFERRED", OffsetDateTime.now(ZoneOffset.UTC));
 
-    mvc.perform(asHumanTeacher(count(course), course)).andExpect(status().isUnauthorized());
+    mvc.perform(asHumanTeacher(count(course), course)).andExpect(status().isForbidden());
   }
 
   private int pending(UUID courseId) throws Exception {

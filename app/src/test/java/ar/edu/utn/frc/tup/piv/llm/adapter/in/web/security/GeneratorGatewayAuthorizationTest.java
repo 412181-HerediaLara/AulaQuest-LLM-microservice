@@ -91,17 +91,17 @@ class GeneratorGatewayAuthorizationTest {
   }
 
   @Test
-  void aPrincipalThatIsNotAUserIdIsUnauthorized() {
+  void aPrincipalThatIsNotAUserIdIsForbidden() {
     authenticate("some-service", null, "ROLE_PROFESSOR");
 
-    assertRejected(HttpStatus.UNAUTHORIZED);
+    assertRejected(HttpStatus.FORBIDDEN);
   }
 
   @Test
-  void aServiceWithoutTheScopeIsUnauthorized() {
+  void aServiceWithoutTheScopeIsForbidden() {
     authenticate("practice-service", teacher.toString(), "llm.rag.query");
 
-    assertRejected(HttpStatus.UNAUTHORIZED);
+    assertRejected(HttpStatus.FORBIDDEN);
   }
 
   @Test

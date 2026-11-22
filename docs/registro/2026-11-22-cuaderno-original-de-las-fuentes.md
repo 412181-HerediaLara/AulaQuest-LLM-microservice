@@ -1,6 +1,6 @@
 # Cuaderno: se guarda el original de las fuentes propias para la vista previa
 
-Fecha: 2026-11-22. Back aditivo para el modal "Ver material" del front. Contrato 4.127.0, aprobado por Lucas.
+Fecha: 2026-11-22. Back aditivo para el modal "Ver material" del front. Contrato 4.128.0 (4.127.0 antes de integrar develop), aprobado por Lucas.
 Sin migración ni DDL: reutiliza `llm.notebook_source_uploads` (V271).
 
 ## Qué cambió

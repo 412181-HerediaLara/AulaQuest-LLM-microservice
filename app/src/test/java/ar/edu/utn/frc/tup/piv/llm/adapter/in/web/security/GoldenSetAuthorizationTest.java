@@ -42,7 +42,7 @@ class GoldenSetAuthorizationTest {
     org.mockito.Mockito.verify(delegated).require(org.mockito.ArgumentMatchers.any());
     org.mockito.Mockito.reset(delegated);
     authenticateAs("gateway-service", "wrong", UUID.randomUUID().toString());
-    assertUnauthorized(guarded::require);
+    assertForbidden(guarded::require);
     org.mockito.Mockito.verifyNoInteractions(delegated);
     request.setRequestURI("/api/llm/admin/provider-credentials");
     authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
@@ -141,19 +141,19 @@ class GoldenSetAuthorizationTest {
   @Test
   void requireRejectsAnUntrustedService() {
     authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
   void requireRejectsMissingScopes() {
     authenticateAs("gateway-service", null, UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
   void requireRejectsAWrongScope() {
     authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::require);
+    assertForbidden(authorization::require);
   }
 
   @Test
@@ -171,7 +171,7 @@ class GoldenSetAuthorizationTest {
   @Test
   void requireTemplateManagerRejectsTheEvaluationScope() {
     authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::requireTemplateManager);
+    assertForbidden(authorization::requireTemplateManager);
   }
 
   @Test
@@ -199,7 +199,7 @@ class GoldenSetAuthorizationTest {
     assertThat(authorization.requireInstitutionalReader().serviceId()).isEqualTo("gateway-service");
 
     authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString(), "ADMIN");
-    assertUnauthorized(authorization::requireInstitutionalReader);
+    assertForbidden(authorization::requireInstitutionalReader);
   }
 
   @Test
@@ -227,7 +227,7 @@ class GoldenSetAuthorizationTest {
 
     authenticateAs("other-service", "llm.institutional-calibration.manage",
         UUID.randomUUID().toString(), "ADMIN");
-    assertUnauthorized(authorization::requireInstitutionalReader);
+    assertForbidden(authorization::requireInstitutionalReader);
   }
 
   @Test
@@ -257,10 +257,10 @@ class GoldenSetAuthorizationTest {
     assertThat(identity.delegatedUserId()).isEqualTo(delegated);
 
     authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::requirePermittedUserOrService);
+    assertForbidden(authorization::requirePermittedUserOrService);
 
     authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
-    assertUnauthorized(authorization::requirePermittedUserOrService);
+    assertForbidden(authorization::requirePermittedUserOrService);
   }
 
   @Test
@@ -334,9 +334,9 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
-  void aDelegatingServiceWithoutTheGroupScopeIsUnauthorized() {
+  void aDelegatingServiceWithoutTheGroupScopeIsForbidden() {
     authenticateAs("backoffice-service", "llm:admin", UUID.randomUUID().toString());
-    assertUnauthorized(delegating::requireInstitutionalManager);
+    assertForbidden(delegating::requireInstitutionalManager);
   }
 
   @Test

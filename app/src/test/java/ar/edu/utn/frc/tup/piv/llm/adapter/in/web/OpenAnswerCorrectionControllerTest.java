@@ -382,7 +382,7 @@ class OpenAnswerCorrectionControllerTest {
   }
 
   @Test
-  void aServiceWithoutTheScopeIsUnauthorized() throws Exception {
+  void aServiceWithoutTheScopeIsForbidden() throws Exception {
     mvc.perform(post(path)
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", TRUSTED)
@@ -390,13 +390,13 @@ class OpenAnswerCorrectionControllerTest {
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON)
             .content(BODY))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
 
     verify(references, never()).referenceFor(any(), any(), any(), anyBoolean());
   }
 
   @Test
-  void anotherServiceIsUnauthorized() throws Exception {
+  void anotherServiceIsForbidden() throws Exception {
     mvc.perform(post(path)
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "practice-service")
@@ -404,7 +404,7 @@ class OpenAnswerCorrectionControllerTest {
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON)
             .content(BODY))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test

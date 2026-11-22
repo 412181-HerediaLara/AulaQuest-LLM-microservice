@@ -19,7 +19,7 @@
 set -u
 
 BASE_URL="${BASE_URL:-http://localhost:8086}"
-# Tiene que ser el servicio confiable del tutor (llm.tutor.trusted-service); cualquier otro da 401.
+# Tiene que ser el servicio confiable del tutor (llm.tutor.trusted-service); cualquier otro da 403.
 SERVICE_ID="${SERVICE_ID:-practical-challenge-service}"
 URL="$BASE_URL/api/llm/tutor/interactions"
 TMP="$(mktemp -d)"
@@ -90,10 +90,10 @@ llamar "$TMP/r3" "$K1" "$(cuerpo 'Otro mensaje distinto')" "$SERVICE_ID" llm.tut
 esperar "3  misma key con otro cuerpo" 422 problem
 
 llamar "$TMP/r4" "$(uid)" "$(cuerpo hola)" "$SERVICE_ID" otro.scope "$DELEGATED"
-esperar "4  scope incorrecto" 401 problem
+esperar "4  scope incorrecto" 403 problem
 
 llamar "$TMP/r5" "$(uid)" "$(cuerpo hola)" courses-service llm.tutor.interact "$DELEGATED"
-esperar "5  otro servicio" 401 problem
+esperar "5  otro servicio" 403 problem
 
 llamar "$TMP/r6" "$(uid)" "$(cuerpo hola)" "$SERVICE_ID" llm.tutor.interact -
 esperar "6  sin identidad delegada (como el Gateway real)" 200

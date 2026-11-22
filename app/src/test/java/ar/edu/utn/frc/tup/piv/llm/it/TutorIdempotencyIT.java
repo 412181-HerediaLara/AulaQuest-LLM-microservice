@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class TutorIdempotencyIT extends AbstractIntegrationIT {
 
   @Test
-  void aServiceWithoutTutorScopeGetsTheContractualUnauthorizedResponse() throws Exception {
+  void aServiceWithoutTutorScopeGetsTheContractualForbiddenResponse() throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID learner = UUID.randomUUID();
     ownCourse(cohort);
@@ -29,7 +29,7 @@ class TutorIdempotencyIT extends AbstractIntegrationIT {
         .header("Idempotency-Key", key)
         .contentType("application/json")
         .content(interaction(cohort, UUID.randomUUID(), learner, null)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.idempotency_requests where idempotency_key = ?::uuid",
         Integer.class, key)).isZero();

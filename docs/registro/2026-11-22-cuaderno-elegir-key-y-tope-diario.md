@@ -1,6 +1,6 @@
 # Cuaderno: el alumno elige la key y el tope diario con key propia es configurable
 
-Fecha: 2026-11-22. Feature aditiva del back (el front va después, detrás de su bandera). Contrato 4.126.0.
+Fecha: 2026-11-22. Feature aditiva del back (el front va después, detrás de su bandera). Contrato 4.127.0 (se publicó como 4.126.0 y pasó a 4.127.0 al integrar develop, que ya la usaba).
 Migraciones V328 y V329, aprobadas por Lucas el 2026-11-22 (el plan las numeraba V307/V308; develop ya llegaba a V327).
 
 ## Reglas

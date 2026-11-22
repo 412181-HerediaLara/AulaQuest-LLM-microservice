@@ -190,7 +190,7 @@ class GatewayIdentityRealHttpIT {
     headers.set("X-User-Roles", "ADMIN");
     var response = restTemplate.exchange(
         consumptionUrl("summary"), HttpMethod.GET, new HttpEntity<>(headers), String.class);
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
   }
 
   @Test
@@ -205,7 +205,7 @@ class GatewayIdentityRealHttpIT {
     for (String path : new String[] {"usage", "calls?limit=201", "calls?limit=0"}) {
       String url = "http://localhost:" + port + "/api/llm/admin/gateway/" + path;
       assertThat(restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(human), String.class).getStatusCode())
-          .as(path + " human").isEqualTo(HttpStatus.UNAUTHORIZED);
+          .as(path + " human").isEqualTo(HttpStatus.FORBIDDEN);
       assertThat(restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(service), String.class).getStatusCode())
           .as(path + " service").isEqualTo(HttpStatus.OK);
     }
@@ -300,7 +300,7 @@ class GatewayIdentityRealHttpIT {
             new HttpEntity<>("{\"name\":\"IT Golden Set\"}", headers),
             String.class);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
   }
 
   /**

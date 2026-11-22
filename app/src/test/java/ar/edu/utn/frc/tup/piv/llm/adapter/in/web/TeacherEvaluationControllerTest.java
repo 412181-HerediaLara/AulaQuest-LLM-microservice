@@ -39,7 +39,7 @@ class TeacherEvaluationControllerTest {
 
   @Test
   void listChecksIdentityThenTeacherThenQueries() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     var summary =
         new TeacherEvaluationSummary(
             attempt,
@@ -55,7 +55,7 @@ class TeacherEvaluationControllerTest {
     var response = controller.list(course, new TeacherEvaluationQuery("PUBLISHED", 10, 90, null, 1, 5));
 
     var order = inOrder(identity, courses, service);
-    order.verify(identity).require();
+    order.verify(identity).requirePermittedUserOrService();
     order.verify(courses).requireCourseTeacher(course, actor);
     order.verify(service).list(course, filter, 1, 5);
     assertThat(response.total()).isEqualTo(6);
@@ -64,8 +64,24 @@ class TeacherEvaluationControllerTest {
   }
 
   @Test
+  void aHumanTeacherIsAuthorizedAgainstTheCourseWithTheirOwnIdentity() {
+    var human = CallerIdentity.ofUser(UUID.randomUUID(), "r", "t");
+    when(identity.requirePermittedUserOrService()).thenReturn(human);
+    var filter = new Filter(null, null, null, "UNDER_REVIEW");
+    when(service.list(course, filter, 0, 100)).thenReturn(new TeacherEvaluationPage(List.of(), 0, 0, 100));
+
+    var response = controller.list(course, new TeacherEvaluationQuery(null, null, null, "UNDER_REVIEW", 0, 100));
+
+    var order = inOrder(identity, courses, service);
+    order.verify(identity).requirePermittedUserOrService();
+    order.verify(courses).requireCourseTeacher(course, human);
+    order.verify(service).list(course, filter, 0, 100);
+    assertThat(response.items()).isEmpty();
+  }
+
+  @Test
   void aNonTeacherIsRejectedBeforeLookingForTheAttempt() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(courses).requireCourseTeacher(course, actor);
 
     assertThatThrownBy(() -> controller.detail(course, attempt, 0, 20))
@@ -79,7 +95,7 @@ class TeacherEvaluationControllerTest {
 
   @Test
   void withoutIdentityNothingElseRuns() {
-    when(identity.require()).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    when(identity.requirePermittedUserOrService()).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
 
     assertThatThrownBy(() -> controller.detail(course, attempt, 0, 20))
         .isInstanceOfSatisfying(
@@ -90,7 +106,7 @@ class TeacherEvaluationControllerTest {
 
   @Test
   void detailMapsTheServiceViewAndPropagatesTheNotFound() {
-    when(identity.require()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     var detail =
         new TeacherEvaluationDetail(
             new TeacherEvaluationDetail.Header(
