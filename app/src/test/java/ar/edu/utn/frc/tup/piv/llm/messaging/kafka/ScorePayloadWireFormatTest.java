@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreCorrectedEvent;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.AttemptIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluatorInfo;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
@@ -39,7 +40,8 @@ class ScorePayloadWireFormatTest {
                 80,
                 Map.of("clarity", 80),
                 Map.of("clarity", "correcta"),
-                new EvaluatorInfo("fake", "fake-evaluator-v1"))),
+                new EvaluatorInfo("fake", "fake-evaluator-v1"),
+                false)),
         "attempt_id",
         "course_cohort_id",
         "learner_id",
@@ -68,6 +70,20 @@ class ScorePayloadWireFormatTest {
         "correction_id",
         "rubric_version_id",
         "previous_score");
+  }
+
+  @Test
+  void scoreUnderReviewCarriesTheContractFieldsInSnakeCaseWithAnExplicitNullChallenge() throws Exception {
+    var withChallenge = new AttemptEvaluationService.ScoreUnderReview(
+        attemptId, courseCohortId, learnerId, UUID.randomUUID(), "2026-11-19T20:00:00Z");
+    assertFields(withChallenge, "attempt_id", "course_cohort_id", "learner_id", "challenge_id", "review_due_at");
+
+    JsonNode body = mapper.readTree(mapper.writeValueAsString(new AttemptEvaluationService.ScoreUnderReview(
+        attemptId, courseCohortId, learnerId, null, "2026-11-19T20:00:00Z")));
+    assertThat(body.has("challenge_id")).isTrue();
+    assertThat(body.get("challenge_id").isNull()).isTrue();
+    assertThat(body.get("review_due_at").asText()).isEqualTo("2026-11-19T20:00:00Z");
+    assertThat(body.size()).isEqualTo(5);
   }
 
   @Test

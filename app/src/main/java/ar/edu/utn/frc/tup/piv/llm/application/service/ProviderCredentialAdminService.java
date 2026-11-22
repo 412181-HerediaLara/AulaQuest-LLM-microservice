@@ -507,7 +507,8 @@ public class ProviderCredentialAdminService {
   /** @param id proveedor
    * @return modelos registrados del proveedor */
   public List<RegisteredModel> models(UUID id) {
-    return admin.models(id).stream().map(m -> new RegisteredModel(m.id(), m.modelId(), m.kind())).toList();
+    return admin.models(id).stream()
+        .map(m -> new RegisteredModel(m.id(), m.modelId(), m.kind(), m.limitsSource())).toList();
   }
 
   /** @param id proveedor
@@ -616,8 +617,17 @@ public class ProviderCredentialAdminService {
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor
-   * @param kind {@code chat}, {@code embedding} o {@code moderation} */
-  public record RegisteredModel(UUID id, String modelId, String kind) { }
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
+   * @param limitsSource PROVIDER, MANUAL o nulo */
+  public record RegisteredModel(UUID id, String modelId, String kind, String limitsSource) {
+    /** Modelo sin límites certificados.
+     * @param idParam modelo registrado
+     * @param modelIdParam modelo del proveedor
+     * @param kindParam tipo del modelo */
+    public RegisteredModel(UUID idParam, String modelIdParam, String kindParam) {
+      this(idParam, modelIdParam, kindParam, null);
+    }
+  }
 
   /** @param function función
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}

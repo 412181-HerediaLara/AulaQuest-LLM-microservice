@@ -77,8 +77,12 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 14 rutas del 16/10: 11 de "Mis keys" (/me/**), POST /courses/{courseId}/ai-setup y los fondos
   //   por key (GET /admin/consumption/credentials, PUT .../credentials/{credential_id}/funds).
   // + 4 rutas de la calibración propia del desafío (/challenge-calibrations/{challengeId}/runs,
-  //   POST y DELETE .../activation, GET .../governing).
+  //   POST y DELETE .../activation, GET .../governing): retiradas en la 4.104.0 (ver más abajo).
   // + 4 recursos financieros prospectivos: saldo propio, saldo administrado, recarga e historial.
+  // - 5 rutas del Modo A del curso (preflights, proposals y lock de /courses/{courseId}/rubric-authoring),
+  //   reemplazadas por el copiloto: retiradas en la 4.105.0.
+  // - 12 rutas de casos de prueba nuevos con IA y su confirmación (golden-set-authoring y golden-set-confirmations,
+  //   de curso y admin), sin llamador: retiradas en la 4.105.0 (465 -> 448).
   // + 1 lectura ADMIN de proveedores de moderación incorporada desde develop (#251).
   // + 3 consultas docentes de consumo por cohorte (resumen, dominios y evolución).
   // + 3 rutas de la key personal por curso (GET, PUT y DELETE /courses/{courseId}/personal-keys).
@@ -121,6 +125,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 4 rutas de la integración con Codex: POST /me/assistant-key/chatgpt-codex/device-authorization
   //   y su /poll, POST y DELETE /admin/byok-models/catalog.
   // 399: con las excepciones por curso y sus operaciones masivas, el descubrimiento real da 399.
+  // + 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
@@ -135,6 +140,27 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // /admin/courses/{courseId}/practical-grader-budget (practical grading admin).
   // 424: 423 plus GET /courses/{courseId}/practical-grader-models (the teacher reads the admitted models).
   // 418: las 399 de develop (excepciones por curso y BYOK) más las 19 del cuaderno de arriba.
+  // 471: develop (438) más las rutas del camino 1 de calibración (corrección de puntajes, ensayo del
+  // modelo, borradores y demás), menos las que el camino 1 retiró (activaciones, grupos de estabilidad).
+  // 483: las 471 de arriba más las 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**).
+  // 459: las 483 de arriba menos las 25 rutas que retira el camino 2 (8 del mecanismo viejo de overlays de
+  // desafío en la 4.104.0: 4 de /challenge-calibrations (create, draft, rebase y reviews) y 4 de sub-calibración
+  // (runs, activation POST y DELETE y governing); 5 del Modo A del curso y 12 de casos nuevos con IA en la 4.105.0),
+  // más GET /courses/{courseId}/calibration/challenges (panel "Desafíos del curso").
+  // 461: las 459 de arriba más PUT y DELETE /admin/provider-credentials/{credentialId}/deployments/{deploymentId}/
+  // capability-limits (alta manual auditada de los límites de un modelo, ADMIN, documentadas en el contrato).
+  // 466: las 461 más 5 rutas de develop que trae la integración del alta de límites (Codex y disponibilidad de
+  // secciones del material), ya clasificadas en el documento de endpoints M2M.
+  // 448: las 466 menos las 18 rutas que retira la poda sin llamador (decisiones 12 y 19): verification-candidates,
+  // lista de corridas, audit-events, required-resources, calibration-status del curso, resumen de diferidas,
+  // propuestas de actualización, casos sintéticos (2), borradores de prompt (2), borradores admin (2), apelación
+  // del alumno y presets (4).
+  // 455: las 448 más 6 rutas de la guía base del evaluador de la organización (/evaluator-base-guide: la vigente, el
+  // historial, una versión, las diferencias, guardar una versión nueva y volver a una anterior), ADMIN, con
+  // @RequirePermission y documentadas en el contrato, más GET /model-assignments/evaluation-team (lectura del
+  // equipo de evaluación por organización).
+  // 458: las 455 más 2 rutas de la edición del borrador en la revisión (PUT .../review/rubric y
+  // PUT .../review/cases/{caseId}, B5) y GET /calibration-glossary (glosario único del docente, B7).
   // 426: con las 6 operaciones del perfil del profesor (SDD 19, F9: GET, PUT y DELETE de /profile y
   // de /conversations/{id}/profile) el descubrimiento real da 426. Revisadas: llevan
   // @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
@@ -146,9 +172,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 446: 442 más las 4 rutas de los interruptores de keys de alumnos
   // (GET/PUT /admin/student-keys/settings y GET/PUT /admin/student-keys/providers).
   // 449: 446 más la lectura de una fuente propia y el alta y baja de fijados del cuaderno.
-  // 462: descubrimiento real con las 3 rutas de /admin/byok-providers y las 5 de
-  // /courses/{courseId}/student-key-catalog (ADR-036), más GET y PUT /admin/notebook/settings, sobre las 452 previas.
-  private static final int INVENTARIO_ESPERADO = 462;
+  // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
+  // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
+  // que suma develop (4.114.0).
+  private static final int INVENTARIO_ESPERADO = 481;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -201,6 +228,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/deployments",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("PUT /api/llm/admin/provider-credentials/{credentialId}/deployments/{deploymentId}/capability-limits",
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/provider-credentials/{id}/test-model",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/admin/rag/benchmark/cases",
@@ -215,13 +244,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/calibrations/{runId}/reactivate",
               "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
-          Map.entry("POST /api/llm/courses/{courseId}/challenges/{challengeId}/rubric-overlay",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/evaluator-skill-attachments",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/rubrics",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
-          Map.entry("POST /api/llm/evaluation-presets",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/evaluator-skill-tags/promote",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),

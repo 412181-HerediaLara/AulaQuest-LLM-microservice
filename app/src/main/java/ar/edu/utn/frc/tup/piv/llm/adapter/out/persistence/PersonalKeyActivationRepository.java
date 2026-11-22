@@ -251,7 +251,8 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   public BigDecimal personalKeySpend(UUID course, UUID student, Instant since) {
     BigDecimal spent = jdbc.queryForObject("select coalesce(sum(cost_usd),0) from llm.ai_call_log"
         + " where course_cohort_id=? and user_id=? and credential_scope='USER'"
-        + " and domain in ('tutor','agent','evaluator')" + (since == null ? "" : " and occurred_at>=?"),
+        + " and domain in ('tutor','agent','evaluator') and function_key <> 'CALIBRATION'"
+        + (since == null ? "" : " and occurred_at>=?"),
         BigDecimal.class, since == null ? new Object[] {course, student}
             : new Object[] {course, student, Timestamp.from(since)});
     return spent == null ? BigDecimal.ZERO : spent;

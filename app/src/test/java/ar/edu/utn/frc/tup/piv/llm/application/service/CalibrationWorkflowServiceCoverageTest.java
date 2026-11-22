@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -11,7 +10,6 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationStateMachine.CalibrationState;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -75,58 +73,6 @@ class CalibrationWorkflowServiceCoverageTest {
   }
 
   @Test
-  void queuesOnlyWhenNoValidCalibrationExists() {
-    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
-    var service = new CalibrationWorkflowService(store);
-    UUID attempt = UUID.randomUUID(), challenge = UUID.randomUUID(), key = UUID.randomUUID();
-    when(store.hasValidCalibration(challenge)).thenReturn(false);
-    service.queue(attempt, challenge, key);
-    verify(store).enqueue(attempt, challenge, key);
-
-    when(store.hasValidCalibration(challenge)).thenReturn(true);
-    service.queue(attempt, challenge, key);
-    verify(store, times(1)).enqueue(attempt, challenge, key);
-  }
-
-  @Test
-  void resumeNextReturnsFalseOnAnEmptyQueue() {
-    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
-    var service = new CalibrationWorkflowService(store);
-    when(store.claimNextQueued()).thenReturn(Optional.empty());
-    assertThat(service.resumeNext()).isFalse();
-  }
-
-  @Test
-  void resumeNextSkipsItemsWithoutAValidCalibration() {
-    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
-    var service = new CalibrationWorkflowService(store);
-    var item =
-        new CalibrationWorkflowService.QueuedEvaluation(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-    when(store.claimNextQueued()).thenReturn(Optional.of(item));
-    when(store.hasValidCalibration(item.challengeId())).thenReturn(false);
-    assertThat(service.resumeNext()).isFalse();
-    verify(store, never()).markRunning(item.id());
-  }
-
-  @Test
-  void resumeNextAdvancesOnlyWhenMarkRunningSucceeds() {
-    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
-    var service = new CalibrationWorkflowService(store);
-    var item =
-        new CalibrationWorkflowService.QueuedEvaluation(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-    when(store.claimNextQueued()).thenReturn(Optional.of(item));
-    when(store.hasValidCalibration(item.challengeId())).thenReturn(true);
-    when(store.markRunning(item.id())).thenReturn(true);
-    assertThat(service.resumeNext()).isTrue();
-    verify(store).markRunning(item.id());
-
-    when(store.markRunning(item.id())).thenReturn(false);
-    assertThat(service.resumeNext()).isFalse();
-  }
-
-  @Test
   void activatingACourseCalibrationActivatesTheCourseEvaluator() {
     var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
     var evaluators = mock(CourseEvaluatorCalibrationService.class);
@@ -140,6 +86,8 @@ class CalibrationWorkflowServiceCoverageTest {
 
     verify(store).activate(course, run, actor);
     verify(evaluators).activateCourseEvaluator(course, run);
+    // Al activarse, el equipo que certificó la corrida queda fijado en el curso.
+    verify(evaluators).pinCertifiedTeam(course, run, actor.delegatedUserId());
   }
 
   @Test

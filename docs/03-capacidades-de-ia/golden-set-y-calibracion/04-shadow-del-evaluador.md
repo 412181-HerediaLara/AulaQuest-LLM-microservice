@@ -1,5 +1,7 @@
 # 04 — Shadow del evaluador (E-31)
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** ✅ **Fase 1 implementada** (2026-09-19) · ⬜ **Fase 2 bloqueada** por el pipeline de evaluación real.
 > Cierra el ítem **E-31** de [`decisiones y pendientes`](../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md)
 > y el punto **A-2** de [`sincronización de arquitectura y despliegue`](../../02-arquitectura-y-plataforma/02-sincronizacion-arquitectura-y-despliegue.md).

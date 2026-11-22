@@ -3,8 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -50,8 +48,6 @@ public class PracticeAttemptClosedListener {
   private final AttemptClosedRejectionNotifier rejections;
   /** Servicio que dispara la evaluación del intento cerrado. */
   private final AttemptEvaluationService evaluation;
-  /** Comprueba si hay calibración activa; si no, encola el intento (T751/T752). */
-  private final EvaluationAvailabilityService availability;
   /** Usado para parsear el envelope del evento recibido. */
   private final ObjectMapper mapper;
   /** Deja en la cola de reintentos el intento cuya evaluación falla sin esperarlo. */
@@ -67,14 +63,12 @@ public class PracticeAttemptClosedListener {
       InboundEventGate gateParam,
       AttemptClosedRejectionNotifier rejectionsParam,
       AttemptEvaluationService evaluationParam,
-      EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam,
       AttemptEvaluationGuard guardParam,
       PlatformTransactionManager manager) {
     this.consumedEvents = gateParam.consumedEvents();
     this.rejections = rejectionsParam;
     this.evaluation = evaluationParam;
-    this.availability = availabilityParam;
     this.mapper = mapperParam;
     this.guard = guardParam;
     this.transactions = new TransactionTemplate(manager);
@@ -160,7 +154,7 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
-    ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
+    ClosedAttempt attempt = closedAttempt(envelope);
     UUID organizationId = null;
     String invalid = attempt == null
         ? "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos"
@@ -181,49 +175,13 @@ public class PracticeAttemptClosedListener {
       return;
     }
     try (var ignored = organizationScope.bindOrganization(organizationId)) {
-      // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
-      // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
-      // conserva lo que quedó pendiente para una recuperación con propietario
-      // válido.
-      boolean handled =
-          Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
-      if (!handled) {
-        guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
-      }
+      guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
       // El resultado y su outbox ya son durables. Una caída antes de esta marca
       // reentrega el evento, pero el claim/resultado existente impide otra
       // inferencia.
       transactions.executeWithoutResult(status ->
           consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
     }
-  }
-
-  // true si la compuerta resolvió el aviso y no hay que evaluarlo.
-  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, RejectedMessage message) {
-    try {
-      boolean queued =
-          availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId);
-      if (!queued) {
-        return false;
-      }
-      LOG.info(
-          "Evaluación encolada por falta de calibración [eventId={}, attemptId={}, challengeId={}]",
-          eventId,
-          attempt.attemptId(),
-          attempt.challengeId());
-    } catch (CalibrationNotAssignedException unassigned) {
-      LOG.error(
-          "Desafío sin calibración asignada, el intento no se evalúa [eventId={}, attemptId={},"
-              + " challengeId={}]",
-          eventId,
-          attempt.attemptId(),
-          attempt.challengeId());
-      rejections.reject(
-          message,
-          AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED,
-          "Desafío sin calibración asignada: " + attempt.challengeId());
-    }
-    return true;
   }
 
   private void evaluate(ClosedAttempt attempt, UUID eventId, String eventType) {
@@ -244,9 +202,11 @@ public class PracticeAttemptClosedListener {
     return header == null ? null : header.toString();
   }
 
-  /** @param payload nodo {@code payload} del evento {@code ATTEMPT_CLOSED}
+  /** @param envelope sobre del evento {@code ATTEMPT_CLOSED}; su timestamp es
+   *     el momento del cierre
    * @return el intento cerrado, o null */
-  private static ClosedAttempt closedAttempt(JsonNode payload) {
+  private static ClosedAttempt closedAttempt(JsonNode envelope) {
+    JsonNode payload = envelope.path("payload");
     try {
       JsonNode transcript = payload.path("transcript");
       if (!transcript.isArray()) {
@@ -257,8 +217,20 @@ public class PracticeAttemptClosedListener {
           uuid(payload, "course_cohort_id"),
           uuid(payload, "learner_id"),
           uuidOrNull(payload, "challenge_id"),
-          transcript);
+          transcript,
+          closedAt(envelope));
     } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
+  }
+
+  /** @param envelope sobre del evento
+   * @return el momento del cierre (timestamp del sobre, ya validado como
+   *     ISO-8601 UTC), o null si no se puede leer */
+  private static java.time.Instant closedAt(JsonNode envelope) {
+    try {
+      return java.time.Instant.parse(envelope.path("timestamp").asText(""));
+    } catch (java.time.format.DateTimeParseException unreadable) {
       return null;
     }
   }

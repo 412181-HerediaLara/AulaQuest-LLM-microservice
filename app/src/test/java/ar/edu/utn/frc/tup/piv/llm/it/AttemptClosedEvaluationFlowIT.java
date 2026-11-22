@@ -36,36 +36,11 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     void setUp() {
         jdbc.update("DELETE FROM llm.event_outbox");
         originalRubricId = (UUID) ReflectionTestUtils.getField(attemptEvaluationService, "rubricVersionId");
-        // Este IT prueba las rúbricas modulares, que en producción están apagadas por defecto.
-        ReflectionTestUtils.setField(attemptEvaluationService, "modularRubricsEnabled", true);
     }
 
     @AfterEach
     void tearDown() {
         ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", originalRubricId);
-        ReflectionTestUtils.setField(attemptEvaluationService, "modularRubricsEnabled", false);
-    }
-
-    @Test
-    void withTheDefaultConfigurationAModularRubricIsDeferredAndNoScoreIsPublished() {
-        ReflectionTestUtils.setField(attemptEvaluationService, "modularRubricsEnabled", false);
-        UUID attemptId = UUID.randomUUID();
-        UUID customRubricId = createCustomRubric("MODULAR_CUSTOM");
-        addCustomDimension(customRubricId, "design", 60.0);
-        addCustomDimension(customRubricId, "tests", 40.0);
-        ReflectionTestUtils.setField(attemptEvaluationService, "rubricVersionId", customRubricId);
-
-        triggerEvaluation(attemptId);
-
-        Integer deferred = jdbc.queryForObject(
-            "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_DEFERRED' AND message_key = ?"
-                + " AND payload->>'reason' = 'RUBRIC_UNAVAILABLE'",
-            Integer.class, attemptId.toString());
-        Integer calculated = jdbc.queryForObject(
-            "SELECT count(*) FROM llm.event_outbox WHERE event_type = 'SCORE_CALCULATED' AND message_key = ?",
-            Integer.class, attemptId.toString());
-        assertThat(deferred).isEqualTo(1);
-        assertThat(calculated).isZero();
     }
 
     private void triggerEvaluation(UUID attemptId) {

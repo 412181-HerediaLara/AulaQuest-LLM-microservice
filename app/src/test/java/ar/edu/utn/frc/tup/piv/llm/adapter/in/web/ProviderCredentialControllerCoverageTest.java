@@ -153,7 +153,9 @@ class ProviderCredentialControllerCoverageTest {
         deployment.createdAt(),
         deployment.candidateSlot(),
         deployment.chatVerifiedAt(),
-        deployment.capabilities());
+        deployment.capabilities(),
+        false,
+        null);
   }
 
   @Test
@@ -628,7 +630,9 @@ class ProviderCredentialControllerCoverageTest {
             "created_at",
             "candidate_slot",
             "chat_verified_at",
-            "capabilities")
+            "capabilities",
+            "limits_certified",
+            "limits_source")
         .doesNotContain(
             "credentialId", "providerKey", "credentialName", "modelId", "createdAt",
             "candidateSlot", "chatVerifiedAt");

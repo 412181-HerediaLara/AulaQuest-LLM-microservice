@@ -1,5 +1,7 @@
 # Prompt para agente implementador — Skills y calibración
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 Copiá el siguiente prompt completo al agente que vaya a trabajar sobre
 `llm-service`.
 

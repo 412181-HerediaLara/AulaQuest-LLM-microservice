@@ -107,9 +107,4 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
   public String toString() {
     return "ProviderReply[content redacted]";
   }
-
-  /** @return si ambos conteos fueron reportados, incluso cuando valen cero */
-  public boolean usageReported() {
-    return reportedUsage != null && reportedUsage.inputTokens() != null && reportedUsage.outputTokens() != null;
-  }
 }

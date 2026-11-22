@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.Reso
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCapabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
@@ -204,6 +205,34 @@ class CalibrationBudgetServiceTest {
   }
 
   @Test
+  void validateSkillUpload_sectionTotalOverTheDefaultLimit_isRejectedEvenWithoutPolicy() {
+    when(limits.findEffective(eq(courseId), any())).thenReturn(Optional.empty());
+    List<UUID> existing = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    for (UUID id : existing) {
+      when(skills.content(id)).thenReturn(new SkillManagementUseCase.Result(
+          id, UUID.randomUUID(), "k", "Existente", "d", 1, "a".repeat(3900), "hash",
+          ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
+    }
+
+    // Cada skill entra sola (3900 < 4000), pero la sección de cuatro supera 12000.
+    assertThatThrownBy(() -> service.validateSkillUpload(courseId, "b".repeat(3900), existing))
+        .isInstanceOf(SkillContextLimitException.class)
+        .hasMessageStartingWith("Las skills del curso ocupan ")
+        .hasMessageEndingWith("el máximo es 12000");
+  }
+
+  @Test
+  void validateSkillUpload_sectionTotalWithinTheLimit_succeeds() {
+    when(limits.findEffective(eq(courseId), any())).thenReturn(Optional.empty());
+    UUID existingId = UUID.randomUUID();
+    when(skills.content(existingId)).thenReturn(new SkillManagementUseCase.Result(
+        existingId, UUID.randomUUID(), "k", "Existente", "d", 1, "a".repeat(3900), "hash",
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
+
+    service.validateSkillUpload(courseId, "b".repeat(3900), List.of(existingId));
+  }
+
+  @Test
   void validateSkillUpload_skillCountExceeded_throws413() {
     when(limits.findEffective(eq(courseId), any()))
         .thenReturn(Optional.of(createPolicy(2, 5000L, 4096L, 10, 60)));
@@ -223,7 +252,7 @@ class CalibrationBudgetServiceTest {
     UUID existingId = UUID.randomUUID();
     when(skills.content(existingId)).thenReturn(new SkillManagementUseCase.Result(
         existingId, UUID.randomUUID(), "k", "n", "d", 1, "1234567890", "hash",
-        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
 
     // Upload markdown is 15 bytes, plus existing 10 bytes = 25 bytes > 20 maxBytes
     String upload = "123456789012345";

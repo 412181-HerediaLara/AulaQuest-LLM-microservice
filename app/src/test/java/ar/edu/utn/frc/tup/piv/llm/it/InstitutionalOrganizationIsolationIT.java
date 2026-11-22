@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import ar.edu.utn.frc.tup.piv.llm.support.SkillFixtures;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,16 +17,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Two organizations author institutional content on the same deployment: neither sees nor
  * changes the other's rubric templates, golden sets or institutional profile, both read the
  * catalog, and editing the catalog creates a row of one's own. */
-@org.springframework.test.context.TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   /** Plantilla de catálogo sembrada por V14. */
   private static final UUID CATALOG_TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
   private static final UUID CATALOG_FAMILY = UUID.fromString("10000000-0000-0000-0000-000000000001");
 
   @org.springframework.beans.factory.annotation.Autowired
-  ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository skills;
+  ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository skills;
   @org.springframework.beans.factory.annotation.Autowired
   ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SkillIncidentReprocessingRepository reprocessing;
 
@@ -138,14 +136,13 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   @Test
   void anotherOrganizationsSkillIsInvisibleAndTheCatalogIsShared() {
     String key = "ajena-" + other.toString().substring(0, 8);
-    jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction,"
-        + " organization_id) values (?, 'Ajena', 'd', 'STATIC_ANALYSIS', 'i', ?)", key, other);
+    SkillFixtures.insertSkill(jdbc, key, "Ajena", "d", other, "i");
     try {
       assertThat(skills.findByKey(key)).isEmpty();
       assertThat(skills.listCatalog()).extracting("skillKey").doesNotContain(key).contains("code_quality");
       assertThat(skills.allKeysExist(java.util.List.of(key))).isFalse();
     } finally {
-      jdbc.update("delete from llm.evaluator_skills where skill_key = ?", key);
+      SkillFixtures.deleteSkill(jdbc, key);
     }
   }
 
@@ -153,14 +150,13 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   void aSkillKeyOfAnotherOrganizationIsNeitherRevealedNorOverwritten() {
     String key = "ajena-" + other.toString().substring(0, 8);
     String cloneKey = null;
-    jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction,"
-        + " organization_id) values (?, 'Ajena', 'd', 'STATIC_ANALYSIS', 'i', ?)", key, other);
+    SkillFixtures.insertSkill(jdbc, key, "Ajena", "d", other, "i");
     try {
       var cloned = skills.cloneSkill("code_quality", key, "Copia", TEACHER);
       cloneKey = cloned.skillKey();
 
       assertThat(cloned.skillKey()).isNotEqualTo(key).startsWith(key);
-      assertThat(jdbc.queryForObject("select name from llm.evaluator_skills where skill_key = ?", String.class, key))
+      assertThat(jdbc.queryForObject("select name from llm.evaluator_skill_artifacts where skill_key = ?", String.class, key))
           .isEqualTo("Ajena");
       assertThat(skills.findByKey(cloned.skillKey())).isPresent();
     } finally {
@@ -168,19 +164,9 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
       // viva, el siguiente IT que lista skills ve una quinta entrada.
       jdbc.update("delete from llm.evaluator_skill_clone_audits where actor_user_id = ?", TEACHER);
       if (cloneKey != null) {
-        String versions = "select v.skill_version_id from llm.evaluator_skill_versions v"
-            + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id"
-            + " where a.skill_key = '" + cloneKey + "'";
-        jdbc.update("delete from llm.evaluator_skill_catalog_courses where skill_version_id in (" + versions + ")");
-        jdbc.update("delete from llm.evaluator_skill_version_tags where skill_version_id in (" + versions + ")");
-        jdbc.update("delete from llm.evaluator_skill_version_favorites where skill_version_id in (" + versions + ")");
-        jdbc.update("update llm.evaluator_skill_versions set source_skill_version_id = null"
-            + " where skill_version_id in (" + versions + ")");
-        jdbc.update("delete from llm.evaluator_skill_versions where skill_version_id in (" + versions + ")");
-        jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key = ?", cloneKey);
-        jdbc.update("delete from llm.evaluator_skills where skill_key = ?", cloneKey);
+        SkillFixtures.deleteSkill(jdbc, cloneKey);
       }
-      jdbc.update("delete from llm.evaluator_skills where skill_key = ?", key);
+      SkillFixtures.deleteSkill(jdbc, key);
     }
   }
 

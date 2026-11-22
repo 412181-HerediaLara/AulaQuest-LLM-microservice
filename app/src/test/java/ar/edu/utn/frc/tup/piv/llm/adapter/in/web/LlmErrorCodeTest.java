@@ -65,10 +65,7 @@ class LlmErrorCodeTest {
 
   @Test
   void calibrationPersistenceFailuresKeepTheirLegacyConflictAndValidationStatus() {
-    assertThat(LlmErrorCode.CALIBRATION_OVERLAY_REVISION_CONFLICT.status())
-        .isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_ACTIVATION_NOT_ACTIVE.status()).isEqualTo(HttpStatus.CONFLICT);
-    assertThat(LlmErrorCode.CALIBRATION_BASELINE_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_CALLER_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_RESOURCE_NOT_ELIGIBLE.status())
         .isEqualTo(HttpStatus.CONFLICT);
@@ -85,18 +82,10 @@ class LlmErrorCodeTest {
     List.of(
             LlmErrorCode.CALIBRATION_RUN_NOT_FOUND,
             LlmErrorCode.CALIBRATION_RUN_TARGETS_MISSING,
-            LlmErrorCode.CALIBRATION_CHALLENGE_NOT_ELIGIBLE,
-            LlmErrorCode.CALIBRATION_REBASE_CONFLICT,
-            LlmErrorCode.CALIBRATION_PRECONDITION_REQUIRED,
-            LlmErrorCode.CALIBRATION_DRAFT_EXPIRED,
             LlmErrorCode.LLM_CALIBRATION_DRAFT_NOT_EDITABLE,
             LlmErrorCode.LLM_SHADOW_NO_ACTIVE_CALIBRATION)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
     List.of(
-            LlmErrorCode.CALIBRATION_OVERLAY_INVALID,
-            LlmErrorCode.CALIBRATION_OVERLAY_WEIGHT_INVALID,
-            LlmErrorCode.CALIBRATION_OVERLAY_SKILL_INVALID,
-            LlmErrorCode.CALIBRATION_GOLDEN_SET_NOT_AVAILABLE,
             LlmErrorCode.LLM_CALIBRATION_DRAFT_INCOMPLETE,
             LlmErrorCode.LLM_SHADOW_CANDIDATE_IS_ACTIVE)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));

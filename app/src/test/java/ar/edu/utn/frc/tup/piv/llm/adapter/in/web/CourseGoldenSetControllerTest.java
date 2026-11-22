@@ -121,9 +121,13 @@ class CourseGoldenSetControllerTest {
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
     when(identity.requirePermittedUserOrService()).thenReturn(actor);
 
+    when(service.publish(course, version, actor))
+        .thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
+
     var response = controller.publish(course, version);
 
     assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getBody().recalibrationRequired()).isFalse();
     verify(courses).requireCourseMutation(course, actor);
     verify(service).publish(course, version, actor);
   }

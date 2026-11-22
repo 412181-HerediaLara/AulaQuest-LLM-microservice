@@ -78,7 +78,6 @@ class GeminiProviderAdapterFinishReasonTest {
     assertThat(reply.outputTokens()).isEqualTo(45);
     assertThat(reply.reportedUsage().outputTokens()).isEqualTo(45);
     assertThat(reply.reportedUsage().reasoningTokens()).isEqualTo(40);
-    assertThat(reply.usageReported()).isTrue();
   }
 
   @Test

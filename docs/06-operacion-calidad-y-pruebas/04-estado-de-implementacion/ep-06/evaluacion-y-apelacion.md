@@ -10,8 +10,8 @@
 | Pieza que pide la épica | Estado | Dónde está |
 |---|---|---|
 | Consumir el cierre de intento (`ATTEMPT_CLOSED`) | 🟢 | `PracticeAttemptClosedListener`, con dedupe por `eventId` y rechazo a `event_dead_letter` |
-| Calcular las dimensiones de un intento real | 🟢 | `AttemptEvaluationService`: rúbrica institucional de 5 dimensiones; las modulares de N dimensiones están detrás de `llm.evaluation.modular-rubrics.enabled` (apagado) |
-| Skills activas del curso en el prompt del evaluador | 🟡 | `EvaluatorSkillDirectives` (US #7638), detrás de `llm.evaluation.skills.enabled` (apagado): encenderlo cambia la nota |
+| Calcular las dimensiones de un intento real | 🟢 | `AttemptEvaluationService`: rúbrica calibrada del desafío o del curso (modular de N dimensiones) o, sin calibración, la institucional de 5 |
+| Skills activas del curso en el prompt del evaluador | 🟢 | `EvaluatorSkillDirectives` (US #7638): siempre activas; cambian la nota de los cursos que las tengan |
 | Persistir la evaluación con sus versiones | 🟢 | `published_evaluations` y tablas hijas (V51, V66), append-only por trigger |
 | Publicar `SCORE_CALCULATED` por outbox | 🟢 | `EvaluationOutcomeRecorder` y `llm.event_outbox` |
 | Diferir sin perder ni duplicar si el evaluador está caído | 🟢 | `SCORE_DEFERRED`, reintento automático con backoff, incidentes de evaluador caído (US #369) |

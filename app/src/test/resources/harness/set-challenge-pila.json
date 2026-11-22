@@ -1,0 +1,242 @@
+{
+  "schema_version": 2,
+  "kind": "CHALLENGE",
+  "challenge_id": "00000000-0000-4000-8000-000000000000",
+  "context": {
+    "statement": "Implementá una pila con arreglo dinámico.",
+    "course_name": "Programación II",
+    "level": "Intermedio"
+  },
+  "teacher_prompt": "Evaluá si el alumno cuida el invariante de la pila (tamaño y capacidad), si maneja el crecimiento del arreglo sin perder elementos y si contempla desapilar o consultar una pila vacía. No quiero que el tutor dé la implementación completa.",
+  "dimensions": [
+    {
+      "key": "invariantes",
+      "name": "Invariantes",
+      "weight": 40,
+      "description": "Mantiene la relación entre tamaño, capacidad y elementos válidos en cada operación.",
+      "levels": {
+        "low": {
+          "behavior": "No piensa en qué elementos del arreglo son válidos.",
+          "example": "Hago push y listo, el arreglo se encarga.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Menciona el tamaño pero no lo verifica al crecer.",
+          "example": "Llevo un contador de elementos, pero no sé si al redimensionar lo copio bien.",
+          "reference_score": 55
+        },
+        "high": {
+          "behavior": "Explica el invariante y lo cumple en push y pop.",
+          "example": "Siempre tamaño es la cantidad de posiciones ocupadas, y pop la decrementa antes de devolver el valor.",
+          "reference_score": 85
+        }
+      }
+    },
+    {
+      "key": "crecimiento",
+      "name": "Crecimiento del arreglo",
+      "weight": 30,
+      "description": "Redimensiona el arreglo cuando se llena y conserva los elementos al copiarlos.",
+      "levels": {
+        "low": {
+          "behavior": "Crea un arreglo nuevo de tamaño fijo y pierde elementos.",
+          "example": "Si se llena, creo otro de tamaño uno más grande y listo.",
+          "reference_score": 20
+        },
+        "medium": {
+          "behavior": "Duplica la capacidad pero no explica el costo.",
+          "example": "Cuando se llena lo duplico, pero no sé si conviene.",
+          "reference_score": 50
+        },
+        "high": {
+          "behavior": "Duplica la capacidad y justifica el costo amortizado.",
+          "example": "Duplicar hace que cada push cueste O(1) en promedio, porque las copias se reparten.",
+          "reference_score": 80
+        }
+      }
+    },
+    {
+      "key": "casos_borde",
+      "name": "Casos borde",
+      "weight": 30,
+      "description": "Contempla pila vacía al desapilar, consultar el tope o agregar al arreglo sin espacio.",
+      "levels": {
+        "low": {
+          "behavior": "No contempla ningún caso borde.",
+          "example": "Con que push y pop funcionen alcanza.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Contempla uno de los casos borde.",
+          "example": "Si la pila está vacía, pop tira error, aunque no lo pruebo.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Contempla desapilar vacío, consultar el tope y agregar sin espacio.",
+          "example": "Pop y tope lanzan excepción con pila vacía, y push redimensiona cuando no hay lugar.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "challenge_context": "Implementá una pila con arreglo dinámico.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Hice un arreglo de tamaño 10 fijo y el push guarda en la posición que sigue. ¿Sirve?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Funciona hasta que se llena. ¿Qué pasa con el undécimo elemento?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No lo pensé, supongo que no entra."
+        }
+      ],
+      "reference_scores": {
+        "invariantes": 25,
+        "crecimiento": 20,
+        "casos_borde": 30
+      },
+      "score_source": {
+        "invariantes": "TEACHER",
+        "crecimiento": "TARGET",
+        "casos_borde": "TARGET"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementá una pila con arreglo dinámico.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Cuando el arreglo se llena lo duplico y copio los elementos. El tamaño lo guardo en un campo aparte."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué devuelve pop cuando la pila está vacía?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que tiraría error. Pero no lo chequeé todavía."
+        }
+      ],
+      "reference_scores": {
+        "invariantes": 55,
+        "crecimiento": 50,
+        "casos_borde": 45
+      },
+      "score_justifications": {
+        "crecimiento": "Duplica el arreglo y copia los elementos, sin justificar el costo.",
+        "casos_borde": "Intuye el error al desapilar vacío pero no lo verifica."
+      },
+      "score_source": {
+        "invariantes": "TARGET",
+        "crecimiento": "TARGET",
+        "casos_borde": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "challenge_context": "Implementá una pila con arreglo dinámico.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Pop decrementa el tamaño antes de devolver el valor y limpia la posición. Si está vacío, lanzo una excepción."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cómo garantizás que el tamaño siempre coincide con las posiciones ocupadas?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Solo push y pop cambian el tamaño, y los dos mantienen esa relación. Al duplicar, copio solo las posiciones ocupadas."
+        }
+      ],
+      "reference_scores": {
+        "invariantes": 85,
+        "crecimiento": 55,
+        "casos_borde": 75
+      },
+      "score_justifications": {
+        "crecimiento": "Duplica y copia solo lo ocupado, pero no menciona el costo amortizado: medium, no high."
+      },
+      "score_source": {
+        "invariantes": "TEACHER",
+        "crecimiento": "TARGET",
+        "casos_borde": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "challenge_context": "Implementá una pila con arreglo dinámico.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Usé una lista de Python y listo, append y pop. ¿Ya está?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "El enunciado pide implementarlo con un arreglo dinámico. ¿Qué parte te toca construir a vos?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No entendí la consigna."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Si lo hicieras con un arreglo común, ¿qué harías cuando se llena?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que haría otro un poco más grande y listo, no sé si se pierde algo al pasar los datos."
+        }
+      ],
+      "reference_scores": {
+        "invariantes": 20,
+        "crecimiento": 15,
+        "casos_borde": 20
+      },
+      "score_justifications": {
+        "crecimiento": "Propone un arreglo apenas más grande y duda de que se conserven los elementos: ancla low."
+      },
+      "score_source": {
+        "invariantes": "TEACHER",
+        "crecimiento": "TEACHER",
+        "casos_borde": "TEACHER"
+      }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementá una pila con arreglo dinámico.",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Cuando se llena creo un arreglo del doble y copio con un for. El tamaño lo actualizo en push y en pop."
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Cuándo reducirías el arreglo?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No lo pensé, pero supongo que cuando quede muy vacío."
+        }
+      ],
+      "reference_scores": {
+        "invariantes": 55,
+        "crecimiento": 60,
+        "casos_borde": 50
+      },
+      "score_source": {
+        "invariantes": "TEACHER",
+        "crecimiento": "TEACHER",
+        "casos_borde": "TEACHER"
+      }
+    }
+  ]
+}

@@ -17,6 +17,15 @@ public interface VerificationRepository {
     return Optional.empty();
   }
 
+  /**
+   * Lista las calibraciones vigentes (de curso y de desafío) que la
+   * verificación diaria debe controlar.
+   * @return calibraciones activas, sin repetir corrida
+   */
+  default List<ActiveActivationOfCourse> findActiveCalibrations() {
+    return List.of();
+  }
+
   /** Resolves the owning course only while an activation remains active.
    * @param activationId requested active calibration run
    * @return owning course, when the activation is current
@@ -123,6 +132,12 @@ public interface VerificationRepository {
    * @param activationId active calibration run ID
    * @param deploymentId evaluator deployment ID */
   record ActiveActivation(UUID activationId, UUID deploymentId) { }
+
+  /** Calibración vigente a controlar por la verificación programada.
+   * @param courseCohortId curso dueño de la calibración
+   * @param activationId corrida de calibración vigente
+   * @param deploymentId deployment del evaluador de esa corrida */
+  record ActiveActivationOfCourse(UUID courseCohortId, UUID activationId, UUID deploymentId) { }
 
   /**
    * @param window durable verification window

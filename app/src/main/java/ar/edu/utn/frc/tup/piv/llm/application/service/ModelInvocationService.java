@@ -34,10 +34,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -59,12 +61,19 @@ import org.springframework.stereotype.Service;
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */
   private static final String FUNCTION_LABEL_PREFIX = "La función ";
+  /** Estado de un despliegue que puede responder. */
+  private static final String CERTIFIED_STATE = "ENABLED";
+  /** Sufijo del motivo cuando la función no tiene modelo asignado. */
+  private static final String NOT_ASSIGNED_SUFFIX = " no tiene modelo asignado";
+  /** Sufijo del motivo cuando la organización deshabilitó la función. */
+  private static final String DISABLED_SUFFIX = " está deshabilitada";
   /** Cantidad de puertos runtime esperada en producción. */
   private static final int EXPECTED_RUNTIME_ADAPTERS = 1;
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
   private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
-  /** Compuerta por función: modo de la organización y dependencia del moderador. */
+  /** Compuerta por función: modo de la organización y dependencia del
+   * moderador. */
   private FunctionGateCheck functionGate = FunctionGateCheck.NONE;
   /** Configuración de qué modelo atiende cada función de IA. */
   private final FunctionModelAssignmentPort configs;
@@ -79,7 +88,8 @@ public class ModelInvocationService {
   private final Optional<TutorRoutingDependencies> tutorRouting;
   /** Fallbacks for non-TUTOR functions. */
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
-  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
+  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088,
+   * 10113). */
   private final CourseKeyRouting keys;
   /** Prueba aparte de un candidato TUTOR que vuelve después de fallar. */
   private final TutorPrimaryProbe primaryProbe;
@@ -155,7 +165,8 @@ public class ModelInvocationService {
     this.policyRouting = new PolicyRouting(availability);
   }
 
-  /** @param revisionsParam revisiones de key, para leer el breaker real del principal */
+  /** @param revisionsParam revisiones de key, para leer el breaker real del
+   * principal */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setTargetRevisions(
       ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisionsParam) {
@@ -184,6 +195,59 @@ public class ModelInvocationService {
       List<String> expectedScoreKeys) {
     return invokeInternal(function, systemPrompt, userPrompt, timeout,
         new InvocationExtras(expectedScoreKeys, null, null), null);
+  }
+
+  /** Prompts de una invocación.
+   * @param system prompt de sistema
+   * @param user prompt de usuario, siempre dato */
+  public record Prompts(String system, String user) { }
+
+  // Con los settings del perfil de evaluación (razonamiento, tope de salida,
+  // temperatura, semilla), por el AI Gateway: presupuesto, ai_call_log y
+  // breaker. La respuesta es la del formato del equipo.
+  /** @param function función de IA
+   * @param prompts prompts de sistema y de usuario
+   * @param settings settings de inferencia explícitos
+   * @param timeout timeout de la llamada
+   * @param expectedScoreKeys claves de la rúbrica
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithSettings(
+      ModelFunction function, Prompts prompts, InferenceSettings settings, Duration timeout,
+      List<String> expectedScoreKeys) {
+    return invokeWithSettings(function, prompts, new ProfileSettings(settings, null), timeout, expectedScoreKeys);
+  }
+
+  /** Settings del perfil certificado y, para otro modelo, los por defecto.
+   * @param certified settings del perfil certificado
+   * @param defaults settings por defecto, o nulo
+   * @param deploymentId despliegue que certificó la calibración y que responde la
+   *     llamada en lugar del asignado a la función; nulo: el asignado */
+  public record ProfileSettings(InferenceSettings certified, InferenceSettings defaults, java.util.UUID deploymentId) {
+    /** Sin despliegue fijo: responde el asignado a la función.
+     * @param certifiedParam settings del perfil certificado
+     * @param defaultsParam settings por defecto, o nulo */
+    public ProfileSettings(InferenceSettings certifiedParam, InferenceSettings defaultsParam) {
+      this(certifiedParam, defaultsParam, null);
+    }
+  }
+
+  // Los settings del perfil certificado valen para el modelo certificado. Si
+  // la llamada sale por la key personal del docente con otro modelo, se aplican
+  // los `defaultSettings` (el perfil por defecto de la configuración), con su
+  // propia versión de política para que quede marcado en el registro de la llamada.
+  /** @param function función de IA
+   * @param prompts prompts de sistema y de usuario
+   * @param settings perfil certificado y el por defecto para otro modelo
+   * @param timeout timeout de la llamada
+   * @param expectedScoreKeys claves de la rúbrica
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithSettings(
+      ModelFunction function, Prompts prompts, ProfileSettings settings, Duration timeout,
+      List<String> expectedScoreKeys) {
+    Objects.requireNonNull(settings, "settings");
+    return invokeInternal(function, prompts.system(), prompts.user(), timeout,
+        InvocationExtras.withProfile(expectedScoreKeys, Objects.requireNonNull(settings.certified(), "settings"),
+            settings.defaults()).pinnedTo(settings.deploymentId()), null);
   }
 
   /** @param function función de IA solicitada
@@ -233,12 +297,6 @@ public class ModelInvocationService {
   public record EvaluatorInvocationOptions(
       List<String> expectedScoreKeys, String expectedProfileHash, boolean requireExplanation) { }
 
-  /** @param function model function whose deployment is required
-   * @return configured deployment identity */
-  public java.util.UUID resolveDeploymentId(ModelFunction function) {
-    return resolveEnabledDeployment(function).id();
-  }
-
   private ModelDeploymentSummary resolveEnabledDeployment(
       ModelFunction function) {
     var config = requireEnabledConfig(function);
@@ -250,8 +308,17 @@ public class ModelInvocationService {
     String label = FUNCTION_LABEL_PREFIX + name(function);
     return availability.organization(
         FunctionAvailabilityResolver.query(function, null, () -> configurationFor(function)))
-        .configOrThrow(label + " no tiene modelo asignado", label + " está deshabilitada",
+        .configOrThrow(label + NOT_ASSIGNED_SUFFIX, label + DISABLED_SUFFIX,
             message -> configurationFailure(function, message));
+  }
+
+  // El despliegue que certificó la calibración. Si ya no existe o no está
+  // habilitado no se cae a otro: la llamada falla.
+  private ModelDeploymentSummary certifiedDeployment(ModelFunction function, java.util.UUID deploymentId) {
+    return deployments.byId(deploymentId)
+        .filter(found -> CERTIFIED_STATE.equals(found.state()))
+        .orElseThrow(() -> new ModelUnavailableException(
+            "El despliegue certificado para " + name(function) + " no está disponible"));
   }
 
   // Solo la key personal: no consulta la configuración de la organización.
@@ -321,20 +388,60 @@ public class ModelInvocationService {
   private record InvocationOptions(String profileHash, TutorOperation operation,
       boolean requireExplanation) { }
 
-  /** Opciones accesorias de la invocación interna.
-   * @param expectedScoreKeys claves de rúbrica esperadas, o {@code null}
-   * @param outputCapOverride tope de tokens de salida, o {@code null}
-   * @param decision pregunta de decisión tipada, o {@code null}
-   * @param systemKeyOnly si va siempre con la key del sistema
-   * @param conversation conversation sent by native roles, or {@code null} */
-  private record InvocationExtras(
+  // Opciones accesorias de la invocación interna: claves de rúbrica esperadas,
+  // tope de salida, pregunta de decisión, si va solo con la key del sistema,
+  // conversación con roles nativos y settings de inferencia explícitos del
+  // perfil de evaluación (todos null salvo lo que la llamada necesite).
+  // `//` y no Javadoc: PMD CommentSize.
+  record InvocationExtras(
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
       DecisionQuestion decision,
       boolean systemKeyOnly,
-      AssistantConversation conversation) {
+      AssistantConversation conversation,
+      InferenceSettings inference,
+      InferenceSettings defaultInference,
+      java.util.UUID pinnedDeploymentId) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
+
+    /** Con los settings de inferencia del perfil de evaluación, que la
+     * respuesta del equipo valida con su propio esquema.
+     * @param keysParam claves de rúbrica esperadas
+     * @param inferenceParam settings explícitos */
+    InvocationExtras(List<String> keysParam, InferenceSettings inferenceParam) {
+      this(keysParam, null, null, false, null, inferenceParam, null, null);
+    }
+
+    /** Con el despliegue que certificó la calibración, que responde en lugar
+     * del asignado a la función.
+     * @param deploymentId despliegue fijo, o {@code null} para el asignado
+     * @return los mismos extras con el despliegue fijo */
+    InvocationExtras pinnedTo(java.util.UUID deploymentId) {
+      return new InvocationExtras(expectedScoreKeys, outputCapOverride, decision, systemKeyOnly, conversation,
+          inference, defaultInference, deploymentId);
+    }
+
+    /** Con los settings por defecto para un modelo que no es el certificado.
+     * @param keysParam claves de rúbrica esperadas
+     * @param inferenceParam settings del perfil certificado
+     * @param defaultParam settings por defecto, o {@code null}
+     * @return los extras de una llamada con perfil */
+    static InvocationExtras withProfile(
+        List<String> keysParam, InferenceSettings inferenceParam, InferenceSettings defaultParam) {
+      return new InvocationExtras(keysParam, null, null, false, null, inferenceParam, defaultParam, null);
+    }
+
+    /** Sin settings explícitos.
+     * @param keysParam claves de rúbrica esperadas, o {@code null}
+     * @param capParam tope de tokens de salida, o {@code null}
+     * @param decisionParam pregunta de decisión tipada, o {@code null}
+     * @param systemKeyOnlyParam si va siempre con la key del sistema
+     * @param conversationParam conversación con roles nativos, o {@code null} */
+    InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam,
+        boolean systemKeyOnlyParam, AssistantConversation conversationParam) {
+      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, conversationParam, null, null, null);
+    }
 
     /** Con la key personal cuando el uso la admite.
      * @param keysParam claves de rúbrica esperadas, o {@code null}
@@ -474,7 +581,8 @@ public class ModelInvocationService {
         }));
   }
 
-  /** Credencial, despliegue y modelo reales con los que el sistema atiende un turno.
+  /** Credencial, despliegue y modelo reales con los que el sistema atiende un
+   * turno.
    * @param credentialId credencial del despliegue
    * @param deploymentId despliegue elegido
    * @param provider proveedor del despliegue
@@ -661,13 +769,12 @@ public class ModelInvocationService {
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
 
-    // Desde la V26, proveedor y modelo salen del despliegue asignado.
-    var deployment =
-        deployments
-            .byId(config.modelDeploymentId())
-            .orElseThrow(
-                () ->
-                    configurationFailure(function, "El despliegue asignado a " + name(function) + " ya no existe"));
+    // Desde la V26, proveedor y modelo salen del despliegue asignado, salvo que la
+    // calibración que rige haya certificado otro: ese responde y nunca el asignado.
+    var deployment = extras.pinnedDeploymentId() == null
+        ? deployments.byId(config.modelDeploymentId()).orElseThrow(() -> configurationFailure(function,
+            "El despliegue asignado a " + name(function) + " ya no existe"))
+        : certifiedDeployment(function, extras.pinnedDeploymentId());
     String providerKey =
         deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
 
@@ -678,17 +785,15 @@ public class ModelInvocationService {
             function, systemPrompt, userPrompt, timeout, deployment.modelId())
             .withDecision(extras.decision()).withConversation(extras.conversation());
     var invocation = new ResolvedModelInvocation(request, deployment, null, null,
-        extras.outputCapOverride());
+        extras.outputCapOverride()).withInference(extras.inference());
     int estimatedIn = ConversationInvocations.estimatedInput(systemPrompt, userPrompt, extras.conversation());
-    var callSchema =
-        extras.expectedScoreKeys() != null
-            ? new ModelResponseSchema(extras.expectedScoreKeys())
-            : new ModelResponseSchema();
-    if (globalFallbacks(function)) {
+    var callSchema = schemaOf(extras);
+    // Un despliegue certificado no tiene respaldo: si falla, falla (no cae al global).
+    if (extras.pinnedDeploymentId() == null && globalFallbacks(function)) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt,
-              extras.expectedScoreKeys(), extras.decision()));
+              extras.expectedScoreKeys(), extras.decision(), extras.inference()));
     }
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
@@ -726,6 +831,16 @@ public class ModelInvocationService {
         ? executor.runTutor(spec, operation,
             observation -> TutorFailureLog.failure(function, deployment, observation, operation))
         : executor.run(spec);
+  }
+
+  // Con settings explícitos la respuesta es la del formato del equipo; si no,
+  // la nota explicada de siempre.
+  private static ModelResponseSchema schemaOf(InvocationExtras extras) {
+    if (extras != null && extras.inference() != null) {
+      return ModelResponseSchema.teamEnvelope();
+    }
+    return extras != null && extras.expectedScoreKeys() != null
+        ? new ModelResponseSchema(extras.expectedScoreKeys()) : new ModelResponseSchema();
   }
 
   // Solo con la key personal del docente, sin caer a la del sistema (sirve con
@@ -776,12 +891,12 @@ public class ModelInvocationService {
         .withDecision(extras != null ? extras.decision() : null);
     var invocation = new ResolvedModelInvocation(
         request, deployment, null, null,
-        extras != null ? extras.outputCapOverride() : null);
+        extras != null ? extras.outputCapOverride() : null)
+        .withInference(inferenceForPersonal(function, deployment, extras));
     var resolvedInvocation = StudentKeyRouting.Scope.STUDENT.name().equals(AiCallScope.credentialScope())
         ? invocation.withCredential(candidate.credentialId()) : invocation;
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    var schema = extras != null && extras.expectedScoreKeys() != null
-        ? new ModelResponseSchema(extras.expectedScoreKeys()) : new ModelResponseSchema();
+    var schema = schemaOf(extras);
     return executor.run(new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(function, providerKey, deployment.modelId(), candidate.credentialId()),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
@@ -793,6 +908,27 @@ public class ModelInvocationService {
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
             ModelTimeoutException::new, retries(function)),
         AiCallScope.current()));
+  }
+
+  // El perfil certificado es el del modelo certificado por la calibración (o,
+  // sin ella, el asignado); si la key personal trae otro, no se le aplica.
+  final InferenceSettings inferenceForPersonal(
+      ModelFunction function, ModelDeploymentSummary deployment, InvocationExtras extras) {
+    if (extras == null) {
+      return null;
+    }
+    if (extras.inference() == null || extras.defaultInference() == null) {
+      return extras.inference();
+    }
+    boolean assigned = extras.pinnedDeploymentId() != null
+        ? deployment.id().equals(extras.pinnedDeploymentId())
+        : configurationFor(function).map(config -> deployment.id().equals(config.modelDeploymentId())).orElse(false);
+    if (assigned) {
+      return extras.inference();
+    }
+    LOG.warn("La key personal responde {} con otro modelo que el certificado: se usa el perfil por defecto",
+        function);
+    return extras.defaultInference();
   }
 
   private TutorOperation startOperation(ModelFunction function, Duration timeout) {
@@ -942,7 +1078,8 @@ public class ModelInvocationService {
   private record CandidateFailure(
       RuntimeException exception, GatewayExecutor.FailureObservation observation) { }
 
-  /** Conserva el estado necesario para decidir el avance entre candidatos TUTOR. */
+  /** Conserva el estado necesario para decidir el avance entre candidatos
+   * TUTOR. */
   private final class TutorFailures {
     /** Función del perfil TUTOR que recorre la cadena. */
     private final ModelFunction function;
@@ -957,13 +1094,11 @@ public class ModelInvocationService {
     /** Acceso asociado al último fallo de candidato. */
     private InvocationFailurePolicy.Access access;
 
-    /**
-     * Crea el acumulador para una única operación TUTOR.
+    /** Crea el acumulador para una única operación TUTOR.
      *
      * @param functionParam función del perfil TUTOR del recorrido
      * @param operationParam operación compartida por el recorrido
-     * @param trailParam auditoría del mismo recorrido
-     */
+     * @param trailParam auditoría del mismo recorrido */
     private TutorFailures(ModelFunction functionParam, TutorOperation operationParam,
         RoutingAuditTrail trailParam) {
       function = functionParam;
@@ -1098,7 +1233,9 @@ public class ModelInvocationService {
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
       TutorFailureLog.failure(function, null, new GatewayExecutor.FailureObservation(facts, decision, 0), null);
     }
-    return new ModelUnavailableException(message);
+    // Sin modelo asignado o función apagada: no es una caída, se distingue.
+    boolean configured = message.endsWith(NOT_ASSIGNED_SUFFIX) || message.endsWith(DISABLED_SUFFIX);
+    return configured ? new ModelNotAssignedException(message) : new ModelUnavailableException(message);
   }
 
   /** El tutor no reintenta: el plazo del turno se usa en pasar al modelo de

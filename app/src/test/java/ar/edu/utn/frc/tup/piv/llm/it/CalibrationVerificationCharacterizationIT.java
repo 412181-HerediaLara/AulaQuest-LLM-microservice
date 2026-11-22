@@ -59,6 +59,10 @@ class CalibrationVerificationCharacterizationIT extends AbstractIntegrationIT {
   @AfterEach
   void removeOnlyRowsCreatedByThisTest() {
     if (course != null) {
+      // Activar fija el equipo certificado en el curso (course_function_model_config) y esa fila
+      // referencia al despliegue: la crea el escenario, así que la limpia el escenario.
+      jdbc.update("delete from llm.course_function_model_backups where course_cohort_id = ?", course);
+      jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
       jdbc.update("delete from llm.calibration_course_baselines where course_id = ?", course);
       jdbc.update("delete from llm.active_calibrations where course_id=?", course);
       jdbc.update("delete from llm.challenge_calibration_assignments where course_id=?", course);

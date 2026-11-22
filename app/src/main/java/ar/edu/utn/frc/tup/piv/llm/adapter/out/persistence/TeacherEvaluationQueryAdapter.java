@@ -37,10 +37,15 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private static final String PUBLISHED_ROWS =
       "select p.attempt_id, p.learner_id, 'PUBLISHED' as state, p.created_at as evaluated_at,"
           + " p.score::int as score, p.confidence, null::int as retry_count,"
-          + " null::varchar as last_reason"
+          + " null::varchar as last_reason, (p.calibration_run_id is null) as uncalibrated"
           + REVIEW_SIGNALS.formatted("p")
           + " from llm.published_evaluations p"
           + " where p.course_cohort_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
+
+  /** Solo los intentos cuya duda de la IA está en el estado pedido. */
+  private static final String WITH_DOUBT =
+      " and exists (select 1 from llm.evaluation_doubts x where x.attempt_id = p.attempt_id"
+          + " and x.organization_id is not distinct from p.organization_id and x.state = ?)";
 
   /** Qué es un intento sin nota en un curso: diferido, no completado y sin
    * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
@@ -54,7 +59,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   /** Intentos diferidos del curso que todavía no tienen nota publicada. */
   private static final String DEFERRED_ROWS =
       "select d.attempt_id, d.learner_id, d.state, d.created_at as evaluated_at,"
-          + " null::int as score, null::numeric as confidence, d.retry_count, d.last_reason"
+          + " null::int as score, null::numeric as confidence, d.retry_count, d.last_reason,"
+          + " false as uncalibrated"
           + REVIEW_SIGNALS.formatted("d")
           + UNSCORED_DEFERRED;
 
@@ -63,7 +69,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
       "select p.id, p.attempt_id, p.course_cohort_id, p.learner_id, p.created_at,"
           + " p.evaluated_content_hash, p.score::int as score, p.confidence, p.request_id,"
           + " p.traceparent, p.rubric_version_id, p.rubric_kind, p.provider, p.model_version_id,"
-          + " p.prompt_version, p.policy_version from llm.published_evaluations p"
+          + " p.prompt_version, p.policy_version, (p.calibration_run_id is null) as uncalibrated"
+          + " from llm.published_evaluations p"
           + " where p.attempt_id = ? and p.course_cohort_id = ? and p.organization_id"
           + " is not distinct from coalesce(?::uuid, p.organization_id)";
 
@@ -117,12 +124,14 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     var state = criteria.state();
     var minScore = criteria.minScore();
     var maxScore = criteria.maxScore();
-    boolean scored = minScore != null || maxScore != null;
+    var doubtState = criteria.doubtState();
+    // Solo lo publicado puede dudar: un intento diferido todavía no.
+    boolean scored = minScore != null || maxScore != null || doubtState != null;
     UUID organizationId = organizationScope.organizationFilter();
     List<Object> params = new ArrayList<>();
     List<String> parts = new ArrayList<>();
     if (state == null || state == TeacherEvaluationState.PUBLISHED) {
-      parts.add(publishedRows(courseId, minScore, maxScore, params, organizationId));
+      parts.add(publishedRows(courseId, criteria, params, organizationId));
     }
     if (!scored && state != TeacherEvaluationState.PUBLISHED) {
       parts.add(deferredRows(courseId, state, params, organizationId));
@@ -166,11 +175,9 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   }
 
   private static String publishedRows(
-      UUID courseId,
-      Integer minScore,
-      Integer maxScore,
-      List<Object> params,
-      UUID organizationId) {
+      UUID courseId, Criteria criteria, List<Object> params, UUID organizationId) {
+    Integer minScore = criteria.minScore();
+    Integer maxScore = criteria.maxScore();
     params.add(organizationId);
     params.add(courseId);
     params.add(organizationId);
@@ -180,9 +187,13 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     if (maxScore != null) {
       params.add(maxScore);
     }
+    if (criteria.doubtState() != null) {
+      params.add(criteria.doubtState().name());
+    }
     return PUBLISHED_ROWS
         + (minScore == null ? "" : " and p.score >= ?")
-        + (maxScore == null ? "" : " and p.score <= ?");
+        + (maxScore == null ? "" : " and p.score <= ?")
+        + (criteria.doubtState() == null ? "" : WITH_DOUBT);
   }
 
   private static String deferredRows(
@@ -209,7 +220,9 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
         new TeacherEvaluationSummary.Outcome(
             nullableInt(rs, "score"),
             rs.getBigDecimal("confidence"),
-            reviewSignals(rs.getString("review_signals"))),
+            reviewSignals(rs.getString("review_signals")),
+            null,
+            rs.getBoolean("uncalibrated")),
         new TeacherEvaluationSummary.Deferral(
             nullableInt(rs, "retry_count"), rs.getString("last_reason")));
   }
@@ -248,7 +261,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             rs.getBigDecimal("confidence"),
             rs.getString("request_id"),
             rs.getString("traceparent"),
-            corrections.findAll(evaluationId));
+            corrections.findAll(evaluationId),
+            new TeacherEvaluationDetail.Review(null, rs.getBoolean("uncalibrated")));
     var versions =
         new TeacherEvaluationDetail.Versions(
             rs.getObject("rubric_version_id", UUID.class),

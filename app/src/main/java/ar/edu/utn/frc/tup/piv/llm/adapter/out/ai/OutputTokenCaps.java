@@ -1,11 +1,33 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
-// Output-token cap of each model function, as configured. `//` and not
-// Javadoc: Checkstyle asks for one @param per component.
-//  - evaluator: EVALUATOR cap.
-//  - generator: GENERATOR cap.
-//  - authoring: AUTHORING cap.
-//  - agent: AGENT cap.
-//  - practical: PRACTICAL_GRADER cap.
-public record OutputTokenCaps(int evaluator, int generator, int authoring, int agent, int practical) {
+// Tope de tokens de salida de cada función, tal como se configura. `//` y no
+// Javadoc: Checkstyle pide un @param por componente. practical: corrector de
+// prácticos; copilot: copiloto de calibración, por turno.
+public record OutputTokenCaps(int evaluator, int generator, int authoring, int agent, int practical,
+    int copilot) {
+
+  /** Tope mínimo admitido para los topes configurables. */
+  private static final int MIN_OUTPUT_TOKENS = 1;
+
+  /** Exige que cada tope sea positivo. */
+  public OutputTokenCaps {
+    if (evaluator < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
+    }
+    if (generator < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
+    }
+    if (authoring < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.authoring.max-output-tokens must be positive");
+    }
+    if (agent < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.agent.max-output-tokens debe ser positivo");
+    }
+    if (practical < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.inference.practical.max-output-tokens must be positive");
+    }
+    if (copilot < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.calibration-copilot.max-output-tokens debe ser positivo");
+    }
+  }
 }

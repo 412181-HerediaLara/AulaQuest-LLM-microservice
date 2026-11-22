@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Writes the certified capability snapshot of a model deployment.
@@ -27,14 +28,43 @@ public interface DeploymentCapabilityPort {
    */
   void mergeSnapshot(UUID deploymentId, Map<String, Object> snapshot);
 
-  /** Minimal deployment data required to certify a provider model.
-   * @param id deployment identifier
+  /** Finds a live deployment of a credential with its stored capabilities.
+   * @param credentialId credential that must own the deployment
+   * @param deploymentId deployment to look up
+   * @return the deployment, or empty if missing, archived or of another
+   *     credential */
+  Optional<StoredDeployment> find(UUID credentialId, UUID deploymentId);
+
+  /** Removes every snapshot key; others such as kind are preserved.
+   * @param deploymentId deployment to return to the uncertified state */
+  void clearSnapshot(UUID deploymentId);
+
+  /** Deployment reference with the capabilities as stored.
+   * @param ref deployment identity
+   * @param capabilities raw JSONB capabilities */
+  record StoredDeployment(DeploymentRef ref, Map<String, Object> capabilities) {
+  }
+
+  // Minimal deployment data required to certify a provider model.
+  /** @param id deployment identifier
    * @param providerKey installed provider adapter key
    * @param modelId model identifier published by the provider
    * @param modelVersion stored deployment version; never overwritten here
    * @param credentialId credential that owns the deployment
+   * @param limitsSource source of the stored snapshot, or null
    */
   record DeploymentRef(UUID id, String providerKey, String modelId, String modelVersion,
-      UUID credentialId) {
+      UUID credentialId, String limitsSource) {
+    /** Reference without snapshot provenance.
+     * @param idParam deployment identifier
+     * @param providerKeyParam provider adapter key
+     * @param modelIdParam model identifier
+     * @param modelVersionParam stored deployment version
+     * @param credentialIdParam owning credential
+     */
+    public DeploymentRef(UUID idParam, String providerKeyParam, String modelIdParam,
+        String modelVersionParam, UUID credentialIdParam) {
+      this(idParam, providerKeyParam, modelIdParam, modelVersionParam, credentialIdParam, null);
+    }
   }
 }

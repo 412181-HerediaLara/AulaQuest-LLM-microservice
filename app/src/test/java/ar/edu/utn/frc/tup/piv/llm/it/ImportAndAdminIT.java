@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 
+@Import(TestCourseOwnershipConfiguration.class)
 class ImportAndAdminIT extends AbstractIntegrationIT {
   private static final String ROW = GoldenSetFlowIT.CASE.replaceAll("\\s+", " ");
 
@@ -164,17 +166,8 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void syntheticProposalsAndAnonymizedPreviews() throws Exception {
+  void anonymizedPreviews() throws Exception {
     UUID c = UUID.randomUUID();
-    var proposal =
-        body(
-            mvc.perform(
-                    asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
-                        .content("{\"count\":2}"))
-                .andExpect(status().isAccepted()));
-    assertThat(proposal.path("items")).isNotEmpty();
-    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c))
-        .andExpect(status().isAccepted());
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))
         .andExpect(status().isOk());
@@ -196,7 +189,5 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
                         + "/anonymize-preview"),
                 c))
         .andExpect(status().isNotFound());
-    mvc.perform(asHumanTeacher(get("/api/llm/courses/" + c + "/golden-set-update-proposals"), c))
-        .andExpect(status().isOk());
   }
 }

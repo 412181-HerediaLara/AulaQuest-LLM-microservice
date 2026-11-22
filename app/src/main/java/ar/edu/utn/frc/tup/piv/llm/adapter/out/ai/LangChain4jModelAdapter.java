@@ -1,17 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationTeamSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ResolvedDeploymentUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
-import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -37,33 +38,21 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Parámetros de ejecución en tiempo de corrida; el valor por defecto es 512. */
   private final ProviderRuntimeProperties runtimeProperties;
 
-  /** Tope mínimo admitido para los topes configurables. */
-  private static final int MIN_OUTPUT_TOKENS = 1;
   /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
   private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
   /** Tope del corrector de prácticos por defecto: el del evaluador, como en producción sin configurar. */
-  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 2048;
+  private static final int DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS = 8192;
   /** Tope del evaluador por defecto, igual al de {@code llm.evaluation.max-output-tokens}. */
-  private static final int DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS = 2048;
-  /** Tope del generador por defecto, igual al de {@code llm.generator.max-output-tokens}. */
+  private static final int DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS = 8192;
+  /** Tope del generador por defecto de los constructores de test. */
   private static final int DEFAULT_GENERATOR_MAX_OUTPUT_TOKENS = 2048;
   /** Tope de AUTHORING por defecto, igual al de {@code llm.authoring.max-output-tokens}. */
   private static final int DEFAULT_AUTHORING_MAX_OUTPUT_TOKENS = 8192;
+  /** Tope del copiloto de calibración por defecto, igual al de {@code llm.calibration-copilot.max-output-tokens}. */
+  private static final int DEFAULT_COPILOT_MAX_OUTPUT_TOKENS = 2000;
 
-  /** Tope del evaluador: holgura para el razonamiento de modelos como gpt-oss. */
-  private final int evaluatorMaxOutputTokens;
-
-  /** Tope del generador: con 512, gpt-oss razonaba y la pregunta llegaba vacía. */
-  private final int generatorMaxOutputTokens;
-
-  /** AUTHORING cap: it returns complete files, not a short question. */
-  private final int authoringMaxOutputTokens;
-
-  /** Tope del agente cuando usa su función propia. */
-  private final int agentMaxOutputTokens;
-
-  /** Tope del corrector de prácticos: el razonamiento se descuenta de acá. */
-  private final int practicalMaxOutputTokens;
+  /** Topes de tokens de salida por función. */
+  private final OutputTokenCaps caps;
 
   /** Muestreo que se le pide al proveedor para el corrector de prácticos. */
   private final PracticalGraderSampling practicalSampling;
@@ -74,40 +63,50 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
+  /** Esfuerzo de razonamiento del copiloto de calibración, y de ninguna otra función. */
+  private final CopilotReasoningEffort copilotEffort;
+
+  /** Ajustes del evaluador B y del árbitro. */
+  private final EvaluationTeamSettings teamSettings;
+
   /** @param deploymentsParam deployed models and credentials.
    * @param gatewayParam provider invocation gateway.
-   * @param capsParam output-token cap of every function.
+   * @param capsParam output-token caps per function.
    * @param runtimePropertiesParam runtime properties.
-   * @param samplingParam sampling of the practical grader. */
+   * @param samplingParam sampling of the practical grader.
+   * @param copilotEffortParam reasoning effort of the calibration copilot. */
+  public LangChain4jModelAdapter(
+      ProviderCredentialRepository deploymentsParam,
+      ProviderInvocationGateway gatewayParam,
+      OutputTokenCaps capsParam,
+      ProviderRuntimeProperties runtimePropertiesParam,
+      PracticalGraderSampling samplingParam,
+      CopilotReasoningEffort copilotEffortParam) {
+    this(deploymentsParam, gatewayParam, capsParam, runtimePropertiesParam, samplingParam, copilotEffortParam,
+        EvaluationTeamSettings.unset());
+  }
+
+  /** @param deploymentsParam deployed models and credentials.
+   * @param gatewayParam provider invocation gateway.
+   * @param capsParam output-token caps per function.
+   * @param runtimePropertiesParam runtime properties.
+   * @param samplingParam sampling of the practical grader.
+   * @param copilotEffortParam reasoning effort of the calibration copilot.
+   * @param teamSettingsParam reasoning effort and caps of evaluator B and the arbiter. */
   @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
       OutputTokenCaps capsParam,
       ProviderRuntimeProperties runtimePropertiesParam,
-      PracticalGraderSampling samplingParam) {
-    if (capsParam.evaluator() < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
-    }
-    if (capsParam.generator() < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
-    }
-    if (capsParam.authoring() < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.authoring.max-output-tokens must be positive");
-    }
-    if (capsParam.agent() < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.agent.max-output-tokens debe ser positivo");
-    }
-    if (capsParam.practical() < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.inference.practical.max-output-tokens must be positive");
-    }
+      PracticalGraderSampling samplingParam,
+      CopilotReasoningEffort copilotEffortParam,
+      EvaluationTeamSettings teamSettingsParam) {
+    this.teamSettings = teamSettingsParam;
+    this.copilotEffort = copilotEffortParam;
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
-    this.evaluatorMaxOutputTokens = capsParam.evaluator();
-    this.generatorMaxOutputTokens = capsParam.generator();
-    this.authoringMaxOutputTokens = capsParam.authoring();
-    this.agentMaxOutputTokens = capsParam.agent();
-    this.practicalMaxOutputTokens = capsParam.practical();
+    this.caps = capsParam;
     this.practicalSampling = samplingParam;
     this.runtimeProperties = runtimePropertiesParam;
   }
@@ -124,10 +123,12 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       int evaluatorTokensParam,
       int generatorTokensParam,
       int authoringTokensParam) {
-    this(deploymentsParam, gatewayParam, new OutputTokenCaps(evaluatorTokensParam, generatorTokensParam,
-        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS),
+    this(deploymentsParam, gatewayParam,
+        new OutputTokenCaps(evaluatorTokensParam, generatorTokensParam, authoringTokensParam,
+            DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS,
+            DEFAULT_COPILOT_MAX_OUTPUT_TOKENS),
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
-        PracticalGraderSampling.NONE);
+        PracticalGraderSampling.NONE, CopilotReasoningEffort.unset());
   }
 
   /** Test constructor that also sets the practical grader cap and sampling.
@@ -142,9 +143,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       PracticalGraderSampling samplingParam) {
     this(deploymentsParam, gatewayParam, new OutputTokenCaps(DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS,
         DEFAULT_GENERATOR_MAX_OUTPUT_TOKENS, DEFAULT_AUTHORING_MAX_OUTPUT_TOKENS,
-        DEFAULT_AGENT_MAX_OUTPUT_TOKENS, practicalTokensParam),
+        DEFAULT_AGENT_MAX_OUTPUT_TOKENS, practicalTokensParam, DEFAULT_COPILOT_MAX_OUTPUT_TOKENS),
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
-        samplingParam);
+        samplingParam, CopilotReasoningEffort.unset());
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación. Lo busca sin
@@ -225,15 +226,18 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     // El evaluador y el corrector de prácticos esperan un objeto JSON; el
     // resto responde en prosa.
     boolean structuredJson = request.function() == ModelFunction.EVALUATOR
-        || request.function() == ModelFunction.PRACTICAL_GRADER;
+        || request.function() == ModelFunction.PRACTICAL_GRADER
+        || request.function().evaluationTeam();
     // El clasificador de intención tiene 1 s: con el razonamiento por
     // defecto (medium) gpt-oss-20b a veces no llega.
     var sampling = request.function() == ModelFunction.PRACTICAL_GRADER
         ? supportedSampling(providerKey, modelId) : PracticalGraderSampling.NONE;
-    var settings = new InferenceSettings(
-        "runtime-v2", sampling.temperature(), null, null, sampling.seed(), structuredJson,
-        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
-        request.function() == ModelFunction.MODERATOR ? "low" : sampling.reasoningEffort());
+    var settings = invocation.inference() != null
+        ? explicitSettings(invocation.inference(), providerKey, modelId)
+        : new InferenceSettings(
+            "runtime-v2", sampling.temperature(), null, null, sampling.seed(), structuredJson,
+            outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
+            reasoningEffort(request.function(), modelId, sampling));
     ProviderInvocation providerInvocation = withRoles(request,
         new ProviderInvocation(modelId, prompt, settings, timeout, remaining, request.providerRetriesAllowed()));
     if (request.decision() != null && DecisionModels.isDecision(modelId)) {
@@ -242,6 +246,35 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
     return providerInvocation.withSessionId(ProviderSessionScope.current());
+  }
+
+  // El perfil de evaluación de la calibración manda tal cual, salvo lo que el
+  // modelo declara no aceptar (el mismo criterio de capacidades que usa la
+  // calibración); un proveedor que no informa nada conserva todo.
+  private InferenceSettings explicitSettings(InferenceSettings requested, String providerKey, String modelId) {
+    var capabilities = gateway.capabilitiesFor(providerKey, modelId);
+    if (capabilities == null) {
+      return requested;
+    }
+    return new InferenceSettings(requested.policyVersion(),
+        capabilities.temperature() ? requested.temperature() : null,
+        capabilities.topP() ? requested.topP() : null, requested.topK(),
+        capabilities.seed() ? requested.seed() : null,
+        requested.structuredJson() && capabilities.structuredJson(),
+        requested.maxOutputTokens(), requested.reasoningEffort());
+  }
+
+  // El moderador pide "low" solo a gpt-oss, como siempre; el copiloto, el valor
+  // de su propiedad; el corrector de prácticos, el de su muestreo. Cualquier otra
+  // función o modelo no manda nada.
+  private String reasoningEffort(ModelFunction function, String modelId, PracticalGraderSampling sampling) {
+    return switch (function) {
+      case MODERATOR -> modelId != null && modelId.contains("gpt-oss") ? "low" : null;
+      case CALIBRATION_COPILOT -> copilotEffort.value();
+      case EVALUATOR_B -> teamSettings.evaluatorBReasoningEffort();
+      case EVALUATOR_ARBITER -> teamSettings.arbiterReasoningEffort();
+      default -> sampling.reasoningEffort();
+    };
   }
 
   // The practical grader sampling, without what the deployed model declares it
@@ -295,11 +328,14 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       return override;
     }
     int cap = switch (function) {
-      case EVALUATOR -> evaluatorMaxOutputTokens;
-      case PRACTICAL_GRADER -> practicalMaxOutputTokens;
-      case GENERATOR -> generatorMaxOutputTokens;
-      case AUTHORING -> authoringMaxOutputTokens;
-      case AGENT -> agentMaxOutputTokens;
+      case EVALUATOR -> caps.evaluator();
+      case PRACTICAL_GRADER -> caps.practical();
+      case GENERATOR -> caps.generator();
+      case AUTHORING -> caps.authoring();
+      case AGENT -> caps.agent();
+      case CALIBRATION_COPILOT -> caps.copilot();
+      case EVALUATOR_B -> teamSettings.evaluatorBMaxOutputTokens();
+      case EVALUATOR_ARBITER -> teamSettings.arbiterMaxOutputTokens();
       default -> runtimeProperties.defaultMaxOutputTokens();
     };
     return requested == null ? cap : Math.min(requested, cap);

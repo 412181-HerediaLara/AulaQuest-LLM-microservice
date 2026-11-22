@@ -9,6 +9,11 @@ public interface CompileEffectiveProfileUseCase {
    * @return compiled profile and persisted snapshot id */
   CompiledProfileResult compile(CompileEffectiveProfileCommand command);
 
+  /** Compiles like {@link #compile} but persists nothing: for rehearsals.
+   * @param command compilation inputs and tracing context
+   * @return the canonical compiled profile */
+  CompiledEffectiveEvaluationProfile preview(CompileEffectiveProfileCommand command);
+
   /** Inputs required to compile an effective profile.
    * @param scope course, challenge and deployment selection
    * @param versions schema, compiler, policy and output schema versions

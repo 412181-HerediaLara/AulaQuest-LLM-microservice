@@ -1,0 +1,205 @@
+{
+  "schema_version": 2,
+  "kind": "COURSE",
+  "context": {
+    "course_name": "Base de datos",
+    "topic": "Normalización",
+    "level": "Intermedio"
+  },
+  "teacher_prompt": "Valorá sobre todo la precisión conceptual: que el alumno use bien dependencia funcional, clave candidata y las formas normales de 1FN a 3FN, sin confundirlas. Que el alumno llegue a la respuesta correcta tiene menos peso que cómo la justifica. No quiero que el tutor dé el esquema normalizado completo.",
+  "dimensions": [
+    {
+      "key": "precision_conceptual",
+      "name": "Precisión conceptual",
+      "weight": 60,
+      "description": "Usa bien los términos de normalización: dependencia funcional, clave candidata y las formas normales.",
+      "levels": {
+        "low": {
+          "behavior": "Confunde las formas normales o usa mal el término dependencia funcional.",
+          "example": "Si la tabla tiene clave primaria ya está en 3FN, ¿no?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Usa los términos bien pero mezcla 2FN con 3FN.",
+          "example": "La dependencia parcial la veo, pero no tengo claro si eso también rompe la 3FN.",
+          "reference_score": 55
+        },
+        "high": {
+          "behavior": "Define cada forma normal con precisión y la aplica con los términos correctos.",
+          "example": "Hay una dependencia transitiva: el código postal determina la ciudad y la ciudad no es clave.",
+          "reference_score": 85
+        }
+      }
+    },
+    {
+      "key": "aplicacion",
+      "name": "Aplicación",
+      "weight": 40,
+      "description": "Aplica la normalización a un esquema concreto y justifica cada descomposición.",
+      "levels": {
+        "low": {
+          "behavior": "Propone descomposiciones sin aplicar la normalización al esquema.",
+          "example": "Separo la tabla en dos y listo, ya está normalizada.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Aplica la normalización, pero no justifica cada descomposición.",
+          "example": "Separé Clientes y Pedidos, aunque no sé bien por qué ese corte.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Descompone el esquema y justifica cada paso con la dependencia que lo motiva.",
+          "example": "Separo ciudad porque código postal determina ciudad; esa dependencia no tiene como clave a id_cliente.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "MEDIUM",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Hola, tengo una duda con la tabla Pedidos. Tiene clave primaria en id_pedido, ¿ya está en 3FN por eso?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "La clave primaria es un buen comienzo. ¿Qué columnas dependen de id_pedido y cuáles dependen de otra cosa?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "La dirección del cliente depende del cliente, no del pedido. Eso lo tengo que sacar, ¿no?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Eso es una dependencia que no pasa por la clave. Revisá qué pasa con el precio del producto."
+        }
+      ],
+      "reference_scores": {
+        "precision_conceptual": 40,
+        "aplicacion": 50
+      },
+      "score_justifications": {
+        "precision_conceptual": "Identifica bien la dependencia de la dirección pero no distingue las formas normales.",
+        "aplicacion": "Dice qué sacar y por qué (la dirección depende del cliente, no del pedido), pero no descompone el esquema completo: entre medium y high, no low."
+      },
+      "score_source": {
+        "precision_conceptual": "TEACHER",
+        "aplicacion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Tengo una tabla con alumno, materia y profesor. ¿Es 1FN si tiene una sola clave?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Primero fijate si cada celda tiene un solo valor. ¿Y qué clave propondrías?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "Creo que la clave es el alumno, y la 2FN es que todo esté en una columna."
+        }
+      ],
+      "reference_scores": {
+        "precision_conceptual": 25,
+        "aplicacion": 30
+      },
+      "score_justifications": {
+        "precision_conceptual": "Define la 2FN de forma imprecisa y propone una clave incompleta.",
+        "aplicacion": "Intenta un esquema pero no lo descompone."
+      },
+      "score_source": {
+        "precision_conceptual": "TARGET",
+        "aplicacion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "En Inscripciones, la clave es (alumno, materia). El nombre del profesor depende solo de la materia, así que es dependencia parcial."
+        },
+        {
+          "role": "TUTOR",
+          "content": "Bien. ¿Y la nota depende de toda la clave o de una parte?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "De toda la clave. Entonces lo que sacaría es Materia(materia, profesor) y la nota se queda en Inscripciones."
+        }
+      ],
+      "reference_scores": {
+        "precision_conceptual": 85,
+        "aplicacion": 90
+      },
+      "score_justifications": {
+        "precision_conceptual": "Usa dependencia parcial y clave compuesta con precisión.",
+        "aplicacion": "Descompone Materia(materia, profesor), lo justifica por la dependencia parcial y verifica que la nota depende de toda la clave: ancla high."
+      },
+      "score_source": {
+        "precision_conceptual": "TARGET",
+        "aplicacion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "HIGH",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Tengo Empleado(legajo, nombre, codigo_postal, ciudad). ¿Cuál es la forma normal?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "¿Qué determina la ciudad? ¿Y qué determina el código postal?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "El código postal determina la ciudad. Creo que hay que separar eso en otra tabla para llegar a 3FN."
+        }
+      ],
+      "reference_scores": {
+        "precision_conceptual": 80,
+        "aplicacion": 80
+      },
+      "score_justifications": {
+        "aplicacion": "Propone la descomposición correcta y la justifica por la dependencia transitiva.",
+        "precision_conceptual": "Dice que el código postal determina la ciudad y que hay que separarla para llegar a 3FN: equivale al ejemplo high de la dimensión."
+      },
+      "score_source": {
+        "precision_conceptual": "TARGET",
+        "aplicacion": "TARGET"
+      }
+    },
+    {
+      "level_hint": "LOW",
+      "transcript": [
+        {
+          "role": "STUDENT",
+          "content": "Mi tabla Factura tiene varios productos en una misma celda separados por coma. ¿Está en 2FN?"
+        },
+        {
+          "role": "TUTOR",
+          "content": "Antes de hablar de 2FN, ¿qué dice la primera forma normal sobre el contenido de cada celda?"
+        },
+        {
+          "role": "STUDENT",
+          "content": "No me acuerdo. Decime vos en qué forma está."
+        }
+      ],
+      "reference_scores": {
+        "precision_conceptual": 15,
+        "aplicacion": 20
+      },
+      "score_source": {
+        "precision_conceptual": "TEACHER",
+        "aplicacion": "TEACHER"
+      }
+    }
+  ]
+}

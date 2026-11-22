@@ -18,7 +18,7 @@ class GoldenSetDetailResponseJsonTest {
     UUID version = UUID.randomUUID();
     UUID pack = UUID.randomUUID();
     var detail = new GoldenSetDetail(version, UUID.randomUUID(), "Base", 2, "DRAFT",
-        UUID.randomUUID(), List.of(), pack, List.of("AUTONOMY", "TESTS"));
+        UUID.randomUUID(), List.of(), pack, List.of("AUTONOMY", "TESTS"), null);
 
     JsonNode json = mapper.valueToTree(GoldenSetDetailResponse.from(detail));
 

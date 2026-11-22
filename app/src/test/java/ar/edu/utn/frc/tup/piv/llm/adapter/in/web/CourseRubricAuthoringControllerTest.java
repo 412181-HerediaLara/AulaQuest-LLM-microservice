@@ -76,7 +76,7 @@ class CourseRubricAuthoringControllerTest {
     assertUnprocessable(() -> controller.promptPreview(COURSE, new RubricAuthoringDtos.PromptPreviewRequest(
         List.of(new DimensionRequest("Mal", "n", BigDecimal.TEN, "d")), null)));
     assertUnprocessable(() -> controller.promptPreview(COURSE, new RubricAuthoringDtos.PromptPreviewRequest(null, 3)));
-    assertUnprocessable(() -> controller.promptPreview(COURSE, new RubricAuthoringDtos.PromptPreviewRequest(DIMS, 9)));
+    assertUnprocessable(() -> controller.promptPreview(COURSE, new RubricAuthoringDtos.PromptPreviewRequest(DIMS, 13)));
     assertUnprocessable(() -> controller.externalTemplate(COURSE,
         new RubricAuthoringDtos.ExternalTemplateRequest(DIMS, " ", 3)));
   }

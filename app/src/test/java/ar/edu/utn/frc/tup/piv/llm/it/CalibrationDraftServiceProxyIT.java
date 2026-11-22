@@ -70,7 +70,7 @@ class CalibrationDraftServiceProxyIT extends AbstractIntegrationIT {
     when(skills.create(any())).thenAnswer(invocation -> {
       assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
       return new SkillManagementUseCase.Result(versionId, UUID.randomUUID(), "skill", "Skill",
-          "description", 1, "# safe", "a".repeat(64), SkillState.AVAILABLE, courseId);
+          "description", 1, "# safe", "a".repeat(64), SkillState.AVAILABLE, courseId, false);
     });
     when(drafts.update(eq(draftId), eq(1L), eq("{}"), any(ResourceSelection.class)))
         .thenReturn(draft(courseId, draftId, ownerId, 2));

@@ -12,12 +12,7 @@ import type {
   CalibrationRun,
   RawCalibrationMetrics,
   ChallengeAssignment,
-  CourseChallenge,
-  ChallengeDraftRequest,
-  ChallengeOverlay,
   PendingEvaluation,
-  RebaseRequest,
-  RebaseResult,
   StabilityGroup,
   StartCalibrationRequest
 } from '../models/calibration.models';
@@ -130,12 +125,6 @@ export class CalibrationApiService {
       );
   }
 
-  getCourseChallenges(courseId: string): Observable<readonly CourseChallenge[]> {
-    return this.http
-      .get<ItemsPage<CourseChallenge>>(`${this.coursePath(courseId)}/challenges`)
-      .pipe(map((page) => page.items));
-  }
-
   getChallengeAssignments(courseId: string): Observable<readonly ChallengeAssignment[]> {
     return this.http
       .get<ItemsPage<ChallengeAssignment>>(
@@ -148,56 +137,5 @@ export class CalibrationApiService {
     return this.http
       .get<ItemsPage<PendingEvaluation>>(`${this.coursePath(courseId)}/pending-evaluations`)
       .pipe(map((page) => page.items));
-  }
-
-  /**
-   * Lee la subcalibración de un desafío. El backend no tiene `GET /challenge-calibrations/{id}`: la
-   * devuelve `GET .../reviews` (contrato `readChallengeCalibrationReviews`), y si el desafío todavía
-   * no tiene una responde 409 `CALIBRATION_CHALLENGE_NOT_ELIGIBLE`.
-   */
-  getChallengeOverlay(courseId: string, challengeId: string): Observable<ChallengeOverlay> {
-    return this.http.get<ChallengeOverlay>(
-      `${this.coursePath(courseId)}/challenge-calibrations/${challengeId}/reviews`
-    );
-  }
-
-  /** Crea la subcalibración de un desafío a partir de la calibración global activa (`baselineRunId`). */
-  createChallengeOverlay(
-    courseId: string,
-    challengeId: string,
-    baselineRunId: string
-  ): Observable<ChallengeOverlay> {
-    return this.http.post<ChallengeOverlay>(`${this.coursePath(courseId)}/challenge-calibrations`, {
-      challengeId,
-      baselineRunId
-    });
-  }
-
-  saveChallengeDraft(
-    courseId: string,
-    challengeId: string,
-    body: ChallengeDraftRequest
-  ): Observable<ChallengeOverlay> {
-    return this.http.put<ChallengeOverlay>(
-      `${this.coursePath(courseId)}/challenge-calibrations/${challengeId}/draft`,
-      body
-    );
-  }
-
-  rebaseChallenge(
-    courseId: string,
-    challengeId: string,
-    body: RebaseRequest
-  ): Observable<RebaseResult> {
-    return this.http.post<RebaseResult>(
-      `${this.coursePath(courseId)}/challenge-calibrations/${challengeId}/rebase`,
-      body
-    );
-  }
-
-  getReviews(courseId: string, challengeId: string): Observable<ChallengeOverlay> {
-    return this.http.get<ChallengeOverlay>(
-      `${this.coursePath(courseId)}/challenge-calibrations/${challengeId}/reviews`
-    );
   }
 }

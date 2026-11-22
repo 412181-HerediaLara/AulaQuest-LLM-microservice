@@ -7,11 +7,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,7 +17,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Con la rúbrica desde calibración encendida, el curso calibrado evalúa con su
  * rúbrica y el que no tiene calibración vigente, con la institucional: nadie
  * queda sin nota. */
-@TestPropertySource(properties = "llm.evaluation.rubric-from-calibration.enabled=true")
 class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
 
   @Autowired private AttemptEvaluationService evaluation;
@@ -29,15 +26,8 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
   private UUID institutional;
 
   @BeforeEach
-  void teacherRubricsAreModular() {
+  void configuredRubric() {
     institutional = (UUID) ReflectionTestUtils.getField(evaluation, "rubricVersionId");
-    // La rúbrica del docente de estas pruebas es modular; ese flag está apagado por defecto.
-    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", true);
-  }
-
-  @AfterEach
-  void restoreModularFlag() {
-    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
   }
 
   @Test
@@ -68,17 +58,6 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
         .executeWithoutResult(status -> expirations.expireByRubric(calibrated.family()));
 
     assertThat(gradedRubric(course)).isEqualTo(institutional);
-  }
-
-  @Test
-  void aModularCalibrationWithTheModularFlagOffFallsBackToTheInstitutionalRubric() {
-    UUID course = UUID.randomUUID();
-    ownCourse(course);
-    calibrate(course);
-    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
-
-    assertThat(gradedRubric(course)).isEqualTo(institutional);
-    assertThat(deferredRows(course)).isZero();
   }
 
   private UUID gradedRubric(UUID course) {

@@ -1,5 +1,7 @@
 # Máquina de estados de corridas, activaciones y verificaciones; concurrencia
 
+> **Antecedente histórico:** este documento conserva decisiones o propuestas parciales y contiene afirmaciones que pueden estar superadas. Para el comportamiento actual consultá el [recorrido vigente](00-recorrido-vigente.md) y el código; su vigencia integral no está verificada.
+
 > **Estado:** decisión de diseño confirmada (D-161), pieza central del modelo de dominio de
 > calibración/subcalibración. Complementa, sin reemplazar por completo, la tabla de estados de
 > [03 — Modelo de dominio y transiciones](03-modelo-de-dominio-y-transiciones.md) (que documenta el

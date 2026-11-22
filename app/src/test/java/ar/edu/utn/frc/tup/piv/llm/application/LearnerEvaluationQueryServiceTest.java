@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,8 +21,9 @@ import org.junit.jupiter.api.Test;
 class LearnerEvaluationQueryServiceTest {
   private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
   private final EvaluationCorrectionPort corrections = mock(EvaluationCorrectionPort.class);
+  private final EvaluationDoubtPort doubts = mock(EvaluationDoubtPort.class);
   private final LearnerEvaluationQueryService service =
-      new LearnerEvaluationQueryService(published, new ObjectMapper(), corrections);
+      new LearnerEvaluationQueryService(published, new ObjectMapper(), corrections, doubts);
 
   private final UUID evaluationId = UUID.randomUUID();
   private final UUID attemptId = UUID.randomUUID();
@@ -98,5 +100,35 @@ class LearnerEvaluationQueryServiceTest {
     assertThat(service.ownerFor(attemptId, learnerId))
         .contains(new PublishedEvaluationOwner(learnerId, organization));
     assertThat(service.ownerFor(attemptId, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void aHeldGradeShowsOnlyThatItIsUnderReviewWithNoScoreTranscriptNorBreakdown() {
+    storedEvaluation();
+    when(doubts.isUnderReview(attemptId)).thenReturn(true);
+    when(corrections.findCurrentScore(evaluationId)).thenReturn(Optional.of(99));
+
+    var view = service.findForLearner(attemptId, learnerId).orElseThrow();
+
+    assertThat(view.reviewState()).isEqualTo("UNDER_REVIEW");
+    assertThat(view.summary()).isNull();
+    assertThat(view.transcript()).isNull();
+    assertThat(view.dimensions()).isEmpty();
+    org.mockito.Mockito.verifyNoInteractions(corrections);
+  }
+
+  @Test
+  void aHeldGradeOfAnotherLearnerStillLooksLikeItDoesNotExist() {
+    storedEvaluation();
+    when(doubts.isUnderReview(attemptId)).thenReturn(true);
+
+    assertThat(service.findForLearner(attemptId, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void aPublishedGradeCarriesNoReviewState() {
+    storedEvaluation();
+
+    assertThat(service.findForLearner(attemptId, learnerId).orElseThrow().reviewState()).isNull();
   }
 }

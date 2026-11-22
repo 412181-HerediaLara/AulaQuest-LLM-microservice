@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
@@ -24,7 +25,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService.CalibrationWorkflowStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.DeferredEvaluationScopeNotifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
@@ -60,7 +60,7 @@ import org.mockito.ArgumentCaptor;
 class AttemptEvaluationCourseEngineTest {
   private static final String RULES_PENDING = "RULES_ENGINE_PENDING";
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID rubricVersion = UUID.randomUUID();
@@ -88,8 +88,6 @@ class AttemptEvaluationCourseEngineTest {
   private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
   private final EvaluationAvailabilityService availability =
       new EvaluationAvailabilityService(
-          mock(CalibrationWorkflowStore.class),
-          false,
           CourseBudgetGate.disabled(),
           new EvaluationEngineSelector(modes),
           // Sin tiempo mínimo: alcanza con dos lecturas sin IA seguidas para cerrar.
@@ -98,12 +96,12 @@ class AttemptEvaluationCourseEngineTest {
       new EvaluationOutcomeRecorder(events, queue, incidents, metrics, reviewFlags, availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          new PromptSources(rubrics, NO_SKILLS),
+          new PromptSources(rubrics, NO_SKILLS, mock(CalibratedRubricPort.class)),
           models,
           published,
           mapper,
           new EvaluationConfig(
-              rubricVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), false, 40),
+              rubricVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
           recorder);
 
   @BeforeEach

@@ -57,6 +57,55 @@ class GatewayEvaluatorAuthoringModelTest {
   }
 
   @Test
+  void theConfiguredTimeoutReachesTheGatewayAndTheProvider() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var port = mock(ModelInvocationPort.class);
+    var reply = new ModelInvocationResult("{}", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    when(port.invoke(any(ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation.class)))
+        .thenReturn(reply);
+    var timeouts = new ArrayList<Duration>();
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      var spec = call.<GatewayExecutor.Spec<?>>getArgument(0);
+      timeouts.add(spec.timeout());
+      return spec.execution().callbacks().call().get();
+    });
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, port, executor,
+        new ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties(Duration.ofMinutes(4)));
+
+    model.ask("s", "u");
+
+    var invocation = org.mockito.ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation.class);
+    org.mockito.Mockito.verify(port).invoke(invocation.capture());
+    assertThat(timeouts).containsExactly(Duration.ofMinutes(4));
+    assertThat(invocation.getValue().request().timeout()).isEqualTo(Duration.ofMinutes(4));
+  }
+
+  @Test
+  void withoutConfigurationTheCallWaitsTwoMinutes() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var timeouts = new ArrayList<Duration>();
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      timeouts.add(call.<GatewayExecutor.Spec<?>>getArgument(0).timeout());
+      return new ModelInvocationResult("ok", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    });
+
+    new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor).ask("s", "u");
+
+    assertThat(timeouts).containsExactly(Duration.ofMinutes(2));
+  }
+
+  @Test
   void aShortCallCarriesItsOwnOutputCap() {
     var configs = mock(FunctionModelConfigRepository.class);
     when(configs.find(eq(ModelFunction.GENERATOR), any()))
@@ -261,5 +310,50 @@ class GatewayEvaluatorAuthoringModelTest {
       assertThat(AuthoringModelScope.current()).contains(chosenId);
       return null;
     });
+  }
+
+  @Test
+  void withoutAFunctionTheModelStillCallsGenerator() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var reply = new ModelInvocationResult("ok", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      return reply;
+    });
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    assertThat(model.ask("s", "u")).isSameAs(reply);
+    assertThat(targets).singleElement().extracting(GatewayExecutor.Target::function)
+        .isEqualTo(ModelFunction.GENERATOR);
+  }
+
+  @Test
+  void forCalibrationCopilotTheCallUsesItsOwnAssignmentAndFunction() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.CALIBRATION_COPILOT), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var reply = new ModelInvocationResult("ok", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      return reply;
+    });
+    var base = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    assertThat(base.forFunction(ModelFunction.GENERATOR)).isSameAs(base);
+    assertThat(base.forFunction(ModelFunction.CALIBRATION_COPILOT).ask("s", "u")).isSameAs(reply);
+    assertThat(targets).singleElement().extracting(GatewayExecutor.Target::function)
+        .isEqualTo(ModelFunction.CALIBRATION_COPILOT);
+    org.mockito.Mockito.verify(configs, org.mockito.Mockito.never())
+        .find(eq(ModelFunction.GENERATOR), any());
   }
 }

@@ -126,15 +126,12 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     mvc.perform(asTeacher(count(course), course)).andExpect(status().isForbidden());
   }
 
-  /** T11: el conteo es solo de servicio a servicio. El docente ve sus pendientes en
-   * {@code GET /pending-evaluations}; el panel no consulta este conteo. */
+  /** T11: el conteo es solo de servicio a servicio; el panel no lo consulta. */
   @Test
   void aHumanTeacherOfTheCourseIsA403BecauseTheCountIsServiceOnly() throws Exception {
     deferred(course, "DEFERRED", OffsetDateTime.now(ZoneOffset.UTC));
 
     mvc.perform(asHumanTeacher(count(course), course)).andExpect(status().isUnauthorized());
-    mvc.perform(asHumanTeacher(get("/api/llm/courses/{c}/pending-evaluations", course), course))
-        .andExpect(status().isOk());
   }
 
   private int pending(UUID courseId) throws Exception {
@@ -143,78 +140,15 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         .asInt();
   }
 
-  /** #7804: una fila de calibración en RUNNING cuenta porque el intento sigue sin nota. Hoy el
-   * worker solo la marca RUNNING y nunca la termina; cuando exista el cierre va a pasar a
-   * COMPLETED o FAILED, que no cuentan (ver el caso de los estados finales, más abajo). */
   @Test
-  void calibrationQueuedAndRunningAttemptsAreCountedWithDeferredAttempts() throws Exception {
-    OffsetDateTime oldest = OffsetDateTime.parse("2026-09-30T12:00:00Z");
-    deferred(course, "DEFERRED", oldest.plusDays(2));
-    calibrationPending(course, UUID.randomUUID(), "QUEUED", oldest);
-    calibrationPending(course, UUID.randomUUID(), "RUNNING", oldest.plusDays(1));
-
-    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
-
-    assertThat(result.get("pending_count").asInt()).isEqualTo(3);
-    assertThat(OffsetDateTime.parse(result.get("oldest_pending_at").asText()).toInstant())
-        .isEqualTo(oldest.toInstant());
-    assertThat(result.fieldNames()).toIterable()
-        .containsExactlyInAnyOrder("course_cohort_id", "pending_count", "oldest_pending_at");
-  }
-
-  @Test
-  void anAttemptPresentInBothQueuesCountsOnceUsingItsOldestPendingDate() throws Exception {
-    OffsetDateTime oldest = OffsetDateTime.parse("2026-09-30T12:00:00Z");
-    UUID attempt = deferred(course, "RUNNING", oldest.plusDays(1));
-    calibrationPending(course, attempt, "QUEUED", oldest);
-
-    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
-
-    assertThat(result.get("pending_count").asInt()).isEqualTo(1);
-    assertThat(OffsetDateTime.parse(result.get("oldest_pending_at").asText()).toInstant())
-        .isEqualTo(oldest.toInstant());
-  }
-
-  @Test
-  void calibrationAttemptsAreIsolatedByTheAssignedCourse() throws Exception {
-    UUID other = UUID.randomUUID();
-    OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-    calibrationPending(course, UUID.randomUUID(), "QUEUED", now);
-    calibrationPending(other, UUID.randomUUID(), "QUEUED", now);
-    calibrationPending(other, UUID.randomUUID(), "RUNNING", now);
-
-    assertThat(pending(course)).isEqualTo(1);
-    assertThat(pending(other)).isEqualTo(2);
-  }
-
-  /** Los dos estados en que el worker va a dejar una fila al cerrarla. Hoy ninguno se alcanza:
-   * el worker todavía no evalúa ni completa las filas de la cola de calibración. */
-  @Test
-  void completedAndFailedCalibrationRowsDoNotCountOrProvideAnOldestDate() throws Exception {
-    OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-    calibrationPending(course, UUID.randomUUID(), "COMPLETED", now);
-    calibrationPending(course, UUID.randomUUID(), "FAILED", now);
-
-    JsonNode result = body(mvc.perform(asCourses(count(course))).andExpect(status().isOk()));
-
-    assertThat(result.get("pending_count").asInt()).isZero();
-    assertThat(result.has("oldest_pending_at")).isFalse();
-  }
-
-  @Test
-  void publishingAScoreExcludesTheAttemptFromBothQueuesWithoutChangingTheirRows() throws Exception {
+  void publishingAScoreExcludesTheAttemptWithoutChangingItsDeferredRow() throws Exception {
     OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
     UUID attempt = deferred(course, "DEFERRED", now);
-    calibrationPending(course, attempt, "RUNNING", now);
     assertThat(pending(course)).isEqualTo(1);
 
     publish(course, attempt);
 
     assertThat(pending(course)).isZero();
-    assertThat(jdbc.queryForObject(
-            "select state::text from llm.pending_evaluations where attempt_id = ?",
-            String.class, attempt))
-        .isEqualTo("RUNNING");
     assertThat(jdbc.queryForObject(
             "select state from llm.deferred_evaluations where attempt_id = ?",
             String.class, attempt))
@@ -266,20 +200,6 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
             + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1',"
             + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), "a".repeat(64));
-  }
-
-  private void calibrationPending(
-      UUID courseId, UUID attempt, String state, OffsetDateTime queuedAt) {
-    UUID challenge = UUID.randomUUID();
-    UUID run = calibrationAssignment(courseId, challenge);
-    OffsetDateTime started = "RUNNING".equals(state) ? queuedAt.plusSeconds(1) : null;
-    boolean finished = "COMPLETED".equals(state) || "FAILED".equals(state);
-    jdbc.update(
-        "insert into llm.pending_evaluations (attempt_id, assignment_challenge_id,"
-            + " calibration_run_id, idempotency_key, state, queued_at, started_at, completed_at)"
-            + " values (?, ?, ?, ?, ?::llm.evaluation_state, ?, ?, ?)",
-        attempt, challenge, run, UUID.randomUUID(), state, queuedAt,
-        started, finished ? queuedAt.plusSeconds(2) : null);
   }
 
   private UUID calibrationAssignment(UUID courseId, UUID challenge) {

@@ -1,45 +1,55 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetCoverageException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetLevelCoverage;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
-import com.fasterxml.jackson.databind.JsonNode;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.TargetScorePlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.stereotype.Component;
 
-/** Golden set asistido: una llamada por caso, rotando las anclas baja, media
- * y alta. El generador escribe la conversación y la evidencia por dimensión;
- * la nota sugerida la pone el evaluador del curso. Solo propone. */
+/** Golden set asistido: arma los vectores objetivo mixtos con {@link
+ * TargetScorePlan} y pide una conversación por caso. La referencia es el
+ * objetivo (TARGET), nunca el modelo ni el ensayo; el ensayo solo filtra: fuera
+ * de la tolerancia del veredicto D se regenera el caso. Solo propone. La
+ * generación de cada caso (plantillas v5 y v6, ensayo y regeneración) está en
+ * {@link GoldenCaseDrafter}, que también usa el copiloto. */
 @Component
-@DetailedPromptEnabled
-public class GoldenSetProposalTask implements AuthoringTask {
+public final class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
-  public static final String GENERATOR_VERSION = "golden-case-v3";
-  /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v3.txt");
+  public static final String GENERATOR_VERSION = GoldenCaseDrafter.VERSION_EXACT;
 
-  /** Modelo del asistente por el AI Gateway. */
-  private final EvaluatorAuthoringModelPort model;
-  /** Evaluador del curso, que pone la nota sugerida. */
-  private final ProposedCaseScorer scorer;
+  /** Cómo se fija el objetivo de cada dimensión. */
+  private final TargetMode targetMode;
+  /** Genera cada caso con el modelo del asistente. */
+  private final GoldenCaseDrafter drafter;
   /** JSON de entrada, salida y resultado. */
   private final AuthoringJson json;
 
   /** @param modelParam modelo del asistente
-   * @param scorerParam evaluador que puntúa cada caso
-   * @param mapperParam serializador JSON */
-  public GoldenSetProposalTask(
-      EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam, ObjectMapper mapperParam) {
-    this.model = modelParam;
-    this.scorer = scorerParam;
+   * @param scorerParam evaluador que hace el ensayo de cada caso
+   * @param mapperParam serializador JSON
+   * @param proposalParam regeneraciones por caso
+   * @param verdictParam tolerancias del veredicto D */
+  public GoldenSetProposalTask(EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam,
+      ObjectMapper mapperParam, GoldenSetProposalProperties proposalParam, CalibrationVerdictProperties verdictParam) {
+    this.drafter = new GoldenCaseDrafter(modelParam, scorerParam, mapperParam,
+        new GoldenCaseDrafter.Options(proposalParam.maxRegenerations(), verdictParam.maxCaseFinalError(),
+            verdictParam.maxDimensionError(), proposalParam.rehearsalRepetitions(), proposalParam.targetMode()));
+    this.targetMode = proposalParam.targetMode();
     this.json = new AuthoringJson(mapperParam);
   }
 
@@ -52,62 +62,50 @@ public class GoldenSetProposalTask implements AuthoringTask {
   /** {@inheritDoc}. */
   @Override
   public String run(String input) {
+    return run(input, ThreadLocalRandom.current().nextLong());
+  }
+
+  // Cada criterio necesita dos casos por nivel con sus propias anclas
+  // (decisión 13). El plan de niveles ya lo cumple con seis casos; si el
+  // borrador se aparta de los objetivos, la propuesta no se entrega.
+  private static void requireLevelCoverage(GoldenSetProposalInput request, List<ProposedGoldenCase> cases) {
+    Map<String, List<Integer>> anchors = anchorsByKey(request);
+    List<BundleViolation> gaps = GoldenSetLevelCoverage.issues(cases.size(),
+        cases.stream().map(ProposedGoldenCase::referenceScores).toList(), anchors).stream()
+        .filter(issue -> !GoldenSetLevelCoverage.isWarning(issue))
+        .toList();
+    if (!gaps.isEmpty()) {
+      throw new GoldenSetCoverageException(gaps);
+    }
+  }
+
+  // Las notas de las anclas de cada dimensión del docente: con ellas se arman los
+  // objetivos y con ellas mismas se comprueba la cobertura.
+  private static Map<String, List<Integer>> anchorsByKey(GoldenSetProposalInput request) {
+    Map<String, List<Integer>> anchors = new LinkedHashMap<>();
+    request.dimensions().forEach(dimension -> anchors.put(dimension.key(), dimension.anchors().scores()));
+    return anchors;
+  }
+
+  // La semilla elige los vectores objetivo; los tests la fijan.
+  String run(String input, long seed) {
     GoldenSetProposalInput request = json.read(input, GoldenSetProposalInput.class);
-    String data = AuthoringPrompts.delimit("enunciado", request.challengeStatement())
-        + AuthoringPrompts.delimit("prompt_docente", request.teacherPrompt())
-        + AuthoringPrompts.delimit("rubrica", json.write(request.dimensions()))
-        + "CLAVES: " + String.join(",", request.keys()) + "\n";
+    String data = GoldenCaseDrafter.data(request.challengeStatement(), request.teacherPrompt(),
+        json.write(request.dimensions()), request.keys());
+    var scoring = new GoldenCaseDrafter.Scoring(request.dimensions(), request.challengeStatement(),
+        request.teacherPrompt());
     List<ProposedGoldenCase> cases = new ArrayList<>();
     String modelId = null;
-    for (int i = 0; i < request.count(); i++) {
-      String level = ProposedGoldenCase.LEVELS.get(i % ProposedGoldenCase.LEVELS.size());
-      var reply = model.ask(SYSTEM, data + "NIVEL: " + level + "\n");
-      cases.add(withEvaluatorScores(parse(level, json.modelObject(reply.text())), request));
-      modelId = reply.model();
+    List<Map<String, Integer>> targets = targetMode == TargetMode.LEVELS
+        ? TargetScorePlan.planLevels(request.keys(), request.count(), seed, anchorsByKey(request))
+        : TargetScorePlan.plan(request.keys(), request.count(), seed);
+    for (Map<String, Integer> target : targets) {
+      var best = drafter.draft(data, target, request.keys(), scoring);
+      cases.add(best.drafted());
+      modelId = best.modelId();
     }
+    requireLevelCoverage(request, cases);
     return json.write(new GoldenSetProposalResult(request.challengeStatement(), request.externalChallengeId(),
-        cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId), request.rubricVersionId()));
-  }
-
-  // El generador no puntúa: las notas las pone el evaluador del curso.
-  private static ProposedGoldenCase parse(String level, JsonNode node) {
-    return new ProposedGoldenCase(level, turns(node.get("transcript")), Map.of(),
-        justifications(node.get("score_justifications")));
-  }
-
-  private ProposedGoldenCase withEvaluatorScores(ProposedGoldenCase drafted, GoldenSetProposalInput request) {
-    Map<String, Integer> scores =
-        scorer.score(request.dimensions(), request.challengeStatement(), drafted.transcript(), request.teacherPrompt());
-    return new ProposedGoldenCase(drafted.targetLevel(), drafted.transcript(), scores, drafted.scoreJustifications())
-        .requireKeys(request.keys());
-  }
-
-  private static List<ProposedGoldenCase.Turn> turns(JsonNode items) {
-    if (items == null || !items.isArray()) {
-      throw new InvalidAuthoringOutputException("transcript must be an array");
-    }
-    List<ProposedGoldenCase.Turn> turns = new ArrayList<>();
-    for (JsonNode item : items) {
-      if (!item.isObject()) {
-        throw new InvalidAuthoringOutputException("each turn must be an object");
-      }
-      turns.add(new ProposedGoldenCase.Turn(AuthoringJson.text(item, "role"), AuthoringJson.text(item, "content")));
-    }
-    return turns;
-  }
-
-  private static Map<String, String> justifications(JsonNode node) {
-    Map<String, String> reasons = new LinkedHashMap<>();
-    for (var entry : object(node, "score_justifications").properties()) {
-      reasons.put(entry.getKey(), entry.getValue().isTextual() ? entry.getValue().asText() : null);
-    }
-    return reasons;
-  }
-
-  private static JsonNode object(JsonNode node, String field) {
-    if (node == null || !node.isObject()) {
-      throw new InvalidAuthoringOutputException(field + " must be an object");
-    }
-    return node;
+        cases, new GoldenSetProposalResult.Provenance(drafter.generatorVersion(), modelId), request.rubricVersionId()));
   }
 }

@@ -71,7 +71,8 @@ class FunctionPolicyAdminServiceTest {
     var views = service.list(ORG);
 
     assertThat(views).as("sin moderación social").extracting(v -> v.policy().function().name())
-        .doesNotContain("SOCIAL_MODERATION", "SOCIAL_MODERATION_QUEUE", "SOCIAL_MODERATION_BATCH").hasSize(10);
+        .doesNotContain("SOCIAL_MODERATION", "SOCIAL_MODERATION_QUEUE", "SOCIAL_MODERATION_BATCH")
+        .hasSize(ModelFunction.values().length - 3);
     assertThat(views.stream().filter(v -> v.policy().function() == ModelFunction.TUTOR).findFirst().orElseThrow()
         .defaulted()).as("TUTOR tiene fila").isFalse();
     var generator = views.stream().filter(v -> v.policy().function() == ModelFunction.GENERATOR).findFirst()

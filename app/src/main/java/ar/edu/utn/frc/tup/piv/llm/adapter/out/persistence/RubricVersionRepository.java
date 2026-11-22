@@ -54,8 +54,8 @@ public class RubricVersionRepository
   /** Instrucciones docentes que la versión siguiente hereda de la publicada:
    * solo el prompt del docente. El detallado aprobado describe las dimensiones
    * de la versión anterior y, si se copiara, taparía lo que el docente edite en
-   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se aprueba
-   * de nuevo en la versión nueva. */
+   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se
+   * aprueba de nuevo en la versión nueva. */
   private static final String TEACHER_PROMPT_COLUMNS = "user_prompt";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -100,6 +100,43 @@ where v.id = ? and f.course_id = ? and f.scope = 'COURSE' and v.state = 'DRAFT' 
         courseId);
   }
 
+  /** Indica si hay un Golden Set preparado con la referencia de cada clave.
+   * @param rubricVersionId versión de rúbrica de clave libre (bundle, pack).
+   * @param dimensionKeys claves que define la rúbrica.
+   * @return {@code true} si algún Golden Set preparado tiene casos completos. */
+  @Override
+  public boolean hasPreparedReferences(UUID rubricVersionId, List<String> dimensionKeys) {
+    if (dimensionKeys == null || dimensionKeys.isEmpty()) {
+      return false;
+    }
+    Boolean covered = jdbc.queryForObject(
+        """
+select exists (
+  select 1 from llm.golden_set_versions g
+  where g.prepared_for_rubric_version_id = ? and g.deleted_at is null
+    and exists (select 1 from llm.golden_set_cases c where c.golden_set_version_id = g.id)
+    and not exists (
+      select 1 from llm.golden_set_cases c
+      where c.golden_set_version_id = g.id
+        and exists (
+          select 1 from unnest(cast(? as text[])) as required_key(key)
+          where not exists (
+            select 1 from jsonb_object_keys(case
+              when jsonb_typeof(c.reference_scores) = 'object' then c.reference_scores
+              else '{}'::jsonb end) actual_key
+            where lower(actual_key) = lower(required_key.key)
+              and jsonb_typeof(c.reference_scores -> actual_key) = 'number'
+              and case when (c.reference_scores ->> actual_key) ~ '^[0-9]+(\\.[0-9]+)?$'
+                then (c.reference_scores ->> actual_key)::numeric between 0 and 100
+                else false end)))
+)
+""",
+        Boolean.class,
+        rubricVersionId,
+        dimensionKeys.toArray(String[]::new));
+    return Boolean.TRUE.equals(covered);
+  }
+
   /** Publica un borrador de rúbrica del curso.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.
@@ -125,7 +162,7 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
         """
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
-where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
+where f.course_id = ? and f.scope = 'COURSE' and f.owner_challenge_id is null order by v.name, v.version_no desc
 """,
         (rs, row) ->
             versionRow(
@@ -284,14 +321,12 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
         versionRow(versionId, familyId, version, current.name(), STATE_DRAFT, 1, null));
   }
 
-  /**
-   * La familia donde sigue una plantilla: la misma si es de la organización;
-   *     si es de catálogo (M5), la que la organización ya derivó de ella
-   *     (de su mismo nombre) o una nueva. Quien llama reserva el número.
+  /** La familia donde sigue una plantilla: la misma si es de la organización;
+   * si es de catálogo (M5), la que la organización ya derivó de ella (de su
+   * mismo nombre) o una nueva. Quien llama reserva el número.
    * @param familyId familia de la plantilla base
    * @param actorId usuario que edita
-   * @return la familia donde se crea la versión
-   */
+   * @return la familia donde se crea la versión */
   public UUID ownFamilyFor(UUID familyId, UUID actorId) {
     UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
         UUID.class, familyId);
@@ -528,7 +563,7 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
           dimension.key().name(),
           dimension.label(),
           dimension.criterion(),
-          serialize(dimension.anchors()),
+          serialize(anchorsOrNone(dimension.anchors())),
           dimension.weight());
     }
   }
@@ -811,7 +846,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
           dimension.key(),
           dimension.label(),
           dimension.criterion(),
-          serialize(dimension.anchors()),
+          serialize(anchorsOrNone(dimension.anchors())),
           dimension.weight(),
           i);
     }
@@ -946,32 +981,41 @@ from llm.rubric_version_v2 v where v.id = ?
         select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision
         from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
         where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
-          and v.rubric_kind = 'MODULAR_CUSTOM'
+          and f.owner_challenge_id is null and v.rubric_kind = 'MODULAR_CUSTOM'
         order by v.name, v.version_no desc
         """,
         (rs, row) -> coursePackRow(rs), courseId);
   }
 
-  /**
-   * Indica si el curso ya tiene una familia de pack activa con ese nombre.
-   * Usa las mismas condiciones del índice único de familias del curso, así que
-   * el nombre vigente es el de la familia y no el de sus versiones viejas.
+  /** Deja la familia del pack como rúbrica propia de un desafío (KD6): sigue
+   * siendo de alcance COURSE, pero no aparece en la lista de rúbricas del curso.
+   * @param courseId curso propietario
+   * @param versionId versión del pack recién creado
+   * @param challengeId desafío dueño de la rúbrica
+   * @return true si la familia quedó marcada */
+  public boolean ownCoursePackByChallenge(UUID courseId, UUID versionId, UUID challengeId) {
+    return jdbc.update(
+        "update llm.rubric_families set owner_challenge_id = ? where scope = 'COURSE' and course_id = ?"
+            + " and id = (select family_id from llm.rubric_version_v2 where id = ?)",
+        challengeId, courseId, versionId) == 1;
+  }
+
+  /** Indica si el curso ya tiene una familia de pack activa con ese nombre. Usa
+   * las mismas condiciones del índice único de familias del curso, así que el
+   * nombre vigente es el de la familia y no el de sus versiones viejas.
    * @param courseId curso propietario
    * @param name nombre pedido
-   * @return true si ya existe una familia activa con ese nombre
-   */
+   * @return true si ya existe una familia activa con ese nombre */
   public boolean courseFamilyNameTaken(UUID courseId, String name) {
     return courseFamilyNameTaken(courseId, name, null);
   }
 
-  /**
-   * Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
-   * familia, para renombrar. Compara con {@link NameKey}.
+  /** Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una familia,
+   * para renombrar. Compara con {@link NameKey}.
    * @param courseId curso propietario
    * @param name nombre pedido
    * @param excludeFamilyId familia que se renombra; null si es un alta
-   * @return true si otra familia activa del curso ya usa ese nombre
-   */
+   * @return true si otra familia activa del curso ya usa ese nombre */
   public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
         "course-rubric:" + courseId + ":" + NameKey.of(name));
@@ -1009,14 +1053,12 @@ from llm.rubric_version_v2 v where v.id = ?
         (rs, row) -> coursePackRow(rs), courseId, versionId).stream().findFirst();
   }
 
-  /**
-   * Crea una familia de pack modular y su primer borrador.
+  /** Crea una familia de pack modular y su primer borrador.
    * @param courseId curso propietario
    * @param name nombre visible
    * @param dimensions dimensiones iniciales
    * @param actorId docente creador
-   * @return versión inicial en borrador
-   */
+   * @return versión inicial en borrador */
   public CoursePackVersion createCoursePack(
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
     requireFreeCourseFamilyName(courseId, name, null);
@@ -1037,14 +1079,12 @@ from llm.rubric_version_v2 v where v.id = ?
     return new CoursePackVersion(versionId, familyId, 1, name, STATE_DRAFT, 1, dimensions);
   }
 
-  /**
-   * @param courseId curso propietario
+  /** @param courseId curso propietario
    * @param versionId versión a actualizar
    * @param revision revisión esperada
    * @param name nombre nuevo
    * @param dimensions dimensiones nuevas
-   * @return si actualizó
-   */
+   * @return si actualizó */
   public boolean updateCoursePack(
       UUID courseId, UUID versionId, long revision, String name, List<DimensionCustomInput> dimensions) {
     if (!advanceCoursePackRevision(courseId, versionId, revision)) {
@@ -1093,13 +1133,11 @@ from llm.rubric_version_v2 v where v.id = ?
         """, courseId, versionId) == 1;
   }
 
-  /**
-   * Clona una versión publicada del pack junto con sus dimensiones dinámicas.
+  /** Clona una versión publicada del pack junto con sus dimensiones dinámicas.
    * @param courseId curso propietario
    * @param versionId versión publicada origen
    * @param actorId docente que crea la nueva versión
-   * @return nuevo borrador si el origen era publicable
-   */
+   * @return nuevo borrador si el origen era publicable */
   public Optional<CoursePackVersion> createNextCoursePack(UUID courseId, UUID versionId, UUID actorId) {
     var source = findCoursePack(courseId, versionId).filter(pack -> "PUBLISHED".equals(pack.state()));
     if (source.isEmpty()) {
@@ -1145,8 +1183,8 @@ from llm.rubric_version_v2 v where v.id = ?
             where v.family_id = f.id and (%s))
         """.formatted(RUN_IN_USE), actorId, courseId, versionId) == 1;
     if (retired) {
-      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa: una versión
-      // sin rúbrica de preparación (independiente) mantiene viva a su familia.
+      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa:
+      // una versión sin rúbrica de preparación mantiene viva a su familia.
       jdbc.update(
           """
           update llm.golden_set_families g set deleted_at = now(), deleted_by_user_id = ?
@@ -1231,8 +1269,8 @@ from llm.rubric_version_v2 v where v.id = ?
         versionId);
   }
 
-  /** Public accessor: baseline_version_id of a rubric version (used by
-   * ChallengeRubricOverlayService).
+  /** Public accessor: baseline_version_id of a rubric version (puerto de
+   * overlays de desafío; también lo usa la publicación de borradores).
    * @param versionId versión a consultar.
    * @return la versión base del overlay, o {@code null} si no tiene/existe */
   @Override
@@ -1276,6 +1314,14 @@ from llm.rubric_version_v2 v where v.id = ?
         .stream()
         .findFirst()
         .orElse("");
+  }
+
+  /** Una dimensión sin anclas se guarda como objeto con niveles nulos: la
+   * columna no admite JSON null.
+   * @param anchors anclas de la dimensión, o nulo
+   * @return las anclas, o anclas vacías si eran nulas */
+  private static Anchors anchorsOrNone(Anchors anchors) {
+    return anchors == null ? Anchors.none() : anchors;
   }
 
   private String serialize(Object value) {

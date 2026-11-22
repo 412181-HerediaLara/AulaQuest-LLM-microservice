@@ -2,12 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiDoubtView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationDetail;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
+import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationSummary;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationDoubtPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort.Criteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationDoubtState;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -28,9 +33,15 @@ public class TeacherEvaluationQueryService {
   /** Consulta de evaluaciones publicadas y diferidas. */
   private final TeacherEvaluationQueryPort queries;
 
-  /** @param queriesParam puerto de consulta de evaluaciones del curso */
-  public TeacherEvaluationQueryService(TeacherEvaluationQueryPort queriesParam) {
+  /** Dudas de la IA sobre las notas, que se suman a cada fila. */
+  private final EvaluationDoubtPort doubts;
+
+  /** @param queriesParam puerto de consulta de evaluaciones del curso
+   * @param doubtsParam dudas de la IA sobre las notas */
+  public TeacherEvaluationQueryService(
+      TeacherEvaluationQueryPort queriesParam, EvaluationDoubtPort doubtsParam) {
     this.queries = queriesParam;
+    this.doubts = doubtsParam;
   }
 
   /** Lista los intentos del curso; 400 si el pedido es inválido.
@@ -50,8 +61,22 @@ public class TeacherEvaluationQueryService {
       throw badRequest("min_score no puede ser mayor que max_score");
     }
     var criteria =
-        new Criteria(parseState(filter.state()), filter.minScore(), filter.maxScore());
-    return queries.list(courseId, criteria, page, size);
+        new Criteria(
+            parseState(filter.state()),
+            filter.minScore(),
+            filter.maxScore(),
+            parseDoubt(filter.doubt()));
+    var found = queries.list(courseId, criteria, page, size);
+    Map<UUID, AiDoubtView> views =
+        doubts.viewsByAttempts(found.items().stream().map(TeacherEvaluationSummary::attemptId).toList());
+    if (views.isEmpty()) {
+      return found;
+    }
+    return new TeacherEvaluationPage(
+        found.items().stream().map(item -> item.withAiDoubt(views.get(item.attemptId()))).toList(),
+        found.total(),
+        found.page(),
+        found.size());
   }
 
   /** Detalle de un intento; 400 si la página es inválida, 404 si no existe.
@@ -63,7 +88,8 @@ public class TeacherEvaluationQueryService {
   @Transactional(readOnly = true)
   public TeacherEvaluationDetail detail(UUID courseId, UUID attemptId, int page, int size) {
     requirePage(page, size);
-    return queries
+    var found =
+        queries
         .detail(courseId, attemptId, page, size)
         .orElseThrow(
             () ->
@@ -71,12 +97,23 @@ public class TeacherEvaluationQueryService {
                     CatalogCodes.LLM_EVALUATION_NOT_FOUND,
                     NOT_FOUND,
                     Map.of("attemptId", attemptId.toString())));
+    var view = doubts.viewsByAttempts(List.of(attemptId)).get(attemptId);
+    return view == null ? found : found.withAiDoubt(view);
   }
 
   /** @param state estado pedido, o {@code null}
    * @param minScore puntaje mínimo, o {@code null}
-   * @param maxScore puntaje máximo, o {@code null} */
-  public record Filter(String state, Integer minScore, Integer maxScore) { }
+   * @param maxScore puntaje máximo, o {@code null}
+   * @param doubt estado de la duda de la IA pedido, o {@code null} */
+  public record Filter(String state, Integer minScore, Integer maxScore, String doubt) {
+    /** Filtro sin duda.
+     * @param stateParam estado pedido, o {@code null}
+     * @param minScoreParam puntaje mínimo, o {@code null}
+     * @param maxScoreParam puntaje máximo, o {@code null} */
+    public Filter(String stateParam, Integer minScoreParam, Integer maxScoreParam) {
+      this(stateParam, minScoreParam, maxScoreParam, null);
+    }
+  }
 
   private static void requirePage(int page, int size) {
     if (page < 0) {
@@ -116,6 +153,24 @@ public class TeacherEvaluationQueryService {
             () ->
                 badRequest(
                     "state debe ser uno de " + Arrays.toString(TeacherEvaluationState.values())));
+  }
+
+  private static EvaluationDoubtState parseDoubt(String doubt) {
+    if (doubt == null) {
+      return null;
+    }
+    return Arrays.stream(EvaluationDoubtState.values())
+        .filter(candidate -> candidate.name().equals(doubt))
+        .findFirst()
+        .orElseThrow(
+            () ->
+                CatalogCodes.invalid(
+                    "doubt debe ser uno de " + Arrays.toString(EvaluationDoubtState.values()),
+                    "doubt",
+                    CatalogCodes.VALIDATION_INVALID_VALUE,
+                    Map.of(
+                        "allowed",
+                        Arrays.stream(EvaluationDoubtState.values()).map(Enum::name).toList())));
   }
 
   private static CodedException badRequest(String reason) {

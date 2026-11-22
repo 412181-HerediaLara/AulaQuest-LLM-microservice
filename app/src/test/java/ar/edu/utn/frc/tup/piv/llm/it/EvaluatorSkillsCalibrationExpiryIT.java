@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
@@ -11,26 +12,35 @@ import org.junit.jupiter.api.Test;
  * Postgres real; dejar el mismo conjunto no la toca. */
 class EvaluatorSkillsCalibrationExpiryIT extends AbstractIntegrationIT {
 
-  /** Conjunto por defecto de la semilla V42. */
-  private static final String DEFAULT_SET = "[\"code_quality\",\"test_runner\"]";
+  /** Conjunto activo explícito del curso. Desde V305 las skills sembradas dejaron de ser
+   * activas por defecto (enabled_by_default=false), así que un curso sin filas no tiene ninguna
+   * skill activa: el conjunto se fija con un PUT explícito antes de calibrar. */
+  private static final String ACTIVE_SET = "[\"student_autonomy\"]";
 
+  /** Cambiar el conjunto no expira la vigente: avisa que hay que recalibrar y la vigente
+   * sigue gobernando con las versiones de su foto. */
   @Test
-  void changingTheActiveSkillsExpiresTheActiveCalibration() throws Exception {
+  void changingTheActiveSkillsWarnsRecalibrationAndKeepsTheActiveCalibration() throws Exception {
     UUID course = UUID.randomUUID();
     UUID runId = seedActiveCalibration(course);
 
-    putSkills(course, "[\"student_autonomy\",\"architecture_linter\"]");
+    mvc.perform(
+            asTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)
+                .content("{\"active_skill_keys\":[\"student_autonomy\",\"architecture_linter\"]}"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Recalibration-Required", "true"));
 
-    assertThat(stateOf(runId)).isEqualTo("EXPIRED");
-    assertThat(expirationReasonOf(runId)).isEqualTo("SKILLS_CHANGED");
+    assertThat(stateOf(runId)).isEqualTo("PASSED");
+    assertThat(expirationReasonOf(runId)).isNull();
   }
 
   @Test
   void sendingTheSameActiveSetKeepsTheCalibration() throws Exception {
     UUID course = UUID.randomUUID();
+    putSkills(course, ACTIVE_SET);
     UUID runId = seedActiveCalibration(course);
 
-    putSkills(course, DEFAULT_SET);
+    putSkills(course, ACTIVE_SET);
 
     assertThat(stateOf(runId)).isEqualTo("PASSED");
     assertThat(expirationReasonOf(runId)).isNull();

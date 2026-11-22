@@ -36,7 +36,7 @@ import org.springframework.web.server.ResponseStatusException;
     "llm.scheduling.enabled=false",
     "spring.task.scheduling.enabled=false",
     "app.jwks-refresh-ms=3600000",
-    "llm.evaluations.resume-delay-ms=3600000",
+
     "llm.evaluation.deferred-retry.delay-ms=3600000",
     "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
     "llm.shadow.enabled=false",

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
@@ -40,7 +41,7 @@ public final class ExplainedEvaluatorPrompt {
     if (teacherPrompt == null || teacherPrompt.isBlank()) {
       return "";
     }
-    return TEACHER_HEADING + teacherPrompt + '\n';
+    return TEACHER_HEADING + UntrustedText.teacherPrompt(teacherPrompt) + '\n';
   }
 
   /** @param dimensions dimensiones y pesos de la rúbrica efectiva

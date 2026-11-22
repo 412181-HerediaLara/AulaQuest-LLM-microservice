@@ -51,6 +51,15 @@ public final class ModelResponseSchema {
     return new ModelResponseSchema(strict);
   }
 
+  /** Validador del evaluador de intentos cuando responde en el formato del
+   * equipo (nivel, puntaje y cita): solo comprueba el sobre JSON, porque el
+   * esquema completo lo valida el parser, que conoce las dimensiones y los
+   * turnos de la transcripción.
+   * @return validador del sobre del formato del equipo */
+  public static ModelResponseSchema teamEnvelope() {
+    return new ModelResponseSchema(TeamEnvelopeValidator::validate);
+  }
+
   private ModelResponseSchema(Consumer<String> evaluatorValidationParam) {
     evaluatorValidation = evaluatorValidationParam;
   }
@@ -60,7 +69,7 @@ public final class ModelResponseSchema {
    * @param text respuesta cruda del modelo
    * @return el texto a validar y devolver */
   public String normalize(ModelFunction function, String text) {
-    return function == ModelFunction.EVALUATOR ? JsonObjectExtractor.extract(text) : text;
+    return function.jsonObjectResponse() ? JsonObjectExtractor.extract(text) : text;
   }
 
   /** @param function función de IA que generó la respuesta
@@ -72,6 +81,8 @@ public final class ModelResponseSchema {
       case TUTOR, MODERATOR, AGENT, CODE_AGENT -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
       case AUTHORING -> validateAuthoring(text);
+      case CALIBRATION_COPILOT -> CopilotTurnValidator.validate(text);
+      case EVALUATOR_B, EVALUATOR_ARBITER -> TeamEnvelopeValidator.validate(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");

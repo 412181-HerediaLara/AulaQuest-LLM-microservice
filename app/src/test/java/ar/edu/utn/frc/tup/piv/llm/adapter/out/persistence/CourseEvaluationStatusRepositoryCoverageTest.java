@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PendingEvaluation;
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -93,34 +92,4 @@ class CourseEvaluationStatusRepositoryCoverageTest {
     assertThat(repository.assignments(courseId).getFirst().locked()).isFalse();
   }
 
-  @Test
-  void mapsPendingEvaluationsIncludingStateAndReason() {
-    var jdbc = mock(JdbcTemplate.class);
-    UUID id = UUID.randomUUID();
-    UUID attemptId = UUID.randomUUID();
-    UUID assignmentId = UUID.randomUUID();
-    UUID calibrationRunId = UUID.randomUUID();
-    OffsetDateTime queuedAt = OffsetDateTime.now();
-    when(jdbc.query(anyString(), any(RowMapper.class), any()))
-        .thenAnswer(
-            invocation -> {
-              RowMapper<PendingEvaluation> mapper = invocation.getArgument(1);
-              ResultSet rs = mock(ResultSet.class);
-              when(rs.getObject("id", UUID.class)).thenReturn(id);
-              when(rs.getObject("attempt_id", UUID.class)).thenReturn(attemptId);
-              when(rs.getObject("assignment_challenge_id", UUID.class)).thenReturn(assignmentId);
-              when(rs.getObject("calibration_run_id", UUID.class)).thenReturn(calibrationRunId);
-              when(rs.getString("state")).thenReturn("QUEUED");
-              when(rs.getString("reason")).thenReturn("sin calibración");
-              when(rs.getObject("queued_at", OffsetDateTime.class)).thenReturn(queuedAt);
-              return List.of(mapper.mapRow(rs, 0));
-            });
-    var repository = new CourseEvaluationStatusRepository(jdbc);
-
-    var pending = repository.pendingEvaluations(courseId).getFirst();
-
-    assertThat(pending.state()).isEqualTo("QUEUED");
-    assertThat(pending.reason()).isEqualTo("sin calibración");
-    assertThat(pending.queuedAt()).isEqualTo(queuedAt);
-  }
 }

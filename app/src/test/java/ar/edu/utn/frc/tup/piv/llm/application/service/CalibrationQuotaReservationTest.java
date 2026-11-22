@@ -55,6 +55,5 @@ class CalibrationQuotaReservationTest {
         org.mockito.ArgumentMatchers.eq(runId), org.mockito.ArgumentMatchers.eq(cohortId),
         org.mockito.ArgumentMatchers.eq("QUOTA_EXCEEDED"), any());
     verify(runs, never()).fail(any(), any(), any());
-    verify(runs).refreshStability(runId);
   }
 }

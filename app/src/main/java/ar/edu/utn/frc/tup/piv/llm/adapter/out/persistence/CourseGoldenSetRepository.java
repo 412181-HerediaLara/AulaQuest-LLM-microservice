@@ -4,8 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetCasePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -28,8 +28,8 @@ import org.springframework.stereotype.Repository;
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
 public class CourseGoldenSetRepository
-    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort,
-        CourseGoldenSetMaintenancePort {
+    implements CourseGoldenSetDetailsPort, GoldenSetReferencePort,
+        CourseGoldenSetMaintenancePort, CourseGoldenSetCasePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
   private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();
@@ -117,8 +117,9 @@ values (?, ?, 1, ?, ?)
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+   author, reference_scores, score_justifications, score_sources, rehearsal_scores, rehearsal_team)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
+score_justifications, score_sources, rehearsal_scores, rehearsal_team
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         versionId,
@@ -412,14 +413,15 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                     caseDetails(rs.getObject("id", UUID.class)),
                     rs.getObject(COL_PREPARED_FOR, UUID.class),
-                    preparedDimensionKeys(rs)),
+                    preparedDimensionKeys(rs), null),
             versionId,
             courseId)
         .stream()
         .findFirst();
   }
 
-  /** Busca varios detalles del curso en una sola consulta SQL, incluyendo los casos.
+  /** Busca varios detalles del curso en una sola consulta SQL, incluyendo los
+   * casos.
    * @param courseId curso propietario.
    * @param versionIds versiones solicitadas.
    * @return detalles en el orden de entrada, omitiendo versiones inexistentes.
@@ -462,7 +464,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                 List.of(),
                 rs.getObject(COL_PREPARED_FOR, UUID.class),
-                preparedDimensionKeys(rs));
+                preparedDimensionKeys(rs), null);
         builder = new BatchDetailBuilder(header);
         details.put(id, builder);
       }
@@ -479,7 +481,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
         .map(BatchDetailBuilder::build).toList();
   }
 
-  /** Acumula las filas de una consulta de detalle en una respuesta por versión. */
+  /** Acumula las filas de una consulta de detalle en una respuesta por versión.
+   */
   private static final class BatchDetailBuilder {
     /** Cabecera de versión compartida por las filas de casos. */
     private final GoldenSetDetail header;
@@ -498,7 +501,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
       return new GoldenSetDetail(
           header.id(), header.familyId(), header.name(), header.version(), header.state(),
           header.basedOnVersionId(), List.copyOf(caseItems), header.preparedForRubricVersionId(),
-          header.preparedDimensionKeys());
+          header.preparedDimensionKeys(), null);
     }
   }
 
@@ -517,8 +520,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
   List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
     return jdbc.query(
         "select id, case_order, transcript, reference_scores, challenge_context, safe_metadata,"
-            + " author, review_state, score_justifications from llm.golden_set_cases where"
-            + " golden_set_version_id = ? order by case_order",
+            + " author, review_state, score_justifications, score_sources, rehearsal_scores, rehearsal_team"
+            + " from llm.golden_set_cases where golden_set_version_id = ? order by case_order",
         (rs, row) ->
             new GoldenSetDetail.CaseItem(
                 rs.getObject("id", UUID.class),
@@ -529,7 +532,10 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 jsonNodeOrNull(rs.getString("safe_metadata")),
                 rs.getString("author"),
                 rs.getString("review_state"),
-                jsonNodeOrNull(rs.getString("score_justifications"))),
+                jsonNodeOrNull(rs.getString("score_justifications")),
+                jsonNodeOrNull(rs.getString("score_sources")),
+                jsonNodeOrNull(rs.getString("rehearsal_scores")),
+                jsonNodeOrNull(rs.getString("rehearsal_team"))),
         versionId);
   }
 
@@ -538,6 +544,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
    * @param versionId versión en borrador a la que se agrega el caso.
    * @param input datos del caso a agregar.
    * @return el caso agregado, si la versión existe, es del curso y está */
+  @Override
   public Optional<GoldenSetCaseSummary> addDraftCase(
       UUID courseId, UUID versionId, GoldenSetCaseInput input) {
     UUID id = UUID.randomUUID();
@@ -545,9 +552,9 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
         jdbc.update(
             """
 insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript, challenge_context,
-  safe_metadata, author, reference_scores, score_justifications)
+  safe_metadata, author, reference_scores, score_justifications, score_sources, rehearsal_scores)
 select ?, v.id, coalesce((select max(case_order) + 1 from llm.golden_set_cases where golden_set_version_id = v.id), 0),
-  cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb)
+  cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), cast(? as jsonb)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
 """,
@@ -558,6 +565,8 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
             input.author(),
             input.referenceScores().toString(),
             jsonObject(input.scoreJustifications()),
+            jsonObject(input.scoreSources()),
+            input.rehearsalScores() == null ? null : input.rehearsalScores().toString(),
             versionId,
             courseId);
     return inserted == 0
@@ -578,7 +587,10 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
         jdbc.update(
             """
 update llm.golden_set_cases c set transcript = cast(? as jsonb), challenge_context = cast(? as jsonb),
-  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb)
+  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb),
+  score_sources = coalesce(cast(? as jsonb), c.score_sources),
+  rehearsal_scores = coalesce(cast(? as jsonb), c.rehearsal_scores),
+  rehearsal_team = coalesce(cast(? as jsonb), c.rehearsal_team)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
   and f.scope = 'COURSE' and f.course_id = ?
@@ -589,6 +601,9 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
             input.author(),
             input.referenceScores().toString(),
             jsonObject(input.scoreJustifications()),
+            input.scoreSources() == null ? null : input.scoreSources().toString(),
+            input.rehearsalScores() == null ? null : input.rehearsalScores().toString(),
+            input.rehearsalTeam() == null ? null : input.rehearsalTeam().toString(),
             caseId,
             versionId,
             courseId);
@@ -648,7 +663,8 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * @param courseId curso propietario del golden set.
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a quitar.
-   * @return si se quitó: el caso existe, es del curso y la versión está en borrador */
+   * @return si se quitó: el caso existe, es del curso y la versión está en
+   *     borrador */
   @Override
   public boolean deleteDraftCase(UUID courseId, UUID versionId, UUID caseId) {
     return jdbc.update(
@@ -780,8 +796,9 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]),
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+   author, reference_scores, score_justifications, score_sources, rehearsal_scores, rehearsal_team)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
+score_justifications, score_sources, rehearsal_scores, rehearsal_team
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         newVersionId,
@@ -825,8 +842,6 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
     on run.id = active.calibration_run_id where run.golden_set_version_id = version.id)
   and not exists (select 1 from llm.challenge_calibration_assignments assignment join llm.calibration_runs run
     on run.id = assignment.calibration_run_id where run.golden_set_version_id = version.id)
-  and not exists (select 1 from llm.pending_evaluations pending join llm.calibration_runs run
-    on run.id = pending.calibration_run_id where run.golden_set_version_id = version.id)
 """,
             actorId,
             versionId,
@@ -839,7 +854,6 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
    * persistidos.
    * @param goldenSetVersionId versión del golden set a consultar.
    * @return los casos de la versión, en orden. */
-  @Override
   public List<ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail> casesOf(
       UUID goldenSetVersionId) {
     return jdbc.query(

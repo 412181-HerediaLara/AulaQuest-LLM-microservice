@@ -41,6 +41,11 @@ final class BundleReader {
     found.add(new BundleViolation(path, code, message));
   }
 
+  /** @param issue error estructurado */
+  void add(BundleViolation issue) {
+    found.add(issue);
+  }
+
   /** @return si todavía no hay errores */
   boolean clean() {
     return found.isEmpty();

@@ -53,8 +53,6 @@ class CourseRouteDelegationCoverageTest {
   /** CourseAuthorization guards that take the course id and run the delegated check. */
   private static final String AUTONOMOUS_AUTHORING =
       "M2M autónomo de Desafíos (AuthoringGatewayAuthorization): sin código de permiso en el catálogo";
-  private static final String HUMAN_ONLY_PRESETS =
-      "solo personas (requirePermittedUser): un servicio se rechaza y course_id es un filtro opcional";
 
   private static final List<String> EXPLICIT_COURSE_GUARDS = List.of(
       "requireCourseManager", "requireCourseEditor", "requireCourseAiAdmin", "requireCourseTeacher",
@@ -73,9 +71,7 @@ class CourseRouteDelegationCoverageTest {
       "AgentMentionController#handleMention",
           "AgentGatewayAuthorization decide por el rol del emisor; no usa GoldenSetAuthorization.require()",
       "ConversationController#create",
-          "puente de alumno delegado (requireLearner): la persona es el alumno del cuerpo",
-      "EvaluationPresetController#get", HUMAN_ONLY_PRESETS,
-      "EvaluationPresetController#list", HUMAN_ONLY_PRESETS);
+          "puente de alumno delegado (requireLearner): la persona es el alumno del cuerpo");
 
   private static final List<CourseRoute> ROUTES = new ArrayList<>();
   private static final Set<String> LISTED = new HashSet<>();

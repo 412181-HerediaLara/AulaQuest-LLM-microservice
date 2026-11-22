@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -35,7 +36,7 @@ class CourseEvaluatorNoticeControllerTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), null, null, true);
   private static final Notice NOTICE = new Notice(UUID.randomUUID(), COURSE,
-      new Model(UUID.randomUUID(), "gpt-a"), new Model(UUID.randomUUID(), "gpt-b"), Instant.now());
+      new Model(UUID.randomUUID(), "gpt-a"), new Model(UUID.randomUUID(), "gpt-b"), Instant.now(), false);
 
   private final CourseEvaluatorNoticeService notices = mock(CourseEvaluatorNoticeService.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
@@ -109,5 +110,15 @@ class CourseEvaluatorNoticeControllerTest {
     mvc.perform(post("/api/llm/courses/{id}/evaluator-change-notice/decision", COURSE)
             .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"KEEP\"}"))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aCertifiedTeamNoticeOffersNoSwitch() {
+    Notice certified = new Notice(NOTICE.id(), COURSE, NOTICE.kept(), NOTICE.offered(), NOTICE.createdAt(), true);
+    var response = CourseEvaluatorNoticeController.NoticeResponse.from(certified);
+
+    assertThat(response.certification().certifiedTeam()).isTrue();
+    assertThat(response.certification().switchAllowed()).isFalse();
+    assertThat(CourseEvaluatorNoticeController.NoticeResponse.from(NOTICE).certification().switchAllowed()).isTrue();
   }
 }

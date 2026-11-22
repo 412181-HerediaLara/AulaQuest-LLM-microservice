@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 /** Modo C: arma el texto y la plantilla JSON reducida para la IA externa del
  * docente y valida lo que pega, sin guardar nada ni gastar IA nuestra. */
 @Service
-@DetailedPromptEnabled
 public class ExternalBundleService {
   /** Versión del texto de instrucciones. */
   public static final String INSTRUCTIONS_VERSION = "external-instructions-v1";
@@ -41,7 +40,7 @@ public class ExternalBundleService {
 
   /** @param dimensions dimensiones ya validadas
    * @param userPrompt user prompt aceptado
-   * @param caseCount casos a pedir, de 3 a 5
+   * @param caseCount casos a pedir, de 3 a 12
    * @return instrucciones y plantilla para copiar */
   public ExternalTemplate template(List<DimensionDraft> dimensions, String userPrompt, int caseCount) {
     UserPromptBuilder.requireCaseCount(caseCount);

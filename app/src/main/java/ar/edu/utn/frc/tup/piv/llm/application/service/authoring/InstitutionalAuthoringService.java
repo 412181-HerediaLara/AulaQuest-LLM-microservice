@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupP
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import java.time.Clock;
@@ -25,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
  * corrida con el modelo candidato. El perfil institucional pasa a ese par
  * recién cuando la corrida termina bien. */
 @Service
-@DetailedPromptEnabled
 public class InstitutionalAuthoringService {
   /** Número de la primera versión de una plantilla. */
   private static final int FIRST_VERSION = 1;
@@ -110,53 +108,6 @@ public class InstitutionalAuthoringService {
     }
     return new RubricBundleConfirmationService.Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.id(),
         run.state());
-  }
-
-  /** Casos nuevos para la plantilla del perfil vigente o, si no se aprobó,
-   * la de la última corrida.
-   * @param request plantilla, origen, nombre, casos y clave
-   * @param deploymentId modelo elegido, o {@code null}: el global
-   * @param actor admin, con su traza
-   * @return golden set y corrida; casos inválidos no crean nada */
-  @Transactional
-  public GoldenSetConfirmationService.Confirmed confirmGoldenSet(GoldenSetConfirmationService.Confirmation request,
-      UUID deploymentId, CallerIdentity actor) {
-    keys.lockKey(InstitutionalOwner.current(), request.idempotencyKey());
-    String name = GoldenSetConfirmationService.checked(request);
-    String baseHash = InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(),
-        name, request.goldenCases());
-    var previous = calibration.findByKey(request.idempotencyKey());
-    if (previous.isPresent()) {
-      var run = previous.get();
-      if (!request.rubricVersionId().equals(run.rubricVersionId())) {
-        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
-      }
-      requireSameRequest(request.idempotencyKey(), run, baseHash, deploymentId);
-      return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
-    }
-    UUID current = calibration.profileRubric().orElse(null);
-    UUID latest = calibration.latestRunRubric().orElse(null);
-    if (!request.rubricVersionId().equals(current) && !request.rubricVersionId().equals(latest)) {
-      UUID shown = current == null ? latest : current;
-      throw new CodedException(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE,
-          "La plantilla no es la del perfil institucional vigente ni la de la última corrida; recargá antes de"
-              + " confirmar",
-          shown == null ? Map.of() : Map.<String, Object>of("rubric_version_id", shown));
-    }
-    List<String> dimensionKeys = rubrics.publishedKeys(request.rubricVersionId())
-        .orElseThrow(() -> CatalogCodes.resourceConflict(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
-            "Solo una plantilla institucional publicada puede recibir casos de prueba nuevos", "rubricTemplate"));
-    var reader = new BundleReader();
-    var cases = BundleCasesReader.read(reader, request.goldenCases(), dimensionKeys);
-    if (!reader.clean()) {
-      throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, reader.violations());
-    }
-    calibration.requireCandidate(deploymentId);
-    var run = calibrate(new Prepared(request.rubricVersionId(), dimensionKeys, name, withModel(baseHash, deploymentId)),
-        BundleResources.cases(cases, dimensionKeys, GoldenSetConfirmationService.origin(request.origin()).name()),
-        new RunRequest(request.idempotencyKey(), deploymentId),
-        actor);
-    return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
   }
 
   private static String bundleHash(RubricBundleConfirmationService.Confirmation request,

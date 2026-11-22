@@ -35,7 +35,7 @@ import org.springframework.web.util.UriComponentsBuilder;
     "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
     "llm.scheduling.enabled=false", "spring.task.scheduling.enabled=false",
     "app.jwks-refresh-ms=3600000", "llm.calibrations.dispatch-delay-ms=3600000",
-    "llm.calibrations.verification-poll-ms=3600000", "llm.evaluations.resume-delay-ms=3600000",
+    "llm.calibrations.verification-poll-ms=3600000",
     "llm.evaluation.deferred-retry.delay-ms=3600000",
     "llm.evaluation.deferred-retry.initial-delay-ms=3600000",
     "llm.shadow.enabled=false", "llm.shadow.dispatch-delay-ms=3600000",

@@ -4,7 +4,8 @@ import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
 
-// Error de una dimensión de la rúbrica global en un caso del Golden Set.
+// Error de una dimensión de la rúbrica global en un caso del Golden Set; unstable
+// indica si el caso completo quedó inestable entre sus repeticiones.
 public record DimensionMetric(
     UUID runId,
     UUID caseId,
@@ -12,7 +13,9 @@ public record DimensionMetric(
     BigDecimal humanScore,
     BigDecimal modelScore,
     BigDecimal absoluteError,
-    BigDecimal threshold) {
+    BigDecimal threshold,
+    boolean unstable,
+    ar.edu.utn.frc.tup.piv.llm.domain.evaluationteam.TeamDimensionOutcome team) {
   /** Valida que ningún componente falte. */
   public DimensionMetric {
     Objects.requireNonNull(runId);

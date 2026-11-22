@@ -16,23 +16,25 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
   private static final String COURSES_USING_AI = "select course_id as course from llm.active_calibrations"
       + " union select course_cohort_id from llm.published_evaluations";
   /** Fija el anterior en los cursos de la organización sin evaluador propio. */
-  private static final String PIN_HEAD = "with pinned as (insert into llm.course_function_model_config"
+  private static final String PIN = "insert into llm.course_function_model_config"
       + " (course_cohort_id, function, model_deployment_id, activation_state, updated_by_user_id)"
       + " select u.course, 'evaluator', ?, 'ACTIVE', ? from (" + COURSES_USING_AI + ") u"
-      + " where u.course is not null" + ofOrganization("u.course");
-  /** Abre o refresca el aviso de cada curso fijado. */
-  private static final String PIN_TAIL = " and not exists (select 1 from llm.course_function_model_config c"
-      + " where c.course_cohort_id = u.course and c.function = 'evaluator')"
-      + " returning course_cohort_id)"
-      + " insert into llm.course_evaluator_change_notices"
+      + " where u.course is not null" + ofOrganization("u.course")
+      + " and not exists (select 1 from llm.course_function_model_config c"
+      + " where c.course_cohort_id = u.course and c.function = 'evaluator')";
+  /** Abre o refresca el aviso de cada curso que rige con un evaluador propio
+   * activo (fijado al activar su calibración, o por el cambio del global) distinto
+   * del nuevo global: solo ahí el administrador propone otro modelo. */
+  private static final String NOTICE = "insert into llm.course_evaluator_change_notices"
       + " (course_cohort_id, kept_deployment_id, offered_deployment_id, created_by_user_id)"
-      + " select course_cohort_id, ?, ?, ? from pinned"
+      + " select c.course_cohort_id, c.model_deployment_id, ?, ? from llm.course_function_model_config c"
+      + " where c.function = 'evaluator' and c.activation_state = 'ACTIVE' and c.enabled"
+      + " and c.model_deployment_id <> ?"
+      + " and c.course_cohort_id in (" + COURSES_USING_AI + ")" + ofOrganization("c.course_cohort_id")
       + " on conflict (course_cohort_id) where resolved_at is null do update set"
       + " kept_deployment_id = excluded.kept_deployment_id,"
       + " offered_deployment_id = excluded.offered_deployment_id,"
       + " created_at = now(), created_by_user_id = excluded.created_by_user_id";
-  /** Fijado de los cursos de la organización del admin. */
-  private static final String PIN = PIN_HEAD + PIN_TAIL;
   /** Un propio pendiente sin previo rige con el global: lo conserva. */
   private static final String KEEP_PREVIOUS = "update llm.course_function_model_config c"
       + " set previous_model_deployment_id = ? where c.function = 'evaluator'"
@@ -94,7 +96,9 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
     // Si el nuevo es el que el curso ya tiene, no hay nada que ofrecer.
     jdbc.update(EXPIRE_NOTICE, organization);
     jdbc.update(KEEP_PREVIOUS, previous, organization);
-    return jdbc.update(PIN, previous, actorId, organization, previous, next, actorId);
+    int pinned = jdbc.update(PIN, previous, actorId, organization);
+    jdbc.update(NOTICE, next, actorId, next, organization);
+    return pinned;
   }
 
   /** {@inheritDoc} */
@@ -119,7 +123,7 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
             rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
             new Model(rs.getObject("kept_deployment_id", UUID.class), rs.getString("kept_model")),
             new Model(rs.getObject("offered_deployment_id", UUID.class), rs.getString("offered_model")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant()),
+            rs.getObject("created_at", OffsetDateTime.class).toInstant(), false),
         courseId).stream().findFirst();
   }
 

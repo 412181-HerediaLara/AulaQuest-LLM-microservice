@@ -103,7 +103,8 @@ class CourseControllersTest {
     UUID second = UUID.randomUUID();
     var tutor = new CourseModelAssignmentService.FunctionView(
         ModelFunction.TUTOR, "COURSE", principal, List.of(first, second), "ACTIVE");
-    when(assignments.assign(COURSE, ModelFunction.TUTOR, List.of(principal, first, second), ACTOR)).thenReturn(tutor);
+    when(assignments.assignChecked(COURSE, ModelFunction.TUTOR, List.of(principal, first, second), ACTOR))
+        .thenReturn(new CourseModelAssignmentService.Result(tutor, null));
     when(assignments.reset(COURSE, ModelFunction.TUTOR))
         .thenReturn(new CourseModelAssignmentService.FunctionView(ModelFunction.TUTOR, "GLOBAL", null, List.of(), "ACTIVE"));
     when(assignments.list(COURSE)).thenReturn(List.of(tutor));
@@ -146,7 +147,8 @@ class CourseControllersTest {
     var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
     assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
         "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING",
-            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT"))));
+            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT",
+            "CALIBRATION_COPILOT", "EVALUATOR_B", "EVALUATOR_ARBITER"))));
   }
 
   @Test

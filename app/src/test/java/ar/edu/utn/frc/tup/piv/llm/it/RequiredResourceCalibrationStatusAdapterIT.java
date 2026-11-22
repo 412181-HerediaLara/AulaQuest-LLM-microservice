@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RequiredResourceCalibrationStatusAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceCalibrationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceTestSupport;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,65 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void challengeWithoutAssignmentInheritsTheActiveCourseRun() {
+    UUID course = UUID.randomUUID();
+    UUID run = calibrationRun(course, "PASSED");
+    activate(course, run);
+
+    var status = adapter.challengeStatus(UUID.randomUUID(), course).orElseThrow();
+    assertThat(status.state()).isEqualTo("ACTIVE");
+    assertThat(status.calibrationId()).isEqualTo(run);
+  }
+
+  @Test
+  void ownPassedRunWinsOverTheActiveCourseRun() {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    activate(course, calibrationRun(course, "RUNNING"));
+    UUID own = calibrationRun(course, "PASSED");
+    assign(challenge, course, own, false);
+
+    var status = adapter.challengeStatus(challenge, course).orElseThrow();
+    assertThat(status.state()).isEqualTo("ACTIVE");
+    assertThat(status.calibrationId()).isEqualTo(own);
+  }
+
+  @Test
+  void expiredUnfrozenOwnRunFallsBackToTheCourseRun() {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    UUID courseRun = calibrationRun(course, "PASSED");
+    activate(course, courseRun);
+    assign(challenge, course, calibrationRun(course, "EXPIRED"), false);
+
+    var status = adapter.challengeStatus(challenge, course).orElseThrow();
+    assertThat(status.state()).isEqualTo("ACTIVE");
+    assertThat(status.calibrationId()).isEqualTo(courseRun);
+  }
+
+  @Test
+  void expiredFrozenOwnRunCountsAsCurrentForTheChallenge() {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    activate(course, calibrationRun(course, "PASSED"));
+    UUID own = calibrationRun(course, "EXPIRED");
+    assign(challenge, course, own, true);
+
+    var status = adapter.challengeStatus(challenge, course).orElseThrow();
+    assertThat(status.state()).isEqualTo("ACTIVE");
+    assertThat(status.calibrationId()).isEqualTo(own);
+  }
+
+  @Test
+  void expiredUnfrozenOwnRunWithoutCourseRunIsEmpty() {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    assign(challenge, course, calibrationRun(course, "EXPIRED"), false);
+
+    assertThat(adapter.challengeStatus(challenge, course)).isEmpty();
+  }
+
+  @Test
   void calibrationPortExposesTheSameMappingThroughItsInterface() {
     RequiredResourceCalibrationPort port = adapter;
     UUID course = UUID.randomUUID();
@@ -144,6 +204,16 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
         null);
   }
 
+  private void assign(UUID challenge, UUID course, UUID run, boolean frozen) {
+    jdbc.update(
+        "insert into llm.challenge_calibration_assignments (challenge_id, course_id,"
+            + " calibration_run_id, first_attempt_id, locked_at) values (?,?,?,"
+            + (frozen ? "gen_random_uuid(), now()" : "null, null") + ")",
+        challenge,
+        course,
+        run);
+  }
+
   private void activate(UUID course, UUID run) {
     jdbc.update(
         "insert into llm.active_calibrations (course_id, calibration_run_id,"
@@ -158,7 +228,7 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
     UUID golden = goldenSetVersion(course);
     UUID run = UUID.randomUUID();
     boolean terminal = "PASSED".equals(state) || "FAILED".equals(state)
-        || "CANCELLED".equals(state);
+        || "CANCELLED".equals(state) || "EXPIRED".equals(state);
     jdbc.update(
         "insert into llm.calibration_runs (id, course_id, rubric_version_id,"
             + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"

@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
-import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PendingEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluationStatusPort;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -63,34 +62,6 @@ public class CourseEvaluationStatusRepository implements CourseEvaluationStatusP
                 rs.getObject("challenge_id", UUID.class),
                 rs.getObject("calibration_run_id", UUID.class),
                 rs.getObject("locked_at", OffsetDateTime.class)),
-        courseId);
-  }
-
-  /**
-   * Lista las evaluaciones pendientes de un curso.
-   *
-   * @param courseId curso a consultar.
-   * @return las evaluaciones pendientes del curso, más recientes primero.
-   */
-  @Override
-  public List<PendingEvaluation> pendingEvaluations(UUID courseId) {
-    return jdbc.query(
-        """
-select pending.id, pending.attempt_id, pending.assignment_challenge_id, pending.calibration_run_id,
-       pending.state::text as state, pending.reason, pending.queued_at
-from llm.pending_evaluations pending
-join llm.challenge_calibration_assignments assignment on assignment.challenge_id = pending.assignment_challenge_id
-where assignment.course_id = ? order by pending.queued_at desc
-""",
-        (rs, row) ->
-            new PendingEvaluation(
-                rs.getObject("id", UUID.class),
-                rs.getObject("attempt_id", UUID.class),
-                rs.getObject("assignment_challenge_id", UUID.class),
-                rs.getObject("calibration_run_id", UUID.class),
-                rs.getString("state"),
-                rs.getString("reason"),
-                rs.getObject("queued_at", OffsetDateTime.class)),
         courseId);
   }
 }

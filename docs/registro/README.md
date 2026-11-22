@@ -1,10 +1,14 @@
 # Registro de cambios V2
 
+> **Registro histórico:** esta carpeta conserva planificación, investigación o decisiones de su fecha; no acredita el funcionamiento ni el estado actual. Consultá la [documentación de calibración vigente](../03-capacidades-de-ia/golden-set-y-calibracion/) y los [contratos](../contracts/README.md).
+
 Cada cambio aprobado debe registrar: fecha, decisión anterior, motivo, regla vigente, fuentes,
 documentos V2 corregidos, documentos históricos relacionados, responsable y evidencia de prueba.
 
 El primer registro a migrar será la decisión de rúbricas editables y versionadas aprobada por el
 Product Owner.
+
+> **Nota de numeración (integración con develop, 2026-11-21).** Las migraciones propias V294 a V311 pasaron primero a V302 a V319 (primera integración con develop) y después a V303 a V320 (segunda integración, el mismo día, porque develop tomó V302 con el catálogo BYOK sin credencial). El hueco que dejaba la V303 que nunca existió pasó a V312. Las V283, V284, V285 y V287 propias no cambian, y las V293, V294, V295, V300 y V301 de develop tampoco. En los registros de este directorio, las menciones a números de migración conservan el número de su fecha: son historia. Los comentarios dentro de los archivos SQL no se tocaron (no se modifica SQL) y muestran la numeración anterior.
 
 ## Registros
 
@@ -14,6 +18,7 @@ Product Owner.
 | 2026-11-22 | [cuaderno-key-del-docente-fuera-del-chat](2026-11-22-cuaderno-key-del-docente-fuera-del-chat.md) | Fix: la configuración del cuaderno arma la atribución del curso al preguntar por la key del docente; sin ella respondía siempre con la key de la institución |
 | 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.118.0 |
 | 2026-11-21 | [cuaderno-tope-links-y-notas](2026-11-21-cuaderno-tope-links-y-notas.md) | El tope de links, videos y notas por alumno deja de ser fijo del servicio: lo fija el ADMIN con su techo y el docente con su key, como la cantidad de archivos. Migración V305, OpenAPI 4.118.0 |
+| 2026-11-18 | [alta-manual-limites-de-modelo](2026-11-18-alta-manual-limites-de-modelo.md) | `PUT`/`DELETE .../deployments/{id}/capability-limits`: el ADMIN declara a mano la ventana y el tokenizer de un modelo cuyo proveedor no la publica; auditado, sin pisar datos del proveedor. `limits_certified`/`limits_source` en el listado. Sin migración. OpenAPI 4.106.0 (aditivo) |
 | 2026-11-21 | [catalogo-byok-sin-credencial](2026-11-21-catalogo-byok-sin-credencial.md) | El ADMIN (y el profesor de cada curso, con `teachers_can_add`, apagado por defecto) carga proveedores compatibles con OpenAI y sus modelos sin credencial de la organización; lo del ADMIN queda marcado para el Agente de código, lo del profesor solo en su curso; `course_ids` opcional en `/me/assistant-key`; mismo host es mismo proveedor. Migración V302, OpenAPI 4.113.0 (aditivo), ADR-036 |
 | 2026-11-20 | [modo-en-vivo-aceptacion-byok-y-modelos-desmarcados](2026-11-20-modo-en-vivo-aceptacion-byok-y-modelos-desmarcados.md) | El modo de práctica del curso afloja en vivo un intento congelado en `STUDENT_ONLY`; aceptar la retención BYOK habilita el modelo y los modelos fijados que la organización deshabilita se conservan con `valid: false`; sin migración |
 | 2026-11-20 | [cuaderno-seccion-docente](2026-11-20-cuaderno-seccion-docente.md) | Sección Cuaderno del docente: día y hora del reinicio, cuaderno y key del alumno por curso con la key del docente (sin máximos salvo el techo de subida); sin precio por pregunta. Migración V304, OpenAPI 4.114.0 |

@@ -46,6 +46,16 @@ public class EvaluationMetrics {
   /** Nombre del contador de reasignaciones de EVALUATOR que fallaron. */
   public static final String PROMOTION_FAILURE_COUNTER = "llm.evaluator.promotion.failures";
 
+  /** Nombre del contador de evaluaciones que corrieron sin algún miembro del equipo. */
+  public static final String TEAM_DEGRADED_COUNTER = "llm.evaluator.team.degraded";
+
+  /** Nombre del contador de liberaciones fallidas. */
+  public static final String RELEASE_FAILURES_COUNTER = "llm.evaluator.review.release.failures";
+  /** Nombre del gauge de notas retenidas vencidas sin liberar. */
+  public static final String RELEASE_OVERDUE_GAUGE = "llm.evaluator.review.overdue";
+  /** Nombre del gauge de liberaciones que piden alarma. */
+  public static final String RELEASE_ALARMED_GAUGE = "llm.evaluator.review.release.alarmed";
+
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
   /** Histograma de latencia de evaluación. */
@@ -56,6 +66,10 @@ public class EvaluationMetrics {
   private final AtomicLong queueRunning;
   /** Gauge de filas RETRY_EXHAUSTED en la cola. */
   private final AtomicLong queueExhausted;
+  /** Gauge de notas retenidas vencidas sin liberar. */
+  private final AtomicLong releaseOverdue;
+  /** Gauge de notas que fallan al liberarse hace demasiado. */
+  private final AtomicLong releaseAlarmed;
 
   /** @param metersParam registro Micrometer; {@code null} en tests sin actuator */
   public EvaluationMetrics(@Autowired(required = false) MeterRegistry metersParam) {
@@ -63,6 +77,8 @@ public class EvaluationMetrics {
     this.queueDeferred = new AtomicLong();
     this.queueRunning = new AtomicLong();
     this.queueExhausted = new AtomicLong();
+    this.releaseOverdue = new AtomicLong();
+    this.releaseAlarmed = new AtomicLong();
     this.latencyTimer =
         Timer.builder(SCORE_LATENCY)
             .description("Duracion de la transaccion de evaluacion de un intento")
@@ -77,12 +93,21 @@ public class EvaluationMetrics {
     Gauge.builder(QUEUE_GAUGE, queueExhausted, AtomicLong::get)
         .tag("state", "RETRY_EXHAUSTED")
         .register(this.meters);
+    Gauge.builder(RELEASE_OVERDUE_GAUGE, releaseOverdue, AtomicLong::get).register(this.meters);
+    Gauge.builder(RELEASE_ALARMED_GAUGE, releaseAlarmed, AtomicLong::get).register(this.meters);
   }
 
   /** Registra un intento evaluado con éxito y su latencia.
    * @param start instante en que comenzó la evaluación */
   public void recordScored(Instant start) {
     meters.counter(ATTEMPTS_COUNTER, "result", "scored").increment();
+    latencyTimer.record(Duration.between(start, Instant.now()));
+  }
+
+  /** Registra un intento evaluado cuya nota quedó retenida en revisión.
+   * @param start instante en que comenzó la evaluación */
+  public void recordUnderReview(Instant start) {
+    meters.counter(ATTEMPTS_COUNTER, "result", "under_review").increment();
     latencyTimer.record(Duration.between(start, Instant.now()));
   }
 
@@ -113,6 +138,13 @@ public class EvaluationMetrics {
    * reproducía contenido interno de la rúbrica (US #4993). */
   public void recordJustificationLeak() {
     meters.counter(JUSTIFICATION_LEAKS_COUNTER).increment();
+  }
+
+  /** Cuenta una evaluación que se publicó con la nota de A sola porque un
+   * miembro del equipo (B o el árbitro) no estaba asignado o falló.
+   * @param reason {@code EVALUATOR_B} o {@code EVALUATOR_ARBITER}, más la causa */
+  public void recordTeamDegraded(String reason) {
+    meters.counter(TEAM_DEGRADED_COUNTER, "reason", reason).increment();
   }
 
   /** Cuenta un intento en que se detectó un intento de influir en la nota
@@ -147,5 +179,19 @@ public class EvaluationMetrics {
     queueDeferred.set(countsByState.getOrDefault("DEFERRED", 0L));
     queueRunning.set(countsByState.getOrDefault("RUNNING", 0L));
     queueExhausted.set(countsByState.getOrDefault("RETRY_EXHAUSTED", 0L));
+  }
+
+  /** Cuenta una liberación que falló; la duda sigue abierta. */
+  public void recordReleaseFailure() {
+    meters.counter(RELEASE_FAILURES_COUNTER).increment();
+  }
+
+  /** Actualiza los gauges de la liberación. Hay que alarmar con overdue
+   * mayor que cero: Motor cierra el intento sin la nota de la IA.
+   * @param overdue notas retenidas vencidas, todavía sin liberar
+   * @param alarmed notas cuya liberación falló demasiadas veces */
+  public void updateReleaseCounts(long overdue, long alarmed) {
+    releaseOverdue.set(overdue);
+    releaseAlarmed.set(alarmed);
   }
 }

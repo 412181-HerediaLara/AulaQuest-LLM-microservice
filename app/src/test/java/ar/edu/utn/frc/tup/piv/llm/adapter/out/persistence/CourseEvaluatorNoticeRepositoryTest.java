@@ -31,8 +31,8 @@ class CourseEvaluatorNoticeRepositoryTest {
     UUID next = UUID.randomUUID();
     UUID admin = UUID.randomUUID();
     UUID organization = UUID.randomUUID();
-    when(jdbc.update(contains("with pinned as"), eq(previous), eq(admin), eq(organization), eq(previous),
-        eq(next), eq(admin))).thenReturn(3);
+    when(jdbc.update(contains("insert into llm.course_function_model_config"), eq(previous), eq(admin),
+        eq(organization))).thenReturn(3);
 
     int pinned;
     try (var binding = scope.bindOrganization(organization)) {
@@ -48,14 +48,18 @@ class CourseEvaluatorNoticeRepositoryTest {
     order.verify(jdbc).update(contains("offered_deployment_id = kept_deployment_id"), eq(organization));
     order.verify(jdbc).update(contains("set previous_model_deployment_id = ?"), eq(previous), eq(organization));
     var pin = org.mockito.ArgumentCaptor.forClass(String.class);
-    order.verify(jdbc).update(pin.capture(), eq(previous), eq(admin), eq(organization), eq(previous),
-        eq(next), eq(admin));
+    order.verify(jdbc).update(pin.capture(), eq(previous), eq(admin), eq(organization));
+    var notice = org.mockito.ArgumentCaptor.forClass(String.class);
+    order.verify(jdbc).update(notice.capture(), eq(next), eq(admin), eq(next), eq(organization));
     assertThat(refresh.getValue()).contains("set offered_deployment_id = ?", "org.course_id = course_cohort_id");
     assertThat(pin.getValue())
         .contains("llm.active_calibrations", "llm.published_evaluations", "'ACTIVE'")
         .contains("llm.course_organizations", "org.course_id = u.course")
-        .contains("not exists (select 1 from llm.course_function_model_config c")
-        // A second pending notice (e.g. after a reset) refreshes the first one.
+        .contains("not exists (select 1 from llm.course_function_model_config c");
+    // El aviso sale de todo curso con evaluador propio activo distinto del nuevo global (el que fijó su
+    // calibración al activarse o el cambio del global), y un segundo aviso (p. ej. tras un reset) refresca el primero.
+    assertThat(notice.getValue())
+        .contains("c.activation_state = 'ACTIVE'", "c.model_deployment_id <> ?", "llm.course_organizations")
         .contains("on conflict (course_cohort_id) where resolved_at is null do update");
   }
 
@@ -112,14 +116,14 @@ class CourseEvaluatorNoticeRepositoryTest {
   void resolvesOnlyAPendingNoticeThatStillOffersWhatWasRead() {
     UUID teacher = UUID.randomUUID();
     var notice = new Notice(UUID.randomUUID(), UUID.randomUUID(), new Model(UUID.randomUUID(), "a"),
-        new Model(UUID.randomUUID(), "b"), java.time.Instant.now());
+        new Model(UUID.randomUUID(), "b"), java.time.Instant.now(), false);
     when(jdbc.update(contains("kept_deployment_id = ? and offered_deployment_id = ?"), eq("KEEP"), eq(teacher),
         eq(notice.id()), eq(notice.kept().id()), eq(notice.offered().id()))).thenReturn(1);
 
     assertThat(repository.resolve(notice, "KEEP", teacher)).isTrue();
     // The admin refreshed the offer (same id, other model): the compare finds no row.
     var refreshed = new Notice(notice.id(), notice.courseId(), notice.kept(),
-        new Model(UUID.randomUUID(), "c"), notice.createdAt());
+        new Model(UUID.randomUUID(), "c"), notice.createdAt(), notice.certifiedTeam());
     assertThat(repository.resolve(refreshed, "KEEP", teacher)).isFalse();
   }
 }

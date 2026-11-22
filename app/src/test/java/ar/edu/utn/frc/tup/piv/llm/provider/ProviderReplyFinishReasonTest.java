@@ -29,7 +29,6 @@ class ProviderReplyFinishReasonTest {
 
     assertThat(reply.finishReason()).isEqualTo(FinishReason.LENGTH);
     assertThat(reply.reportedUsage().reasoningTokens()).isEqualTo(7);
-    assertThat(reply.usageReported()).isTrue();
   }
 
   @Test

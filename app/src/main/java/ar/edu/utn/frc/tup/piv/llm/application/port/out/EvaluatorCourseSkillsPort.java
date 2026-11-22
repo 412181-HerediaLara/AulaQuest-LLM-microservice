@@ -24,4 +24,9 @@ public interface EvaluatorCourseSkillsPort {
    * @param callerUserId user allowed to activate private skills, or null
    */
   void updateCourseSkills(UUID courseId, Collection<String> activeKeys, UUID callerUserId);
+
+  /** Replaces the active course-level attachments by exact versions.
+   * @param courseId course to update
+   * @param versionIds versions that stay active, in execution order */
+  void replaceActiveAttachments(UUID courseId, List<UUID> versionIds);
 }

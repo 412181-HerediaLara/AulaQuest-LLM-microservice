@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelDefault;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
@@ -9,8 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
@@ -25,15 +26,14 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Puntúa un caso propuesto como lo hará la calibración del curso: mismo
- * modelo, prompt, ajustes de inferencia y contrato de respuesta, para que la
- * nota sugerida sea la que el modelo pondría después. El docente puede
- * corregirla. */
+/** Hace el ensayo de un caso propuesto: puntúa como lo hará la calibración del
+ * curso (mismo modelo, prompt, ajustes de inferencia y contrato de respuesta),
+ * para comparar la nota del modelo con la referencia del caso. El resultado es
+ * solo un ensayo: nunca reemplaza ni completa la referencia del docente. */
 @Component
-@DetailedPromptEnabled
 public class ProposedCaseScorer {
   /** Espera máxima por caso. */
-  private static final Duration TIMEOUT = Duration.ofSeconds(60);
+  public static final Duration TIMEOUT = Duration.ofSeconds(60);
   /** Capacidad inicial del texto de la rúbrica. */
   private static final int RUBRIC_INITIAL_CAPACITY = 700;
   /** Estado de una credencial usable. */
@@ -69,14 +69,14 @@ public class ProposedCaseScorer {
     this.policy = policyParam;
     this.targets = targetsParam;
     this.mapper = mapperParam;
-    this.prompts = new CalibrationEvaluationPrompts(mapperParam);
+    this.prompts = new CalibrationEvaluationPrompts(mapperParam, policyParam.transcriptMaxChars());
   }
 
   /** @param dimensions rúbrica 1..N del docente
    * @param challengeStatement enunciado del desafío
    * @param transcript conversación a puntuar
    * @param teacherPrompt instrucciones del docente para evaluar
-   * @return nota entera de 0 a 100 por clave de la rúbrica
+   * @return ensayo: nota de 0 a 100 por clave que pondría el modelo del curso
    * @throws InvalidAuthoringOutputException si la respuesta es inválida */
   public Map<String, Integer> score(
       List<RubricDimensionSpec> dimensions, String challengeStatement,
@@ -86,12 +86,10 @@ public class ProposedCaseScorer {
     String profileHash = ProfileHash.sha256(rubric);
     var item = new CalibrationRunExecution.CalibrationCase(null, mapper.valueToTree(transcript),
         mapper.createObjectNode().put("statement", challengeStatement), Map.of(), Map.of());
-    UUID deploymentId = target();
-    var deployment = deployments.byId(deploymentId)
-        .orElseThrow(() -> new IllegalStateException("El modelo de calibración ya no existe"));
-    var credential = deployments.credentialOf(deploymentId).flatMap(credentials::get)
-        .filter(value -> ACTIVE.equals(value.status().state()))
-        .orElseThrow(() -> new IllegalStateException("La credencial del modelo de calibración no está activa"));
+    Target chosen = chosen();
+    UUID deploymentId = chosen.deploymentId();
+    var deployment = chosen.deployment();
+    var credential = chosen.credential();
     var settings = policy.resolve(provider.capabilitiesFor(deployment.provider(), deployment.modelId()), 0L);
     // Como la corrida de curso: el modelo no repite el hash (qwen lo copiaba
     // truncado) y la respuesta se valida acá contra el hash del servidor.
@@ -117,6 +115,24 @@ public class ProposedCaseScorer {
     }
   }
 
+  /** Modelo de calibración del curso, con su credencial activa.
+   * @param deploymentId despliegue elegido
+   * @param deployment datos del modelo
+   * @param credential credencial activa */
+  record Target(UUID deploymentId, ModelDeploymentSummary deployment,
+      CalibrationCredential credential) { }
+
+  // El modelo y la credencial con los que ensaya (y con los que calibra el curso).
+  final Target chosen() {
+    UUID deploymentId = target();
+    var deployment = deployments.byId(deploymentId)
+        .orElseThrow(() -> new IllegalStateException("El modelo de calibración ya no existe"));
+    var credential = deployments.credentialOf(deploymentId).flatMap(credentials::get)
+        .filter(value -> ACTIVE.equals(value.status().state()))
+        .orElseThrow(() -> new IllegalStateException("La credencial del modelo de calibración no está activa"));
+    return new Target(deploymentId, deployment, credential);
+  }
+
   // El mismo modelo que elige la corrida cuando no se elige uno.
   private UUID target() {
     return CalibrationModelDefault.of(targets, AiCallScope.current().courseCohortId())
@@ -125,7 +141,7 @@ public class ProposedCaseScorer {
   }
 
   // Mismo formato que la calibración: clave (nombre, peso): criterio Anclas: ...
-  private String rubricText(List<RubricDimensionSpec> dimensions) {
+  final String rubricText(List<RubricDimensionSpec> dimensions) {
     StringBuilder rubric = new StringBuilder(RUBRIC_INITIAL_CAPACITY);
     for (RubricDimensionSpec dimension : dimensions) {
       rubric.append(dimension.key()).append(" (").append(dimension.name()).append(", peso ")

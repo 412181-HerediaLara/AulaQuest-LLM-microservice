@@ -1,5 +1,7 @@
 # docs — guía de entrada a `llm-service`
 
+**Entrada actual:** [Cómo funcionan la calibración y la evaluación](03-capacidades-de-ia/golden-set-y-calibracion/00-recorrido-vigente.md) · [Estado y pendientes](estado-y-pendientes.md).
+
 Esta es la documentación de trabajo de Tema 07 y la única fuente vigente: no hace falta recorrer
 otra carpeta ni buscar documentos por nombre. Empezá acá, seguí el recorrido de abajo y usá el
 [catálogo documental](catalogo-documental.md) para llegar a cualquier bloque sin explorar carpetas al

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -41,6 +42,8 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
+  @Autowired
+  private GatewayBudget budget;
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
@@ -62,6 +65,10 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
   @BeforeEach
   void fixture() throws Exception {
     PROVIDER.resetAll();
+    // GatewayBudgetRestorer carga el gasto real del día desde ai_call_log al arrancar el contexto, y esa
+    // tabla la comparten todas las IT del fork: sin esto el presupuesto de TUTOR llega agotado (503
+    // llm-provider) según qué clases corrieron antes. Se ponen los contadores en cero.
+    budget.restore(List.of());
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);
     ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);

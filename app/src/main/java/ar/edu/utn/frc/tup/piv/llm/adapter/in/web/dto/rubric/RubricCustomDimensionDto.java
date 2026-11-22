@@ -9,7 +9,7 @@ public record RubricCustomDimensionDto(
     String label,
     String criterion,
     RubricAnchorsDto anchors,
-    BigDecimal weight) {
+    BigDecimal weight) implements RubricDimensionView {
 
   /** @param dimension dimensión custom interna a exponer
    * @return el DTO de frontera */

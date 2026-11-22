@@ -7,10 +7,12 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GuardedBodyValidation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CreateSkillRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CreateSkillVersionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.CloneSkillRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.ContextBudgetEstimateResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillAttachmentReplaceRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillAttachmentRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillOrderRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.PromoteSkillTagRequest;
@@ -29,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillUsageQueryUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.CourseSkillAttachmentService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCatalogQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCloneService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextBudgetService;
@@ -51,6 +54,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -135,6 +139,10 @@ public class VersionedSkillsController {
    * Context budget application service.
    */
   private final SkillContextBudgetService budgetService;
+  /**
+   * Active skill set of a course.
+   */
+  private final CourseSkillAttachmentService courseAttachments;
 
   /** @param managementParam skill management boundary
    * @param usageParam skill usage query boundary
@@ -155,6 +163,7 @@ public class VersionedSkillsController {
     this.tagService = Objects.requireNonNull(servicesParam.tags());
     this.visibilityService = Objects.requireNonNull(servicesParam.visibility());
     this.budgetService = Objects.requireNonNull(servicesParam.budget());
+    this.courseAttachments = Objects.requireNonNull(servicesParam.courseAttachments());
   }
 
   /** Lists visible catalog entries from optional query filters.
@@ -170,10 +179,13 @@ public class VersionedSkillsController {
     UUID courseCohortId = optionalUuid(filters, COURSE_COHORT_ID);
     CallerIdentity caller = actor();
     authorizeCourseRead(courseCohortId, caller);
-    return catalogService.search(new SkillCatalogPort.CatalogQuery(courseCohortId,
+    var query = new SkillCatalogPort.CatalogQuery(courseCohortId,
         filters.get("text"), filters.get("tag"), filters.get("visibility"), filters.get("state"),
-        optionalUuid(filters, "author_id"), courseCohortId == null ? "GLOBAL_PUBLIC" : "COURSE"))
-        .stream().map(SkillCatalogEntryResponse::from).toList();
+        optionalUuid(filters, "author_id"), courseCohortId == null ? "GLOBAL_PUBLIC" : "COURSE");
+    var entries = courseCohortId == null && "true".equalsIgnoreCase(filters.get("include_own"))
+        ? catalogService.searchWithOwn(query, caller.delegatedUserId())
+        : catalogService.search(query);
+    return entries.stream().map(SkillCatalogEntryResponse::from).toList();
   }
 
   /** Clones a public version; clones are private by construction.
@@ -269,7 +281,7 @@ public class VersionedSkillsController {
         .orElseThrow(() -> new SkillManagementService.SkillNotFoundException("SKILL_NOT_FOUND"));
     return new SkillVersionResponse(version.skillVersionId(), version.artifactId(), skillKey,
         metadata.name(), metadata.description(), version.version(), version.state().name(),
-        version.contentHash(), null);
+        version.contentHash(), null, null);
   }
 
   /** Estimates context locally; admission remains the gateway's responsibility.
@@ -328,10 +340,11 @@ public class VersionedSkillsController {
   }
 
   /**
-   * Imports a new reusable skill from a Markdown file with constrained front
-   * matter.
+   * Imports a reusable skill from a Markdown file with constrained front
+   * matter. With {@code course_cohort_id} it is also attached to that
+   * course; without it the skill stays in the catalog. Atomic on 422.
    * @param file uploaded Markdown file
-   * @param courseId optional course scope
+   * @param courseId optional course scope that receives the attachment
    * @return imported immutable first version
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -339,6 +352,7 @@ public class VersionedSkillsController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
           PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping(value = "/evaluator-skills/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @org.springframework.transaction.annotation.Transactional
   public ResponseEntity<SkillVersionResponse> importSkill(
       @RequestParam("file") MultipartFile file,
       @RequestParam(value = COURSE_COHORT_ID, required = false) UUID courseId) {
@@ -348,6 +362,10 @@ public class VersionedSkillsController {
     var result = management.create(new SkillManagementUseCase.CreateCommand(
         imported.skillKey(), imported.name(), imported.description(), imported.visibility(),
         imported.markdown(), actor.delegatedUserId(), courseId));
+    if (courseId != null) {
+      management.attach(new SkillManagementUseCase.AttachmentCommand(courseId, null,
+          List.of(result.skillVersionId()), actor.delegatedUserId()));
+    }
     return ResponseEntity.created(URI.create("/api/llm/evaluator-skill-versions/"
         + result.skillVersionId())).body(toResponse(result, false));
   }
@@ -572,6 +590,50 @@ public class VersionedSkillsController {
     return management.attach(new SkillManagementUseCase.AttachmentCommand(
         courseId, request.challengeId(), request.skillVersionIds(), actor.delegatedUserId()))
         .stream().map(result -> toResponse(result, false)).toList();
+  }
+
+  /** Lists the active course-level versions in execution order, without content.
+   * @param courseId course/cohort partition
+   * @return active versions
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @GetMapping("/courses/{courseId}/evaluator-skill-attachments")
+  public List<SkillVersionResponse> attachments(@PathVariable UUID courseId) {
+    authorizeCourseRead(courseId, actor());
+    return courseAttachments.active(courseId).stream()
+        .map(result -> toResponse(result, false)).toList();
+  }
+
+  /** Replaces the active course-level set; the header warns about recalibration.
+   * @param courseId course/cohort partition
+   * @param request versions that stay active, in order; may be empty
+   * @return the resulting active versions
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @PutMapping("/courses/{courseId}/evaluator-skill-attachments")
+  public ResponseEntity<List<SkillVersionResponse>> replaceAttachments(
+      @PathVariable UUID courseId, @RequestBody SkillAttachmentReplaceRequest request)
+      throws MethodArgumentNotValidException {
+    // La guarda va antes que la validación del cuerpo: un servicio no recibe un 400.
+    CallerIdentity actor = actor();
+    GuardedBodyValidation.validate(request);
+    authorizeCourseMutation(courseId, actor);
+    request.skillVersionIds().forEach(versionId -> {
+      management.content(versionId);
+      authorizeAttachment(versionId, courseId, actor);
+    });
+    var replaced = courseAttachments.replace(courseId, request.skillVersionIds());
+    var builder = ResponseEntity.ok();
+    if (replaced.recalibrationRequired()) {
+      builder.header(EvaluatorSkillsController.RECALIBRATION_HEADER, "true");
+    }
+    return builder.body(replaced.skills().stream().map(result -> toResponse(result, false)).toList());
   }
 
   /** @param courseId course/cohort partition
@@ -815,6 +877,7 @@ public class VersionedSkillsController {
       boolean includeContent) {
     return new SkillVersionResponse(result.skillVersionId(), result.artifactId(), result.skillKey(),
         result.name(), result.description(), result.version(), result.state().name(),
-        result.contentHash(), includeContent ? result.contentMarkdown() : null);
+        result.contentHash(), includeContent ? result.contentMarkdown() : null,
+        result.recalibrationRequired() ? Boolean.TRUE : null);
   }
 }

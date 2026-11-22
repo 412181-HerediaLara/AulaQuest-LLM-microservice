@@ -61,7 +61,10 @@ class AdminGoldenSetControllerIT extends AbstractIntegrationIT {
     mvc.perform(asHumanAdmin(patch(GOLDEN_SETS + "/" + version + "/cases/" + first))
         .content(caseBody(FIVE.replace("85", "60")))).andExpect(status().isOk());
     addCase(version);
-    mvc.perform(asHumanAdmin(post(GOLDEN_SETS + "/" + version + "/publish"))).andExpect(status().isOk());
+    JsonNode published = body(mvc.perform(asHumanAdmin(post(GOLDEN_SETS + "/" + version + "/publish")))
+        .andExpect(status().isOk()));
+    // Publicar no expira nada: responde si hay que recalibrar, igual que el golden set de un curso.
+    assertThat(published.get("recalibration_required").asBoolean()).isFalse();
 
     JsonNode detail = body(mvc.perform(asHumanAdmin(get(GOLDEN_SETS + "/" + version)))
         .andExpect(status().isOk()));

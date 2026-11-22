@@ -19,7 +19,8 @@ public class KafkaEventProducer {
   /** Valor de {@code producer} según contratos-kafka §2 (Tema 07). */
   static final String DEFAULT_PRODUCER = "tema-07-llm-service";
 
-  /** Correlación determinística para hechos originados fuera de una request HTTP. */
+  /** Correlación determinística para hechos originados fuera de una request
+   * HTTP. */
   private static final CorrelationFactory CORRELATIONS = new CorrelationFactory();
 
   /** Destino de los eventos encolados para publicación asíncrona. */
@@ -60,22 +61,13 @@ public class KafkaEventProducer {
         .eventId();
   }
 
-  /** @param topic topic por dominio (ver {@link KafkaTopics})
-   * @param messageKey Kafka Message Key del dominio
-   * @param eventType hecho del dominio en MAYÚSCULAS_CON_GUION_BAJO
-   * @param payload datos específicos del evento (serializados como JSON)
-   * @param <T> tipo del payload del evento
-   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
-  public <T> boolean enqueueResult(String topic, String messageKey, String eventType, T payload) {
-    return enqueueEnvelope(topic, messageKey, eventType, payload, null).inserted();
-  }
-
   /** @param topic topic destino
    * @param messageKey clave de partición
    * @param eventType hecho del dominio
    * @param payload datos del evento
    * @param courseId curso del agregado: su dueña es la organización del evento
-   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
+   * @return {@code true} si insertó; {@code false} si era duplicado del índice
+   */
   public boolean enqueueResultForCourse(
       String topic, String messageKey, String eventType, Object payload, Object courseId) {
     return enqueueEnvelope(
@@ -87,7 +79,7 @@ public class KafkaEventProducer {
    * @param messageKey clave de partición
    * @param eventType hecho del dominio
    * @param payload datos del evento
-   * @param organizationId organización dueña, o {@code null} si es de plataforma
+   * @param organizationId organización dueña, o null si es de plataforma
    * @return el id generado y si la fila se insertó */
   private Enqueued enqueueEnvelope(
       String topic, String messageKey, String eventType, Object payload, UUID organizationId) {
@@ -113,7 +105,8 @@ public class KafkaEventProducer {
   }
 
   /** @param eventId identidad del hecho, usada si no hay request vigente
-   * @return el request id de la operación en curso si es válido, o el del hecho */
+   * @return el request id de la operación en curso si es válido, o el del hecho
+   */
   private static String requestId(UUID eventId) {
     String current = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     return TraceContext.isValidRequestId(current) ? current : eventId.toString();

@@ -69,14 +69,56 @@ historia: incluye gestión de claves y rotación.
 
 Los deployments de la última fila **quedan sin certificar a propósito** y la calibración por draft
 responde `409 PROVIDER_LIMITS_UNAVAILABLE` con mensaje accionable (no se inventan límites, y una tabla
-de modelos hardcodeada quedaría obsoleta sin aviso). El worker los reintenta cada `failure-backoff-ms`
+de modelos hardcodeada quedaría obsoleta sin aviso; el administrador puede declararlos a mano, ver
+"Alta manual auditada de límites"). El worker los reintenta cada `failure-backoff-ms`
 (30 min) por si el proveedor empieza a publicar el dato, y sus logs los muestran como `skipped` con
 `providerKey` y `modelId` para que se note.
 
-**Camino previsto para cubrirlos** (no implementado acá): alta manual auditada de límites por
-administrador, o un override por configuración versionado que declare ventana y tokenizer para
-hosts/modelos concretos, con su propia evidencia y auditoría. Hasta entonces, la decisión es
-explícita: no se certifican.
+## Alta manual auditada de límites (implementada)
+
+Para los proveedores que no publican la ventana (OpenCode Go, OpenAI oficial, Anthropic, gateways
+compatibles) el administrador declara los límites a mano. El dato queda en el mismo snapshot
+certificado, con su procedencia, así que la calibración por draft deja de responder
+`409 PROVIDER_LIMITS_UNAVAILABLE` para ese modelo.
+
+**Cómo usarlo** (ADMIN, dentro de su organización; ver el contrato OpenAPI 4.106.0):
+
+```http
+PUT /api/llm/admin/provider-credentials/{credentialId}/deployments/{deploymentId}/capability-limits
+{"context_window_tokens": 204800, "tokenizer_id": "utf8-codepoint/4",
+ "reason": "OpenCode Go no publica la ventana; fuente: ficha del modelo"}
+```
+
+- `context_window_tokens`: entre 1024 y 10 000 000. `tokenizer_id`: uno de los que cuenta
+  `ContextBudgetEstimator` (`jtokkit:cl100k_base`, `jtokkit:o200k_base:ordinary`,
+  `utf8-codepoint/4`). `reason`: obligatorio, 10 a 500 caracteres.
+- Respuesta `200` con el snapshot. Se escribe con el mismo escritor (merge JSONB), formato y
+  `signature` (checksum reproducible, no firma criptográfica) que el worker, más
+  `source: "MANUAL"`, `declared_by_user_id` y `reason`.
+- Auditoría en `llm.audit_events`: `DEPLOYMENT_LIMITS_DECLARED` (recurso `MODEL_DEPLOYMENT`, con
+  ventana, tokenizer y motivo).
+- `DELETE` en la misma ruta (`204`) quita el snapshot y devuelve el modelo a "sin certificar";
+  auditado como `DEPLOYMENT_LIMITS_CLEARED`. Es idempotente.
+- Errores `ProblemDetail`: `400` validación, `403` sin rol ADMIN, `404` deployment inexistente,
+  de otra credencial o de otra organización, `409 PROVIDER_LIMITS_PUBLISHED` si el proveedor ya
+  publica la ventana (o el snapshot guardado lo certificó el worker): no se pisa un dato del
+  proveedor.
+
+**Relación con el worker.** Mientras el proveedor no publique la ventana, el worker no toca ni
+borra el snapshot manual (lo reintenta cuando envejece, igual que cualquier `skipped`). Si el
+proveedor empieza a publicarla, su dato reemplaza al manual: queda `source: "PROVIDER"` (se
+descartan `declared_by_user_id` y `reason`), con un log y la auditoría
+`DEPLOYMENT_LIMITS_REPLACED_BY_PROVIDER`.
+
+**Qué ve el panel.** Cada modelo de las tarjetas de proveedor (`GET /admin/provider-credentials`) y
+cada `Deployment` de `GET /admin/evaluator-models` trae `limits_certified` (boolean) y
+`limits_source` (`PROVIDER` o `MANUAL`; se omite si no está certificado).
+
+**Límites de la solución.** El alta manual es una declaración de confianza del administrador: no se
+verifica contra el proveedor. Si el catálogo no responde al declarar, no se puede comprobar que el
+proveedor publique la ventana; se acepta y el worker corrige el dato en cuanto el proveedor lo
+publique. Sin migración: se usa el JSONB `capabilities` existente. Queda abierto el override por
+configuración versionado para hosts o modelos concretos.
 
 ## Configuración
 
@@ -115,8 +157,8 @@ calibración" sobre el mismo draft debe responder `202`.
   Con prompts cerca del límite la admisión puede dar OK y el proveedor rechazar; hoy el presupuesto
   institucional de contexto es el amortiguador, no hay margen propio del tokenizer de respaldo.
 - **`signature` no es seguridad:** ver el apartado de diseño.
-- **Sin cambios de esquema, contratos OpenAPI ni DTOs**; los dos `code` de `409` quedaron
-  documentados como cambio aditivo del contrato 4.8.0.
+- **Sin cambios de esquema**; los dos `code` de `409` quedaron documentados como cambio aditivo del
+  contrato 4.8.0 y el alta manual de límites como aditivo del 4.106.0.
 
 
 Nota de compatibilidad: GPT-OSS devuelve exact_tokenizer=false. El estimador local

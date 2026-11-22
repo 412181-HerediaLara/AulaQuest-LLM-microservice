@@ -110,18 +110,27 @@ public class ChallengeCalibrationAssignmentRepository implements
         challenges.toArray(UUID[]::new));
   }
 
-  /** Bloquea la asignación de un desafío en su primer intento calificado,
-   * fijando la calibración usada para que no cambie con migraciones
-   * posteriores.
-   * @param challenge desafío a bloquear.
-   * @param attempt primer intento que dispara el bloqueo.
-   * @return {@code true} si se bloqueó (todavía no tenía primer intento */
-  public boolean lockOnFirstAttempt(UUID challenge, UUID attempt) {
+  /** Congela la calibración del primer intento calificado (D-11).
+   * @param course curso del desafío
+   * @param challenge desafío
+   * @param attempt primer intento calificado
+   * @param run corrida que rigió la evaluación
+   * @return true si esta llamada congeló */
+  public boolean freezeOnFirstGradedAttempt(UUID course, UUID challenge, UUID attempt, UUID run) {
     return j.update(
-            "update llm.challenge_calibration_assignments set first_attempt_id=?,locked_at=now()"
-                + " where challenge_id=? and first_attempt_id is null",
-            attempt,
-            challenge)
+            "insert into llm.challenge_calibration_assignments(challenge_id, course_id,"
+                + " calibration_run_id, first_attempt_id, locked_at) values (?, ?, ?, ?, now())"
+                + " on conflict (challenge_id) do update set"
+                + " calibration_run_id = excluded.calibration_run_id,"
+                + " first_attempt_id = excluded.first_attempt_id, locked_at = excluded.locked_at,"
+                + " assigned_at = now(),"
+                + " revision = llm.challenge_calibration_assignments.revision + 1"
+                + " where llm.challenge_calibration_assignments.first_attempt_id is null"
+                + " and llm.challenge_calibration_assignments.course_id = excluded.course_id",
+            challenge,
+            course,
+            run,
+            attempt)
         == 1;
   }
 

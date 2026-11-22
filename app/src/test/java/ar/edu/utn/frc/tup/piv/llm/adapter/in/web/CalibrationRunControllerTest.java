@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
@@ -13,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -32,32 +32,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
 class CalibrationRunControllerTest {
-  @Test
-  void authorizesTeacherAndListsCalibrationRuns() {
-    var service = mock(CalibrationRunService.class);
-    var auth = mock(GoldenSetAuthorization.class);
-    var courses = mock(CourseAuthorization.class);
-    var controller =
-        new CalibrationRunController(
-            service, auth, courses, mock(ProviderCredentialRepository.class));
-
-    UUID courseId = UUID.randomUUID();
-    HttpHeaders headers = new HttpHeaders();
-    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requirePermittedUserOrService()).thenReturn(actor);
-
-    UUID runId = UUID.randomUUID();
-    when(service.list(courseId))
-        .thenReturn(List.of(new CalibrationRunView(runId, "PASSED", 100)));
-
-    var result = controller.list(courseId);
-
-    assertThat(result.items()).hasSize(1);
-    assertThat(result.items().get(0).id()).isEqualTo(runId);
-    assertThat(result.items().get(0).state()).isEqualTo("PASSED");
-    verify(courses).requireCourseTeacher(courseId, actor);
-  }
-
   @Test
   void authorizesTeacherAndCreatesCalibrationRun() {
     var service = mock(CalibrationRunService.class);
@@ -112,31 +86,6 @@ class CalibrationRunControllerTest {
         controller.create(courseId, new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID()))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class)
         .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
-  }
-
-  @Test
-  void cancelRequiresWriteAndReadOnlyTeacherIsForbiddenBeforeTheRunIsRead() {
-    var service = mock(CalibrationRunService.class);
-    var auth = mock(GoldenSetAuthorization.class);
-    var deployments = mock(ProviderCredentialRepository.class);
-    var readOnly = new CalibrationRunController(
-        service, auth, CourseMembershipFixtures.readOnlyTeacher(), deployments);
-    var writer = new CalibrationRunController(
-        service, auth, CourseMembershipFixtures.writerTeacher(), deployments);
-    UUID courseId = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    when(auth.requirePermittedUser()).thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
-
-    CourseMembershipFixtures.assertWriteForbidden(
-        () -> readOnly.cancel(courseId, runId, "req-1", "trace-1"));
-    verify(service, never()).get(any(), any());
-
-    assertThatThrownBy(() -> writer.cancel(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOfSatisfying(CodedException.class,
-            ex -> {
-              assertThat(ex.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
-              assertThat(ex.code()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
-            });
   }
 
   @Test
@@ -303,8 +252,8 @@ class CalibrationRunControllerTest {
     when(goldenSets.countCases(goldenId)).thenReturn(3);
     when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
     when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
-    when(runs.createStability(eq(courseId), any(), eq(idempotencyKey), any(), anyList()))
-        .thenReturn(List.of(existing));
+    when(runs.createCourseRun(eq(courseId), any(), eq(idempotencyKey), any(), anyLong()))
+        .thenReturn(existing);
     // El constructor no es público: se instancia el servicio real sin tocar main.
     var service = (CalibrationRunService) org.springframework.beans.BeanUtils
         .instantiateClass(CalibrationRunService.class.getDeclaredConstructors()[0],

@@ -123,7 +123,9 @@ class ChatGptCodexStreamParserTest {
 
     parser().parse(null, "{\"type\":\"response.completed\",\"response\":{}}", assembler);
 
-    assertThat(assembler.build().usageReported()).isFalse();
+    var usage = assembler.build().reportedUsage();
+    assertThat(usage.inputTokens()).isNull();
+    assertThat(usage.outputTokens()).isNull();
   }
 
   @Test

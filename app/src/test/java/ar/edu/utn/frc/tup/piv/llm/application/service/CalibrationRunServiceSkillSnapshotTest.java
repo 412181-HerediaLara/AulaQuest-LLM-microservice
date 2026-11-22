@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -50,8 +51,8 @@ class CalibrationRunServiceSkillSnapshotTest {
     when(goldenSets.countCases(goldenId)).thenReturn(3);
     when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
     when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
-    when(runs.createStability(eq(courseId), any(), eq(idempotencyKey), eq(actor.delegatedUserId()), anyList()))
-        .thenReturn(List.of(run));
+    when(runs.createCourseRun(eq(courseId), any(), eq(idempotencyKey), eq(actor.delegatedUserId()), anyLong()))
+        .thenReturn(run);
     when(snapshots.capture(any())).thenReturn(profileId);
 
     CalibrationRunService service = new CalibrationRunService(runs, artifacts, audit,
@@ -87,8 +88,8 @@ class CalibrationRunServiceSkillSnapshotTest {
     when(goldenSets.countCases(goldenId)).thenReturn(3);
     when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
     when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
-    when(runs.createStability(eq(courseId), any(), eq(key), eq(actor.delegatedUserId()), anyList()))
-        .thenReturn(List.of(existing));
+    when(runs.createCourseRun(eq(courseId), any(), eq(key), eq(actor.delegatedUserId()), anyLong()))
+        .thenReturn(existing);
     CalibrationRunService service = new CalibrationRunService(runs, artifacts, audit,
         new ObjectMapper(), goldenSets, rubrics, snapshots);
 

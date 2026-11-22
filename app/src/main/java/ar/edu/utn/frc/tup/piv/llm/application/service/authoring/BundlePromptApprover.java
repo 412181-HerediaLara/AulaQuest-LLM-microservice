@@ -15,7 +15,6 @@ import org.springframework.stereotype.Component;
 /** Aprueba el user prompt de una confirmación como prompt detallado del pack,
  * con la hora del reloj del servicio. */
 @Component
-@DetailedPromptEnabled
 public class BundlePromptApprover {
   /** Prompt detallado del pack en borrador. */
   private final RubricDetailedPromptPort prompts;

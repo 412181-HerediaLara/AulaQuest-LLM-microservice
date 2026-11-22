@@ -26,16 +26,20 @@ public final class SkillCloneService {
   private final SkillMarkdownSanitizer sanitizer;
   /** Clone lineage audit use case. */
   private final CloneAuditService cloneAudit;
+  /** Topes de contexto: un clon que no entra en el tope por skill se rechaza. */
+  private final SkillContextLimits limits;
   /** Creates the cloning service with persistence and audit collaborators.
    * @param versionsParam version persistence
    * @param sanitizerParam shared content policy
-   * @param cloneAuditParam clone lineage audit use case */
+   * @param cloneAuditParam clone lineage audit use case
+   * @param limitsParam topes de contexto de las skills */
   @org.springframework.beans.factory.annotation.Autowired
   public SkillCloneService(SkillVersionPort versionsParam, SkillMarkdownSanitizer sanitizerParam,
-      CloneAuditService cloneAuditParam) {
+      CloneAuditService cloneAuditParam, SkillContextLimits limitsParam) {
     this.versions = versionsParam;
     this.sanitizer = sanitizerParam;
     this.cloneAudit = cloneAuditParam;
+    this.limits = java.util.Objects.requireNonNull(limitsParam, "limitsParam");
   }
 
   /** Compatibility constructor used by focused application tests.
@@ -45,7 +49,8 @@ public final class SkillCloneService {
    */
   public SkillCloneService(SkillVersionPort versionsParam, SkillCatalogPort catalogParam,
       SkillMarkdownSanitizer sanitizerParam) {
-    this(versionsParam, sanitizerParam, new CloneAuditService(catalogParam));
+    this(versionsParam, sanitizerParam, new CloneAuditService(catalogParam),
+        SkillContextLimits.DEFAULTS);
   }
   /** @return clone
    * @param sourceId source
@@ -74,6 +79,7 @@ public final class SkillCloneService {
       throw new CodedException(CatalogCodes.LLM_SKILL_SOURCE_NOT_AVAILABLE,
           "SKILL_SOURCE_NOT_AVAILABLE");
     }
+    limits.requireSkillFits(targetKey.trim(), source.contentMarkdown());
     var content = sanitizer.sanitize(source.contentMarkdown());
     UUID artifactId = UUID.randomUUID();
     SkillArtifact artifact = versions.saveArtifact(new SkillArtifact(artifactId, targetKey.trim(),

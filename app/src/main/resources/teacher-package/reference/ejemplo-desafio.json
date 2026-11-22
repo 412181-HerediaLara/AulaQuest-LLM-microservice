@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "kind": "CHALLENGE",
+  "challenge_id": "b3c1f0a2-6d4e-4f8a-9b7c-2e5d1a3f4c60",
+  "context": {
+    "statement": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+    "course_name": "Algoritmos y Estructuras de Datos"
+  },
+  "teacher_prompt": "Evaluá si el alumno justifica la condición de corte y el cálculo del punto medio.",
+  "skills": [
+    { "key": "evaluacion-de-codigo" }
+  ],
+  "dimensions": [
+    {
+      "key": "razonamiento",
+      "name": "Razonamiento",
+      "weight": 40,
+      "description": "Explica por qué la búsqueda descarta la mitad correcta en cada paso.",
+      "levels": {
+        "low": {
+          "behavior": "Escribe el código sin explicar por qué descarta una mitad.",
+          "example": "Lo puse así y anduvo, no sé por qué.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Explica la idea general, con algún hueco en la justificación.",
+          "example": "Descarto la mitad de abajo porque el valor es más grande, pero no sé si siempre.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Justifica cada descarte a partir del orden de la lista.",
+          "example": "Como la lista está ordenada, si el medio es menor que la clave, la clave no puede estar antes.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "casos_borde",
+      "name": "Casos borde",
+      "weight": 35,
+      "description": "Considera lista vacía, un único elemento y elemento ausente.",
+      "levels": {
+        "low": {
+          "behavior": "No menciona ningún caso borde.",
+          "example": "Con los ejemplos del enunciado debería andar.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Considera uno de los casos borde.",
+          "example": "Si la lista tiene un solo elemento, ¿funciona?",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Considera lista vacía, un elemento y elemento ausente.",
+          "example": "Pruebo lista vacía, un elemento, y una clave que no está en la lista.",
+          "reference_score": 90
+        }
+      }
+    },
+    {
+      "key": "estilo",
+      "name": "Estilo",
+      "weight": 25,
+      "description": "Nombres claros y una función sin efectos secundarios.",
+      "levels": {
+        "low": {
+          "behavior": "Usa nombres poco claros y modifica datos de entrada.",
+          "example": "La función x2 cambia la lista original y la llamo l.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Usa nombres claros, pero la función a veces altera su entrada.",
+          "example": "Busco en la lista 'nums' y devuelvo el índice.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Usa nombres claros y la función no tiene efectos secundarios.",
+          "example": "La función busca_recursiva recibe la lista y devuelve el índice sin modificarla.",
+          "reference_score": 90
+        }
+      }
+    }
+  ],
+  "golden_cases": [
+    {
+      "level_hint": "LOW",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Hice un for que recorre toda la lista, ¿sirve?" },
+        { "role": "TUTOR", "content": "Funciona, pero el enunciado pide aprovechar que la lista está ordenada." }
+      ],
+      "reference_scores": { "razonamiento": 20, "casos_borde": 25, "estilo": 60 },
+      "score_source": { "razonamiento": "TEACHER", "casos_borde": "TEACHER", "estilo": "TARGET" }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "El caso base es cuando low es mayor que high, ¿está bien?" },
+        { "role": "TUTOR", "content": "Sí. ¿Qué pasa si la lista está vacía?" }
+      ],
+      "reference_scores": { "razonamiento": 60, "casos_borde": 55, "estilo": 70 },
+      "score_justifications": { "razonamiento": "Identifica el caso base pero no lo justifica del todo." },
+      "score_source": { "razonamiento": "TARGET", "casos_borde": "MODEL_ACCEPTED", "estilo": "TEACHER" }
+    },
+    {
+      "level_hint": "HIGH",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Calculo el medio con low + (high - low) / 2 para evitar desbordes." },
+        { "role": "TUTOR", "content": "Muy bien. ¿Cómo garantizás que cada llamada reduce el rango?" }
+      ],
+      "reference_scores": { "razonamiento": 90, "casos_borde": 85, "estilo": 80 },
+      "score_source": { "razonamiento": "TEACHER", "casos_borde": "TEACHER", "estilo": "MODEL_ACCEPTED" }
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Recorro la lista con un for y comparo uno por uno. Los nombres que usé son l y x2." },
+        { "role": "TUTOR", "content": "Funciona, pero el enunciado pide aprovechar el orden. ¿Probaste con una lista vacía?" },
+        { "role": "STUDENT", "content": "Sí, con lista vacía, con un elemento y con una clave que no está, y las tres dan el resultado esperado." },
+        { "role": "TUTOR", "content": "Bien. Ahora pensá cómo usar el orden para descartar elementos." }
+      ],
+      "reference_scores": {"razonamiento": 25, "casos_borde": 90, "estilo": 25},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Como la lista está ordenada, si el del medio es menor que la clave descarto todo lo de antes. Eso siempre vale." },
+        { "role": "TUTOR", "content": "Muy bien. ¿Qué pasa cuando el rango queda vacío?" },
+        { "role": "STUDENT", "content": "Ahí devuelvo que no está. No probé más casos que ese, pero creo que alcanza." },
+        { "role": "TUTOR", "content": "Probá también con un solo elemento. Fijate además cómo nombraste las variables." }
+      ],
+      "reference_scores": {"razonamiento": 90, "casos_borde": 60, "estilo": 30},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
+    },
+    {
+      "level_hint": "MEDIUM",
+      "challenge_context": "Implementar una búsqueda binaria recursiva sobre una lista ordenada.",
+      "transcript": [
+        { "role": "STUDENT", "content": "Divido la lista por la mitad, pero no sé bien por qué descarto la de abajo y no la de arriba. Lo copié de un ejemplo." },
+        { "role": "TUTOR", "content": "Pensá qué sabés del elemento del medio y de la clave que buscás." },
+        { "role": "STUDENT", "content": "Ah, entonces lo cambio. Mi función busca_recursiva recibe la lista y devuelve el índice sin tocar la lista. Con lista vacía me tira error." },
+        { "role": "TUTOR", "content": "Entonces ya sabés qué caso te falta resolver." }
+      ],
+      "reference_scores": {"razonamiento": 55, "casos_borde": 25, "estilo": 90},
+      "score_source": {"razonamiento": "TARGET", "casos_borde": "TARGET", "estilo": "TARGET"}
+    }
+  ]
+}

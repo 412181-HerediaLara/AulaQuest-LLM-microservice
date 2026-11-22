@@ -16,9 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.GetCalibrationStatusUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.GetCalibrationStatusUseCase.Status;
-import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ListRequiredResourcesUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ListRequiredResourcesUseCase.CourseResources;
-import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ListRequiredResourcesUseCase.ResourceView;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.SynchronizeRequiredResourceSnapshotUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.SynchronizeRequiredResourceSnapshotUseCase.SyncInvalidException;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.SynchronizeRequiredResourceSnapshotUseCase.VersionConflictException;
@@ -37,7 +34,6 @@ import org.springframework.web.server.ResponseStatusException;
 class RequiredResourceControllerTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID CHALLENGE = UUID.randomUUID();
-  private final ListRequiredResourcesUseCase list = mock(ListRequiredResourcesUseCase.class);
   private final GetCalibrationStatusUseCase status = mock(GetCalibrationStatusUseCase.class);
   private final SynchronizeRequiredResourceSnapshotUseCase sync =
       mock(SynchronizeRequiredResourceSnapshotUseCase.class);
@@ -49,38 +45,17 @@ class RequiredResourceControllerTest {
   void setUp() {
     when(identity.requirePermittedUser()).thenReturn(mock(CallerIdentity.class));
     mvc = MockMvcBuilders.standaloneSetup(
-            new RequiredResourceController(list, status, sync, identity, courses, "course-service"))
+            new RequiredResourceController(status, sync, identity, courses, "course-service"))
         .setControllerAdvice(new ApiExceptionHandler(), new RequiredResourceProblemHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
   }
 
   @Test
-  void listsRegisteredResources() throws Exception {
-    when(list.execute(any(), any())).thenReturn(new CourseResources(
-        COURSE, List.of(new ResourceView(COURSE, "ACTIVE")),
-        List.of(new ResourceView(CHALLENGE, "NO_CALIBRATION"))));
-
-    mvc.perform(get("/api/llm/courses/{courseId}/required-resources", COURSE))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.course_cohort_id").value(COURSE.toString()))
-        .andExpect(jsonPath("$.courses[0].resource_id").value(COURSE.toString()))
-        .andExpect(jsonPath("$.courses[0].calibration_state").value("ACTIVE"))
-        .andExpect(jsonPath("$.challenges[0].calibration_state").value("NO_CALIBRATION"));
-  }
-
-  @Test
-  void readsCourseAndChallengeStatus() throws Exception {
+  void readsTheChallengeStatus() throws Exception {
     UUID calibrationId = UUID.randomUUID();
-    when(status.course(any())).thenReturn(new Status(true, "ACTIVE", calibrationId));
     when(status.execute(eq(RequiredResource.ResourceType.CHALLENGE), any(), any()))
         .thenReturn(new Status(false, "NO_CALIBRATION", null));
-
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COURSE))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.registered").value(true))
-        .andExpect(jsonPath("$.effective_calibration_id").value(calibrationId.toString()))
-        .andExpect(jsonPath("$.calibration_state").value("ACTIVE"));
 
     mvc.perform(
             get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status", COURSE,
@@ -179,9 +154,10 @@ class RequiredResourceControllerTest {
 
   @Test
   void mapsCalibrationReadFailureTo503() throws Exception {
-    when(status.course(any())).thenThrow(new DataAccessResourceFailureException("db down"));
+    when(status.execute(eq(RequiredResource.ResourceType.CHALLENGE), any(), any()))
+        .thenThrow(new DataAccessResourceFailureException("db down"));
 
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COURSE))
+    mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status", COURSE, CHALLENGE))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.code").value("CALIBRATION_STATUS_UNAVAILABLE"));
   }
@@ -194,21 +170,11 @@ class RequiredResourceControllerTest {
   }
 
   @Test
-  void rejectsNonTeacherReadingRequiredResourcesWith403() throws Exception {
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "no docente"))
-        .when(courses).requireCourseTeacher(eq(COURSE), any());
-
-    mvc.perform(get("/api/llm/courses/{courseId}/required-resources", COURSE))
-        .andExpect(status().isForbidden());
-    verifyNoInteractions(list);
-  }
-
-  @Test
   void rejectsNonTeacherReadingCalibrationStatusWith403() throws Exception {
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "no docente"))
         .when(courses).requireCourseTeacher(eq(COURSE), any());
 
-    mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COURSE))
+    mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status", COURSE, CHALLENGE))
         .andExpect(status().isForbidden());
     verifyNoInteractions(status);
   }

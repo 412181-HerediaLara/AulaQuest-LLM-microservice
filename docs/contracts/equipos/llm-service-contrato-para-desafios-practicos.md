@@ -577,7 +577,7 @@ Ejemplo del payload ampliado (campos de la ampliación acordada; el payload ante
 | `rubric_version_id` | UUID | Rúbrica con la que se evaluó |
 | `rubric_kind` | string | `DEFAULT_INSTITUTIONAL` o `MODULAR_CUSTOM` (US #368) |
 | `score` | entero 0-100 | Agregado ponderado con los pesos de la rúbrica, calculado por código (no por el modelo) |
-| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Hoy siempre las 5 claves institucionales**: las rúbricas modulares están apagadas (`llm.evaluation.modular-rubrics.enabled=false`) hasta que acepten el mapa libre |
+| `dimensions` | objeto | Mapa clave-valor de dimensiones (`autonomy`, `clarity`, etc., o libres en rúbricas modulares): enteros 0-100. **Lleva las claves de la rúbrica aplicada**: las 5 institucionales sin rúbrica calibrada, o las de la rúbrica modular calibrada del curso o desafío |
 | `justifications` | objeto | Mismas claves que `dimensions`: una justificación breve (hasta 280 caracteres) por dimensión (US #4423). No incluye la confianza del evaluador |
 | `evaluator` | `{provider, model}` | Texto opaco |
 

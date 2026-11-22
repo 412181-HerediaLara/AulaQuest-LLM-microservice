@@ -54,6 +54,16 @@ spring:
       enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # PracticeAttemptClosedListener evalúa dentro del hilo de consumo. El peor intento del equipo hace, una
+      # detrás de otra, hasta 5 llamadas de A, la de B y la del árbitro, y cada una puede gastar su timeout y
+      # un reintento: (5 + 1 + 1) x 2 x 90 s = 21 min. Si el lote tarda más que max.poll.interval.ms, Kafka
+      # expulsa al consumidor del grupo y reentrega los mensajes.
+      # Regla (la fija EvaluationKafkaPollConsistencyTest): max.poll.interval.ms >= max-poll-records x peor
+      # intento. Con 1 registro por poll y 30 min el peor caso (21 min) entra con holgura; el costo de un
+      # lote de 1 es nulo porque el hilo evalúa de a un registro de todos modos.
+      max-poll-records: ${KAFKA_CONSUMER_MAX_POLL_RECORDS:1}
+      properties:
+        max.poll.interval.ms: ${KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS:1800000}
 management:
   server:
     port: ${MANAGEMENT_PORT:8087}
@@ -128,12 +138,143 @@ llm:
     path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
   # HU 10087: las URLs de proveedor tienen que ser públicas, al guardar y al conectar (SSRF). Solo
   # se prende para desarrollo con un servidor de modelos local (Ollama, LM Studio); nunca en el server.
-  # Calibración: si el proveedor responde 429 (por ejemplo, el cupo por minuto de una cuenta gratuita),
-  # cada caso espera y reintenta: 15 s, 30 s y 60 s como máximo. 0 reintentos lo apaga.
+  # Veredicto D de calibración: umbrales propios de llm-service (ya no se leen de Backoffice).
+  # Una corrida aprueba si el MAE de la nota final, el desvío de la nota final de cada caso y el
+  # error por dimensión están dentro de estos límites. Con repeticiones por caso, se evalúa sobre su mediana.
+  calibration:
+    verdict:
+      max-mean-error: ${LLM_CALIBRATION_VERDICT_MAX_MEAN_ERROR:5}
+      max-case-final-error: ${LLM_CALIBRATION_VERDICT_MAX_CASE_FINAL_ERROR:10}
+      max-dimension-error: ${LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR:20}
+      # Cómo se juzga: `points` (default, los tres límites de arriba) o `levels`. En `levels` cada nota
+      # (docente y modelo) se pasa al nivel del ancla más cercana de su dimensión (empate: el nivel más
+      # bajo) y se aprueba si el acuerdo exacto de nivel llega al mínimo, ninguna nota queda a más de
+      # max-level-distance niveles y la nota final de cada caso queda a max-case-final-error puntos.
+      # Por qué: con anclas de saltos grandes (25/60/90) una lectura de nivel distinta, razonable entre
+      # lectores, pasa los 20 puntos, y un sesgo chico y constante pasa el promedio de 5. Medido con el
+      # arnés: deepseek queda a 5-8 puntos de promedio de un criterio docente coherente. Una dimensión sin
+      # anclas con puntaje no se compara por nivel; si ninguna lo tiene, se juzga por puntos.
+      mode: ${LLM_CALIBRATION_VERDICT_MODE:points}
+      levels:
+        min-agreement: ${LLM_CALIBRATION_VERDICT_LEVELS_MIN_AGREEMENT:0.80}
+        max-level-distance: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_LEVEL_DISTANCE:1}
+        max-case-final-error: ${LLM_CALIBRATION_VERDICT_LEVELS_MAX_CASE_FINAL_ERROR:15}
+    # Deriva del evaluador (V3): con cada corrección docente sobre una evaluación con corrida de
+    # calibración se mide, sobre las últimas `window-size` de esa corrida, la distancia absoluta entre la
+    # nota de la IA y la del docente (mantener la nota vale 0). Con `min-samples` o más, si la distancia
+    # media de la nota final pasa verdict.max-mean-error o la de una dimensión pasa
+    # `max-dimension-mean-error`, se emite CALIBRATION_DRIFT_DETECTED (una vez por corrida, otra vez si
+    # baja y vuelve a subir). Solo avisa: no suspende. La muestra está sesgada hacia notas dudosas y
+    # apelaciones, que son los casos difíciles.
+    drift:
+      enabled: ${LLM_CALIBRATION_DRIFT_ENABLED:true}
+      window-size: ${LLM_CALIBRATION_DRIFT_WINDOW_SIZE:20}
+      min-samples: ${LLM_CALIBRATION_DRIFT_MIN_SAMPLES:10}
+      max-dimension-mean-error: ${LLM_CALIBRATION_DRIFT_MAX_DIMENSION_MEAN_ERROR:20}
+    # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
+    # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
+    # Default 5: el arnés (deepseek-v4.1-flash, 20 corridas) acertó 19 de 20 con 5 en paralelo
+    # (p50 181 s, p95 306 s) contra 18 de 20 con 3 en serie (p50 301 s).
+    repetitions: ${LLM_CALIBRATION_REPETITIONS:5}
+    # Repeticiones de un mismo caso que se evalúan a la vez (los casos siguen uno tras otro). Baja el tiempo
+    # de la corrida a ~1 llamada por caso, pero consume hasta N llamadas simultáneas del proveedor: con un
+    # límite de tasa bajo conviene reducirlo. 1 = en serie. Rango permitido: 1 a 5.
+    # Default 5: con las 5 repeticiones a la vez la mediana de la corrida bajó de 301 s a 181 s (arnés).
+    parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:5}
+    # Casos de una misma corrida que se evalúan a la vez. Las llamadas simultáneas máximas son
+    # parallel-cases x parallel-repetitions. Default 1 (casos en serie, repeticiones en paralelo). Medido
+    # con el arnés (deepseek-v4.1-flash, sets de ruido, 5 repeticiones): con 5 casos a la vez la corrida
+    # tarda p50 90 s y p95 134 s, pero los falsos negativos suben a ~3-4 % (6 FAILED_VERDICT en ~150
+    # corridas, todos en un caso bimodal); en serie fueron 0 de 100 (p50 199 s, p95 323 s). Más de 1 baja
+    # el tiempo, pero las repeticiones salen menos independientes con muchos pedidos simultáneos al
+    # proveedor y suben los falsos negativos; se deja configurable para quien priorice el tiempo. Rango: 1 a 10.
+    parallel-cases: ${LLM_CALIBRATION_PARALLEL_CASES:1}
+    # Tope de tokens de salida de cada llamada de calibración. Si nadie lo define (ni LLM_CALIBRATION_MAX_OUTPUT_TOKENS
+    # ni llm.calibration.max-output-tokens) toma llm.evaluation.max-output-tokens (el evaluador de intentos). Medido con deepseek-v4.1-flash: con 2048, 13 de 800
+    # llamadas llegaron cortadas por longitud (finish_reason=LENGTH, JSON incompleto o vacío). Con 4096 el
+    # máximo medido en producción fue 4030 (p99 4030), a 66 del tope. 8192 es el mismo valor que
+    # llm.evaluation.max-output-tokens: lo que se certifica es lo que se aplica. Rango: 512 a 16384.
+    max-output-tokens: ${LLM_CALIBRATION_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:8192}}
+    # Esfuerzo de razonamiento que piden SOLO las llamadas de calibración: none (por defecto), low,
+    # medium, high o vacío (no se manda el parámetro). deepseek-v4.1-flash razona ~40 s por llamada;
+    # con none el copiloto bajó de 11,5 s a 5,1 s por turno. Se mide con -Dllm.calibration.reasoning-effort=none.
+    reasoning-effort: ${LLM_CALIBRATION_REASONING_EFFORT:none}
+    # Regla escalonada (la misma de la calibración y del perfil de evaluación): se hacen initial-calls
+    # llamadas y, solo si el modelo no coincide consigo mismo, hasta max-calls y la mediana. Coinciden si la
+    # nota final difiere en agreement-final puntos o menos y cada dimensión en agreement-dimension o menos.
+    # Dudosa si con max-calls alguna dimensión se dispersa más de unstable-spread. Con initial-calls igual a
+    # max-calls no hay escalón (modo fijo, la regla anterior). Rango: initial-calls 2 a 5, max-calls hasta 5.
+    staged:
+      initial-calls: ${LLM_CALIBRATION_STAGED_INITIAL_CALLS:2}
+      max-calls: ${LLM_CALIBRATION_STAGED_MAX_CALLS:5}
+      agreement-final: ${LLM_CALIBRATION_STAGED_AGREEMENT_FINAL:10}
+      agreement-dimension: ${LLM_CALIBRATION_STAGED_AGREEMENT_DIMENSION:20}
+    # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
+    # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100. Vale 20, igual que
+    # staged.agreement-dimension: lo que coincide en la primera tanda nunca es dudoso, en la calibración y
+    # en el evaluador de intentos por igual.
+    unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:20}
+    # Timeout de cada llamada al proveedor durante una calibración, en milisegundos. Rango: 1000 a 120000.
+    # Medido en producción con deepseek-v4.1-flash (2026-11-18): p90 30 s y p99 49 s; las 9 llamadas de 30 a
+    # 49 s terminaron VALID con 30 s. Se subió a 90 s por margen, no por un descarte medido, para alinearlo
+    # con llm.evaluation.timeout-ms.
+    call-timeout-ms: ${LLM_CALIBRATION_CALL_TIMEOUT_MS:90000}
+    # Tope de tiempo de toda la corrida, desde la primera llamada, en milisegundos. Es una red contra
+    # corridas colgadas: al superarlo no se invocan más casos y la corrida falla. El objetivo de 3 min
+    # se mide en el arnés, no con este tope. Rango: 60000 a 3600000. 20 min: con golden sets de hasta 12
+    # casos en serie, el p95 medido con 5 casos (5,4 min) pasaría los 10 min de antes.
+    time-budget-ms: ${LLM_CALIBRATION_TIME_BUDGET_MS:1200000}
+    # Efecto demostrable del paquete docente: además de la corrida normal, cada calibración de curso evalúa
+    # los mismos casos SIN el paquete (sin skills, sin instrucciones docentes y sin reglas del docente: solo la
+    # rúbrica base y sus anclas), con el mismo equipo y el mismo perfil, y mide si el paquete acerca al
+    # evaluador a la referencia (ACERCA, SIN_EFECTO o ALEJA). No bloquea la activación. La respuesta "sin" de
+    # un caso se reutiliza si una corrida anterior ya la obtuvo con la misma entrada.
+    # enabled: false apaga la corrida "sin", que duplica las llamadas al proveedor (y la cuota que se reserva).
+    # tolerance: diferencia de distancia, en puntos, que se considera ruido y se informa como SIN_EFECTO (0 a 50).
+    effect:
+      enabled: ${LLM_CALIBRATION_EFFECT_ENABLED:true}
+      tolerance: ${LLM_CALIBRATION_EFFECT_TOLERANCE:0.5}
+  # Propuesta asistida de casos (golden set): el ensayo del evaluador sobre cada caso generado funciona como
+  # filtro, nunca como referencia (la referencia sigue siendo el objetivo). Si el ensayo se aleja del objetivo
+  # más que la tolerancia del veredicto D (nota final > max-case-final-error o alguna dimensión >
+  # max-dimension-error), el caso se regenera hasta este número de veces y se queda el intento de menor
+  # desvío. Cada regeneración es una llamada más al generador, por el AI Gateway. 0 lo apaga. Rango: 0 a 5.
+  # Default 2: con deepseek-v4.1-flash y la plantilla v4, el evaluador puntuó los casos generados +6,0 sobre
+  # el objetivo (MAE 9,6; 9 de 30 casos con error final > 10) y el ensayo anticipó el desvío (+7,6).
+  # rehearsal-repetitions: ensayos del evaluador por caso generado, de 1 a 5. Con más de uno se hacen EN
+  # PARALELO (como llm.calibration.parallel-repetitions), el desvío contra el objetivo se mide con la mediana por
+  # dimensión y el rehearsal_scores guardado es esa mediana. Una repetición que falla (timeout, error) no invalida
+  # las otras; con menos de la mitad válida el ensayo cuenta como fallido, igual que con un solo ensayo. Cada
+  # repetición es una llamada más al evaluador. Default 3 (medición del 2026-11-18: MAE 5,4 contra 9,7 de v5);
+  # 1 es el comportamiento de v5.
+  # target-mode: LEVELS (default) elige un nivel por dimensión (bajo, medio o alto, mezclados y deterministas), guarda
+  # como objetivo la nota del ancla de ese nivel (25, 60 o 90) y le muestra al generador la conducta y el
+  # ejemplo de ESE nivel de la rúbrica con la plantilla v6 (golden-case-v6). EXACT fija un puntaje por dimensión
+  # y escribe el caso con la plantilla v5 (golden-case-v5). La tolerancia y la regeneración no cambian.
+  # Las dos propiedades valen para la propuesta asistida del golden set y para los casos del copiloto.
+  golden-set-proposal:
+    max-regenerations: ${LLM_GOLDEN_SET_PROPOSAL_MAX_REGENERATIONS:2}
+    rehearsal-repetitions: ${LLM_GOLDEN_SET_PROPOSAL_REHEARSAL_REPETITIONS:3}
+    target-mode: ${LLM_GOLDEN_SET_PROPOSAL_TARGET_MODE:LEVELS}
+  # Calibración: cada caso reintenta las fallas pasajeras del proveedor: 429 (cupo por minuto de una
+  # cuenta gratuita), 5xx, timeouts, cortes de red, capacidad limitada y respuestas vacías. Espera
+  # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas
+  # (solicitud inválida, acceso denegado, recurso inexistente, solicitud demasiado grande) no se
+  # reintentan. 0 reintentos lo apaga.
+  # Tras un timeout del proveedor (que casi siempre es una ventana de lentitud, no una falla suelta) la
+  # espera es mayor: timeout-first-wait-ms, que se triplica en cada reintento (5 s, 15 s, 45 s como
+  # máximo). Si esa espera no entra en lo que queda de llm.calibration.time-budget-ms, no se usa y rige
+  # la espera de siempre. Una corrida sin timeouts no cambia. 0 usa siempre la espera de first-wait-ms.
   calibrations:
+    # Verificación diaria de las calibraciones vigentes (curso y desafío): crea una ventana por día y
+    # corrida, que procesa CalibrationVerificationWorker. Si el modelo cambió, la calibración se suspende.
+    verification:
+      enabled: ${LLM_CALIBRATIONS_VERIFICATION_ENABLED:true}
+      schedule: ${LLM_CALIBRATIONS_VERIFICATION_SCHEDULE:0 0 4 * * *}
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
-      first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
+      first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:2000}
+      timeout-first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_TIMEOUT_FIRST_WAIT_MS:5000}
     # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
     # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
     # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).
@@ -242,7 +383,17 @@ llm:
   generator:
     # Tope de tokens de salida por pregunta. Los modelos que razonan (gpt-oss) gastan parte en el
     # razonamiento: con 512 la respuesta llegaba vacía. El tutor conserva 512 por su plazo de 2,5 s.
-    max-output-tokens: ${LLM_GENERATOR_MAX_OUTPUT_TOKENS:2048}
+    # 8192: la propuesta asistida de casos pide cada caso entero (conversación, notas y justificaciones en
+    # JSON). Medido con el arnés (golden=generated) y deepseek-v4.1-flash por OpenCode Go: con 2048 fallaron
+    # todas (respuesta vacía, JSON inválido, transcript cortado por longitud); con 8192 salieron los 5 casos de
+    # cada set. El tope solo limita: las llamadas cortas no cuestan más.
+    max-output-tokens: ${LLM_GENERATOR_MAX_OUTPUT_TOKENS:8192}
+    # Espera máxima de cada llamada del generador del asistente del evaluador (rango 10 s a 10 min).
+    # Medido con deepseek-v4.1-flash por OpenCode Go (golden=generated, plantilla v5): cada llamada que
+    # escribe un caso tarda de 20 a 80 s (2.200 a 5.000 tokens de salida). Con 60 s fijos, 2 de 18
+    # llamadas agotaron los 3 intentos del Gateway y la propuesta entera se rehacía desde cero. El lease
+    # del trabajo se deriva de este valor (AuthoringJobRunner.leaseFor).
+    call-timeout: ${LLM_GENERATOR_CALL_TIMEOUT:PT2M}
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
     require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
     max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
@@ -301,6 +452,39 @@ llm:
     retry-backoff-base: ${LLM_AUTHORING_RETRY_BACKOFF_BASE:PT1S}
     retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
     retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
+  # Copiloto de calibración (CALIBRATION_COPILOT): tope de tokens de salida por turno. Provisional:
+  # se ajusta con la medición de K0. Sin asignación de modelo por defecto.
+  # Equipo de evaluación (decisión del 2026-11-18): el evaluador B corrige el mismo intento que el A,
+  # sin verlo, con un modelo de otra familia; el árbitro solo corre ante desacuerdo de nivel. Los modelos
+  # son los del stack por OpenCode Go (B = gpt-6-luna con razonamiento medium, árbitro = qwen3.8-flash);
+  # lo que rige es la asignación de la función EVALUATOR_B / EVALUATOR_ARBITER (global o por curso), y
+  # model-id es el modelo que se asigna cuando nadie eligió otro. B razona, así que su tope es el del
+  # evaluador; el árbitro devuelve una decisión corta por dimensión. Presupuestos de llamadas y USD por
+  # día: llm.gateway.budget.limits.evaluator-b y .evaluator-arbiter.
+  evaluation-team:
+    evaluator-b:
+      model-id: ${LLM_EVALUATION_TEAM_B_MODEL_ID:gpt-6-luna}
+      reasoning-effort: ${LLM_EVALUATION_TEAM_B_REASONING_EFFORT:medium}
+      max-output-tokens: ${LLM_EVALUATION_TEAM_B_MAX_OUTPUT_TOKENS:8192}
+    arbiter:
+      model-id: ${LLM_EVALUATION_TEAM_ARBITER_MODEL_ID:qwen3.8-flash}
+      reasoning-effort: ${LLM_EVALUATION_TEAM_ARBITER_REASONING_EFFORT:none}
+      max-output-tokens: ${LLM_EVALUATION_TEAM_ARBITER_MAX_OUTPUT_TOKENS:2048}
+  calibration-copilot:
+    max-output-tokens: ${LLM_CALIBRATION_COPILOT_MAX_OUTPUT_TOKENS:2000}
+    # Esfuerzo de razonamiento: none, low, medium, high o vacío (no se manda nada). Con none, K0 midió 0
+    # tokens de razonamiento y 6,7 s en vez de ~750 tokens y 11,5 s (p50).
+    reasoning-effort: ${LLM_CALIBRATION_COPILOT_REASONING_EFFORT:none}
+  # Copiloto de calibración: topes del prompt y del contexto de cada turno (diseno-copiloto-k1.md §7 y §8).
+  copilot:
+    history-turns: ${LLM_COPILOT_HISTORY_TURNS:12}
+    max-turn-chars: ${LLM_COPILOT_MAX_TURN_CHARS:1000}
+    max-draft-chars: ${LLM_COPILOT_MAX_DRAFT_CHARS:12000}
+    context:
+      max-total-chars: ${LLM_COPILOT_CONTEXT_MAX_TOTAL_CHARS:6000}
+      max-fragment-chars: ${LLM_COPILOT_CONTEXT_MAX_FRAGMENT_CHARS:1200}
+      top-k: ${LLM_COPILOT_CONTEXT_TOP_K:5}
+      max-statement-chars: ${LLM_COPILOT_CONTEXT_MAX_STATEMENT_CHARS:4000}
   gateway:
     # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
     # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
@@ -312,6 +496,8 @@ llm:
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:
+      # Con observación activa, cada intento de calibración deja su fila física EVALUATOR; la
+      # llamada lógica CALIBRATION solo se registra cuando la observación está apagada (sin doble conteo).
       observation-enabled: ${LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED:false}
       charging-enabled: ${LLM_GATEWAY_ECONOMY_CHARGING_ENABLED:false}
       enabled-functions: ${LLM_GATEWAY_ECONOMY_ENABLED_FUNCTIONS:}
@@ -329,18 +515,38 @@ llm:
           cutoff: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:}
           reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
           cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
-    # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
+    # Cuota de CALIBRACIÓN (no del evaluador de intentos): estos tres topes (llamadas, tokens y costo, período
+    # UTC_DAY) los usa solo la reserva de cuota de la calibración (CalibrationBudgetService); ADMIN puede
+    # versionarlos por API. El tope de la evaluación de intentos es limits.evaluator, más abajo: la
+    # calibración no pasa por GatewayBudget y no lo consume.
+    # Defaults subidos el 2026-11-18 (decisión del usuario): una calibración hace 25 llamadas de
+    # ~2.900 tokens (medido con deepseek-v4.1-flash) y la evaluación de intentos va a usar más de
+    # una llamada por intento. Con 1000 llamadas y 2M de tokens, un día pico de entregas se difería.
     budget:
       evaluator:
-        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
-        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
-        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
+        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:3000}
+        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:8000000}
+        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:40.00}
       # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Se
       # declaran los de moderación social y el del corrector de preguntas abiertas. En moderación, el
       # chat y la cola tienen presupuesto aparte del lote, y al agotarse el del chat ningún mensaje se
       # modera hasta el día siguiente (quedan PENDING). Valores altos y provisorios (via-gateway está
       # prendido por defecto): ajustarlos con el volumen real medido.
       limits:
+        # Evaluación de intentos (EVALUATOR, evaluador A): por organización y por día UTC. Cada intento hace 2
+        # llamadas y hasta 5 si A no coincide consigo mismo, así que 7500 llamadas son unos 1500 a 3750 intentos.
+        # Agotado, el intento queda diferido. Las calibraciones no descuentan de este tope.
+        evaluator:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_MAX_CALLS:7500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_MAX_COST_USD:40}
+        # Equipo de evaluación. B corre una vez por intento (modelo más caro: 3000 llamadas, USD 25).
+        evaluator-b:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_CALLS:3000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_B_MAX_COST_USD:25}
+        # El árbitro solo interviene cuando A y B difieren de nivel (1500 llamadas, USD 5).
+        evaluator-arbiter:
+          max-calls: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_CALLS:1500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_EVALUATOR_ARBITER_MAX_COST_USD:5}
         social-moderation:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_COST_USD:100}
@@ -350,6 +556,10 @@ llm:
         social-moderation-batch:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
+        # Copiloto de calibración (CALIBRATION_COPILOT): presupuesto propio. Provisional, a ajustar con K0.
+        calibration-copilot:
+          max-calls: ${LLM_GATEWAY_BUDGET_CALIBRATION_COPILOT_MAX_CALLS:500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_CALIBRATION_COPILOT_MAX_COST_USD:5}
         # LLM-EP12-H02 · T5 y #240: corrector de preguntas abiertas, aparte del evaluador y del RAG.
         # Cuenta sus dos embeddings y el juez (hasta 3 llamadas por corrección): 6000 llamadas son unas
         # 2000 correcciones con juez. Agotado, cae al resultado sin IA con needs_review.
@@ -466,15 +676,47 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
-    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14), solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
-    timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
+    # Timeout de cada llamada del evaluador al proveedor. Medido en producción con deepseek-v4.1-flash
+    # (2026-11-18): p50 14 s, p90 30 s, p99 49 s y ~80 tokens/s, así que con 8 o 30 s se cortaba una de cada
+    # diez llamadas. Se dimensiona junto con max-output-tokens: tokens de salida / 80 por segundo.
+    timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:90000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    review:
+      # Cuánto se retiene una nota dudosa, contado desde el cierre del intento, para que el docente la revise
+      # y llm la libere antes de que Motor cierre el intento. La retención es la menor entre este tope y el
+      # plazo de Motor de la organización menos safety-margin; sin dato de cierre del intento no se retiene
+      # (NOT_HELD), y tampoco si lo que queda para revisar es menos que min-window.
+      hold: ${LLM_EVALUATION_REVIEW_HOLD:PT20H}
+      safety-margin: ${LLM_EVALUATION_REVIEW_SAFETY_MARGIN:PT1H}
+      min-window: ${LLM_EVALUATION_REVIEW_MIN_WINDOW:PT1H}
+      # Plazo de cierre de Motor (t03.correction.practical_deadline_hours, 24 h). llm no lo recibe de Motor
+      # (ni ATTEMPT_CLOSED ni ningún evento o consulta lo traen): se configura acá y HAY QUE MANTENERLO
+      # ALINEADO. motor-deadlines pisa el valor por organización: "<orgId>=PT12H,<orgId>=PT30H".
+      motor-deadline: ${LLM_EVALUATION_REVIEW_MOTOR_DEADLINE:PT24H}
+      motor-deadlines: ${LLM_EVALUATION_REVIEW_MOTOR_DEADLINES:}
+      # Liberación de las notas vencidas: cada duda en su propia transacción. La que falla se aparta con
+      # backoff exponencial (base a máximo) y, tras max-failures seguidas, se marca para alarma. Si hay notas
+      # vencidas hace más de overdue-grace sin liberar se registra un error y se publica
+      # llm.evaluator.review.overdue (Motor cierra el intento sin la nota de la IA).
+      release-batch: ${LLM_EVALUATION_REVIEW_RELEASE_BATCH:50}
+      release-backoff-base: ${LLM_EVALUATION_REVIEW_RELEASE_BACKOFF_BASE:PT1M}
+      release-backoff-max: ${LLM_EVALUATION_REVIEW_RELEASE_BACKOFF_MAX:PT15M}
+      release-max-failures: ${LLM_EVALUATION_REVIEW_RELEASE_MAX_FAILURES:5}
+      overdue-grace: ${LLM_EVALUATION_REVIEW_OVERDUE_GRACE:PT5M}
+
+    calibration-gate:
+      # Cuánto espera un intento a que su curso se calibre, contado desde el cierre. Mismo plazo que la
+      # retención de la nota dudosa (decisión 11): Motor cierra a las 24 h, y pasado el plazo se evalúa
+      # igual, marcado "sin calibrar".
+      max-wait: ${LLM_EVALUATION_CALIBRATION_GATE_MAX_WAIT:PT20H}
     # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
     # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
-    # generador siguen con 512.
-    max-output-tokens: ${LLM_EVALUATION_MAX_OUTPUT_TOKENS:2048}
+    # generador siguen con 512. Medido en producción con deepseek-v4.1-flash: p50 1081 tokens, p99 4030 y
+    # máximo 4030 (a 66 del tope de 4096); con 2048 cortó 13 de 800 llamadas de calibración. Es un techo,
+    # no un gasto: solo se paga lo que el modelo escribe.
+    max-output-tokens: ${LLM_EVALUATION_MAX_OUTPUT_TOKENS:8192}
     # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
@@ -502,20 +744,15 @@ llm:
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
-      # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
-      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
+      # reintento) y vuelve a la cola. Debe superar el peor intento del equipo (21 min, ver
+      # EvaluationKafkaPollConsistencyTest): si no, otra réplica lo evaluaría en paralelo.
+      lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:30}
     # Un curso con intentos esperando el dato de Cursos que pasa a sin IA se cierra (y su
     # transcripción se purga, sin vuelta atrás) solo si sigue sin IA al menos este tiempo.
     no-ai-confirmation-minutes: ${LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES:10}
-    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
-    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
-    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
-    modular-rubrics:
-      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
     # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
-    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Cada cuánto el worker toma trabajos.
     detailed-prompt:
-      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
     rubric-authoring:
@@ -527,24 +764,20 @@ llm:
       preflight-ttl-minutes: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_TTL_MINUTES:30}
       default-case-count: ${LLM_RUBRIC_AUTHORING_DEFAULT_CASE_COUNT:3}
       max-paste-chars: ${LLM_RUBRIC_AUTHORING_MAX_PASTE_CHARS:100000}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
-    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
-    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
-    rubric-from-calibration:
-      enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
     # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
     output-guard:
       min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
     # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
-    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Topes en code points:
-    # max-chars-per-skill mide la instrucción; max-total-chars, la sección entera (encabezado y
-    # nombres incluidos). Una directiva que no entra se omite entera (WARN con la clave).
+    # evaluador de intentos: el docente elige o carga skills al calibrar y esas mismas gobiernan la
+    # nota. Topes en code points: max-chars-per-skill mide la instrucción; max-total-chars, la sección
+    # entera (encabezado y nombres incluidos). Una directiva que no entra se omite entera (WARN con la
+    # clave). 4000 / 12000 (~3000 tokens como máximo): pendiente de medir su efecto en ruido y latencia
+    # con el arnés de calibración.
     skills:
-      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
-      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
-      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:4000}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:12000}
   # Inferencia para Desafíos Prácticos (contrato 0.2.0, purpose PRACTICAL_GRADER). Apagado: sin
   # rutas, beans ni worker (404). Plazos, topes y cotas son configuración, no contrato.
   inference:
@@ -556,7 +789,7 @@ llm:
       max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
       max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
       # Tope de salida propio del corrector de prácticos (el razonamiento del modelo se descuenta de acá).
-      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:2048}}
+      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:${llm.evaluation.max-output-tokens:8192}}
       # Muestreo del corrector. Vacío (por defecto) significa "no mandar": producción lo fija por variable de entorno.
       temperature: ${LLM_INFERENCE_PRACTICAL_TEMPERATURE:}
       seed: ${LLM_INFERENCE_PRACTICAL_SEED:}
@@ -1220,11 +1453,6 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
-  backoffice:
-    # Valor efectivo por organización de los parámetros (PAR-14 y t07.*) por HTTP, vía el Gateway,
-    # con el scope backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
-    base-url: ${LLM_BACKOFFICE_BASE_URL:${llm.courses.base-url}}
-    token-scope: ${LLM_BACKOFFICE_TOKEN_SCOPE:backoffice.parameters.read}
   parameters:
     # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
     events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}
@@ -1251,12 +1479,15 @@ llm:
     # Cada cuánto se avisa (WARN) de las filas sin publicar que salieron del poll (por defecto, 1 hora).
     outbox-stuck-report-delay-ms: ${LLM_KAFKA_OUTBOX_STUCK_REPORT_DELAY_MS:3600000}
   evaluations:
-    # US #367·CA3: compuerta de calibración. Con `true`, un intento de un desafío sin calibración
-    # PASSED se encola en pending_evaluations en vez de evaluarse. NO ACTIVAR todavía: el
-    # PendingEvaluationWorker solo reclama y marca RUNNING lo encolado, no lo evalúa (la cola guarda
-    # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
-    # tarea aparte (misma raíz que #761).
+    # Compuerta de calibración (decisión 8). APAGADA por defecto. Encendida, un intento cerrado de un
+    # curso sin calibración aprobada y vigente espera (con su transcripción, en la cola diferida) y se
+    # evalúa cuando el curso queda calibrado, con el mismo camino de una evaluación normal. Si espera más
+    # que llm.evaluation.calibration-gate.max-wait, se evalúa igual con la rúbrica vigente y la nota sale
+    # marcada "sin calibrar" para el docente, así Motor no cierra sin nota. `calibration-gate-enabled` la
+    # enciende para toda la plataforma; `calibration-gate-organizations` (ids separados por coma), solo
+    # para esas organizaciones.
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+    calibration-gate-organizations: ${LLM_EVALUATIONS_CALIBRATION_GATE_ORGANIZATIONS:}
   demo:
     # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
     # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo

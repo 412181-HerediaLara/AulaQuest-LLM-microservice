@@ -34,18 +34,34 @@ class EvaluatorSkillsServiceTest {
   }
 
   @Test
-  void changingTheActiveSetExpiresTheCalibrationAfterSavingIt() {
+  void changingTheActiveSetWarnsRecalibrationWithoutExpiringTheCalibration() {
     when(repository.findActiveSkills(courseId))
         .thenReturn(List.of(QUALITY, TESTS))
         .thenReturn(List.of(QUALITY));
+    when(expiration.hasActiveCalibration(courseId)).thenReturn(true);
 
-    boolean changed = service.replaceCourseSkills(courseId, List.of("code_quality"));
+    var result = service.replaceCourseSkills(courseId, List.of("code_quality"));
 
-    assertThat(changed).isTrue();
+    assertThat(result.changed()).isTrue();
+    assertThat(result.recalibrationRequired()).isTrue();
     var order = inOrder(repository, expiration);
     order.verify(repository).updateCourseSkills(courseId, List.of("code_quality"), null);
     order.verify(repository).findActiveSkills(courseId);
-    order.verify(expiration).expireBySkills(courseId);
+    order.verify(expiration).hasActiveCalibration(courseId);
+    // Decisión 20d: cambiar una skill solo avisa. Nada expira ni suspende la calibración vigente.
+    org.mockito.Mockito.verifyNoMoreInteractions(expiration);
+  }
+
+  @Test
+  void changingTheSetWithoutAnActiveCalibrationDoesNotRequireRecalibration() {
+    when(repository.findActiveSkills(courseId))
+        .thenReturn(List.of(QUALITY))
+        .thenReturn(List.of(TESTS));
+
+    var result = service.replaceCourseSkills(courseId, List.of("test_runner"));
+
+    assertThat(result.changed()).isTrue();
+    assertThat(result.recalibrationRequired()).isFalse();
   }
 
   @Test
@@ -65,11 +81,12 @@ class EvaluatorSkillsServiceTest {
   void keepingTheSameActiveSetLeavesTheCalibrationAlone() {
     when(repository.findActiveSkills(courseId)).thenReturn(List.of(QUALITY, TESTS));
 
-    boolean changed = service.replaceCourseSkills(courseId, List.of("code_quality", "test_runner"));
+    var result = service.replaceCourseSkills(courseId, List.of("code_quality", "test_runner"));
 
-    assertThat(changed).isFalse();
+    assertThat(result.changed()).isFalse();
+    assertThat(result.recalibrationRequired()).isFalse();
     verify(repository).updateCourseSkills(courseId, List.of("code_quality", "test_runner"), null);
-    verify(expiration, never()).expireBySkills(courseId);
+    verify(expiration, never()).hasActiveCalibration(courseId);
   }
 
   @Test
@@ -79,9 +96,11 @@ class EvaluatorSkillsServiceTest {
         .thenReturn(List.of(QUALITY))
         .thenReturn(List.of(edited));
 
-    boolean changed = service.replaceCourseSkills(courseId, List.of("code_quality"));
+    when(expiration.hasActiveCalibration(courseId)).thenReturn(true);
 
-    assertThat(changed).isTrue();
-    verify(expiration).expireBySkills(courseId);
+    var result = service.replaceCourseSkills(courseId, List.of("code_quality"));
+
+    assertThat(result.changed()).isTrue();
+    assertThat(result.recalibrationRequired()).isTrue();
   }
 }

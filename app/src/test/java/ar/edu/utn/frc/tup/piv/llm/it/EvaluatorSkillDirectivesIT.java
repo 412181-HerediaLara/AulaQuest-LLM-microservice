@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
 import java.util.Arrays;
 import java.util.List;
@@ -29,20 +29,19 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
   private static final Logger LOG =
       LoggerFactory.getLogger(EvaluatorSkillDirectivesIT.class);
 
-  @Autowired EvaluatorSkillRepository repository;
+  @Autowired EvaluatorSkillCatalogRepository repository;
 
   private EvaluatorSkillDirectives enabled() {
-    return new EvaluatorSkillDirectives(repository, true, 500, 2000);
+    return new EvaluatorSkillDirectives(repository, 500, 2000);
   }
 
   @Test
-  void aCourseWithoutOverridesGetsTheSkillsEnabledByDefault() {
+  void aCourseWithoutOverridesGetsNoSkillsBecauseNoneIsEnabledByDefault() {
+    // Sin adjuntos en el versionado el curso no recibe directivas: no hay valores por defecto.
     var resolved = enabled().resolve(UUID.randomUUID());
 
-    assertThat(resolved.instructions())
-        .containsExactly(
-            "Analiza la claridad de nombres, descomposición de métodos y ausencia de duplicaciones.",
-            "Verifica si la solución incluye casos de prueba unitarios, límites y verificación de excepciones.");
+    assertThat(resolved.instructions()).isEmpty();
+    assertThat(resolved.section()).isEmpty();
   }
 
   @Test
@@ -55,10 +54,30 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
     var resolved = enabled().resolve(mine);
 
     assertThat(resolved.section())
-        .contains("[Inspector de Arquitectura]")
-        .doesNotContain("[Detector de Autonomía Pedagógica]")
-        .doesNotContain("[Revisor de Calidad de Código]");
+        .contains("Nombre: Inspector de Arquitectura")
+        .doesNotContain("Nombre: Detector de Autonomía Pedagógica")
+        .doesNotContain("Nombre: Revisor de Calidad de Código");
     assertThat(resolved.instructions()).hasSize(1);
+  }
+
+  @Test
+  void theDirectiveIsTheVersionAttachedToTheCourseNotTheLatestPublished() {
+    UUID course = UUID.randomUUID();
+    repository.updateCourseSkills(course, List.of("architecture_linter"));
+    String attached = repository.findAttachedSkills(course).get(0).systemInstruction();
+
+    // Publicar una versión nueva no cambia lo que el curso evalúa: el adjunto queda fijado.
+    jdbc.update("insert into llm.evaluator_skill_versions (artifact_id, version_number, content_markdown,"
+        + " content_hash, state) select a.artifact_id,"
+        + " (select coalesce(max(v.version_number), 0) + 1 from llm.evaluator_skill_versions v"
+        + "  where v.artifact_id = a.artifact_id), 'VERSION-NUEVA', ?, 'AVAILABLE'"
+        + " from llm.evaluator_skill_artifacts a where a.skill_key = 'architecture_linter'",
+        "0".repeat(64));
+
+    var resolved = enabled().resolve(course);
+    assertThat(resolved.instructions())
+        .containsExactly(ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection.normalize(attached));
+    assertThat(resolved.section()).doesNotContain("VERSION-NUEVA");
   }
 
   @Test

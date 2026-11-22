@@ -40,6 +40,10 @@ public final class CatalogCodes {
   public static final String LLM_APPEAL_ALREADY_RESOLVED = "LLM_APPEAL_ALREADY_RESOLVED";
   /** La nota no tiene apelación para resolver. */
   public static final String LLM_APPEAL_NOT_FOUND_FOR_GRADE = "LLM_APPEAL_NOT_FOUND_FOR_GRADE";
+  /** La nota está retenida en revisión: no se puede apelar ni auditar. */
+  public static final String LLM_GRADE_UNDER_REVIEW = "LLM_GRADE_UNDER_REVIEW";
+  /** La duda de la IA ya se resolvió o se liberó por vencimiento. */
+  public static final String LLM_DOUBT_ALREADY_RELEASED = "LLM_DOUBT_ALREADY_RELEASED";
   /** Evaluación inexistente. */
   public static final String LLM_EVALUATION_NOT_FOUND = "LLM_EVALUATION_NOT_FOUND";
 
@@ -131,14 +135,9 @@ public final class CatalogCodes {
   public static final String LLM_IDEMPOTENCY_KEY_REUSED = "LLM_IDEMPOTENCY_KEY_REUSED";
   /** El pedido original con esa clave de idempotencia sigue en curso. */
   public static final String LLM_REQUEST_IN_PROGRESS = "LLM_REQUEST_IN_PROGRESS";
-  /** La revisión del overlay del desafío cambió. */
-  public static final String CALIBRATION_OVERLAY_REVISION_CONFLICT =
-      "CALIBRATION_OVERLAY_REVISION_CONFLICT";
   /** La revisión del borrador de calibración cambió. */
   public static final String CALIBRATION_DRAFT_REVISION_CONFLICT =
       "CALIBRATION_DRAFT_REVISION_CONFLICT";
-  /** El baseline del curso no existe. */
-  public static final String CALIBRATION_BASELINE_NOT_FOUND = "CALIBRATION_BASELINE_NOT_FOUND";
   /** No hay un usuario delegado que firme la operación. */
   public static final String CALIBRATION_CALLER_NOT_FOUND = "CALIBRATION_CALLER_NOT_FOUND";
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
@@ -170,39 +169,27 @@ public final class CatalogCodes {
       "REACTIVATION_PRECONDITION_FAILED";
   /** Activación concurrente de calibración perdida. */
   public static final String CALIBRATION_ACTIVATION_CONFLICT = "CALIBRATION_ACTIVATION_CONFLICT";
-  /** La corrida indicada ya no es la calibración activa. */
-  public static final String CALIBRATION_ACTIVATION_NOT_ACTIVE =
-      "CALIBRATION_ACTIVATION_NOT_ACTIVE";
   /** La corrida de calibración no existe. */
   public static final String CALIBRATION_RUN_NOT_FOUND = "CALIBRATION_RUN_NOT_FOUND";
   /** La corrida no tiene rúbrica o golden set. */
   public static final String CALIBRATION_RUN_TARGETS_MISSING = "CALIBRATION_RUN_TARGETS_MISSING";
-  /** El desafío no es elegible para calibrarse. */
-  public static final String CALIBRATION_CHALLENGE_NOT_ELIGIBLE =
-      "CALIBRATION_CHALLENGE_NOT_ELIGIBLE";
-  /** El overlay cambió o el baseline no existe al hacer rebase. */
-  public static final String CALIBRATION_REBASE_CONFLICT = "CALIBRATION_REBASE_CONFLICT";
-  /** Falta la calibración base del curso. */
-  public static final String CALIBRATION_PRECONDITION_REQUIRED =
-      "CALIBRATION_PRECONDITION_REQUIRED";
-  /** El overlay del desafío es inválido. */
-  public static final String CALIBRATION_OVERLAY_INVALID = "CALIBRATION_OVERLAY_INVALID";
-  /** Los pesos del overlay son inválidos. */
-  public static final String CALIBRATION_OVERLAY_WEIGHT_INVALID =
-      "CALIBRATION_OVERLAY_WEIGHT_INVALID";
-  /** Las skills del overlay son inválidas. */
-  public static final String CALIBRATION_OVERLAY_SKILL_INVALID =
-      "CALIBRATION_OVERLAY_SKILL_INVALID";
-  /** El borrador de calibración venció. */
-  public static final String CALIBRATION_DRAFT_EXPIRED = "CALIBRATION_DRAFT_EXPIRED";
-  /** El golden set elegido no está disponible en el curso. */
-  public static final String CALIBRATION_GOLDEN_SET_NOT_AVAILABLE =
-      "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE";
   /** Faltan rúbrica o golden set en el borrador de calibración. */
   public static final String LLM_CALIBRATION_DRAFT_INCOMPLETE = "LLM_CALIBRATION_DRAFT_INCOMPLETE";
   /** El borrador de calibración ya no se puede editar. */
   public static final String LLM_CALIBRATION_DRAFT_NOT_EDITABLE =
       "LLM_CALIBRATION_DRAFT_NOT_EDITABLE";
+  /** El texto o el motivo de la guía base del evaluador no es válido. */
+  public static final String LLM_BASE_GUIDE_INVALID = "LLM_BASE_GUIDE_INVALID";
+  /** La versión de la guía base del evaluador no existe. */
+  public static final String LLM_BASE_GUIDE_VERSION_NOT_FOUND = "LLM_BASE_GUIDE_VERSION_NOT_FOUND";
+  /**
+   * Otra persona guardó la guía base del evaluador después de la versión que se
+   * leyó.
+   */
+  public static final String LLM_BASE_GUIDE_VERSION_CONFLICT = "LLM_BASE_GUIDE_VERSION_CONFLICT";
+  /** El cambio de la guía base toca el piso y falta la confirmación explícita. */
+  public static final String LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED =
+      "LLM_BASE_GUIDE_FLOOR_CONFIRMATION_REQUIRED";
   /** El curso no tiene una calibración activa para comparar. */
   public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
   /** La rúbrica candidata es la activa del curso. */

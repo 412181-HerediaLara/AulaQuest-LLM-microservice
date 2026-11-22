@@ -178,6 +178,7 @@ class OpenApiContractTest {
   // créditos, la 4.90.0 a la 4.94.0; la 4.95.0 separa al agente del tutor y la 4.96.0 suma la key del docente al agente de código; el corrector de prácticos publica la 4.103.0
   // y la 4.104.0 agrega el alta de la cuenta de ChatGPT del alumno y los modelos de Codex por curso;
   // la 4.105.0 deja responder al agente de código con la key del alumno o del docente en TEACHER_KEY_ONLY;
+  // la 4.106.0 suma el alta manual auditada de los límites de un modelo.
   // la 4.106.0 exige que algo pueda atenderlo (key del alumno, del docente o respaldo) para admitirlo.
   // la 4.107.0 suma el cuaderno del alumno; la 4.108.0 suma los interruptores de las keys de alumnos y saca al tutor socrático de esas keys;
   // la 4.109.0 deja ver las fuentes propias del cuaderno.
@@ -366,10 +367,44 @@ class OpenApiContractTest {
     Map<String, Object> contentId =
         (Map<String, Object>) ((Map<String, Object>) source.get("properties")).get("content_id");
 
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.102.0");
+    // La 4.122.0 (tercera integración con develop) y las entradas previas de nuestra línea siguen en el historial.
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.122.0")
+        .contains("## Cambios de la 4.121.0")
+        .contains("## Cambios de la 4.119.0")
+        .contains("## Cambios de la 4.118.0")
+        .contains("## Cambios de la 4.117.0")
+        .contains("## Cambios de la 4.116.0")
+        .contains("## Cambios de la 4.112.0")
+        .contains("## Cambios de la 4.110.0")
+        .contains("## Cambios de la 4.109.0")
+        .contains("## Cambios de la 4.108.0").contains("## Cambios de la 4.107.0")
+        .contains("## Cambios de la 4.106.0")
+        .contains("## Cambios de la 4.105.0").contains("## Cambios de la 4.104.0").contains("## Cambios de la 4.103.0")
+        .contains("## Cambios de la 4.113.0")
+        .contains("## Cambios de la 4.102.0");
     assertThat(contentId.get("type")).isEqualTo("string");
     assertThat(contentId.get("nullable")).isEqualTo(true);
     assertThat((List<String>) source.get("required")).doesNotContain("content_id");
+  }
+
+  // La 4.107.0 suma el efecto del paquete docente como campo opcional de la métrica y de la vista previa.
+  @Test
+  @SuppressWarnings("unchecked")
+  void calibrationEffectIsAnOptionalAdditiveField() throws IOException {
+    Map<String, Object> effect = (Map<String, Object>) schemas().get("CalibrationEffect");
+    Map<String, Object> properties = (Map<String, Object>) effect.get("properties");
+    Map<String, Object> verdict = (Map<String, Object>) properties.get("verdict");
+    Map<String, Object> measurement = (Map<String, Object>) schemas().get("CalibrationEffectMeasurement");
+
+    assertThat((List<String>) verdict.get("enum")).containsExactly("ACERCA", "SIN_EFECTO", "ALEJA");
+    assertThat((List<String>) effect.get("required")).containsExactly("with", "without", "difference", "verdict");
+    assertThat((List<String>) measurement.get("required")).containsExactly("distance");
+    for (String owner : List.of("CalibrationMetricsResponse", "ActivationPreview")) {
+      Map<String, Object> schema = (Map<String, Object>) schemas().get(owner);
+      assertThat((Map<String, Object>) schema.get("properties")).containsKey("effect");
+      assertThat((List<String>) schema.get("required")).doesNotContain("effect");
+    }
   }
 
   // Ver las fuentes propias del cuaderno publica la 4.109.0: url de links y videos, y el texto leído.
@@ -636,7 +671,6 @@ class OpenApiContractTest {
                     "app.api.private-path", "/api/llm",
                     "llm.generator.jobs.enabled", "true",
                     "llm.open-answer.enabled", "true",
-                    "llm.evaluation.detailed-prompt.enabled", "true",
                     "llm.inference.practical.enabled", "true")));
     ClassPathScanningCandidateComponentProvider scanner =
         new ClassPathScanningCandidateComponentProvider(false);

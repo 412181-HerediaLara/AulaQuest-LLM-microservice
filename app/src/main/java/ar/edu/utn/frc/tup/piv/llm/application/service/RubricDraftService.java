@@ -49,6 +49,30 @@ public class RubricDraftService {
         .orElseThrow(() -> new ResourceNotFoundException("La rúbrica no existe en el curso"));
   }
 
+  /** @param courseId id del curso/cohorte
+   * @param versionId id de la versión de rúbrica
+   * @return la versión con sus dimensiones, estándar o de clave libre
+   * @throws ResourceNotFoundException si no existe en el curso */
+  @Transactional(readOnly = true)
+  public RubricDetail detail(UUID courseId, UUID versionId) {
+    return detailOf(get(courseId, versionId));
+  }
+
+  /** @param courseId id del curso/cohorte
+   * @return todas las versiones de rúbrica del curso, con sus dimensiones */
+  @Transactional(readOnly = true)
+  public List<RubricDetail> listDetails(UUID courseId) {
+    return list(courseId).stream().map(this::detailOf).toList();
+  }
+
+  // Bundle v2 y pack guardan sus dimensiones de clave libre solo en
+  // rubric_custom_dimensions; la estándar, solo en rubric_dimension_v2.
+  private RubricDetail detailOf(RubricVersion version) {
+    boolean standard = version.dimensions() != null && !version.dimensions().isEmpty();
+    return new RubricDetail(version,
+        standard ? List.of() : rubrics.challengeCustomDimensions(version.id()));
+  }
+
   /** Crea un borrador desde una plantilla institucional publicada.
    * @param courseId curso propietario
    * @param templateVersionId versión de plantilla publicada
@@ -137,7 +161,25 @@ public class RubricDraftService {
 
   public record Anchor(String behavior, Integer referenceScore, String example) { }
 
-  public record Anchors(Anchor low, Anchor medium, Anchor high) { }
+  /**
+   * Niveles de una dimensión. Sin niveles se guarda con los tres en
+   * {@code null}: el bundle v2 permite dimensiones sin anclas.
+   *
+   * @param low nivel bajo
+   * @param medium nivel medio
+   * @param high nivel alto
+   */
+  public record Anchors(Anchor low, Anchor medium, Anchor high) {
+    /** @return los tres niveles ausentes: la dimensión no tiene anclas cargadas */
+    public static Anchors none() {
+      return new Anchors(null, null, null);
+    }
+
+    /** @return {@code true} si la dimensión no tiene ninguno de sus tres niveles */
+    public boolean absent() {
+      return low == null && medium == null && high == null;
+    }
+  }
 
   public record DimensionInput(
       Dimension key, String label, String criterion, Anchors anchors, BigDecimal weight) { }
@@ -160,6 +202,11 @@ public class RubricDraftService {
       long revision,
       UUID templateOriginVersionId,
       List<DimensionInput> dimensions) { }
+
+  /** Versión de rúbrica con sus dimensiones de clave libre, si es de bundle o pack.
+   * @param version versión con sus dimensiones estándar
+   * @param customDimensions dimensiones propias; vacío si es estándar */
+  public record RubricDetail(RubricVersion version, List<DimensionCustomInput> customDimensions) { }
 
   /** Se lanza cuando un autoguardado detecta que otro dispositivo modificó el
    * borrador antes. */

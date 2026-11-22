@@ -159,7 +159,7 @@ class CalibrationResultOutboxIT extends AbstractIntegrationIT {
     CalibrationRunExecutionPort runs = mock(CalibrationRunExecutionPort.class);
     CalibrationResultPublisher publisher =
         new CalibrationResultPublisher(runs, eventPort, new CorrelationFactory());
-    CalibrationMetrics.Result metrics = new CalibrationMetrics.Result(new BigDecimal("2.4000"), 3, true);
+    CalibrationMetrics.Result metrics = new CalibrationMetrics.Result(new BigDecimal("2.4000"), 3, BigDecimal.ZERO, true);
     Map<String, BigDecimal> deviations = Map.of("clarity", new BigDecimal("1.2"));
     when(runs.finish(runId, true, new BigDecimal("2.4000"), 3)).thenReturn(true);
 

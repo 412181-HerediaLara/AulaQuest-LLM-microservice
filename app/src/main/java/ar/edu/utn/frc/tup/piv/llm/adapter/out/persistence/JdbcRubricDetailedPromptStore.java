@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import java.sql.Timestamp;
 import java.util.Optional;
@@ -12,7 +11,6 @@ import org.springframework.stereotype.Repository;
 /** JDBC del prompt detallado aprobado en {@code rubric_version_v2}. Solo
  * escribe borradores: una versión publicada es inmutable por trigger. */
 @Repository
-@DetailedPromptEnabled
 public class JdbcRubricDetailedPromptStore implements RubricDetailedPromptPort {
   /** Versiones de rúbrica del curso (cualquier alcance). */
   private static final String OF_COURSE = " from llm.rubric_version_v2 v join llm.rubric_families f"

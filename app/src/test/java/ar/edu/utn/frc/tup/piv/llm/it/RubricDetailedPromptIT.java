@@ -9,13 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
-import org.springframework.test.context.TestPropertySource;
 
 /** Prompt detallado aprobado contra Postgres real (V172): se guarda en
  * borrador, la calibración lo prefiere al crudo y publicado no se toca. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class RubricDetailedPromptIT extends AbstractIntegrationIT {
 
   private UUID draftRubric(UUID course) {

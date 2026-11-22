@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -44,7 +45,8 @@ public class FallbackInvocationExecutor {
   // `//` y no Javadoc: Checkstyle exige @param por componente y PMD
   // CommentSize topa el Javadoc en 6 líneas. Componentes: función, despliegue
   // principal, prompts, plazo, claves de puntaje esperadas y pregunta de
-  // decisión tipada (null salvo Jev en MODERATOR).
+  // decisión tipada (null salvo Jev en MODERATOR) y settings de inferencia
+  // explícitos (null salvo el evaluador de intentos con perfil de calibración).
   public record InvocationInput(
       ModelFunction function,
       ModelDeploymentSummary primaryDeployment,
@@ -52,7 +54,8 @@ public class FallbackInvocationExecutor {
       Duration timeout,
       String userPrompt,
       List<String> expectedScoreKeys,
-      DecisionQuestion decision) {
+      DecisionQuestion decision,
+      InferenceSettings inference) {
 
     /** @param functionParam función solicitada
      * @param primaryDeploymentParam despliegue principal
@@ -68,7 +71,7 @@ public class FallbackInvocationExecutor {
         String userPromptParam,
         List<String> expectedScoreKeysParam) {
       this(functionParam, primaryDeploymentParam, systemPromptParam, timeoutParam,
-          userPromptParam, expectedScoreKeysParam, null);
+          userPromptParam, expectedScoreKeysParam, null, null);
     }
   }
 
@@ -204,10 +207,12 @@ public class FallbackInvocationExecutor {
     String providerKey = deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
     var request = new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout, deployment.modelId())
         .withDecision(input.decision());
-    var invocation = new ResolvedModelInvocation(request, deployment);
+    var invocation = new ResolvedModelInvocation(request, deployment).withInference(input.inference());
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
-    var callSchema = expectedScoreKeys != null
+    var callSchema = input.inference() != null
+        ? ModelResponseSchema.teamEnvelope()
+        : expectedScoreKeys != null
         ? ModelResponseSchema.structuredScores(expectedScoreKeys, expectedProfileHash,
             function == ModelFunction.EVALUATOR && validation.requireExplanation())
         : new ModelResponseSchema();

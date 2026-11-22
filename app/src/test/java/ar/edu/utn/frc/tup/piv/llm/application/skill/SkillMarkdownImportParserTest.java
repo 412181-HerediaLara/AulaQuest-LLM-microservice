@@ -22,6 +22,25 @@ class SkillMarkdownImportParserTest {
   }
 
   @Test
+  void unquotedValuesMayContainAmpersandBracketsBracesAndAsterisks() {
+    var result = parser.parse(("---\nskill_key: revision-dura\nname: Revisión & [paso] {1} *clave*\n"
+        + "description: Usa & y * y [ok] {x}\nvisibility: PRIVATE\n---\n# Instrucciones")
+        .getBytes(StandardCharsets.UTF_8));
+
+    assertThat(result.name()).isEqualTo("Revisión & [paso] {1} *clave*");
+    assertThat(result.description()).isEqualTo("Usa & y * y [ok] {x}");
+  }
+
+  @Test
+  void quotedValuesKeepTheSameCharactersAndTheirQuotesAreRemoved() {
+    var result = parser.parse(("---\nskill_key: revision\nname: \"A & [b] {c} *d*\"\n"
+        + "visibility: PUBLIC\n---\n# Instrucciones").getBytes(StandardCharsets.UTF_8));
+
+    assertThat(result.name()).isEqualTo("A & [b] {c} *d*");
+    assertThat(result.visibility()).isEqualTo("PUBLIC");
+  }
+
+  @Test
   void rejectsMissingOrUnsafeFrontMatter() {
     assertThatThrownBy(() -> parser.parse("# Sin metadata".getBytes(StandardCharsets.UTF_8)))
         .isInstanceOf(SkillManagementService.SkillRequestInvalidException.class);

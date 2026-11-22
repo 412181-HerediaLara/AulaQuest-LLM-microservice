@@ -56,8 +56,18 @@ public record CalibrationRunExecution(RunContext run, Content content, Scoring s
   /** Rubric scoring weights.
    * @param weights rubric weights
    * @param dynamicWeights modular rubric weights
+   * @param anchorScores anchor reference scores per dimension, ascending
    */
-  public record Scoring(Map<Dimension, Integer> weights, Map<String, BigDecimal> dynamicWeights) { }
+  public record Scoring(Map<Dimension, Integer> weights, Map<String, BigDecimal> dynamicWeights,
+      Map<String, List<Integer>> anchorScores) {
+    /** Scoring without anchor scores.
+     * @param weightsParam rubric weights
+     * @param dynamicParam modular rubric weights
+     */
+    public Scoring(Map<Dimension, Integer> weightsParam, Map<String, BigDecimal> dynamicParam) {
+      this(weightsParam, dynamicParam, Map.of());
+    }
+  }
 
   /** Inference options for the run.
    * @param seed inference seed

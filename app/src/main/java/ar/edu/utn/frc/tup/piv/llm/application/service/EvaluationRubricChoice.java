@@ -1,94 +1,91 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.EvaluationProfile;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Elige la rúbrica de un intento: la calibrada del desafío o del curso y, si no
- * hay o no se puede publicar, la institucional configurada. Nunca deja un
- * intento sin rúbrica. */
+/** Elige la rúbrica de un intento: la calibrada del desafío o del curso y, si
+ * no hay, la institucional configurada. Nunca deja un intento sin rúbrica. */
 final class EvaluationRubricChoice {
   /** Logger del origen de la rúbrica de cada intento. */
-  private static final Logger LOG = LoggerFactory.getLogger(EvaluationRubricChoice.class);
+  private final Logger log;
 
-  /** Tipo de cada versión de rúbrica. */
-  private final EffectiveRubricConfigurationPort rubrics;
-
-  /** @param rubricsParam tipo de cada versión de rúbrica */
-  EvaluationRubricChoice(EffectiveRubricConfigurationPort rubricsParam) {
-    this.rubrics = rubricsParam;
+  EvaluationRubricChoice() {
+    this.log = LoggerFactory.getLogger(EvaluationRubricChoice.class);
   }
 
   /** @param attempt intento a evaluar
-   * @param calibrated rúbrica de la calibración vigente; null con el flag apagado
+   * @param calibrated calibración vigente
    * @param institutional rúbrica institucional configurada
-   * @param modularEnabled si el evento puede llevar claves libres
-   * @return versión de rúbrica con la que evaluarlo */
-  UUID versionFor(AttemptEvaluationService.ClosedAttempt attempt, CalibratedRubricPort calibrated,
-      UUID institutional, boolean modularEnabled) {
-    return choose(attempt, calibrated, institutional, modularEnabled).version();
-  }
-
-  /** @param attempt intento a evaluar
-   * @param calibrated rúbrica de la calibración vigente; null con el flag apagado
-   * @param institutional rúbrica institucional configurada
-   * @param modularEnabled si el evento puede llevar claves libres
-   * @return la rúbrica elegida y si sale de la calibración vigente */
+   * @return la rúbrica elegida, si sale de la calibración vigente y de qué corrida */
   Choice choose(AttemptEvaluationService.ClosedAttempt attempt, CalibratedRubricPort calibrated,
-      UUID institutional, boolean modularEnabled) {
-    if (calibrated == null) {
-      return new Choice(institutional, false);
-    }
-    var found = calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId());
+      UUID institutional) {
+    var found = calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId());
     if (found.isEmpty()) {
-      LOG.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
+      log.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
           attempt.attemptId(), institutional, attempt.courseCohortId());
-      return new Choice(institutional, false);
+      return new Choice(institutional, null, false, null);
     }
-    UUID version = found.get();
-    if (!modularEnabled && RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(rubrics.rubricKindOf(version))) {
-      // Tema 05 solo acepta las 5 claves institucionales: con claves libres el
-      // evento no sale, así que se evalúa con la institucional en vez de
-      // diferir.
-      LOG.warn("Intento {} con rúbrica calibrada modular {} y modulares apagadas: rúbrica institucional {}"
-          + " [curso={}]", attempt.attemptId(), version, institutional, attempt.courseCohortId());
-      return new Choice(institutional, false);
-    }
-    LOG.info("Intento {} con la rúbrica calibrada {} [curso={}]",
-        attempt.attemptId(), version, attempt.courseCohortId());
-    return new Choice(version, true);
+    var governing = found.get();
+    log.info("Intento {} con la rúbrica calibrada {} de la corrida {} [curso={}]",
+        attempt.attemptId(), governing.rubricVersionId(), governing.calibrationRunId(),
+        attempt.courseCohortId());
+    return new Choice(governing.rubricVersionId(), governing.calibrationRunId(),
+        governing.teacherPrompt(), governing.profile());
   }
 
   /** Las instrucciones docentes solo entran si la rúbrica es la calibrada y
-   * esa corrida se calibró con ellas; si no, se corrige como antes.
-   * @param attempt intento a evaluar
-   * @param calibrated calibración vigente; null con el flag apagado
+   * esa corrida se calibró con ellas; si no, se corrige como antes. Sale de la
+   * misma corrida que la rúbrica, sin otra consulta.
    * @param choice rúbrica elegida para el intento
    * @return si el prompt del docente va en la corrección */
-  boolean usesTeacherPrompt(AttemptEvaluationService.ClosedAttempt attempt,
-      CalibratedRubricPort calibrated, Choice choice) {
-    return calibrated != null && choice.calibrated()
-        && calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId());
+  boolean usesTeacherPrompt(Choice choice) {
+    return choice.calibrated() && choice.teacherPrompt();
   }
 
-  /** Las instrucciones docentes de la rúbrica elegida, o vacío si no corresponden.
-   * @param attempt intento a evaluar
-   * @param calibrated calibración vigente; null con el flag apagado
+  /** Las instrucciones docentes de la rúbrica elegida, o vacío.
    * @param choice rúbrica elegida para el intento
    * @param prompts lector de las instrucciones docentes
    * @return las instrucciones docentes, o cadena vacía */
-  String teacherPrompt(AttemptEvaluationService.ClosedAttempt attempt,
-      CalibratedRubricPort calibrated, Choice choice, EvaluatorTeacherPrompt prompts) {
-    return usesTeacherPrompt(attempt, calibrated, choice) ? prompts.of(choice.version()) : "";
+  String teacherPrompt(Choice choice, EvaluatorTeacherPrompt prompts) {
+    return usesTeacherPrompt(choice) ? prompts.of(choice.version()) : "";
   }
 
-  /** @param version versión de rúbrica con la que evaluar
-   * @param calibrated si sale de la calibración vigente (no es la institucional) */
-  record Choice(UUID version, boolean calibrated) { }
+  // Versión de rúbrica con la que evaluar; corrida de la que sale (null si es
+  // la institucional); si esa corrida se calibró con las instrucciones
+  // docentes; y su perfil de evaluación (nulo si es anterior al perfil o si no
+  // hay calibración). `//` y no Javadoc: PMD CommentSize.
+  record Choice(UUID version, UUID runId, boolean teacherPrompt, EvaluationProfile profile) {
+    /** Elección sin perfil guardado.
+     * @param versionParam versión de rúbrica
+     * @param runIdParam corrida, o nulo si es la institucional
+     * @param teacherPromptParam si la corrida usó las instrucciones docentes */
+    Choice(UUID versionParam, UUID runIdParam, boolean teacherPromptParam) {
+      this(versionParam, runIdParam, teacherPromptParam, null);
+    }
+
+    /** @return si sale de la calibración vigente (no es la institucional) */
+    boolean calibrated() {
+      return runId != null;
+    }
+  }
+
+  /** El perfil con el que se evalúa: el de la corrida que rige, el legacy si
+   * es anterior al perfil, o el de la configuración sin calibración.
+   * @param choice rúbrica elegida para el intento
+   * @param institutionalDefault perfil por defecto de la configuración
+   * @param legacyTimeout timeout de cada llamada del perfil legacy
+   * @return el perfil a aplicar */
+  EvaluationProfile profileOf(Choice choice, EvaluationProfile institutionalDefault, java.time.Duration legacyTimeout) {
+    if (!choice.calibrated()) {
+      return institutionalDefault;
+    }
+    return choice.profile() != null ? choice.profile() : EvaluationProfile.legacy(legacyTimeout);
+  }
 
   /** @param values explicaciones por clave
    * @param rubric rúbrica publicada

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
@@ -26,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -75,13 +77,14 @@ class AttemptEvaluationSkillsTest {
               .createArrayNode()
               .add(mapper.createObjectNode().put("role", "student").put("content", "no entiendo")));
 
-  private AttemptEvaluationService service(boolean skillsEnabled) {
+  private AttemptEvaluationService service() {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, new EvaluatorSkillDirectives(skills, skillsEnabled, 500, 2000)),
+        new PromptSources(
+            rubrics, new EvaluatorSkillDirectives(skills, 500, 2000), mock(CalibratedRubricPort.class)),
         models,
         published,
         mapper,
-        new EvaluationConfig(rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), true, 40),
+        new EvaluationConfig(rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
         outcomes);
   }
 
@@ -132,10 +135,10 @@ class AttemptEvaluationSkillsTest {
   void theActiveSkillsOfTheCourseEnterTheSystemPromptBeforeTheFormatInstruction() {
     theCourseHas(codeQuality());
 
-    String prompt = systemPromptSentBy(service(true));
+    String prompt = systemPromptSentBy(service());
 
-    String section =
-        EvaluatorSkillDirectives.HEADING + "- [Revisor de Calidad de Código]: " + INSTRUCTION + "\n";
+    String section = SkillPromptSection.evaluatorSection(
+        List.of(new SkillPromptSection.Entry("Revisor de Calidad de Código", INSTRUCTION)));
     assertThat(prompt).contains(section);
     assertThat(prompt.indexOf(section)).isLessThan(prompt.indexOf(FORMAT_START));
     assertThat(prompt.replace(section, ""))
@@ -144,20 +147,10 @@ class AttemptEvaluationSkillsTest {
   }
 
   @Test
-  void withTheSwitchOffThePromptIsExactlyTheOneWithoutSkills() {
-    theCourseHas(codeQuality());
-
-    String prompt = systemPromptSentBy(service(false));
-
-    assertThat(prompt).isEqualTo(ExplainedEvaluatorPrompt.render(effectiveDimensions()).systemPrompt());
-    verify(skills, never()).findActiveDirectives(any());
-  }
-
-  @Test
   void aCourseWithoutActiveSkillsKeepsThePromptExactlyTheSame() {
     theCourseHas();
 
-    assertThat(systemPromptSentBy(service(true)))
+    assertThat(systemPromptSentBy(service()))
         .isEqualTo(ExplainedEvaluatorPrompt.render(effectiveDimensions()).systemPrompt());
   }
 
@@ -165,14 +158,14 @@ class AttemptEvaluationSkillsTest {
   void theToolTypeOfASkillIsNotSentToTheModel() {
     theCourseHas(codeQuality());
 
-    assertThat(systemPromptSentBy(service(true))).doesNotContain("STATIC_ANALYSIS");
+    assertThat(systemPromptSentBy(service())).doesNotContain("STATIC_ANALYSIS");
   }
 
   @Test
   void theStoredPromptOfTheEvaluationIncludesTheSkillsItWasScoredWith() {
     theCourseHas(codeQuality());
 
-    service(true).evaluate(attempt);
+    service().evaluate(attempt);
 
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
     verify(published).publish(any(), explanation.capture());
@@ -184,7 +177,7 @@ class AttemptEvaluationSkillsTest {
     theCourseHas(codeQuality());
     theModelJustifiesAutonomyWith("Según mis pautas: " + INSTRUCTION);
 
-    assertThat(service(true).evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+    assertThat(service().evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
 
     verify(published, never()).publish(
         any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
@@ -198,7 +191,7 @@ class AttemptEvaluationSkillsTest {
     when(skills.findActiveDirectives(any()))
         .thenThrow(new DataAccessResourceFailureException("base caída"));
 
-    assertThat(service(true).evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(service().evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(published).publish(
         any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
         any(EvaluationExplanation.class));

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorRulesPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.Arrays;
@@ -85,5 +86,27 @@ class CalibrationSkillsVersionsTest {
     assertThat(versions.isOutdated(runId, courseId)).isFalse();
     verify(skills, never()).findActiveCalibrationSkills(courseId);
     verify(skills, never()).saveCalibrationSkillsVersion(eq(runId), anyString());
+  }
+
+  @Test
+  void theGoverningRunIsOutdatedWhenThePortSaysItsSnapshotNoLongerMatches() {
+    when(skills.isGoverningSkillsOutdated(courseId, runId)).thenReturn(true);
+
+    assertThat(versions.isGoverningOutdated(runId, courseId)).isTrue();
+    verify(skills).isGoverningSkillsOutdated(courseId, runId);
+  }
+
+  @Test
+  void theGoverningRunIsCurrentWhenThePortSaysItsSnapshotStillMatches() {
+    when(skills.isGoverningSkillsOutdated(courseId, runId)).thenReturn(false);
+
+    assertThat(versions.isGoverningOutdated(runId, courseId)).isFalse();
+  }
+  @Test
+  void governingCalibrationWarnsWhenTeacherRulesChanged() {
+    var rules = mock(CourseEvaluatorRulesPort.class);
+    var withRules = new CalibrationSkillsVersions(skills, rules);
+    when(rules.isGoverningOutdated(runId, courseId)).thenReturn(true);
+    assertThat(withRules.isGoverningOutdated(runId, courseId)).isTrue();
   }
 }

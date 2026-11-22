@@ -27,13 +27,6 @@
   color: var(--tpi-text-secondary);
 }
 
-.wb-wizard__inheritance {
-  margin: 0.45rem 0 0;
-  color: var(--tpi-text-secondary);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
 .wb-wizard__resource-actions {
   display: flex;
   align-items: center;
@@ -208,23 +201,4 @@
   background: var(--tpi-text);
   color: var(--tpi-surface);
   box-shadow: 0 5px 14px color-mix(in srgb, var(--tpi-success) 16%, transparent);
-}
-
-.wb-wizard__challenge-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.wb-wizard__execution-note,
-.wb-wizard__saved {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--tpi-text-secondary);
-}
-
-.wb-wizard__saved {
-  color: var(--tpi-text);
 }

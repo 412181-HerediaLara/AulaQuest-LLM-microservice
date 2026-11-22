@@ -263,7 +263,7 @@ public class CourseProviderCredentialController {
       KeyFundsResponse keyFunds) {
     return new CredentialSummaryResponse(view.id(), view.providerKey(), view.displayName(), view.configuration(),
         view.mask(), view.state(), view.createdAt(), view.rotatedAt(),
-        models.stream().map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        models.stream().map(m -> CredentialSummaryResponse.Model.withLimits(m.id(), m.modelId(), m.kind(), m.limitsSource())).toList(),
         usages.stream().map(u -> new CredentialSummaryResponse.Usage(
             u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList(),
         keyFunds);

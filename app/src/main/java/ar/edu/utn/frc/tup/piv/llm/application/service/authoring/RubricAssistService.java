@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
  * del mismo pedido, la propuesta. Un trabajo activo por persona, curso y tipo;
  * cada persona ve solo los suyos. Chequear y encolar van bajo un mismo lock. */
 @Service
-@DetailedPromptEnabled
 public class RubricAssistService {
   /** Encolado con idempotencia y guarda de IA del curso. */
   private final EvaluatorAuthoringService authoring;

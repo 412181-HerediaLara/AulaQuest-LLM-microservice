@@ -43,7 +43,8 @@ class PendingEvaluationCountAdapterOrganizationTest {
     assertThat(sql.getAllValues())
         .allSatisfy(query -> {
           assertThat(query).contains("d.organization_id is not distinct from coalesce(?::uuid, d.organization_id)");
-          assertThat(query).contains("x.organization_id is not distinct from coalesce(?::uuid, x.organization_id)");
+          assertThat(query).contains("h.organization_id is not distinct from coalesce(?::uuid, h.organization_id)");
+          assertThat(query).contains("x.organization_id is not distinct from d.organization_id");
           assertThat(query.chars().filter(c -> c == '?').count()).isEqualTo(4);
         });
     assertThat(parameters.getAllValues()).hasSize(2);
