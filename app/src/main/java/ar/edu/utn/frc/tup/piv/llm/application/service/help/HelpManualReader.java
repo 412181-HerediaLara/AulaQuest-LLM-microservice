@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
@@ -36,26 +37,27 @@ public class HelpManualReader {
   }
 
   /**
+   * Lee un PDF con las mismas reglas que un ZIP Markdown, en el pedido.
+   *
    * @param pdfBytes bytes del PDF
-   * @return texto de la portada
+   * @param audience audiencia elegida al subir
+   * @return funcionalidades publicables, reporte y cantidad de páginas
    */
-  public String coverText(byte... pdfBytes) {
-    return pdfExtractor.coverText(pdfBytes);
+  public Read read(byte[] pdfBytes, HelpAudience audience) {
+    List<HelpExtractedPage> pages = pdfExtractor.extractPages(pdfBytes);
+    // Texto crudo: un título repetido como encabezado de página no se pierde.
+    List<String> lines = pages.stream().flatMap(page -> page.text().lines()).toList();
+    HelpManualRules.requireAudience(HelpManualRules.coverOf(lines), audience);
+    HelpParsedManual parsed = manualParser.parse(pages);
+    HelpManualRules.requirePublishable(parsed);
+    return new Read(parsed, pages.size());
   }
 
   /**
-   * @param pdfBytes bytes del PDF
-   * @return páginas con su texto
+   * PDF leído.
+   *
+   * @param parsed funcionalidades publicables y reporte
+   * @param pageCount páginas del PDF
    */
-  public List<HelpExtractedPage> pages(byte... pdfBytes) {
-    return pdfExtractor.extractPages(pdfBytes);
-  }
-
-  /**
-   * @param pages páginas extraídas
-   * @return funcionalidades con sus apartados; vacío si no sigue la estructura
-   */
-  public List<HelpParsedFeature> features(List<HelpExtractedPage> pages) {
-    return manualParser.parse(pages);
-  }
+  public record Read(HelpParsedManual parsed, int pageCount) { }
 }

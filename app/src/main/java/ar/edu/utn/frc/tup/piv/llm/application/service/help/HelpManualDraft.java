@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -31,6 +32,8 @@ final class HelpManualDraft {
   private final Map<HelpBlockType, List<String>> lines = new EnumMap<>(HelpBlockType.class);
   /** Ruta de pantalla embebida (puede ser null). */
   private String route;
+  /** Avisos de rutas inválidas; se informan solo si la funcionalidad se publica. */
+  private final List<InvalidRoute> invalidRoutes = new ArrayList<>();
 
   HelpManualDraft(int groupNumberParam, String groupTitleParam, String numberParam, String titleParam,
       int pageParam) {
@@ -61,6 +64,17 @@ final class HelpManualDraft {
     this.route = routeParam;
   }
 
+  void warnInvalidRoute(String value, int routePage) {
+    invalidRoutes.add(new InvalidRoute(value, routePage));
+  }
+
+  // Con el título ya completo: un título partido termina después de la ruta.
+  List<HelpPublishReport.Entry> warnings() {
+    return invalidRoutes.stream().map(invalid -> new HelpPublishReport.Entry(HelpManualRules.WARNING,
+        HelpManualRules.ROUTE_INVALID, featureNumber, featureTitle, "La ruta de pantalla «" + invalid.value()
+            + "» no es válida (página " + invalid.page() + "): la guía queda sin ruta", null)).toList();
+  }
+
   void openBlock(HelpBlockType type) {
     lines.computeIfAbsent(type, key -> new ArrayList<>());
   }
@@ -79,4 +93,12 @@ final class HelpManualDraft {
     });
     return new HelpParsedFeature(groupNumber, groupTitle, featureNumber, featureTitle, page, blocks, route);
   }
+
+  /**
+   * Ruta inválida leída.
+   *
+   * @param value texto de la ruta
+   * @param page página de la línea con la ruta
+   */
+  private record InvalidRoute(String value, int page) { }
 }

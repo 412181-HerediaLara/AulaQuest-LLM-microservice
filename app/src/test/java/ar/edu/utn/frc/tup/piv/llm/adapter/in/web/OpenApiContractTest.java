@@ -286,6 +286,29 @@ class OpenApiContractTest {
     assertThat(step.get("description").toString()).doesNotContain("429");
   }
 
+  // La 4.115.0 publica las mismas reglas para manuales PDF y Markdown, sin cambiar el esquema.
+  @Test
+  @SuppressWarnings("unchecked")
+  void commonManualRulesPublished4115WithoutSchemaChanges() throws IOException {
+    Map<String, Object> doc = loadContract();
+    String description = ((Map<String, Object>) doc.get("info")).get("description").toString();
+    String entry = description.substring(description.indexOf("## Cambios de la 4.115.0 (CAMBIA"),
+        description.indexOf("## Cambios de la 4.114.0"));
+    Map<String, Object> upload = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) doc.get("paths"))
+        .get("/v1/help/manuals")).get("post");
+    Map<String, Object> schemas = (Map<String, Object>) ((Map<String, Object>) doc.get("components")).get("schemas");
+    Map<String, Object> report = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+        schemas.get("HelpManualResponse")).get("properties")).get("report");
+
+    assertThat(entry).contains("MANUAL DE USO DE PLATAFORMA PARA", "400", "VALIDATION_ERROR", "report",
+        "image_count = 0", "Sin cambios de esquema");
+    assertThat(upload.get("description").toString()).contains("mismas reglas y en el pedido", "mismo `detail`");
+    assertThat((Map<String, Object>) upload.get("responses")).containsKeys("202", "400", "409", "413")
+        .doesNotContainKey("422");
+    assertThat(report).containsEntry("$ref", "#/components/schemas/HelpPublishReport");
+    assertThat(report.get("description").toString()).contains("PDF");
+  }
+
   // La 4.111.0 documenta la aceptación junto con la habilitación, los fijados conservados y el modo en vivo.
   @Test
   @SuppressWarnings("unchecked")

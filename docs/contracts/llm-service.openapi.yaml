@@ -14,6 +14,10 @@ info:
 
     `POST /assistant/steps` ya no tiene tope de cantidad de pasos: ni por turno, ni por intento, ni por día. Se elimina la cuota diaria por alumno y nivel (`llm.assistant.daily-steps.*`, 150 `ASSISTED`, 300 `AGENT`, 60 `SOCRATIC_TUTOR`), así que la ruta ya no responde 429 `LLM_QUOTA_EXCEEDED` (ni en JSON ni antes de abrir el stream SSE). Siguen el tope de tokens por desafío (`attempt_context.token_cap`, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED`), las tool calls por paso, los topes del pedido (`max-messages`, `max-request-chars`), `max-output-tokens` y el plazo del paso. Sin migración: la tabla `llm.assistant_usage_daily` queda en el esquema y ya no se escribe ni se lee.
 
+    ## Cambios de la 4.115.0 (CAMBIA: mismas reglas para manuales PDF y Markdown)
+
+    `POST /help/manuals` valida un PDF con las mismas reglas que un paquete Markdown, y en el mismo momento: en el pedido, antes de registrar el manual. La portada acepta «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» en los dos formatos, y se busca en el texto anterior a la primera área o funcionalidad numerada. Un PDF sin texto, ilegible, sin ninguna funcionalidad válida o con la portada de otra audiencia responde `400` (`VALIDATION_ERROR`) con el mismo `detail` que el ZIP; antes quedaba en `FAILED` después del `202`. Un número o título repetido, una funcionalidad sin apartados o una ruta inválida no rechazan el manual: se omite o avisa y se informa en `report` (gana la aparición con más apartados; si empatan, la primera). `HelpManualResponse.report` viene también en manuales PDF desde el `202`, con `image_count = 0` y sin `line` (la página va en `message`). `FAILED` queda solo para la indexación en segundo plano. Sin cambios de esquema ni migración.
+
     ## Cambios de la 4.114.0 (cuaderno del alumno: configuración de la organización y del curso)
 
     Aditiva. Nuevas rutas `GET`/`PUT /admin/notebook/settings` (ADMIN, `llm.catalog.read` / `llm.catalog.write`): lo que rige en el cuaderno del alumno para toda la organización. Si está disponible (`notebook_enabled`), si el alumno puede usar su propia key (`student_key_enabled`), preguntas por período con el día y la hora en que vuelven a cero (`questions`: `period`, `limit`, `reset_day`, `reset_hour`, `reset_minute`; hora de Córdoba), archivos por alumno y tamaño de cada uno (`files`) y los techos que un docente no puede pasar en su curso (`teacher_limits`, con un techo de preguntas por período: `daily`, `weekly`, `monthly`). El `PUT` reemplaza todo y rechaza campos desconocidos (400) y valores fuera de rango (422, campo en notación de puntos). Sin fila rigen los valores `llm.agent.notebook.*` del servicio (`service_defaults`); `LLM_NOTEBOOK_ENABLED` sigue siendo el apagado técnico general. Migración V303 (tabla nueva `llm.notebook_platform_settings`, una fila por organización).
@@ -3782,20 +3786,25 @@ paths:
       tags: [Help]
       summary: Sube un manual de ayuda en PDF o paquete Markdown; se indexa en segundo plano y reemplaza al actual
       description: |
-        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
-        manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
-        (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
-        activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
-        manual actual sigue respondiendo. Si falla (PDF ilegible, sin la estructura esperada,
-        funcionalidad repetida, embeddings), queda en `FAILED` con `failure_reason`, el manual
-        actual sigue activo y el intento fallido se borra con la próxima subida. Se consulta el
-        avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
-        Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
+        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN). Los dos
+        formatos se validan con **las mismas reglas y en el pedido**, antes de registrar el manual:
+        portada, funcionalidades y reporte. Si cumple, responde `202` con el manual en `INDEXING` y su
+        `report`; solo los embeddings (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el
+        manual nuevo reemplaza al activo en una sola transacción y **no se conservan versiones
+        anteriores**; hasta entonces el manual actual sigue respondiendo. Si la indexación en segundo
+        plano falla (embeddings, conflicto al activar), queda en `FAILED` con `failure_reason`, conserva
+        su `report`, el manual actual sigue activo y el intento fallido se borra con la próxima subida.
+        Se consulta el avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
+        Tamaño máximo 25 MB (`413` si lo supera). `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
-        La primera página debe declarar MANUAL DE AYUDA PARA ESTUDIANTES, DOCENTES, GESTORES o
-        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible, con dos audiencias distintas,
-        con audiencia distinta de la elegida o con un PDF ilegible, responde 400 antes de registrar el manual.
-        Esta precondición requiere adaptar los PDFs anteriores.
+        La portada (el texto anterior a la primera área o funcionalidad numerada) debe declarar
+        «MANUAL DE AYUDA PARA …» o «MANUAL DE USO DE PLATAFORMA PARA …» con ESTUDIANTES, DOCENTES,
+        GESTORES o ADMINISTRADORES, de acuerdo con audience. Responde `400` (`VALIDATION_ERROR`), con el
+        mismo `detail` en PDF y en ZIP, si la portada no tiene título reconocible, declara dos audiencias
+        distintas o una distinta de la elegida; si el manual no tiene ninguna funcionalidad válida; o si
+        el PDF es ilegible, no tiene texto o supera las 1.000 páginas. Un número o título repetido, una
+        funcionalidad sin apartados o una ruta inválida no rechazan el manual: se omite o avisa y se
+        informa en `report`.
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
       requestBody:
@@ -8776,7 +8785,11 @@ components:
         created_at: { type: string, format: date-time }
         activated_at: { type: string, format: date-time, nullable: true }
         source_format: { type: string, enum: [PDF, MARKDOWN] }
-        report: { $ref: "#/components/schemas/HelpPublishReport" }
+        report:
+          $ref: "#/components/schemas/HelpPublishReport"
+          description: |
+            Reporte de la validación, en PDF y en Markdown, desde el `202`. En PDF, `image_count` es 0 y las
+            entradas no traen `line`: la página va en `message`.
     HelpPublishReport:
       type: object
       required: [published_features, skipped_features, image_count, warning_count, entries]

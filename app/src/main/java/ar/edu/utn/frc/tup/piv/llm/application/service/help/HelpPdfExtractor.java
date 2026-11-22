@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -49,71 +48,57 @@ public class HelpPdfExtractor {
     }
   }
 
-  /** Texto de la primera página (la portada), para validar el título.
+  /** Extrae texto de páginas PDF. Corre en el pedido: todo error es un 400.
    * @param pdfBytes bytes
-   * @return texto de la portada; vacío si el PDF no tiene páginas
-   * @throws HelpPdfValidationException si el PDF no se puede leer
+   * @return páginas
+   * @throws HelpPdfValidationException si es ilegible, sin texto o muy largo
    */
-  public String coverText(byte[] pdfBytes) {
+  public List<HelpExtractedPage> extractPages(byte[] pdfBytes) {
+    requirePdfSignature(pdfBytes);
+    Extraction extraction = read(pdfBytes);
+    if (extraction.totalPages() == 0) {
+      throw new HelpPdfValidationException("El documento PDF no contiene páginas");
+    }
+    if (extraction.totalPages() > MAX_PAGES) {
+      throw new HelpPdfValidationException(
+          "El PDF supera el máximo de " + MAX_PAGES + " páginas (tiene " + extraction.totalPages() + ")");
+    }
+    if (extraction.pages().stream().allMatch(page -> page.text().isEmpty())) {
+      throw new HelpPdfValidationException("El PDF no contiene texto extraíble");
+    }
+    return extraction.pages();
+  }
+
+  // Solo PDFBox dentro del try: sus fallos, chequeados o no, son un PDF ilegible.
+  private static Extraction read(byte[] pdfBytes) {
+    // Streams decodificados a archivos temporales, no al heap.
     try (PDDocument document = Loader.loadPDF(
         new RandomAccessReadBuffer(pdfBytes), "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
-      if (document.getNumberOfPages() == 0) {
-        return "";
+      int totalPages = document.getNumberOfPages();
+      List<HelpExtractedPage> pages = new ArrayList<>();
+      // Sobre el tope no se extrae nada: el PDF se rechaza igual.
+      if (totalPages <= MAX_PAGES) {
+        PDFTextStripper stripper = new PDFTextStripper();
+        for (int pageNum = 1; pageNum <= totalPages; pageNum++) {
+          stripper.setStartPage(pageNum);
+          stripper.setEndPage(pageNum);
+          pages.add(new HelpExtractedPage(pageNum, stripper.getText(document).trim()));
+        }
       }
-      PDFTextStripper stripper = new PDFTextStripper();
-      stripper.setStartPage(1);
-      stripper.setEndPage(1);
-      return stripper.getText(document);
+      return new Extraction(totalPages, pages);
     } catch (IOException | RuntimeException e) {
       // PDFBox también falla con excepciones no chequeadas ante PDFs corruptos.
-      HelpPdfValidationException unreadable =
-          new HelpPdfValidationException("No se pudo leer el PDF para validar la portada");
+      HelpPdfValidationException unreadable = new HelpPdfValidationException("No se pudo procesar el archivo PDF");
       unreadable.initCause(e);
       throw unreadable;
     }
   }
 
-  /** Extrae texto de páginas PDF.
-   * @param pdfBytes bytes
-   * @return páginas
+  /**
+   * Resultado de abrir el PDF.
+   *
+   * @param totalPages páginas del documento
+   * @param pages texto de cada página; vacío si supera el tope
    */
-  public List<HelpExtractedPage> extractPages(byte[] pdfBytes) {
-    requirePdfSignature(pdfBytes);
-
-    // Streams decodificados a archivos temporales, no al heap.
-    try (PDDocument document = Loader.loadPDF(
-        new RandomAccessReadBuffer(pdfBytes), "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
-      int totalPages = document.getNumberOfPages();
-      if (totalPages == 0) {
-        throw new HelpPdfExtractionException("El documento PDF no contiene páginas");
-      }
-
-      if (totalPages > MAX_PAGES) {
-        throw new HelpPdfValidationException(
-            "El PDF supera el máximo de " + MAX_PAGES + " páginas (tiene " + totalPages + ")");
-      }
-
-      PDFTextStripper stripper = new PDFTextStripper();
-      List<HelpExtractedPage> pages = new ArrayList<>(totalPages);
-      boolean hasText = false;
-
-      for (int pageNum = 1; pageNum <= totalPages; pageNum++) {
-        stripper.setStartPage(pageNum);
-        stripper.setEndPage(pageNum);
-        String cleaned = stripper.getText(document).trim();
-        pages.add(new HelpExtractedPage(pageNum, cleaned));
-        hasText |= !cleaned.isEmpty();
-      }
-
-      if (!hasText) {
-        throw new HelpPdfExtractionException("El PDF no contiene texto extraíble");
-      }
-
-      return pages;
-    } catch (IOException e) {
-      HelpPdfValidationException ex = new HelpPdfValidationException("No se pudo procesar el archivo PDF");
-      ex.initCause(e);
-      throw ex;
-    }
-  }
+  private record Extraction(int totalPages, List<HelpExtractedPage> pages) { }
 }

@@ -39,7 +39,7 @@ class HelpManualPdfPipelineTest {
     byte[] pdf = pdf(PAGE_ONE, PAGE_TWO);
 
     List<HelpExtractedPage> pages = new HelpPdfExtractor().extractPages(pdf);
-    List<HelpParsedFeature> features = new HelpManualParser().parse(pages);
+    List<HelpParsedFeature> features = new HelpManualParser().parse(pages).features();
 
     assertThat(features).hasSize(1);
     HelpParsedFeature feature = features.get(0);

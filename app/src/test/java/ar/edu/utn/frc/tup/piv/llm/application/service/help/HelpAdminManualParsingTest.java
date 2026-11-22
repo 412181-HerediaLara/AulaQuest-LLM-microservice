@@ -14,7 +14,7 @@ class HelpAdminManualParsingTest {
 
   private List<HelpParsedFeature> parse(boolean keepBlankLines) throws IOException {
     byte[] pdf = HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), keepBlankLines);
-    return new HelpManualParser().parse(new HelpPdfExtractor().extractPages(pdf));
+    return new HelpManualParser().parse(new HelpPdfExtractor().extractPages(pdf)).features();
   }
 
   private HelpParsedFeature feature(List<HelpParsedFeature> all, String number) {
