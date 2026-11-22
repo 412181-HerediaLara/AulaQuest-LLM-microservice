@@ -145,7 +145,7 @@ class ModelAssignmentControllerCoverageTest {
         () -> controller(mock(ModelAssignmentService.class)).get("TUTOR"),
         CodedException.class);
 
-    assertThat(LlmErrorCode.statusOf(exception).value()).isEqualTo(401);
+    assertThat(LlmErrorCode.statusOf(exception).value()).isEqualTo(403);
   }
 
   @Test
@@ -272,7 +272,7 @@ class ModelAssignmentControllerCoverageTest {
     authenticateService("backoffice-service", Set.of("otro.scope"), UUID.randomUUID().toString());
     assertThatThrownBy(() -> controller.get("EVALUATOR"))
         .isInstanceOfSatisfying(CodedException.class,
-            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(401));
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
   }
 
   private static ModelAssignmentController delegatingController(ModelAssignmentService assignments) {

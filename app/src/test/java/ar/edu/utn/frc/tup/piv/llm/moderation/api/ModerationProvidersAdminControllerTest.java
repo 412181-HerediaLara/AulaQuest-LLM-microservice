@@ -73,12 +73,12 @@ class ModerationProvidersAdminControllerTest {
   }
 
   @Test
-  void aServiceWithoutTheScopeIsUnauthorized() {
+  void aServiceWithoutTheScopeIsForbidden() {
     authenticateService(Set.of(), Set.of("ADMIN"));
 
     var error = catchThrowableOfType(() -> controller().providers(), CodedException.class);
 
-    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(401);
+    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
   }
 
   private static ModerationProvidersAdminController controller() {

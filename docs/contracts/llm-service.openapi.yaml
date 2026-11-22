@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.125.0
+  version: 4.126.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.126.0 (el docente revisa las evaluaciones con su sesión)
+
+    `GET /courses/{courseId}/evaluations`, `GET /courses/{courseId}/attempts/{attemptId}/evaluation`, `GET /courses/{courseId}/appeals` y `POST /courses/{courseId}/attempts/{attemptId}/evaluation/corrections` aceptan al docente con su propia sesión del Gateway (`gatewayUser`), además del Back Office delegado (`gatewayService` con `llm.golden-set.manage`). En los dos casos la persona tiene que ser docente activa del curso (para corregir, con escritura). Un llamador identificado al que le falta el servicio, el scope o el permiso recibe 403 `FORBIDDEN` (antes 401 `UNAUTHENTICATED`) en todas las rutas con guarda de servicio; 401 queda solo para un request sin identidad.
+
+    Familias cuyo código cambia de 401 a 403 para un servicio no confiable o sin scope (o una persona en una ruta solo de servicio): tutor (`/tutor/interactions`, `/tutor/conversations` y sus mensajes), RAG (`/rag/chat`, `/rag/documents`, `/rag/jobs`), generador (`/v1/courses/{courseCohortId}/generation-requests`), authoring de prácticos, pasos del asistente (`/assistant/steps`), inferencias de prácticos (`/v1/courses/{course_cohort_id}/inferences`), corrección de preguntas abiertas (`/v1/courses/{courseCohortId}/open-answer-corrections`), conteo de evaluaciones pendientes, calibración activa del curso, lectura de evaluaciones por servicio, rutas de Back Office de golden set, rúbricas, plantillas, calibración y administración (`/admin/**`, asignaciones de modelos, políticas por función, uso de fallback, equipo evaluador, guía base del evaluador, uso del gateway) y administración de moderación (corpus, versiones de política, proveedores). No cambian la decisión de moderación ni su consola de demo, la mención y el cobro del agente ni la lectura de evaluaciones del alumno por un servicio no confiable, que conservan su 401.
 
     ## Cambios de la 4.125.0 (catálogo de modelos por credencial)
 
@@ -3495,8 +3501,8 @@ paths:
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
         '400': { description: Falta el header Idempotency-Key, el cuerpo no es JSON válido o course_section_id no es un uuid, content: { application/problem+json: { schema: { type: object } } } }
-        '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
-        '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
+        '401': { description: Sin identidad autenticada, content: { application/problem+json: { schema: { type: object } } } }
+        '403': { description: 'Servicio no confiable o sin el scope, o X-Delegated-User presente pero inválido o distinto de learner_id', content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low, document_ids vacío, con null, más de 100 o sin identificadores válidos) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
@@ -4461,7 +4467,8 @@ paths:
           description: Mismo cuerpo que una operación existente; no hay una nueva invocación.
           content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
         '400': { description: 'validation_error: campos, Idempotency-Key distinto de inference_id, purpose desconocido o cotas fuera de política.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
-        '401': { description: 'unauthorized: sin identidad de servicio o sin el scope.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '401': { description: 'unauthorized: sin identidad autenticada.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '403': { description: 'forbidden: servicio no confiable o sin el scope.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '409': { description: 'evaluator_disabled o ai_disabled.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '413': { description: 'payload_too_large.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '422': { description: 'idempotency_key_reused o unsupported_response_schema.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
@@ -4571,7 +4578,8 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Bad Request, status: 400, detail: El pedido de corrección no es válido, error: validation_error, violations: [student_answer es obligatorio], request_id: req-1 }
-        '401': { description: Sin identidad de servicio, servicio no confiable o sin el scope `llm.open-answer.grade`. }
+        '401': { description: Sin identidad autenticada. }
+        '403': { description: Servicio no confiable o sin el scope `llm.open-answer.grade`. }
         '404':
           description: >-
             Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización.
@@ -5227,8 +5235,8 @@ paths:
                 sinRespaldo:
                   value: {respuesta: "El material seleccionado no alcanza para responder esta pregunta con respaldo. Probá reformularla o elegí otra fuente del curso.", estado: ABSTAINED_INSUFFICIENT_SUPPORT, mensaje_validacion: "Fragmentos con respaldo suficiente: 0 de 1 requeridos.", tokens_gastados: 0, cached: false, rol_tutor: Profesor Tutor Pedagógico, fuentes: []}
         '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
-        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Sin identidad autenticada, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: 'Servicio no confiable o sin el scope, identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
         '409': {description: 'IA deshabilitada (embeddings de un proveedor externo o modo no confirmado), o operation_unavailable en el recorrido económico opt-in; no autoriza reenviar gasto', content: {application/problem+json: {schema: {type: object}}}}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
         '429': {description: 'ai_balance_exhausted: no se autorizó un nuevo despacho por capacidad insuficiente', content: {application/problem+json: {schema: {type: object}}}}
@@ -5275,8 +5283,8 @@ paths:
       responses:
         '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
         '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
-        '401': {description: Sin sesión de docente ni servicio con scope válido, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Sin identidad autenticada, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Servicio no confiable o sin el scope, o docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
           description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA con embeddings de un proveedor externo (AI_DISABLED)."
           content:
@@ -5382,7 +5390,7 @@ paths:
   /courses/{courseId}/evaluations:
     get:
       operationId: listCourseEvaluations
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       summary: Lista las evaluaciones de los intentos del curso (docente)
       description: Intentos publicados y diferidos del curso, del más reciente al más antiguo. Los filtros de puntaje excluyen los intentos sin nota. Sin transcripción.
       parameters:
@@ -5402,7 +5410,7 @@ paths:
   /courses/{courseId}/attempts/{attemptId}/evaluation:
     get:
       operationId: getTeacherAttemptEvaluation
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       summary: Detalle de la evaluación de un intento del curso (docente)
       description: Incluye confianza, versiones, traza, historial de diferimiento y la transcripción paginada con `page` y `size`. Nunca el prompt efectivo ni la rúbrica con anclas.
       parameters:
@@ -5420,7 +5428,7 @@ paths:
   /courses/{courseId}/appeals:
     get:
       operationId: listCourseAppeals
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       summary: Lista las apelaciones de los intentos del curso (docente)
       description: De la más reciente a la más antigua. Sin `status` devuelve todas; `OPEN` son las que todavía no tienen corrección.
       parameters:
@@ -5437,7 +5445,7 @@ paths:
   /courses/{courseId}/attempts/{attemptId}/evaluation/corrections:
     post:
       operationId: correctAttemptEvaluation
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       summary: Corrige o confirma la nota de un intento del curso (docente)
       description: >
         Agrega un registro de corrección con la nota anterior, la nueva y el motivo; la evaluación original no cambia.

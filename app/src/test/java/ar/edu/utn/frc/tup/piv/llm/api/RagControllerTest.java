@@ -1059,7 +1059,7 @@ class RagControllerTest {
       var chat = new RagController.ChatRequest(ownCohort, teacher, null, "¿qué es Docker?", null);
       assertThatThrownBy(() -> controller.chat(chat, UUID.randomUUID()))
           .isInstanceOfSatisfying(CodedException.class,
-              ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.UNAUTHORIZED));
+              ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }

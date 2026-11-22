@@ -62,7 +62,8 @@ Estamos evaluando los dos: mandar `conversation_id` en vez del transcript en el 
 
 **Si prueban y algo falla**, miren el código HTTP en el log "LLM tutor call failed":
 
-- 401: identidad o scope (puntos 1 y 2).
+- 401: identidad (punto 1).
+- 403: servicio o scope (punto 2).
 - 404: el Gateway no tiene la ruta hacia nosotros.
 - 503: timeout del Gateway o servicio caído.
 - Cualquier otro: avísennos.

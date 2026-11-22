@@ -469,7 +469,8 @@ Reglas que no se negocian:
 | Status | `error` | Cuándo | Qué hace Tema 04 |
 |---|---|---|---|
 | 400 | `validation_error` | Falta `Idempotency-Key`, falta `question_statement` o `student_answer`, un campo excede su tope, `tolerance` inconsistente u `origin` incompleto. Trae `violations[]` | Lo registra como error propio. La respuesta queda en la cola manual |
-| 401 | — | Sin identidad de servicio, servicio no confiable o sin `llm.open-answer.grade` | Revisa el token y el alta del scope. Cola manual |
+| 401 | — | Sin identidad autenticada | Revisa el token. Cola manual |
+| 403 | — | Servicio no confiable o sin `llm.open-answer.grade` | Revisa el alta del scope. Cola manual |
 | 404 | `not_found` | La operación está apagada (interruptor de la sección 9), o la cohorte no pertenece a la organización (sección 4.1). Es la misma respuesta en todos los casos y es **definitiva** | No reintenta. Cola manual |
 | 409 | `request_in_progress` | Misma clave mientras el primer pedido sigue en curso | Reintenta más tarde con la misma clave |
 | 422 | `idempotency_key_reused` | Misma clave con otro cuerpo | Revisa cómo deriva la clave. Cola manual |

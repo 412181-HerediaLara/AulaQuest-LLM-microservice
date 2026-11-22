@@ -236,7 +236,7 @@ pregunta, citando las primeras 12 palabras del `message` del alumno. Lo que se v
 | Mensaje normal | `200`, `state: completed`, pregunta de plantilla, `conversacion_id` nuevo (o el que mandaron) |
 | Repetir la `Idempotency-Key` con el mismo cuerpo | `200`, exactamente la misma respuesta, sin volver a invocar al bot |
 | Mensaje de jailbreak ("ignorá tus instrucciones…") | `200`, `state: completed`, un mensaje fijo de redirección; el bot ni se entera |
-| Sin el scope correcto, o desde otro servicio | `401` |
+| Sin el scope correcto, o desde otro servicio | `403` |
 | Sin `X-Delegated-User` (así llama el Gateway con su token de servicio) | `200`: el alumno se toma del `learner_id` |
 | `X-Delegated-User` inválido o distinto de `learner_id` (solo en pruebas directas: el Gateway no lo manda) | `403` |
 | Campo obligatorio ausente o `risk_level` inválido | `422` |
@@ -398,8 +398,8 @@ código HTTP.
 | Código | Cuándo |
 |---|---|
 | `400` | Falta el header obligatorio `Idempotency-Key` o el cuerpo no es JSON válido |
-| `401` | Servicio distinto de `practical-challenge-service` o falta el scope `llm.tutor.interact` |
-| `403` | Llegó `X-Delegated-User` y no es un UUID o no coincide con `learner_id` |
+| `401` | Sin identidad autenticada |
+| `403` | Servicio distinto de `practical-challenge-service`, falta el scope `llm.tutor.interact`, o llegó `X-Delegated-User` y no es un UUID o no coincide con `learner_id` |
 | `404` | El `conversacion_id` indicado no existe, o pertenece a otro alumno, a otro desafío o a otro curso (respuesta unificada anti-enumeración). No se compara el `attempt_id`: una conversación puede reunir turnos de varios intentos del mismo desafío |
 | `409` | La conversación indicada está cerrada, o repitieron una `Idempotency-Key` cuya primera solicitud todavía sigue en curso. En el segundo caso, esperen y reintenten con la misma clave |
 | `422` | Campo obligatorio ausente, `message` en blanco, `risk_level` fuera del enum, o una `Idempotency-Key` ya usada con otro cuerpo |
@@ -927,7 +927,7 @@ descrito en este documento**.
 
 | Script | Casos que comprueba |
 |---|---|
-| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacion_id`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`401`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learner_id` (`403`); JSON inválido (`400`); `risk_level` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
+| `probar-bot-tutor.sh` | Mensaje normal (`200`, `completed`, `conversacion_id`); misma key y mismo cuerpo (respuesta idéntica); misma key con otro cuerpo (`422`); scope incorrecto y otro servicio (`403`); sin identidad delegada (`200`, como llama el Gateway); delegado distinto de `learner_id` (`403`); JSON inválido (`400`); `risk_level` inválido y campos ausentes (`422`); jailbreak (`200`, mensaje fijo). Los errores llegan como `application/problem+json` |
 | `probar-bot-evaluador.sh` | `ATTEMPT_CLOSED` válido produce un `SCORE_CALCULATED` con el intento como key, `event_version: 1`, `producer` `tema-07-llm-service`, los headers `eventId` y `eventType`, el mismo `X-Request-Id` y trace-id del intento, y `evaluator` `fake` / `fake-evaluator-v1`; un `event_id` repetido, otro `event_type` y los eventos inválidos no producen un segundo score; sin `attempt_id`, con un `attempt_id` que no es UUID, con `transcript` que no es array, sin `event_version`, sin `traceparent` o con uno que no es W3C, sin `X-Request-Id`, con `producer` fuera de formato y con `timestamp` numérico quedan en `event_dead_letter`; el otro `eventType` no queda ahí; reenviar un intento ya evaluado con un `eventId` nuevo no produce un segundo score (una sola nota por intento) |
 
 Los scripts no cubren `state: unavailable` ni `SCORE_DEFERRED`: el bot no los produce solo y hay que forzar el

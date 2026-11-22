@@ -10,7 +10,7 @@ ni el contrato con chat (la severidad y los umbrales nunca viajaron en ese contr
 ## Reglas
 
 - **Autorización:** misma cadena que el corpus (`backoffice-service`, rol ADMIN en la identidad del Gateway). Sin
-  identidad válida 401; sin ADMIN 403; sin el scope 401. Scope: `llm.moderation-corpus.manage` (el mismo del corpus y del golden).
+  identidad válida 401; sin ADMIN 403; sin el scope 403. Scope: `llm.moderation-corpus.manage` (el mismo del corpus y del golden).
 - **Severidad** en el cable: `LOW/MEDIUM/HIGH` (se guarda `BAJA/MEDIA/ALTA`). Ningún texto de mensaje en cuerpos ni errores.
 - **Una versión es inmutable.** Guardarla no la activa. Activar y volver atrás son la misma operación: activar una versión
   **menor** que la vigente queda registrado como `ROLLBACK`. Nada se borra.

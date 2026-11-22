@@ -41,7 +41,7 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
         .andExpect(status().isForbidden());
     mvc.perform(service(get("/api/llm/courses/{c}/active-calibration", course), "practice-service",
             SCOPE))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test

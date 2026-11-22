@@ -38,7 +38,7 @@ public class TeacherReviewController {
   /** Registro de correcciones. */
   private final EvaluationCorrectionService corrections;
 
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  /** Resolves the caller: the human teacher or the delegating service. */
   private final GoldenSetAuthorization identity;
 
   /** Verifica que el llamador sea docente del curso. */
@@ -99,14 +99,22 @@ public class TeacherReviewController {
         corrections.correct(courseId, attemptId, actor.delegatedUserId(), request.toCommand()));
   }
 
+  /** The teacher calls with their own gateway session; the Back Office keeps
+   * its delegated service rule. Either way the actor must teach the course.
+   * @param courseId course being read
+   * @return the authorized actor */
   private CallerIdentity authorizeTeacher(UUID courseId) {
-    var actor = identity.require();
+    var actor = identity.requirePermittedUserOrService();
     courses.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
+  /** Same caller rule as {@link #authorizeTeacher(UUID)}, but the actor must
+   * be able to write in the course (a read-only teacher cannot correct).
+   * @param courseId course being corrected
+   * @return the authorized actor, whose id signs the correction */
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = identity.require();
+    var actor = identity.requirePermittedUserOrService();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }
