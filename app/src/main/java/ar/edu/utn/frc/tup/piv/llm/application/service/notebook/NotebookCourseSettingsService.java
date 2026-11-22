@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort.Stored;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookInstitutionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCourseExtras;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
@@ -70,7 +74,7 @@ public class NotebookCourseSettingsService {
    * @return todo lo que rige hoy en el curso */
   public Effective effective(UUID courseCohortId) {
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
-    return resolve(institutions.forCourse(courseCohortId), stored, keys.personalFirst(courseCohortId));
+    return resolve(institutions.forCourse(courseCohortId), stored, teacherKey(courseCohortId));
   }
 
   /** @param courseCohortId curso
@@ -138,8 +142,25 @@ public class NotebookCourseSettingsService {
     return viewOf(courseCohortId, null);
   }
 
+  // La key del uso agent es del curso: fuera de una llamada de IA no hay
+  // atribución y sin curso nunca se encuentra, así que se arma la del curso.
+  // Dentro de una llamada (el chat del alumno) se respeta la que ya rige. Si
+  // la política del curso corta la función, no responde con la key del docente:
+  // el corte lo informa el chat, no los límites del cuaderno.
+  private boolean teacherKey(UUID courseCohortId) {
+    if (AiCallScope.current().courseCohortId() != null) {
+      return keys.personalFirst(courseCohortId);
+    }
+    try {
+      return AiCallScope.with(new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, null),
+          () -> keys.personalFirst(courseCohortId));
+    } catch (FunctionUnavailableException cut) {
+      return false;
+    }
+  }
+
   private void requireTeacherKey(UUID courseCohortId) {
-    if (!keys.personalFirst(courseCohortId)) {
+    if (!teacherKey(courseCohortId)) {
       throw invalid(ANSWERS_WITH,
           "El curso responde con la key de la institución: rige lo que fija el ADMIN y no se puede cambiar");
     }
@@ -147,7 +168,7 @@ public class NotebookCourseSettingsService {
 
   private CourseSettings viewOf(UUID courseCohortId, Stored stored) {
     var institution = institutions.forCourse(courseCohortId);
-    boolean teacherKey = keys.personalFirst(courseCohortId);
+    boolean teacherKey = teacherKey(courseCohortId);
     var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
     var bounds = institution.bounds();
     var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),

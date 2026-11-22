@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-22 | [cuaderno-key-del-docente-fuera-del-chat](2026-11-22-cuaderno-key-del-docente-fuera-del-chat.md) | Fix: la configuración del cuaderno arma la atribución del curso al preguntar por la key del docente; sin ella respondía siempre con la key de la institución |
 | 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.118.0 |
 | 2026-11-21 | [cuaderno-tope-links-y-notas](2026-11-21-cuaderno-tope-links-y-notas.md) | El tope de links, videos y notas por alumno deja de ser fijo del servicio: lo fija el ADMIN con su techo y el docente con su key, como la cantidad de archivos. Migración V305, OpenAPI 4.118.0 |
 | 2026-11-21 | [catalogo-byok-sin-credencial](2026-11-21-catalogo-byok-sin-credencial.md) | El ADMIN (y el profesor de cada curso, con `teachers_can_add`, apagado por defecto) carga proveedores compatibles con OpenAI y sus modelos sin credencial de la organización; lo del ADMIN queda marcado para el Agente de código, lo del profesor solo en su curso; `course_ids` opcional en `/me/assistant-key`; mismo host es mismo proveedor. Migración V302, OpenAPI 4.113.0 (aditivo), ADR-036 |

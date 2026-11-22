@@ -1,0 +1,8 @@
+# Cuaderno: la key del docente no se veía fuera del chat
+
+Fecha: 2026-11-22. Fix, sin cambios de contrato ni de base.
+
+- **Síntoma.** En producción, con la key del docente activa para el Asistente del cuaderno, la sección Cuaderno del curso decía "key de la institución" (`answers_with: INSTITUTION`), no dejaba editar (todo `PUT` 422 con `field=answers_with`) y los alumnos nunca veían los valores que fijó el docente.
+- **Causa.** `NotebookCourseSettingsService` preguntaba `AgentChatPolicy.personalFirst(curso)` fuera de una llamada de IA. La key se busca con la atribución vigente (`AiCallScope.current()`) y, sin ninguna, es `AiCallAttribution.NONE`: sin curso, `PersonalKeyRouting` no encuentra activación y la respuesta era siempre "institución". El chat no tenía el problema porque arma su atribución antes de preguntar.
+- **Arreglo.** Fuera de una llamada, el servicio arma la atribución del curso (`AiCallDomain.AGENT`, el curso y sin usuario: la key del uso `agent` es del curso). Dentro de una llamada (el chat del alumno) se sigue usando la atribución que ya rige, sin cambios. Si la política del curso corta la función (OFF, o solo key del docente sin key activa), la configuración responde con la key de la institución, como antes: el corte lo sigue informando el chat (`AgentChatHttpIT`).
+- **Pruebas.** `NotebookCourseSettingsTeacherKeyTest`, con `AgentChatPolicy` y `PersonalKeyRouting` reales (sin simular `personalFirst`): con la activación del curso responde con la key del docente; sin activación, con la de la institución; dentro de una llamada respeta su atribución. Con el servicio anterior el primer caso falla. Los tests y los IT del cuaderno y del chat siguen como estaban.
