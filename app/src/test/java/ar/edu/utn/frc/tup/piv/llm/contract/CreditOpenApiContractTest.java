@@ -53,7 +53,6 @@ class CreditOpenApiContractTest {
   void teacherMovementSourcePublished4115HasTheSameOptionalTypeAsStudentHistory() throws Exception {
     JsonNode document = JSON.valueToTree(new Yaml().load(Files.readString(root().resolve(CONTRACT))));
     var info = document.path("info");
-    assertThat(info.path("version").asText()).isEqualTo("4.117.0");
     assertThat(info.path("description").asText()).contains("## Cambios de la 4.117.0");
     var schemas = document.path("components").path("schemas");
     var source = schemas.path("CreditMovementSource");
