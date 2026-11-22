@@ -191,9 +191,9 @@ public class CalibrationRunController {
     }
     UUID target =
         CalibrationCandidateChoice.of(() -> candidateIds(courseId), request.deploymentId())
+            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> courseEvaluator(courseId))
             .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
-            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",

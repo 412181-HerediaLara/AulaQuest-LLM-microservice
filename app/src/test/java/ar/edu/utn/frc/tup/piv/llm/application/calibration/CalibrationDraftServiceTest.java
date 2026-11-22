@@ -62,7 +62,35 @@ class CalibrationDraftServiceTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", ownerId, "req-1", "trace-1");
 
   @Test
-  void startRun_courseEvaluator_isCalibratedInsteadOfTheGlobalCandidate() {
+  void startRun_usesTheCandidateSelectedByTheAdministrator() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubric = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    UUID candidate = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubric, golden, null, List.of())));
+    when(runDispatcher.calibrationTarget())
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(candidate)));
+    when(runDispatcher.countCases(golden)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+            rubric, golden, candidate, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1))
+        .thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    var target = org.mockito.ArgumentCaptor.forClass(CalibrationDraftRunPort.RunTarget.class);
+    verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
+    assertThat(target.getValue().deploymentId()).isEqualTo(candidate);
+    verify(budget).requireProviderCapabilities(draftId, candidate);
+    verify(runDispatcher, org.mockito.Mockito.never()).courseEvaluator(any());
+  }
+
+  @Test
+  void startRun_usesCourseEvaluatorWhenThereIsNoGlobalCandidate() {
     CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
     when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
     UUID rubricVer = UUID.randomUUID();
@@ -88,7 +116,7 @@ class CalibrationDraftServiceTest {
     verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
     assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
     verify(budget).requireProviderCapabilities(draftId, courseModel);
-    verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+    verify(runDispatcher).calibrationTarget();
     verify(runDispatcher, org.mockito.Mockito.never()).registerChallengeRun(any(), any(), any(), any(), any());
   }
 
