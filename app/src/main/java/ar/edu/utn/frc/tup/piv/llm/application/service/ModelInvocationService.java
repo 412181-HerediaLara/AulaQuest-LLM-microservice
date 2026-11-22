@@ -777,6 +777,8 @@ public class ModelInvocationService {
     var invocation = new ResolvedModelInvocation(
         request, deployment, null, null,
         extras != null ? extras.outputCapOverride() : null);
+    var resolvedInvocation = StudentKeyRouting.Scope.STUDENT.name().equals(AiCallScope.credentialScope())
+        ? invocation.withCredential(candidate.credentialId()) : invocation;
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var schema = extras != null && extras.expectedScoreKeys() != null
         ? new ModelResponseSchema(extras.expectedScoreKeys()) : new ModelResponseSchema();
@@ -784,7 +786,7 @@ public class ModelInvocationService {
         new GatewayExecutor.Target(function, providerKey, deployment.modelId(), candidate.credentialId()),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
-                () -> normalized(function, adapter.invoke(invocation), schema),
+                () -> normalized(function, adapter.invoke(resolvedInvocation), schema),
                 result -> ConversationInvocations.usageOf(result, estimatedIn),
                 result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "

@@ -64,6 +64,7 @@ class ModelInvocationPolicyTest {
   private static final Instant NOW = Instant.parse("2026-11-10T12:00:00Z");
 
   private final AtomicReference<String> served = new AtomicReference<>();
+  private final AtomicReference<UUID> servedCredential = new AtomicReference<>();
   private final List<AiCallEntry> logged = new java.util.ArrayList<>();
   private final FunctionPolicyPort policies = mock(FunctionPolicyPort.class);
   private final FallbackSpendPort spend = mock(FallbackSpendPort.class);
@@ -74,6 +75,7 @@ class ModelInvocationPolicyTest {
     var adapter = mock(ModelInvocationPort.class);
     when(adapter.invoke(any(ResolvedModelInvocation.class))).thenAnswer(call -> {
       ResolvedModelInvocation invocation = call.getArgument(0);
+      servedCredential.set(invocation.credentialId());
       if (personalFails && PolicyTruthTable.PERSONAL_MODEL.equals(invocation.modelId())) {
         throw new InvalidModelResponseException("vacía");
       }
@@ -162,6 +164,7 @@ class ModelInvocationPolicyTest {
             new ModelInvocationService.AgentPrompt("s", "p", Duration.ofSeconds(1)), student));
     assertThat(result).isNotNull();
     assertThat(served.get()).isEqualTo(PolicyTruthTable.ORG_MODEL);
+    assertThat(servedCredential.get()).isEqualTo(student.credentialId());
   }
 
   @Test
