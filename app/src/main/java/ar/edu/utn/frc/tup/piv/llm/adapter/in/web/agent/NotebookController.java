@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversat
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.SummaryPlanService;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SummaryPlanPort;
@@ -67,6 +68,8 @@ public class NotebookController {
   private final NotebookConversationService conversations;
   /** Planes de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
   private final SummaryPlanService plans;
+  /** PDF de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
+  private NotebookPdfService pdfs;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
@@ -100,6 +103,13 @@ public class NotebookController {
     this.plans = plansParam;
   }
 
+  /** Suma los PDF de los resúmenes: hojas en el listado y límites en la info.
+   * @param pdfsParam PDF de los resúmenes */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void usePdfs(NotebookPdfService pdfsParam) {
+    this.pdfs = pdfsParam;
+  }
+
   /** @param courseId cohorte
    * @return si responde, sus límites, las interacciones, los créditos y la key */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -116,7 +126,7 @@ public class NotebookController {
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
         NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),
-        NotebookStatusView.Key.of(current.key()));
+        NotebookStatusView.Key.of(current.key()), pdfs == null ? null : PdfView.of(pdfs.status(courseId, student)));
   }
 
   /** @param courseId cohorte
@@ -133,8 +143,11 @@ public class NotebookController {
     var ownList = own.list(courseId, student);
     var sourceIds = ownList.stream().map(NotebookSource::id).toList();
     var labelMap = labels.labelNamesBySources(courseId, student, sourceIds);
+    var pdfPages = pdfs == null ? java.util.Map.<UUID, Integer>of()
+        : pdfs.pages(courseId, student.delegatedUserId(), ownList.stream()
+            .filter(source -> source.kind() == NotebookSourceKind.PDF).map(NotebookSource::id).toList());
     ownList.stream()
-        .map(s -> SourceView.ofOwn(s, labelMap.getOrDefault(s.id(), List.of())))
+        .map(s -> SourceView.ofOwn(s, labelMap.getOrDefault(s.id(), List.of()), pdfPages.get(s.id())))
         .forEach(items::add);
     var labelViews = labels.list(courseId, student).stream()
         .map(l -> new LabelView(l.id(), l.name(), l.color())).toList();
@@ -336,7 +349,21 @@ public class NotebookController {
    * @param credits créditos del alumno, o null con su key
    * @param key con qué key responde */
   public record InfoView(boolean available, @JsonUnwrapped NotebookStatusView.Quota quota, LimitsView limits,
-      NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key) {
+      NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key,
+      PdfView pdf) {
+    /** Sin PDF.
+     * @param availableParam si responde
+     * @param quotaParam preguntas que le quedan
+     * @param limitsParam límites
+     * @param usageParam interacciones
+     * @param creditsParam créditos
+     * @param keyParam key con la que responde */
+    public InfoView(boolean availableParam, NotebookStatusView.Quota quotaParam, LimitsView limitsParam,
+        NotebookStatusView.Usage usageParam, NotebookStatusView.Credits creditsParam,
+        NotebookStatusView.Key keyParam) {
+      this(availableParam, quotaParam, limitsParam, usageParam, creditsParam, keyParam, null);
+    }
+
     /** @return interacciones que le quedan, o {@code null} con su key */
     @com.fasterxml.jackson.annotation.JsonIgnore
     public Integer remainingQuestions() {
@@ -368,6 +395,21 @@ public class NotebookController {
    * @param labels etiquetas del alumno */
   public record SourcesView(List<SourceView> items, List<LabelView> labels) { }
 
+  /** Lo que el modal del PDF necesita (SDD 22).
+   * @param enabled si el alumno puede crear un PDF
+   * @param maxPages hojas máximas, o {@code null} si paga con su key
+   * @param technicalMaxPages guarda técnica, que solo se muestra al pasarla
+   * @param pagesPerInteraction hojas que cuestan una interacción */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+  public record PdfView(boolean enabled, @JsonProperty("max_pages") Integer maxPages,
+      @JsonProperty("technical_max_pages") int technicalMaxPages,
+      @JsonProperty("pages_per_interaction") int pagesPerInteraction) {
+    static PdfView of(NotebookPdfService.Status status) {
+      return new PdfView(status.enabled(), status.maxPages(), status.technicalMaxPages(),
+          status.pagesPerInteraction());
+    }
+  }
+
   // Una fuente del cuaderno. origin: course u own; kind: file, link, video, note u
   // other; state: queued, running, ready o failed; unit y failure, nullables;
   // generated: nota guardada desde un resumen del agente.
@@ -375,7 +417,25 @@ public class NotebookController {
   // que viene de Cursos; null en una fuente propia. url: dirección de un link o
   // video propio; null en lo demás. El JSON queda plano.
   public record SourceView(@JsonUnwrapped Identity identity, @JsonUnwrapped Placement placement,
-      @JsonUnwrapped Status status) {
+      @JsonUnwrapped Status status, @JsonUnwrapped Download download) {
+    /** Sin descarga: una fuente del curso o una propia que no es un PDF generado.
+     * @param identityParam id, nombre, origen y tipo
+     * @param placementParam unidad, content_id y dirección
+     * @param statusParam estado, etiquetas, fallo y si es generada */
+    public SourceView(Identity identityParam, Placement placementParam, Status statusParam) {
+      this(identityParam, placementParam, statusParam, Download.NONE);
+    }
+
+    /** Un PDF generado (SDD 22): sus hojas y la ruta de descarga, relativa al cuaderno del curso;
+     * {@code null} en las demás fuentes y en un PDF que todavía se genera.
+     * @param pageCount hojas
+     * @param downloadUrl ruta de descarga */
+    public record Download(@JsonProperty("page_count") Integer pageCount,
+        @JsonProperty("download_url") String downloadUrl) {
+      /** Sin descarga. */
+      public static final Download NONE = new Download(null, null);
+    }
+
     /** @param id fuente
      * @param name nombre visible
      * @param origin course u own
@@ -465,6 +525,12 @@ public class NotebookController {
     /** @param source fuente propia del alumno
      * @param labels etiquetas asociadas
      * @return cómo se ve en el listado */
+    static SourceView ofOwn(NotebookSource source, List<String> labels, Integer pages) {
+      var base = ofOwn(source, labels);
+      return pages == null ? base : new SourceView(base.identity(), base.placement(), base.status(),
+          new Download(pages, "sources/" + source.id() + "/file"));
+    }
+
     static SourceView ofOwn(NotebookSource source, List<String> labels) {
       var failure = source.failure();
       return new SourceView(

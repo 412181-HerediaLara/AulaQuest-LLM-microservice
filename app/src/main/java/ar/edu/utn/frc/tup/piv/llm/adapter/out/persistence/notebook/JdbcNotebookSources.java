@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNotebookSources implements NotebookSourcePort {
   /** Columnas de una fuente. */
   static final String COLUMNS = "id, course_cohort_id, learner_id, kind, name, source_url, state,"
-      + " failure_code, created_at, generated_from_message_id is not null as generated";
+      + " failure_code, created_at, (generated_from_message_id is not null or kind = 'PDF') as generated";
   /** Filtro del dueño: organización, curso y alumno. */
   private static final String OWNER = " where organization_id = ? and course_cohort_id = ?"
       + " and learner_id = ?";
