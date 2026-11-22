@@ -57,7 +57,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** {@inheritDoc} */
   @Override
   public void ensureAvailable(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var current = windowOf(courseCohortId, lane);
+    var current = windowOf(courseCohortId, learnerId, lane);
     if (counter.used(current.slot(courseCohortId, learnerId, lane)) >= current.rule().limit()) {
       throw exhausted(current, lane);
     }
@@ -66,7 +66,7 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** {@inheritDoc} */
   @Override
   public Slot consume(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var current = windowOf(courseCohortId, lane);
+    var current = windowOf(courseCohortId, learnerId, lane);
     Slot charged = current.slot(courseCohortId, learnerId, lane);
     if (!counter.consume(charged, current.rule().limit())) {
       throw exhausted(current, lane);
@@ -86,21 +86,22 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** {@inheritDoc} */
   @Override
   public Usage usage(UUID courseCohortId, UUID learnerId, Lane lane) {
-    var current = windowOf(courseCohortId, lane);
+    var current = windowOf(courseCohortId, learnerId, lane);
     int used = counter.used(current.slot(courseCohortId, learnerId, lane));
     return new Usage(current.rule().limit(), used, current.rule().period().name(),
         current.nextReset().toOffsetDateTime(), lane);
   }
 
   // La ventana que contiene a ahora: con la key propia, el techo diario a las
-  // 00:00; con la del curso, el límite y el día y la hora que rigen en el curso.
-  private Current windowOf(UUID courseCohortId, Lane lane) {
+  // 00:00; con la del curso, el límite y el día y la hora que rigen en el curso
+  // para ese alumno: el chequeo previo y el cobro miran la misma ventana.
+  private Current windowOf(UUID courseCohortId, UUID learnerId, Lane lane) {
     ZonedDateTime now = ZonedDateTime.now(clock.withZone(window.zone()));
     if (lane == Lane.STUDENT_KEY) {
       return new Current(new NotebookInteractionRule(window.ownKeyDaily(), InteractionPeriod.DAILY),
           NotebookResetTime.MIDNIGHT, now);
     }
-    var effective = settings.effective(courseCohortId);
+    var effective = settings.effective(courseCohortId, learnerId);
     return new Current(effective.policy().interactions(), effective.rules().reset(), now);
   }
 

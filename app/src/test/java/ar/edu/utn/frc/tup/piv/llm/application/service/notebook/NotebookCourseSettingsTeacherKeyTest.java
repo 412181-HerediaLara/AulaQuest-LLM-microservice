@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookCourseSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
@@ -13,14 +15,18 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyOrganization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.Change;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CreditBalanceSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +38,7 @@ import org.junit.jupiter.api.Test;
 class NotebookCourseSettingsTeacherKeyTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID TEACHER = UUID.randomUUID();
+  private static final UUID STUDENT = UUID.randomUUID();
   private static final long MB = NotebookFileLimits.BYTES_PER_MB;
   private static final NotebookCourseBounds BOUNDS = new NotebookCourseBounds(
       new NotebookSettings(true, true, 10, 20 * MB), 10, 24 * MB, 50,
@@ -74,14 +81,61 @@ class NotebookCourseSettingsTeacherKeyTest {
   }
 
   @Test
-  void insideAnAiCallTheAttributionAlreadyInForceIsKept() {
+  void insideACallOfAnotherCourseOrDomainItStillSeesTheKeyOfThisCourse() {
     when(port.find(COURSE)).thenReturn(Optional.empty());
     activateTeacherKey();
 
-    // Una llamada de otro curso no ve la key de este: se respeta su atribución.
     var otherCourse = new AiCallAttribution(AiCallDomain.AGENT, UUID.randomUUID(), null);
-    assertThat(AiCallScope.with(otherCourse, () -> service.effective(COURSE).teacherKey())).isFalse();
+    assertThat(AiCallScope.with(otherCourse, () -> service.effective(COURSE).teacherKey())).isTrue();
+    var rag = new AiCallAttribution(AiCallDomain.RAG, COURSE, null);
+    assertThat(AiCallScope.with(rag, () -> service.effective(COURSE).teacherKey())).isTrue();
     var thisCourse = new AiCallAttribution(AiCallDomain.AGENT, COURSE, null);
     assertThat(AiCallScope.with(thisCourse, () -> service.effective(COURSE).teacherKey())).isTrue();
+  }
+
+  @Test
+  void aStudentAtTheirCapGetsTheInstitutionWindowBeforeAndWhileBeingCharged() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+    activateTeacherKey();
+    when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(BigDecimal.ONE));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(BigDecimal.TEN);
+
+    // El chequeo previo corre fuera de la llamada y el cobro dentro: los dos
+    // miran la ventana de la institución para ese alumno.
+    assertThat(service.effective(COURSE, STUDENT).teacherKey()).isFalse();
+    var charge = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
+    assertThat(AiCallScope.with(charge, () -> service.effective(COURSE, STUDENT).teacherKey())).isFalse();
+    assertThat(service.effective(COURSE).teacherKey()).isTrue();
+  }
+
+  @Test
+  void withTheFunctionCutTheCourseKeepsTheInstitutionAndTheEditSaysWhy() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+    // La política (OFF, o solo key del docente sin una activa) corta la función.
+    var cutPolicy = mock(AgentChatPolicy.class);
+    when(cutPolicy.personalFirst(COURSE)).thenThrow(FunctionUnavailableException.teacherKeyFailed());
+    var cut = new NotebookCourseSettingsService(port, NotebookCourseSettingsFixtures.institution(BOUNDS, true),
+        cutPolicy, NotebookCourseSettingsFixtures.UPLOAD_LIMIT);
+
+    assertThat(cut.effective(COURSE).teacherKey()).isFalse();
+    assertThat(cut.view(COURSE).effective().teacherKey()).isFalse();
+    assertThatThrownBy(() -> cut.update(COURSE, new Change(null, 3, null, InteractionPeriod.WEEKLY), TEACHER))
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.errors()).anySatisfy(error -> assertThat(error).containsValue("answers_with"));
+          assertThat(e.getMessage()).contains("cortado");
+        });
+  }
+
+  @Test
+  void withTheTeacherKeyActiveTheTeacherSavesOutsideAnAiCall() {
+    when(port.find(COURSE)).thenReturn(Optional.empty());
+    when(port.save(any(), any(), any())).thenAnswer(call -> new NotebookCourseSettingsPort.Stored(
+        call.getArgument(1), TEACHER, null));
+    activateTeacherKey();
+
+    var view = service.update(COURSE, new Change(null, 3, null, InteractionPeriod.WEEKLY), TEACHER);
+
+    assertThat(view.effective().teacherKey()).isTrue();
+    assertThat(view.effective().policy().files().maxFiles()).isEqualTo(3);
   }
 }
