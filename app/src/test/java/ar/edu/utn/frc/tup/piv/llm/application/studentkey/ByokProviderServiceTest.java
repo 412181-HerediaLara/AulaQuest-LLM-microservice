@@ -349,4 +349,34 @@ class ByokProviderServiceTest {
     return new ByokModel(UUID.randomUUID(), id, "m", "m", false, true, new Origin("openai-compatible", url, "Groq"),
         Policy.defaults(RetentionClass.UNKNOWN));
   }
+
+  @Test
+  void aNativeKnownProviderKeepsItsFixedIdAndUrlAndAFreeUrlStaysReserved() {
+    var known = new StudentKeyCatalogProperties();
+    known.setKnownProviders(List.of(new KnownProvider("gemini", "Google Gemini",
+        "https://generativelanguage.googleapis.com")));
+    var native1 = new ByokProviderService(providers, models, settings, known, Clock.fixed(NOW, ZoneOffset.UTC), false);
+
+    var created = native1.createProvider(ORG, null, new ProviderDraft("gemini", null, null), ACTOR);
+
+    assertThat(created.provider()).isEqualTo("gemini");
+    assertThat(created.baseUrl()).isEqualTo("https://generativelanguage.googleapis.com");
+    assertThatThrownBy(() -> native1.createProvider(ORG, null,
+        other("Mío", "https://generativelanguage.googleapis.com"), ACTOR))
+        .satisfies(failure -> assertThat(((CodedException) failure).httpStatus()).isEqualTo(422));
+  }
+
+  @Test
+  void aCourseCannotRepeatAModelThatTheOrganizationHasInTheSameProvider() {
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    var target = provider(null, GROQ_ID, GROQ_URL);
+    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(target));
+    when(models.providerModelExists(ORG, target.id(), null, "llama")).thenReturn(true);
+
+    assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true),
+        ACTOR)).satisfies(failure -> {
+          assertStatus(failure, 409, "CONFLICT");
+          assertThat(failure.getMessage()).contains("la organización");
+        });
+  }
 }

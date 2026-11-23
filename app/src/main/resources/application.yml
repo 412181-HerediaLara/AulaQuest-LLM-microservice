@@ -95,7 +95,7 @@ llm:
       connection-tests-per-hour: ${LLM_STUDENT_KEYS_CONNECTION_TESTS_PER_HOUR:10}
       saves-per-hour: ${LLM_STUDENT_KEYS_SAVES_PER_HOUR:5}
     consent-version: ${LLM_STUDENT_KEYS_CONSENT_VERSION:byok-v1}
-    # Lista fija del catálogo BYOK sin credencial (todos compatibles con OpenAI). openai, groq, openrouter y
+    # Lista fija del catálogo BYOK sin credencial (los últimos dos, gemini y anthropic, son nativos). openai, groq, openrouter y
     # opencode están verificadas en producción; deepseek, mistral, together y xai NO se verificaron.
     catalog:
       known-providers:
@@ -107,6 +107,9 @@ llm:
         - {id: mistral, label: Mistral, base-url: "https://api.mistral.ai/v1"}
         - {id: together, label: Together, base-url: "https://api.together.xyz/v1"}
         - {id: xai, label: xAI, base-url: "https://api.x.ai/v1"}
+        # Nativos: el adaptador sale del id (ByokProviderId.adapterOf); no son OpenAI-compatibles.
+        - {id: gemini, label: Google Gemini, base-url: "https://generativelanguage.googleapis.com"}
+        - {id: anthropic, label: Anthropic, base-url: "https://api.anthropic.com"}
     quota-cooldown: ${LLM_STUDENT_KEYS_QUOTA_COOLDOWN:PT1H}
   # Integración con Codex: el alumno conecta su cuenta de ChatGPT desde el dispositivo.
   chatgpt-codex:

@@ -21,8 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Alta y baja de proveedores y modelos BYOK del catálogo, sin credencial del
  * sistema. Lo usan el ADMIN (organización) y el PROFESOR (su curso): las reglas
- * viven acá para que las dos rutas validen igual. Todo proveedor del catálogo
- * es compatible con OpenAI; Anthropic, Gemini y Codex no entran por acá. */
+ * viven acá para que las dos rutas validen igual. Gemini y Anthropic entran solo
+ * eligiendo el conocido (adaptador nativo); una URL libre es siempre compatible
+ * con OpenAI y Codex no entra por acá. */
 @Service
 public class ByokProviderService {
   /** Estado HTTP de un duplicado o de un host con otra URL. */
@@ -128,9 +129,12 @@ public class ByokProviderService {
     providers.lockOrganization(organization);
     KnownProvider chosen = ByokProviderRules.resolveKnown(draft, known());
     String label = chosen != null ? chosen.label() : ByokProviderRules.requireLabel(draft.label());
-    String url = ByokProviderRules.requireUrl(chosen != null ? chosen.baseUrl() : draft.baseUrl(), insecure);
-    String id = ByokProviderId.of(ByokProviderId.OPENAI_COMPATIBLE, url);
-    if (id == null || ByokProviderId.reservedForAnother(id, ByokProviderId.OPENAI_COMPATIBLE, url)) {
+    boolean nativeKnown = chosen != null
+        && !ByokProviderId.OPENAI_COMPATIBLE.equals(ByokProviderId.adapterOf(chosen.id()));
+    String url = nativeKnown ? chosen.baseUrl().replaceAll("/+$", "")
+        : ByokProviderRules.requireUrl(chosen != null ? chosen.baseUrl() : draft.baseUrl(), insecure);
+    String id = nativeKnown ? chosen.id() : ByokProviderId.of(ByokProviderId.OPENAI_COMPATIBLE, url);
+    if (id == null || ByokProviderId.reservedForAnother(id, ByokProviderId.adapterOf(id), url)) {
       throw CatalogCodes.unprocessable("La URL no corresponde a un proveedor compatible con OpenAI.", "base_url",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
@@ -166,16 +170,14 @@ public class ByokProviderService {
     CatalogProvider target = visibleProvider(organization, courseOrNull, model.provider()).orElseThrow(
         () -> CatalogCodes.unprocessable("El proveedor no es del catálogo.", "provider",
             CatalogCodes.VALIDATION_INVALID_VALUE, Map.of()));
-    RetentionClass retention = RetentionClass.defaultFor(ByokProviderId.OPENAI_COMPATIBLE, target.baseUrl());
+    String adapter = ByokProviderId.adapterOf(target.provider());
+    RetentionClass retention = RetentionClass.defaultFor(adapter, target.baseUrl());
     boolean noStore = retention == RetentionClass.FORCED_NO_STORE;
     if (!noStore && !model.acceptRetention()) {
       throw CatalogCodes.unprocessable("Hay que aceptar la retención del proveedor.", "accept_retention",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
-    if (models.providerModelExists(organization, target.id(), courseOrNull, modelId)) {
-      throw CodedException.withStatus(HTTP_CONFLICT, CatalogCodes.CONFLICT,
-          "Ya hay un modelo con ese identificador en el proveedor.");
-    }
+    requireNotLoaded(organization, courseOrNull, target, modelId);
     ByokProviderRules.requireBelow(models.countCatalogModels(organization, courseOrNull),
         courseOrNull == null ? MAX_ORG_MODELS : MAX_COURSE_MODELS, "model_id");
     Instant now = clock.instant();
@@ -217,6 +219,20 @@ public class ByokProviderService {
             .anyMatch(model -> model.deploymentId().equals(deploymentId));
     if (!inScope || !models.removeCatalogModel(organization, deploymentId)) {
       throw new ResourceNotFoundException("El modelo del catálogo no existe en el alcance pedido.");
+    }
+  }
+
+  // D4: un modelo por proveedor y alcance; el curso tampoco repite el que la organización ya tiene.
+  private void requireNotLoaded(UUID organization, UUID courseOrNull, CatalogProvider target, String modelId) {
+    String where = null;
+    if (models.providerModelExists(organization, target.id(), null, modelId)) {
+      where = "la organización";
+    } else if (courseOrNull != null && models.providerModelExists(organization, target.id(), courseOrNull, modelId)) {
+      where = "este curso";
+    }
+    if (where != null) {
+      throw CodedException.withStatus(HTTP_CONFLICT, CatalogCodes.CONFLICT,
+          "El modelo " + modelId + " ya está cargado en " + target.label() + " en " + where + ".");
     }
   }
 
