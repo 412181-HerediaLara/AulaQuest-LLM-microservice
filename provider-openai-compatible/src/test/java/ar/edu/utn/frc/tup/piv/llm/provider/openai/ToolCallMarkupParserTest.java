@@ -131,6 +131,44 @@ class ToolCallMarkupParserTest {
   }
 
   @Test
+  void anOpenedDsmlWrapperWithoutItsClosingTagIsUnparsedEvenAfterACompleteInvoke() {
+    String markup = "<｜DSML｜function_calls><｜DSML｜invoke name=\"read_file\">"
+        + "<｜DSML｜parameter name=\"path\" string=\"true\">a</｜DSML｜parameter></｜DSML｜invoke>";
+    var result = parser().parse(markup, TOOLS);
+    assertEquals(Outcome.UNPARSED, result.outcome());
+    assertTrue(result.calls().isEmpty());
+  }
+
+  @Test
+  void aDsmlClosingWrapperBeforeTheOpeningOneIsUnparsed() {
+    String markup = "</｜DSML｜function_calls><｜DSML｜function_calls>"
+        + "<｜DSML｜invoke name=\"read_file\"></｜DSML｜invoke>";
+    assertEquals(Outcome.UNPARSED, parser().parse(markup, TOOLS).outcome());
+  }
+
+  @Test
+  void aTokenBatchWithoutItsEndTokenIsUnparsedEvenAfterCompleteCalls() {
+    String markup = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file
+"
+        + "```json
+{\"path\":\"a.cs\"}
+```<｜tool▁call▁end｜>";
+    var result = parser().parse(markup, TOOLS);
+    assertEquals(Outcome.UNPARSED, result.outcome());
+    assertTrue(result.calls().isEmpty());
+  }
+
+  @Test
+  void aHermesBatchCutInsideASecondBlockIsUnparsedAndTheFirstCallIsNotExecuted() {
+    String markup = "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.cs\"}}</tool_call>
+"
+        + "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"b.cs\"}}";
+    var result = parser().parse(markup, TOOLS);
+    assertEquals(Outcome.UNPARSED, result.outcome());
+    assertTrue(result.calls().isEmpty());
+  }
+
+  @Test
   void invalidJsonInStringFalseParameterIsUnparsed() {
     String markup = "<｜DSML｜invoke name=\"read_file\"><｜DSML｜parameter name=\"n\" string=\"false\">{oops"
         + "</｜DSML｜parameter></｜DSML｜invoke>";

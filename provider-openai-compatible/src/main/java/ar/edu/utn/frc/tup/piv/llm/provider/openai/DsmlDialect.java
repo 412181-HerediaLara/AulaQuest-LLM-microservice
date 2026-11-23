@@ -59,8 +59,9 @@ final class DsmlDialect implements MarkupDialect {
       MarkupDialect.requireOffered(invoke.group(TOOL), offered);
       calls.add(new ToolCall(ids.get(), invoke.group(TOOL), arguments(invoke.group(BODY))));
     }
-    MarkupDialect.requireBlank(
-        WRAPPER.matcher(INVOKE.matcher(tail).replaceAll("")).replaceAll(""));
+    String outside = INVOKE.matcher(tail).replaceAll("");
+    MarkupDialect.requireClosedWrappers(WRAPPER.matcher(outside), tag -> !tag.startsWith("</"));
+    MarkupDialect.requireBlank(WRAPPER.matcher(outside).replaceAll(""));
     return calls;
   }
 

@@ -18,9 +18,11 @@ final class DeepSeekTokenDialect implements MarkupDialect {
       "<｜tool▁call▁begin｜>\\s*function<｜tool▁sep｜>\\s*([^\\s`]+)\\s*"
           + "```(?:json)?\\s*(.*?)\\s*```\\s*<｜tool▁call▁end｜>",
       Pattern.DOTALL);
+  /** Begin and end tokens of the batch. */
+  private static final Pattern BATCH = Pattern.compile("<｜tool▁calls▁(?:begin|end)｜>");
   /** Wrapper tokens around the calls. */
   private static final Pattern WRAPPER = Pattern.compile(
-      "<｜tool▁calls▁(?:begin|end)｜>|<｜end▁of▁sentence｜>");
+      BATCH.pattern() + "|<｜end▁of▁sentence｜>");
   /** Group of the call match that holds the tool name. */
   private static final int TOOL = 1;
   /** Group of the call match that holds the arguments. */
@@ -48,8 +50,9 @@ final class DeepSeekTokenDialect implements MarkupDialect {
       MarkupDialect.requireOffered(call.group(TOOL), offered);
       calls.add(new ToolCall(ids.get(), call.group(TOOL), json.writeValueAsString(arguments)));
     }
-    MarkupDialect.requireBlank(
-        WRAPPER.matcher(CALL.matcher(tail).replaceAll("")).replaceAll(""));
+    String outside = CALL.matcher(tail).replaceAll("");
+    MarkupDialect.requireClosedWrappers(BATCH.matcher(outside), tag -> tag.endsWith("begin｜>"));
+    MarkupDialect.requireBlank(WRAPPER.matcher(outside).replaceAll(""));
     return calls;
   }
 }

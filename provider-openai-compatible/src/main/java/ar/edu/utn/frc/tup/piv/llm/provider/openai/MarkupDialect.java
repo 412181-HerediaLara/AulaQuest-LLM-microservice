@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
 
 /** One way a model writes tool calls as text instead of tool_calls. */
 interface MarkupDialect {
@@ -29,6 +31,24 @@ interface MarkupDialect {
   static void requireBlank(String rest) {
     if (!rest.isBlank()) {
       throw new IllegalArgumentException("unexpected text around tool calls");
+    }
+  }
+
+  /** Every opened wrapper must be closed, in order, before the calls count: a batch
+   * cut before its closing tag may be missing calls, so none of it is executed.
+   * @param wrappers matcher over the wrapper tags found outside the calls
+   * @param isOpening whether a matched tag opens the wrapper (otherwise it closes it)
+   * @throws IllegalArgumentException if a wrapper is left open or closed before it opens */
+  static void requireClosedWrappers(Matcher wrappers, Predicate<String> isOpening) {
+    int open = 0;
+    while (wrappers.find()) {
+      open += isOpening.test(wrappers.group()) ? 1 : -1;
+      if (open < 0) {
+        throw new IllegalArgumentException("wrapper closed before it was opened");
+      }
+    }
+    if (open != 0) {
+      throw new IllegalArgumentException("truncated tool call batch");
     }
   }
 }

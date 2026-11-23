@@ -90,6 +90,38 @@ class OpenAiCompatibleToolMarkupTest {
   }
 
   @Test
+  void jsonReplyWithNativeCallsAndMarkupKeepsTheNativeCallsAndStripsTheMarkup() throws Exception {
+    String body = JSON.writeValueAsString(Map.of("choices", List.of(Map.of("message", Map.of(
+        "role", "assistant", "content", "Let me read it.
+" + DSML,
+        "tool_calls", List.of(Map.of("id", "call_native", "type", "function", "function",
+            Map.of("name", "read_file", "arguments", "{\"path\":\"Main.java\"}")))),
+        "finish_reason", "tool_calls"))));
+
+    ProviderReply reply = new OpenAiCompatibleProviderAdapter(JSON, request -> body)
+        .invoke(CREDENTIAL, ToolConversationFixture.invocation());
+
+    assertThat(reply.text()).isEqualTo("Let me read it.").doesNotContain("DSML");
+    assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.TOOL_USE);
+    assertThat(reply.toolCalls()).singleElement().satisfies(call -> assertThat(call.id()).isEqualTo("call_native"));
+    assertThat(events).isEmpty();
+  }
+
+  @Test
+  void jsonReplyWithNativeCallsKeepsPlainContentUntouched() throws Exception {
+    String body = JSON.writeValueAsString(Map.of("choices", List.of(Map.of("message", Map.of(
+        "role", "assistant", "content", "Reading <b>now</b>",
+        "tool_calls", List.of(Map.of("id", "c1", "type", "function", "function",
+            Map.of("name", "read_file", "arguments", "{}")))), "finish_reason", "tool_calls"))));
+
+    ProviderReply reply = new OpenAiCompatibleProviderAdapter(JSON, request -> body)
+        .invoke(CREDENTIAL, ToolConversationFixture.invocation());
+
+    assertThat(reply.text()).isEqualTo("Reading <b>now</b>");
+    assertThat(reply.toolCalls()).hasSize(1);
+  }
+
+  @Test
   void markupIsLeftAloneWhenNoToolWasOffered() throws Exception {
     ProviderReply reply = invoke(DSML, withoutTools());
 

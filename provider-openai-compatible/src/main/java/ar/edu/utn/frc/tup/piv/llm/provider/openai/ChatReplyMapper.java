@@ -34,7 +34,14 @@ final class ChatReplyMapper {
     }
     String finish = normalized(choice.path("finish_reason").asText(null));
     FinishReason reason = finishReason(finish);
-    if (calls.isEmpty() && normalizer != null && normalizer.active()) {
+    if (!calls.isEmpty() && normalizer != null && normalizer.active()) {
+      // Native calls win, as in the stream: markup that repeats them is dropped, never
+      // shown or executed twice.
+      int marker = ToolCallMarkupParser.markerStart(text);
+      if (marker >= 0) {
+        text = text.substring(0, marker).stripTrailing();
+      }
+    } else if (normalizer != null && normalizer.active()) {
       var recovered = normalizer.normalize(text);
       if (!recovered.calls().isEmpty()) {
         text = recovered.prose();
