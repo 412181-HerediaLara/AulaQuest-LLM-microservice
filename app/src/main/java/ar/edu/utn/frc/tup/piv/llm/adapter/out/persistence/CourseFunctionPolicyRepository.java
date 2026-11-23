@@ -35,7 +35,8 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
   /** Campos comunes de lectura. */
   private static final String FIELDS = "organization_id,course_cohort_id,function,mode,fallback_to_org,"
       + "fallback_cap_usd,fallback_cap_period,ai_hold_hours,pending_mode,pending_effective_at,"
-      + "pending_requested_by,pending_requested_at,pending_removal,active,deactivated_at,deactivated_by,"
+      + "pending_requested_by,pending_requested_at,pending_fallback_to_org,pending_fallback_cap_usd,"
+      + "pending_fallback_cap_period,pending_removal,active,deactivated_at,deactivated_by,"
       + "deactivation_reason,version,updated_by,updated_at";
   /** JDBC de la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -93,7 +94,8 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     } else {
       int rows = jdbc.update("update llm.course_function_policy set mode=?,fallback_to_org=?,fallback_cap_usd=?,"
           + "fallback_cap_period=?,ai_hold_hours=?,pending_mode=null,pending_effective_at=null,"
-          + "pending_requested_by=null,pending_requested_at=null,pending_removal=false,active=true,"
+          + "pending_requested_by=null,pending_requested_at=null," + FunctionPolicyRepository.CLEAR_PENDING_FALLBACK
+          + "pending_removal=false,active=true,"
           + "deactivated_at=null,deactivated_by=null,deactivation_reason=null,version=version+1,updated_by=?,"
           + "updated_at=now() where organization_id=? and course_cohort_id=? and function=? and version=?",
           policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(), name(policy.fallbackCapPeriod()),
@@ -117,24 +119,29 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
       try {
         jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
           + "fallback_to_org,fallback_cap_usd,fallback_cap_period,ai_hold_hours,pending_mode,"
-          + "pending_effective_at,pending_requested_by,pending_requested_at,pending_removal,active,deactivated_at,"
+          + "pending_effective_at,pending_requested_by,pending_requested_at,pending_fallback_to_org,"
+          + "pending_fallback_cap_usd,pending_fallback_cap_period,pending_removal,active,deactivated_at,"
           + "version,updated_by,updated_at)"
-          + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,false,now(),1,?,now())", policy.organizationId(), courseId,
+          + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,false,now(),1,?,now())", policy.organizationId(), courseId,
           key(policy.function()), policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(),
           name(policy.fallbackCapPeriod()), policy.aiHoldHours(), pending.mode().name(),
           Timestamp.from(pending.effectiveAt()), pending.requestedBy(), Timestamp.from(pending.requestedAt()),
-          removal, pending.requestedBy());
+          FunctionPolicyRepository.pendingFallbackOn(pending), FunctionPolicyRepository.pendingCap(pending),
+          FunctionPolicyRepository.pendingPeriod(pending), removal, pending.requestedBy());
       } catch (DuplicateKeyException conflict) {
         throw new FunctionPolicyConflictException(policy.organizationId(), policy.function(), 0, conflict);
       }
     } else {
       int rows = jdbc.update("update llm.course_function_policy set mode=?,fallback_to_org=?,fallback_cap_usd=?,"
           + "fallback_cap_period=?,ai_hold_hours=?,pending_mode=?,pending_effective_at=?,pending_requested_by=?,"
-          + "pending_requested_at=?,pending_removal=?,version=version+1,updated_by=?,updated_at=now()"
+          + "pending_requested_at=?,pending_fallback_to_org=?,pending_fallback_cap_usd=?,"
+          + "pending_fallback_cap_period=?,pending_removal=?,version=version+1,updated_by=?,updated_at=now()"
           + " where organization_id=? and course_cohort_id=? and function=? and version=?",
           policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(), name(policy.fallbackCapPeriod()),
           policy.aiHoldHours(), pending.mode().name(), Timestamp.from(pending.effectiveAt()), pending.requestedBy(),
-          Timestamp.from(pending.requestedAt()), removal, pending.requestedBy(), policy.organizationId(), courseId,
+          Timestamp.from(pending.requestedAt()), FunctionPolicyRepository.pendingFallbackOn(pending),
+          FunctionPolicyRepository.pendingCap(pending), FunctionPolicyRepository.pendingPeriod(pending), removal,
+          pending.requestedBy(), policy.organizationId(), courseId,
           key(policy.function()), expectedVersion);
       conflictUnless(rows, policy.organizationId(), policy.function(), expectedVersion);
     }
@@ -153,7 +160,8 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     assertScope(organizationId);
     int rows = jdbc.update("update llm.course_function_policy set active=false,deactivated_at=now(),"
         + "deactivated_by=?,deactivation_reason=?,pending_mode=null,pending_effective_at=null,"
-        + "pending_requested_by=null,pending_requested_at=null,pending_removal=false,version=version+1,"
+        + "pending_requested_by=null,pending_requested_at=null," + FunctionPolicyRepository.CLEAR_PENDING_FALLBACK
+        + "pending_removal=false,version=version+1,"
         + "updated_by=?,updated_at=now() where organization_id=? and course_cohort_id=? and function=?"
         + " and active and version=?", actor, reason, actor, organizationId, courseId, key(function), expectedVersion);
     conflictUnless(rows, organizationId, function, expectedVersion);
@@ -177,8 +185,10 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     ModelFunction function = request.function();
     int expectedVersion = request.expectedVersion();
     assertScope(organizationId);
-    int rows = jdbc.update("update llm.course_function_policy set mode=pending_mode,pending_mode=null,"
+    int rows = jdbc.update("update llm.course_function_policy set mode=pending_mode,"
+        + FunctionPolicyRepository.PROMOTE_PENDING_FALLBACK + "pending_mode=null,"
         + "pending_effective_at=null,pending_requested_by=null,pending_requested_at=null,"
+        + FunctionPolicyRepository.CLEAR_PENDING_FALLBACK
         + "active=not pending_removal,deactivated_at=case when pending_removal then now() else null end,"
         + "deactivated_by=case when pending_removal then pending_requested_by else null end,"
         + "deactivation_reason=case when pending_removal then 'Baja programada aplicada' else null end,"
@@ -207,7 +217,8 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     PendingModeChange pending = pendingMode == null ? null : new PendingModeChange(FunctionMode.valueOf(pendingMode),
         rs.getObject("pending_effective_at", OffsetDateTime.class).toInstant(),
         rs.getObject("pending_requested_by", UUID.class),
-        rs.getObject("pending_requested_at", OffsetDateTime.class).toInstant());
+        rs.getObject("pending_requested_at", OffsetDateTime.class).toInstant(),
+        FunctionPolicyRepository.pendingFallback(rs));
     String mode = rs.getString("mode");
     String period = rs.getString("fallback_cap_period");
     var policy = new FunctionAvailabilityPolicy(rs.getObject("organization_id", UUID.class),

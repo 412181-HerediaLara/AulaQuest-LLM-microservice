@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -17,8 +18,12 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingFallback;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
+import java.math.BigDecimal;
 import java.util.UUID;
+import org.mockito.ArgumentCaptor;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
 import java.time.Clock;
 import java.time.Instant;
@@ -93,6 +98,52 @@ class FunctionPolicyActivationWorkerTest {
     worker.applyDue();
 
     verify(history).append(any(FunctionPolicyHistoryEntry.class));
+  }
+
+  @Test
+  void aScheduledFallbackThatTurnsOnIsLoggedAndWakesWhatWasHeld() {
+    var wakeup = mock(AiHoldWakeup.class);
+    worker.setWakeup(wakeup);
+    UUID org = UUID.randomUUID();
+    UUID admin = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var fallback = new PendingFallback(true, new BigDecimal("5"), FallbackCapPeriod.MONTH);
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.ORGANIZATION, false, null,
+        null, 72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, admin, due, fallback), 1, admin, due);
+    var applied = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, true,
+        new BigDecimal("5"), FallbackCapPeriod.MONTH, 72, null, 2, null, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.of(policy)).thenReturn(Optional.empty());
+    when(policies.applyPending(org, ModelFunction.TUTOR, 1)).thenReturn(applied);
+
+    worker.applyDue();
+
+    var entry = ArgumentCaptor.forClass(FunctionPolicyHistoryEntry.class);
+    verify(history).append(entry.capture());
+    assertThat(entry.getValue().fallbackToOrganization()).as("el respaldo aplicado").isTrue();
+    assertThat(entry.getValue().fallbackCapUsd()).isEqualByComparingTo("5");
+    verify(wakeup).review();
+  }
+
+  @Test
+  void aScheduledChangeThatKeepsTheFallbackOffDoesNotWakeAnything() {
+    var wakeup = mock(AiHoldWakeup.class);
+    worker.setWakeup(wakeup);
+    UUID org = UUID.randomUUID();
+    UUID admin = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.ORGANIZATION, false, null,
+        null, 72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, admin, due,
+            new PendingFallback(false, null, null)), 1, admin, due);
+    var applied = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, false,
+        null, null, 72, null, 2, null, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.of(policy)).thenReturn(Optional.empty());
+    when(policies.applyPending(org, ModelFunction.TUTOR, 1)).thenReturn(applied);
+
+    worker.applyDue();
+
+    verify(wakeup, never()).review();
   }
 
   @Test

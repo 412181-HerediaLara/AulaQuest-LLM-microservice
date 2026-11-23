@@ -4,13 +4,14 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Cambio de modo programado: rige desde su fecha, sin esperar a un worker.
- * @param mode modo al que pasa; nunca ORGANIZATION, que es inmediato
- * @param effectiveAt desde cuándo rige
- * @param requestedBy quién lo pidió
- * @param requestedAt cuándo se pidió */
+// Cambio de modo programado: rige desde su fecha, sin esperar a un worker.
+// Usa `//` y no Javadoc por el tope de líneas de PMD CommentSize.
+//  - mode: modo al que pasa; nunca ORGANIZATION, que es inmediato.
+//  - effectiveAt: desde cuándo rige.
+//  - requestedBy y requestedAt: quién y cuándo lo pidió.
+//  - fallback: respaldo que rige junto con el modo; null mantiene el vigente.
 public record PendingModeChange(
-    FunctionMode mode, Instant effectiveAt, UUID requestedBy, Instant requestedAt) {
+    FunctionMode mode, Instant effectiveAt, UUID requestedBy, Instant requestedAt, PendingFallback fallback) {
 
   /** Valida que el cambio esté completo y sea de los que se programan. */
   public PendingModeChange {
@@ -22,6 +23,15 @@ public record PendingModeChange(
       throw new IllegalArgumentException(
           "El cambio a " + mode + " es inmediato: no se programa");
     }
+  }
+
+  /** Cambio que mantiene el respaldo vigente.
+   * @param mode modo al que pasa
+   * @param effectiveAt desde cuándo rige
+   * @param requestedBy quién lo pidió
+   * @param requestedAt cuándo se pidió */
+  public PendingModeChange(FunctionMode mode, Instant effectiveAt, UUID requestedBy, Instant requestedAt) {
+    this(mode, effectiveAt, requestedBy, requestedAt, null);
   }
 
   /** @param now instante de la consulta

@@ -631,7 +631,8 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     putPolicy(orgA, "evaluator", policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", false))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"))
-        .andExpect(jsonPath("$.fallback_to_organization").value(false));
+        .andExpect(jsonPath("$.fallback_to_organization").value(true))
+        .andExpect(jsonPath("$.pending_fallback_to_organization").value(false));
   }
 
   @Test

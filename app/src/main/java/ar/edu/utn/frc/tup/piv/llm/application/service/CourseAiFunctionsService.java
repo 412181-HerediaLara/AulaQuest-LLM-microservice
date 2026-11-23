@@ -165,7 +165,7 @@ public class CourseAiFunctionsService {
   }
 
   private Fallback fallback(UUID course, UUID organization, ModelFunction function) {
-    FunctionAvailabilityPolicy policy = policies.policy(organization, course, function);
+    FunctionAvailabilityPolicy policy = policies.policy(organization, course, function).inForceAt(policies.now());
     BigDecimal remaining = organization == null || policy.fallbackCapUsd() == null ? null
         : spend.available(policies.spendKey(organization, course, policy), policy.fallbackCapUsd());
     return new Fallback(policy.fallbackToOrganization(), policy.fallbackCapUsd(),

@@ -35,13 +35,16 @@ Respuesta: `items`, lista de objetos con los campos de abajo.
 | pending_effective_at | string (date-time) | no (propuesto) | Fecha efectiva del cambio pendiente |
 | pending_requested_by | string | no (propuesto) | Quién programó el cambio |
 | pending_requested_at | string (date-time) | no (propuesto) | Cuándo se programó |
+| pending_fallback_to_organization | boolean | no | Desde 4.130.0: respaldo que rige con el cambio programado. Nulo: mantiene el vigente |
+| pending_fallback_cap_usd | number | no | Desde 4.130.0: tope del respaldo programado |
+| pending_fallback_cap_period | string | no | Desde 4.130.0: MONTH, WEEK o COURSE |
 | version | integer | sí (propuesto) | Versión de la política |
 | updated_by | string | no (propuesto) | Último que cambió la política |
 | updated_at | string (date-time) | sí (propuesto) | Última modificación |
 
 ### 1.2 PUT /function-policies/{function}
 
-Cambia el modo y el fallback de una función. El cambio a ORGANIZATION es inmediato. El cambio a TEACHER_KEY_ONLY u OFF tiene fecha efectiva y aviso.
+Cambia el modo y el fallback de una función. El cambio a ORGANIZATION es inmediato. El cambio a TEACHER_KEY_ONLY u OFF tiene fecha efectiva y aviso. Desde 4.130.0 el respaldo y su tope de un cambio con fecha futura se programan junto con el modo y rigen en esa misma fecha; la retención (`ai_hold_hours`) se guarda en el acto.
 
 Cuerpo:
 
@@ -165,6 +168,9 @@ Respuesta: `items`.
 | ai_hold_hours | integer | sí | Horas de retención |
 | pending_mode | string | no | Modo programado |
 | pending_effective_at | string (date-time) | no | Vigencia programada |
+| pending_fallback_to_organization | boolean | no | Desde 4.130.0: respaldo programado; nulo en una baja o si mantiene el vigente |
+| pending_fallback_cap_usd | number | no | Desde 4.130.0: tope del respaldo programado |
+| pending_fallback_cap_period | string | no | Desde 4.130.0: período del tope programado |
 | pending_removal | boolean | sí | `true` si hay un DELETE con fecha futura pendiente |
 | version | integer | sí | Versión de la excepción |
 | updated_by | string | no | Último que cambió la excepción |

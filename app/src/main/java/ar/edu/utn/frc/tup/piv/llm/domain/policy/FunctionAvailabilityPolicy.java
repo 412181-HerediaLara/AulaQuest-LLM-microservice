@@ -134,4 +134,23 @@ public record FunctionAvailabilityPolicy(
     }
     return Optional.ofNullable(mode);
   }
+
+  /**
+   * Lo que rige en {@code now}: un pendiente vencido aporta su modo y, si lo
+   * trae, su respaldo, sin esperar al worker que lo aplica.
+   *
+   * @param now instante de la consulta
+   * @return esta política, o la que deja el pendiente vencido
+   */
+  public FunctionAvailabilityPolicy inForceAt(Instant now) {
+    if (pending == null || !pending.isDue(now)) {
+      return this;
+    }
+    PendingFallback next = pending.fallback();
+    return new FunctionAvailabilityPolicy(organizationId, function, pending.mode(),
+        next == null ? fallbackToOrganization : next.toOrganization(),
+        next == null ? fallbackCapUsd : next.capUsd(),
+        next == null ? fallbackCapPeriod : next.capPeriod(),
+        aiHoldHours, null, version, updatedBy, updatedAt);
+  }
 }

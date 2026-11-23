@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.128.0
+  version: 4.130.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.130.0 (el respaldo de la organización se programa junto con el modo)
+
+    Aditiva en la respuesta, con cambio de semántica en el pedido programado. En `PUT /function-policies/{function}`, en la excepción de curso y en la aplicación masiva, un cambio a `TEACHER_KEY_ONLY` u `OFF` con fecha futura ya no guarda en el acto `fallback_to_organization`, `fallback_cap_usd` ni `fallback_cap_period`: quedan programados y rigen junto con el modo en `effective_at`. Hasta esa fecha rige el respaldo anterior. `ORGANIZATION`, o una fecha pasada, sigue rigiendo en el acto como antes; `ai_hold_hours` se sigue guardando en el acto.
+
+    `FunctionPolicy` y `CourseFunctionPolicy` suman `pending_fallback_to_organization`, `pending_fallback_cap_usd` y `pending_fallback_cap_period`: el respaldo que rige con el cambio programado. Son nulos sin cambio programado y también en uno programado antes de la 4.130.0, que mantiene el respaldo vigente al aplicarse. Cancelar el cambio programado descarta también su respaldo. La entrada `SCHEDULED` del historial anota el respaldo programado.
 
     ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
 
@@ -8609,6 +8615,9 @@ components:
         pending_effective_at: {type: string, format: date-time, nullable: true}
         pending_requested_by: {type: string, format: uuid, nullable: true}
         pending_requested_at: {type: string, format: date-time, nullable: true}
+        pending_fallback_to_organization: {type: boolean, nullable: true, description: 'Desde 4.130.0: respaldo que rige con el cambio programado; nulo sin cambio programado o si mantiene el vigente'}
+        pending_fallback_cap_usd: {type: number, nullable: true, description: 'Desde 4.130.0: tope del respaldo programado'}
+        pending_fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true, description: 'Desde 4.130.0: período del tope programado'}
         version: {type: integer, minimum: 0, description: 0 mientras la función no tiene fila (default)}
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
@@ -8636,6 +8645,9 @@ components:
         ai_hold_hours: {type: integer, minimum: 1}
         pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
         pending_effective_at: {type: string, format: date-time, nullable: true}
+        pending_fallback_to_organization: {type: boolean, nullable: true, description: 'Desde 4.130.0: respaldo que rige con el cambio programado; nulo sin cambio programado, en una baja programada o si mantiene el vigente'}
+        pending_fallback_cap_usd: {type: number, nullable: true, description: 'Desde 4.130.0: tope del respaldo programado'}
+        pending_fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true, description: 'Desde 4.130.0: período del tope programado'}
         version: {type: integer, minimum: 0}
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
@@ -8703,7 +8715,7 @@ components:
       properties:
         mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
         effective_at: {type: string, format: date-time, description: 'Omitida, +7 días para TEACHER_KEY_ONLY y OFF. Para ORGANIZATION se ignora. Una fecha pasada rige en el acto'}
-        fallback_to_organization: {type: boolean}
+        fallback_to_organization: {type: boolean, description: 'Con un cambio programado (TEACHER_KEY_ONLY u OFF con fecha futura) rige junto con el modo en effective_at, desde 4.130.0'}
         fallback_cap_usd: {type: number, exclusiveMinimum: 0, nullable: true, description: Exige respaldo habilitado y período}
         fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
         ai_hold_hours: {type: integer, minimum: 1, maximum: 8760, nullable: true, description: Por defecto conserva el valor vigente (72 en el default)}

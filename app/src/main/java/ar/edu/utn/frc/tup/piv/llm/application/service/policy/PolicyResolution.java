@@ -51,7 +51,8 @@ final class PolicyResolution {
     this.scope = AiCallScope.current();
     this.organization = organizationOf(policiesParam, scope.courseCohortId());
     var selected = policiesParam.selectedPolicy(organization, scope.courseCohortId(), queryParam.function());
-    this.policy = selected.policy();
+    // Un pendiente vencido rige con su modo y su respaldo aunque el worker no lo aplicó.
+    this.policy = selected.policy().inForceAt(policiesParam.now());
     this.coursePolicy = selected.course();
   }
 
@@ -181,7 +182,7 @@ final class PolicyResolution {
   // Se mira su política y su key; que la organización le haya asignado modelo
   // sigue fallando en la llamada del clasificador, como hoy.
   private boolean moderatorUnavailable(Instant now) {
-    var moderator = policies.policy(organization, scope.courseCohortId(), ModelFunction.MODERATOR);
+    var moderator = policies.policy(organization, scope.courseCohortId(), ModelFunction.MODERATOR).inForceAt(now);
     var mode = moderator.effectiveAt(now).orElse(FunctionMode.ORGANIZATION);
     if (mode == FunctionMode.OFF) {
       return true;
