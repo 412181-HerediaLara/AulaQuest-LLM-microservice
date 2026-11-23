@@ -2461,7 +2461,7 @@ paths:
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
     post:
       summary: 'Create a PDF from a summary and its plan'
-      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source. Since 4.129.0.'
+      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source, also when two requests with it arrive at the same time. Only the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST). Since 4.129.0.'
       operationId: createNotebookSummaryPdf
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]

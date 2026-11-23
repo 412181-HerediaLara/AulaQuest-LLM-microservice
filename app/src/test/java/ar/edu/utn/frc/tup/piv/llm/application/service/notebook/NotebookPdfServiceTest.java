@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -115,6 +116,33 @@ class NotebookPdfServiceTest {
 
     assertThat(service.request(COURSE, STUDENT, MESSAGE, config(2), KEY)).isEqualTo(created);
     verify(jobs, never()).insert(any());
+  }
+
+  // Doble clic: el segundo pedido no vio la clave antes del lock, pero la ve
+  // con el lock tomado y devuelve el mismo PDF sin cobrar ni etiquetar de nuevo.
+  @Test
+  void aSimultaneousRequestWithTheSameKeyGetsTheSamePdfInsteadOfAConflict() {
+    var created = source(NotebookSourceKind.PDF, NotebookSourceState.QUEUED, null);
+    when(jobs.sourceByKey(COURSE, STUDENT_ID, KEY)).thenReturn(Optional.empty(), Optional.of(created.id()));
+    when(jobs.hasActive(COURSE, STUDENT_ID)).thenReturn(true);
+    when(sources.find(created.id(), COURSE, STUDENT_ID)).thenReturn(Optional.of(created));
+
+    assertThat(service.request(COURSE, STUDENT, MESSAGE, config(2), KEY)).isEqualTo(created);
+    verify(sources).lockOwner(COURSE, STUDENT_ID);
+    verify(context, never()).charge(any(), any(), any(), anyInt());
+    verify(jobs, never()).insert(any());
+    verify(context, never()).label(any(), any(), any(), any());
+  }
+
+  @Test
+  void onlyTheLastSummaryOfTheConversationBecomesAPdf() {
+    when(plans.requireSummary(COURSE, STUDENT, MESSAGE)).thenReturn(
+        new SummaryPlanPort.SummaryRef(MESSAGE, CONVERSATION, false));
+
+    assertThatThrownBy(() -> service.request(COURSE, STUDENT, MESSAGE, config(2), KEY))
+        .extracting(failure -> ((CodedException) failure).code())
+        .isEqualTo(CatalogCodes.LLM_NOTEBOOK_PLAN_NOT_LATEST);
+    verify(sources, never()).insert(any());
   }
 
   @Test

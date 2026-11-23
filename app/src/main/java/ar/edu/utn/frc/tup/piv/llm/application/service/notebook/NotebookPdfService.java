@@ -103,6 +103,10 @@ public class NotebookPdfService {
       return find(courseCohortId, learner, existing.get());
     }
     var ref = plans.requireSummary(courseCohortId, student, messageId);
+    if (!ref.latest()) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PLAN_NOT_LATEST,
+          "Solo se puede crear el PDF del último resumen de la conversación");
+    }
     var plan = plans.find(courseCohortId, learner, messageId).orElseThrow(() -> new CodedException(
         CatalogCodes.LLM_NOTEBOOK_PLAN_EMPTY, "El resumen no tiene plan: pedile al profesor que lo arme de nuevo"))
         .plan();
