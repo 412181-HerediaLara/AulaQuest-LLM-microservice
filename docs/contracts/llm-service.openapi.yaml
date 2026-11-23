@@ -1,14 +1,28 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.127.0
+  version: 4.129.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.127.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
+    ## Cambios de la 4.129.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
 
-    Aditiva. Un resumen del cuaderno (`kind: summary`) trae su plan en `plan` (nullable; no aparece en la burbuja): título, objetivo, nivel, secciones en orden con `id` estable entre versiones, foco, profundidad, si llevan ejemplos y si las fuentes no traen material (`uncovered`), y qué enfatizar o dejar afuera. Si el modelo no devuelve un plan válido, el plan sale de los subtítulos del resumen; sin subtítulos, el resumen no tiene plan. Nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan`: leer y retocar a mano (reordenar, renombrar, quitar) el plan del último resumen de la conversación, sin modelo ni cuota; `PUT` lleva la `version` leída (409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT` si cambió, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` si no es el último resumen, 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si un texto intenta cambiar las reglas, 404 si el mensaje no es un resumen del alumno o no tiene plan). Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf` (con `Idempotency-Key`): crea un PDF desde ese resumen y su plan, con las fuentes elegidas de la conversación, y responde 202 con la fuente `kind: pdf` en cola; cuesta una interacción cada dos hojas (con la key del curso, del límite del curso y créditos por costo real; con la key propia, del techo antiabuso). Errores: 409 `LLM_NOTEBOOK_PDF_DISABLED` (apagado por el servicio, el ADMIN o el docente), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS` (ya hay uno en preparación), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (el PDF ocupa un lugar del tope de archivos), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 422 `VALIDATION_ERROR` con `field=pages` y `params.max` (pasa el máximo del docente o la guarda técnica), 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED`. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: descarga el PDF (`application/pdf`, adjunto); 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera. `NotebookSource.kind` suma `pdf` (con `generated: true`) y suma `page_count` y `download_url` (ruta relativa al cuaderno del curso), null salvo en un PDF listo. Reintentar un PDF que falló al generarse (`POST /sources/{sourceId}/retry`) lo vuelve a generar y vuelve a cobrar. `GET /courses/{courseId}/agent/notebook` suma `pdf` (`enabled`, `max_pages`, null con la key propia, `technical_max_pages`, `pages_per_interaction`). Límites: nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (docente, con cualquier key del curso: `pdf_enabled`, `pdf_max_pages` y `max_files`; con la key de la institución solo puede bajarlos y nunca prende lo que apagó el ADMIN; con la política cortada, 422 `field=answers_with`) y `GET`/`PUT /admin/notebook/settings/pdf` (ADMIN: `pdf_enabled` y `pdf_max_pages`; una organización sin configuración guardada tiene el PDF apagado). Migración V328.
+    Aditiva. Un resumen del cuaderno (`kind: summary`) trae su plan en `plan` (nullable; no aparece en la burbuja): título, objetivo, nivel, secciones en orden con `id` estable entre versiones, foco, profundidad, si llevan ejemplos y si las fuentes no traen material (`uncovered`), y qué enfatizar o dejar afuera. Si el modelo no devuelve un plan válido, el plan sale de los subtítulos del resumen; sin subtítulos, el resumen no tiene plan. Nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan`: leer y retocar a mano (reordenar, renombrar, quitar) el plan del último resumen de la conversación, sin modelo ni cuota; `PUT` lleva la `version` leída (409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT` si cambió, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` si no es el último resumen, 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si un texto intenta cambiar las reglas, 404 si el mensaje no es un resumen del alumno o no tiene plan). Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf` (con `Idempotency-Key`): crea un PDF desde ese resumen y su plan, con las fuentes elegidas de la conversación, y responde 202 con la fuente `kind: pdf` en cola; cuesta una interacción cada dos hojas (con la key del curso, del límite del curso y créditos por costo real; con la key propia, del techo antiabuso). Errores: 409 `LLM_NOTEBOOK_PDF_DISABLED` (apagado por el servicio, el ADMIN o el docente), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS` (ya hay uno en preparación), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (el PDF ocupa un lugar del tope de archivos), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 422 `VALIDATION_ERROR` con `field=pages` y `params.max` (pasa el máximo del docente o la guarda técnica), 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED`. Nueva ruta `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: descarga el PDF (`application/pdf`, adjunto); 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera. `NotebookSource.kind` suma `pdf` (con `generated: true`) y suma `page_count` y `download_url` (ruta relativa al cuaderno del curso), null salvo en un PDF listo. Reintentar un PDF que falló al generarse (`POST /sources/{sourceId}/retry`) lo vuelve a generar y vuelve a cobrar. `GET /courses/{courseId}/agent/notebook` suma `pdf` (`enabled`, `max_pages`, null con la key propia, `technical_max_pages`, `pages_per_interaction`). Límites: nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (docente, con cualquier key del curso: `pdf_enabled`, `pdf_max_pages` y `max_files`; con la key de la institución solo puede bajarlos y nunca prende lo que apagó el ADMIN; con la política cortada, 422 `field=answers_with`) y `GET`/`PUT /admin/notebook/settings/pdf` (ADMIN: `pdf_enabled` y `pdf_max_pages`; una organización sin configuración guardada tiene el PDF apagado). Migración V330.
+
+    ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
+
+    Aditiva. El cuaderno conserva el archivo original de toda fuente propia que el alumno sube, tal cual y dentro del tope de tamaño que ya rige en el curso; antes se borraba al terminar de leerlo. Queda mientras exista la fuente y se borra con ella (y con el curso). Una fuente que falla de forma definitiva lo pierde, como hasta ahora. Las subidas anteriores no lo tienen.
+
+    `NotebookSource` suma `has_original` (si el original está guardado; siempre false en links, videos, notas y fuentes del curso). Nueva `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: solo el dueño; devuelve los bytes con su tipo, `Content-Disposition: inline` solo para un PDF válido (`application/pdf` con la firma `%PDF`) y `attachment` para el resto, con `filename*`, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Sin original guardado, o de otro alumno o curso, 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin migración: reutiliza `notebook_source_uploads` (V271).
+
+    ## Cambios de la 4.127.0 (cuaderno: el alumno elige la key y el tope diario con key propia es configurable)
+
+    Aditiva. Nueva `PUT /courses/{courseId}/agent/notebook/key` con `{"source": "course" | "student"}`: el alumno activo del curso elige con qué key le responde el cuaderno. `course` se acepta siempre; `student` responde 422 `VALIDATION_ERROR` (`errors[0].field = source`, `params.reason`: `SWITCH_OFF`, `NO_KEY`, `NO_COURSE_MODEL`, `PROVIDER_MISMATCH` o `KEY_FAILING`) si hoy no podría responder con su key. Es idempotente y devuelve el mismo `NotebookKey` del estado. Sin elección guardada rige `student` (lo de hasta ahora).
+
+    `NotebookKey` suma `choice` (`student` o `course`: lo que eligió; sin key o con el interruptor apagado, `course`), `student_daily_limit` (el tope diario con la key propia que rige en el curso, aunque hoy responda la del curso; `usage.limit` sigue siendo el del carril vigente) y dos valores de `reason`: `CHOSEN_COURSE` (eligió la del curso) y `KEY_FAILING` (eligió la suya y está fallando o suspendida). `has_key` pasa a decir si tiene alguna key cargada, activa o no, y `applicable` si su key, activa y del proveedor del curso, podría responder. CAMBIA el comportamiento con la key elegida que falla: el cuaderno ya no cae solo a la key del curso; el chat responde 424 `LLM_STUDENT_KEY_FAILED` (`params.reason`: `invalid_key`, `rate_limited` o `quota_exhausted`) hasta que el alumno la arregle o elija la del curso. Con `KEY_FAILING` el estado informa el carril de la key propia (`usage.lane = STUDENT_KEY`) y `credits` en null. Una key de otro proveedor o un curso sin modelo siguen respondiendo con la del curso (`PROVIDER_MISMATCH`, `NO_COURSE_MODEL`).
+
+    Tope diario antiabuso con la key propia configurable (antes fijo en `llm.agent.notebook.student-key-daily-ceiling`, 300, que queda como valor del servicio sin nada guardado). ADMIN: `questions.student_key_daily_limit` en `GET`/`PUT /admin/notebook/settings` (1 a 1000; optativo en el `PUT`: si no viene se conserva el que rige). Docente con su key: `student_key_daily_limit` en `GET`/`PUT /courses/{courseId}/agent/notebook/settings` (y en `effective` y `defaults`), entre 1 y el de la organización; `null` toma el de la organización y un valor del curso nunca rige por encima del de la organización. Migraciones V328 (`notebook_key_preference`, tabla nueva) y V329 (columna `student_key_daily_limit`: NOT NULL DEFAULT 300 en la organización, nullable en el curso).
 
     ## Cambios de la 4.126.0 (el docente revisa las evaluaciones con su sesión)
 
@@ -2379,6 +2393,15 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/key:
+    put:
+      summary: 'Choose which key answers the notebook of the student in the course'
+      description: 'Only the active student of the course, for themselves, where the notebook is available (409 LLM_AGENT_CHAT_UNAVAILABLE otherwise). course is always accepted; student is a 422 VALIDATION_ERROR (errors[0].field = source, errors[0].params.reason: SWITCH_OFF, NO_KEY, NO_COURSE_MODEL, PROVIDER_MISMATCH or KEY_FAILING) when the student key could not answer now. Idempotent: choosing the same again changes nothing. Without a stored choice the student key answers when it applies. Since 4.127.0'
+      operationId: chooseNotebookKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyChoiceInput'}}}}
+      responses: {'200': {description: The key that answers from now on, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/settings:
     get:
       summary: 'File tops of the student notebook in the course'
@@ -2422,14 +2445,14 @@ paths:
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan:
     get:
       summary: 'Plan of a summary of the notebook'
-      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.127.0.'
+      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.129.0.'
       operationId: getNotebookSummaryPlan
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Retouch the plan of the last summary by hand'
-      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.127.0.'
+      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.129.0.'
       operationId: putNotebookSummaryPlan
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2438,7 +2461,7 @@ paths:
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
     post:
       summary: 'Create a PDF from a summary and its plan'
-      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source. Since 4.127.0.'
+      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source. Since 4.129.0.'
       operationId: createNotebookSummaryPdf
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
@@ -2447,7 +2470,7 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
     get:
       summary: 'Download a generated PDF'
-      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a source of another student or that is not a PDF; 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated. Since 4.127.0.'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a source of another student or that is not a PDF; 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated. Since 4.129.0.'
       operationId: downloadNotebookPdf
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2455,14 +2478,14 @@ paths:
   /courses/{courseId}/agent/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the notebook in the course'
-      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.127.0.'
+      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.129.0.'
       operationId: getNotebookCoursePdfSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Set the PDF limits of the notebook in the course'
-      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.127.0.'
+      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.129.0.'
       operationId: setNotebookCoursePdfSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -2471,13 +2494,13 @@ paths:
   /admin/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the organization'
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.127.0.'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.129.0.'
       operationId: getNotebookInstitutionPdfSettings
       security: [{gatewayUser: []}]
       responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Replace the PDF limits of the organization'
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.127.0.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.129.0.'
       operationId: putNotebookInstitutionPdfSettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}
@@ -2574,11 +2597,19 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/text:
     get:
       summary: 'Read the text extracted from an own source of the notebook'
-      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
+      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original (since 4.128.0 an uploaded file keeps it: see .../file and has_original), and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
       operationId: getNotebookSourceText
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The text read from the source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceText'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
+    get:
+      summary: 'Get the original file of an own source of the notebook, as it was uploaded'
+      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.128.0'
+      operationId: getNotebookSourceFile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: 'The original file: a valid PDF inline as application/pdf; anything else as an attachment with the type it was uploaded with (for example application/vnd.openxmlformats-officedocument.wordprocessingml.document, text/plain or text/markdown), or application/octet-stream when that type cannot be read', headers: {Content-Disposition: {description: 'inline for a valid PDF, attachment otherwise, with filename*', schema: {type: string}}, X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}, Cache-Control: {schema: {type: string, example: 'no-store, private'}}}, content: {application/pdf: {schema: {type: string, format: binary}}, '*/*': {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
@@ -7853,6 +7884,15 @@ paths:
         - {$ref: '#/components/parameters/IdempotencyKey'}
         - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
         - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      requestBody:
+        required: false
+        description: Modelo elegido entre los ofrecidos al curso; si se omite, se usa el predeterminado.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deployment_id: {type: string, format: uuid, nullable: true}
       responses:
         '202': {description: Run queued, headers: {Location: {schema: {type: string, format: uri-reference}}}, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}
         '400': {$ref: '#/components/responses/Problem'}
@@ -8422,11 +8462,19 @@ components:
             error: calibration_dependency_unavailable
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
     DraftRunProviderNotCertified:
-      description: 'El deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
+      description: 'El borrador ya tiene una corrida con otro modelo (code=CALIBRATION_DRAFT_RUN_MODEL_MISMATCH), el deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
       content:
         application/problem+json:
           schema: {type: object}
           examples:
+            draftRunModelMismatch:
+              value:
+                type: 'about:blank'
+                title: Conflict
+                status: 409
+                detail: Este borrador ya tiene una corrida con otro modelo
+                code: CALIBRATION_DRAFT_RUN_MODEL_MISMATCH
+                request_id: req-1
             providerLimitsUnavailable:
               value:
                 type: 'urn:tpi:llm:problem:provider-limits-unavailable'
@@ -8932,6 +8980,7 @@ components:
         reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.118.0; en un mes más corto cae en su último día).'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
         reset_minute: {type: integer, minimum: 0, maximum: 59}
+        student_key_daily_limit: {type: integer, minimum: 1, maximum: 1000, description: 'Tope diario antiabuso de interacciones con la key propia del alumno. Optativo en el PUT (si no viene se conserva el que rige); siempre en el GET. Desde 4.127.0.'}
     NotebookInstitutionFiles:
       type: object
       additionalProperties: false
@@ -11166,8 +11215,8 @@ components:
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 12}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se generan los niveles y los casos de prueba. Sin él rige el del generador del curso o, si no, el global. En el curso es uno de los items de GET /courses/{courseId}/calibration-models; en el admin, un candidato vigente de la plataforma (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se encola nada). La validación previa y la propuesta llevan el mismo; con otro, la propuesta responde 409 AUTHORING_PREFLIGHT_REQUIRED'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
-    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}
-    CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el objetivo de calibración de la organización; si no existe, el evaluador del curso y luego el vigente de la plataforma. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}
+    CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el objetivo de calibración de la organización; si no existe, el evaluador del curso y luego el vigente de la plataforma; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
     CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE, PERSONAL_KEY], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden. PERSONAL_KEY: modelo de una key del docente que consulta'}}}
     RubricBundleConfirmation: {type: object, required: [rubric_version_id, golden_set_version_id, calibration_run_id, state, links], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     RubricDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, origin, approved_at], properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, origin: {type: string, enum: [GENERATED, EDITED]}, generator_version: {type: string}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time}}}
@@ -12774,7 +12823,7 @@ components:
         pdf:
           type: object
           nullable: true
-          description: 'Since 4.127.0: what the PDF modal needs'
+          description: 'Since 4.129.0: what the PDF modal needs'
           required: [enabled, max_pages, technical_max_pages, pages_per_interaction]
           properties:
             enabled: {type: boolean, description: 'Whether the student can create a PDF in the course'}
@@ -12894,13 +12943,20 @@ components:
     NotebookKey:
       type: object
       description: 'Which key answers the notebook. Since 4.107.0'
-      required: [source, has_key, applicable, reason, course_providers]
+      required: [source, has_key, applicable, reason, course_providers, choice, student_daily_limit]
       properties:
-        source: {type: string, enum: [student, course]}
-        has_key: {type: boolean, description: 'Whether the student has an active key'}
-        applicable: {type: boolean, description: 'Whether the student key answers in this course'}
-        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, null]}
+        source: {type: string, enum: [student, course], description: 'Key that answers now; with KEY_FAILING it is course but nothing answers (424)'}
+        has_key: {type: boolean, description: 'Whether the student has any key loaded, active or not, also with SWITCH_OFF (since 4.127.0; before, only an active one, and always false with SWITCH_OFF)'}
+        applicable: {type: boolean, description: 'Whether the student key, active and of the course provider, could answer in this course'}
+        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, CHOSEN_COURSE, KEY_FAILING, null], description: 'Why the student key does not answer. CHOSEN_COURSE and KEY_FAILING since 4.127.0: with KEY_FAILING the chat answers 424 LLM_STUDENT_KEY_FAILED and never falls back to the course key'}
         course_providers: {type: array, items: {type: string}, description: 'Providers of the model the course uses for the notebook'}
+        choice: {type: string, enum: [student, course], description: 'What the student chose (PUT .../agent/notebook/key); without a key or with the switch off, course. Since 4.127.0'}
+        student_daily_limit: {type: integer, nullable: true, description: 'Daily interactions the student would have with their own key in this course (the organization one, or the course one with the teacher key, never above it), whatever key answers now; usage.limit is the one of the lane that rules. Since 4.127.0'}
+    NotebookKeyChoiceInput:
+      type: object
+      required: [source]
+      properties:
+        source: {type: string, enum: [course, student], description: 'Key that should answer; case-insensitive. Since 4.127.0'}
     NotebookLimits:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]
@@ -12924,7 +12980,7 @@ components:
         id: {type: string, format: uuid, description: 'The document id document_ids takes'}
         name: {type: string}
         origin: {type: string, enum: [course, own]}
-        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.127.0 (a PDF generated from a summary, always generated)'}
+        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.129.0 (a PDF generated from a summary, always generated)'}
         unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
@@ -12932,8 +12988,9 @@ components:
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
-        page_count: {type: integer, nullable: true, description: 'Since 4.127.0: pages of a generated PDF that is ready; null otherwise'}
-        download_url: {type: string, nullable: true, description: 'Since 4.127.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
+        has_original: {type: boolean, description: 'Since 4.128.0: whether the original file of an own source is stored, to get it from .../sources/{sourceId}/file. Always false for links, videos, notes, course sources and files uploaded before 4.128.0.'}
+        page_count: {type: integer, nullable: true, description: 'Since 4.129.0: pages of a generated PDF that is ready; null otherwise'}
+        download_url: {type: string, nullable: true, description: 'Since 4.129.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -13067,7 +13124,7 @@ components:
         kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic, summary], description: 'summary since 4.98.0, only in the notebook: a summary of a topic with its citations, that can be saved as a note. Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
         citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
         created_at: {type: string, format: date-time}
-        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.127.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
+        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.129.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
     AgentChatCitation:
       type: object
       required: [document_id, document_name, page_number]
@@ -13095,6 +13152,7 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the student may answer with their own key'}
+        student_key_daily_limit: {type: integer, description: 'Course settings only (since 4.127.0). Daily interactions with the own key: the course one with the teacher key, never above the organization one'}
     NotebookDefaults:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
@@ -13110,6 +13168,7 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
+        student_key_daily_limit: {type: integer, description: 'Course settings only, what the institution sets (since 4.127.0). Daily interactions with the own key; also the most the teacher can set'}
     NotebookCeilings:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_limits, max_links_and_notes]
@@ -13132,6 +13191,7 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.114.0'}
+        student_key_daily_limit: {type: integer, nullable: true, minimum: 1, maximum: 1000, description: 'Daily interactions with the own key (only with the teacher key), between 1 and the organization one (defaults.student_key_daily_limit): above it is a 422; null = the organization. Since 4.127.0'}
     NotebookCourseSettings:
       type: object
       required: [max_file_mb, max_files, max_links_and_notes, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
@@ -13151,6 +13211,7 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'What the teacher set: minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
+        student_key_daily_limit: {type: integer, nullable: true, description: 'What the teacher set: daily interactions with the own key; null = the organization. Since 4.127.0'}
         answers_with: {type: string, enum: [INSTITUTION, TEACHER], description: 'Key the course agent answers with (the personal key of use agent). Since 4.114.0'}
         editable: {type: boolean, description: 'Whether the teacher can change it: only with the teacher key. With the institution key everything the ADMIN sets rules and every PUT is a 422. Since 4.114.0'}
         upload_limit_mb: {type: integer, description: 'Technical limit per file (multipart), the only one with the teacher key. Since 4.114.0'}

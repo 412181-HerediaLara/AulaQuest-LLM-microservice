@@ -283,4 +283,25 @@ class NotebookCourseSettingsControllerTest {
         .andExpect(jsonPath("$.reset_hour").isEmpty())
         .andExpect(jsonPath("$.notebook_enabled").isEmpty());
   }
+
+  @Test
+  void theOwnKeyDailyCeilingIsOptionalAndNeverAboveTheInstitution() throws Exception {
+    mvc.perform(get(URL)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.student_key_daily_limit").isEmpty())
+        .andExpect(jsonPath("$.effective.student_key_daily_limit").value(300))
+        .andExpect(jsonPath("$.defaults.student_key_daily_limit").value(300));
+
+    putJson("{\"student_key_daily_limit\":120}").andExpect(status().isOk())
+        .andExpect(jsonPath("$.student_key_daily_limit").value(120))
+        .andExpect(jsonPath("$.effective.student_key_daily_limit").value(120));
+
+    putJson("{\"student_key_daily_limit\":301}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("student_key_daily_limit"))
+        .andExpect(jsonPath("$.errors[0].params.max").value(300));
+    putJson("{\"student_key_daily_limit\":0}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].field").value("student_key_daily_limit"));
+    putJson("{\"student_key_daily_limit\":1001}").andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.errors[0].params.max").value(1000));
+    putJson("{\"student_key_daily_limit\":\"diez\"}").andExpect(status().isUnprocessableEntity());
+  }
 }

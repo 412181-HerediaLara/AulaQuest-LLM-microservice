@@ -337,6 +337,22 @@ class CalibrationDraftControllerTest {
   }
 
   @Test
+  void startRun_forwardsSelectedModel() {
+    UUID selected = UUID.randomUUID();
+    UUID idemp = UUID.randomUUID();
+    var run = new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun(
+        UUID.randomUUID(), courseId, "STAGE", "QUEUED", 0, UUID.randomUUID(), UUID.randomUUID(),
+        selected, null, null, "MANUAL", Instant.now(), null, null, null, null);
+    when(drafts.startRun(eq(courseId), eq(draftId), eq(idemp), any(), eq(selected))).thenReturn(run);
+
+    var response = controller.startRun(courseId, draftId,
+        new CalibrationDraftController.StartRunRequest(selected), headers(idemp.toString(), "req-1", "trace-1"));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    assertThat(response.getBody().modelDeploymentId()).isEqualTo(selected);
+  }
+
+  @Test
   void readOnlyProfessorCannotCreateDraft() {
     when(drafts.create(eq(courseId), any(), any(), any(), any()))
         .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"));

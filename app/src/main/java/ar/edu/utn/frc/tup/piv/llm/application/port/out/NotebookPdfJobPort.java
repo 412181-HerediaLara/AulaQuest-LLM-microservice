@@ -11,7 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Cola de los PDF del cuaderno (V328, SDD 22): un trabajo por PDF, con el plan, la
+/** Cola de los PDF del cuaderno (V330, SDD 22): un trabajo por PDF, con el plan, la
  * configuración y las fuentes congeladas al pedirlo; se reclama con {@code SKIP LOCKED}. */
 public interface NotebookPdfJobPort {
 

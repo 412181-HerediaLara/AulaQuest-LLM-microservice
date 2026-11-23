@@ -50,6 +50,10 @@ class NotebookStatusServiceTest {
     when(budget.settings()).thenReturn(budgetSettings);
     when(budgetSettings.mode()).thenReturn(IndividualBudgetSettings.Mode.OFF);
     when(allowance.usage(COURSE, STUDENT)).thenReturn(USAGE);
+    when(allowance.usage(COURSE, STUDENT,
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY)).thenReturn(
+        new AgentChatAllowance.Usage(200, 0, "DAILY", OffsetDateTime.parse("2026-11-19T00:00:00-03:00"),
+            ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY));
     when(keys.resolve(COURSE, ACTOR)).thenReturn(
         new NotebookKeyChoice(null, NotebookKeyChoice.NO_KEY, List.of("openai"), false));
   }
@@ -61,6 +65,9 @@ class NotebookStatusServiceTest {
     assertThat(status.key().source()).isEqualTo("course");
     assertThat(status.usage()).isEqualTo(USAGE);
     assertThat(status.credits()).isEqualTo(new NotebookStatusService.Credits("OFF", null));
+    // Con la del curso igual informa el tope de su key, para mostrarlo al elegir.
+    assertThat(status.studentDailyLimit()).isEqualTo(200);
+    assertThat(service.studentDailyLimit(COURSE, ACTOR)).isEqualTo(200);
     assertThat(service.settings()).isSameAs(settings);
   }
 
@@ -124,6 +131,24 @@ class NotebookStatusServiceTest {
     var use = new StudentKeyUse(new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID()), "openai");
     when(keys.resolve(COURSE, ACTOR)).thenReturn(new NotebookKeyChoice(use, null, List.of("openai"), true));
 
+    assertThat(service.remaining(COURSE, ACTOR)).isNull();
+  }
+
+  @Test
+  void aChosenKeyThatIsFailingKeepsTheOwnKeyLaneAndNeverShowsTheCourseCredits() {
+    when(keys.resolve(COURSE, ACTOR)).thenReturn(new NotebookKeyChoice(null, NotebookKeyChoice.KEY_FAILING,
+        List.of("openai"), true, ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookKeySource.STUDENT, "invalid_key"));
+    var ceiling = new AgentChatAllowance.Usage(120, 0, "DAILY", OffsetDateTime.parse("2026-11-19T00:00:00-03:00"),
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY);
+    when(allowance.usage(COURSE, STUDENT,
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.InteractionUsagePort.Lane.STUDENT_KEY)).thenReturn(ceiling);
+
+    var status = service.status(COURSE, ACTOR);
+
+    assertThat(status.key().source()).isEqualTo("course");
+    assertThat(status.key().blocked()).isTrue();
+    assertThat(status.usage().limit()).isEqualTo(120);
+    assertThat(status.credits()).isNull();
     assertThat(service.remaining(COURSE, ACTOR)).isNull();
   }
 }

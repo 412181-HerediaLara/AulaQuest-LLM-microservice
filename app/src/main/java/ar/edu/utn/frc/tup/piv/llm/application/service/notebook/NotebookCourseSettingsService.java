@@ -39,6 +39,8 @@ public class NotebookCourseSettingsService {
   static final String RESET_DAY = "reset_day";
   /** Campo de la key del alumno en el pedido. */
   static final String STUDENT_KEY = "student_key_enabled";
+  /** Campo del tope diario con la key propia en el pedido. */
+  static final String STUDENT_KEY_DAILY_LIMIT = "student_key_daily_limit";
   /** Campo que dice con qué key responde el curso. */
   static final String ANSWERS_WITH = "answers_with";
 
@@ -103,6 +105,7 @@ public class NotebookCourseSettingsService {
   @Transactional
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
     lockWithTeacherKey(courseCohortId);
+    requireOwnKeyDaily(courseCohortId, change.extras().studentKeyDailyLimit());
     return save(courseCohortId, change, actor);
   }
 
@@ -134,8 +137,22 @@ public class NotebookCourseSettingsService {
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
     lockWithTeacherKey(courseCohortId);
+    // Solo se valida el tope si viene: uno guardado sobre un techo que el ADMIN
+    // bajó se conserva y al aplicarlo rige el de la organización.
+    var asked = patch.extras().studentKeyDailyLimit();
+    if (asked.present()) {
+      requireOwnKeyDaily(courseCohortId, asked.value());
+    }
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
     return save(courseCohortId, patch.mergedWith(stored), actor);
+  }
+
+  private void requireOwnKeyDaily(UUID courseCohortId, Integer value) {
+    if (value != null) {
+      int ceiling = Math.min(NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT,
+          institutions.forCourse(courseCohortId).switches().studentKeyDailyLimit());
+      requireRange(value, ceiling, STUDENT_KEY_DAILY_LIMIT, ceiling);
+    }
   }
 
   /** @param courseCohortId curso que vuelve a los valores de la institución
@@ -206,7 +223,7 @@ public class NotebookCourseSettingsService {
     var effective = resolve(institution, stored == null ? null : stored.overrides(), teacherKey);
     var bounds = institution.bounds();
     var institutionRules = new Rules(institution.reset(), institution.switches().notebookEnabled(),
-        institution.switches().studentKeyAllowed());
+        institution.switches().studentKeyAllowed(), institution.switches().studentKeyDailyLimit());
     return new CourseSettings(stored, effective, institution.defaults(),
         new Ceilings(bounds.fileCeiling(), bounds.interactionCeilings(), bounds.interactionDefaults()),
         institutionRules, uploadLimitBytes);
@@ -222,7 +239,8 @@ public class NotebookCourseSettingsService {
     var defaults = institution.defaults();
     var institutionPeriod = defaults.interactions().period();
     if (!teacherKey || stored == null) {
-      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed());
+      var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed(),
+          switches.studentKeyDailyLimit());
       // SDD 22 (Q11): con la key de la institución el docente puede bajar el tope de archivos, nunca subirlo.
       Integer lowered = stored == null ? null : stored.files().maxFiles();
       if (!teacherKey && lowered != null && lowered < defaults.files().maxFiles()) {
@@ -239,7 +257,8 @@ public class NotebookCourseSettingsService {
     var files = defaults.files().overriddenBy(stored.files());
     files = files.withMaxFileBytes(Math.min(files.maxFileBytes(), uploadLimitBytes));
     var rules = new Rules(extras.reset(institution.reset(), institutionPeriod, period),
-        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()));
+        extras.notebookOn(switches.notebookEnabled()), extras.studentKeyOn(switches.studentKeyAllowed()),
+        extras.ownKeyDailyOn(switches.studentKeyDailyLimit()));
     return new Effective(new NotebookCoursePolicy(files, new NotebookInteractionRule(limit, period)), rules, true);
   }
 
@@ -297,8 +316,18 @@ public class NotebookCourseSettingsService {
 
   /** @param reset día y hora en que vuelven a cero las preguntas
    * @param notebookOn si el cuaderno está disponible
-   * @param studentKeyOn si el alumno puede usar su propia key */
-  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn) { }
+   * @param studentKeyOn si el alumno puede usar su propia key
+   * @param studentKeyDailyLimit tope diario de interacciones con la key propia */
+  public record Rules(NotebookResetTime reset, boolean notebookOn, boolean studentKeyOn, int studentKeyDailyLimit) {
+    /** Con el tope diario por defecto con la key propia.
+     * @param resetParam día y hora en que vuelven a cero las preguntas
+     * @param notebookParam si el cuaderno está disponible
+     * @param studentKeyParam si el alumno puede usar su propia key */
+    public Rules(NotebookResetTime resetParam, boolean notebookParam, boolean studentKeyParam) {
+      this(resetParam, notebookParam, studentKeyParam,
+          NotebookInstitutionPolicy.Switches.DEFAULT_STUDENT_KEY_DAILY_LIMIT);
+    }
+  }
 
   /** @param policy topes y límite que rigen
    * @param rules reinicio e interruptores que rigen

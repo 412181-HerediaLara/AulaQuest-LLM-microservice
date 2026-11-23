@@ -156,6 +156,25 @@ class DeploymentCapabilityManualLimitsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void archivedCandidateStillAssignedToAFunctionCanHaveLimitsManaged() throws Exception {
+    UUID organization = UUID.randomUUID();
+    UUID credential = seedCredential(organization);
+    UUID deployment = seedDeployment(credential, UNPUBLISHED_MODEL, false);
+    String path = BASE + credential + "/deployments/" + deployment + "/capability-limits";
+    jdbc.update("update llm.model_deployments set candidate_archived_at=now() where id=?", deployment);
+
+    mvc.perform(asHumanAdminOf(organization, put(path).content(BODY))).andExpect(status().isNotFound());
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled)"
+        + " values (?, 'calibration_copilot', ?, true)", organization, deployment);
+
+    mvc.perform(asHumanAdminOf(organization, put(path).content(BODY)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.source").value("MANUAL"));
+    assertThat(reader.findByDeployment(deployment)).isPresent();
+    mvc.perform(asHumanAdminOf(organization, delete(path))).andExpect(status().isNoContent());
+    assertThat(reader.findByDeployment(deployment)).isEmpty();
+  }
+
+  @Test
   void conflictsWhenTheProviderAlreadyPublishesTheWindow() throws Exception {
     UUID published = seedDeployment(credentialId, PUBLISHED_MODEL, false);
 

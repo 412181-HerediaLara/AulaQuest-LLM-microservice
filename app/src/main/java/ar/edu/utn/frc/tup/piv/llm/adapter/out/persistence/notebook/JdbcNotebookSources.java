@@ -7,14 +7,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Fuentes propias del cuaderno en PostgreSQL (V271). */
+/** Fuentes propias del cuaderno en PostgreSQL (V271). El archivo original de
+ * una fuente queda en {@code notebook_source_uploads} mientras exista. */
 @Repository
 public class JdbcNotebookSources implements NotebookSourcePort {
   /** Columnas de una fuente. */
@@ -76,6 +79,28 @@ public class JdbcNotebookSources implements NotebookSourcePort {
     Integer total = jdbc.queryForObject("select count(*) from llm.notebook_sources" + OWNER + " and kind = ?",
         Integer.class, organizations.organizationFilter(), courseCohortId, learnerId, kind.name());
     return total == null ? 0 : total;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> withOriginal(UUID courseCohortId, UUID learnerId, Collection<UUID> ids) {
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return Set.copyOf(jdbc.queryForList("select s.id from llm.notebook_sources s join llm.notebook_source_uploads u"
+        + " on u.source_id = s.id where s.organization_id = ? and s.course_cohort_id = ? and s.learner_id = ?"
+        + " and s.id = any(?)", UUID.class, organizations.organizationFilter(), courseCohortId, learnerId,
+        ids.toArray(UUID[]::new)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<Original> original(UUID id, UUID courseCohortId, UUID learnerId) {
+    return jdbc.query("select s.name, s.media_type, u.bytes from llm.notebook_sources s"
+        + " join llm.notebook_source_uploads u on u.source_id = s.id where s.organization_id = ?"
+        + " and s.course_cohort_id = ? and s.learner_id = ? and s.id = ?",
+        (rs, n) -> new Original(rs.getString("name"), rs.getString("media_type"), rs.getBytes("bytes")),
+        organizations.organizationFilter(), courseCohortId, learnerId, id).stream().findFirst();
   }
 
   /** {@inheritDoc} */

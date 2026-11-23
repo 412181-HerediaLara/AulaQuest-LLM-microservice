@@ -126,7 +126,8 @@ public class NotebookController {
     var current = status.status(courseId, student);
     return new InfoView(access.available(courseId), NotebookStatusView.Quota.of(current.usage()), limits,
         NotebookStatusView.Usage.of(current.usage()), NotebookStatusView.Credits.of(current.credits()),
-        NotebookStatusView.Key.of(current.key()), pdfs == null ? null : PdfView.of(pdfs.status(courseId, student)));
+        NotebookStatusView.Key.of(current.key(), current.studentDailyLimit()),
+        pdfs == null ? null : PdfView.of(pdfs.status(courseId, student)));
   }
 
   /** @param courseId cohorte
@@ -143,11 +144,13 @@ public class NotebookController {
     var ownList = own.list(courseId, student);
     var sourceIds = ownList.stream().map(NotebookSource::id).toList();
     var labelMap = labels.labelNamesBySources(courseId, student, sourceIds);
+    var originals = own.withOriginal(courseId, student, sourceIds);
     var pdfPages = pdfs == null ? java.util.Map.<UUID, Integer>of()
         : pdfs.pages(courseId, student.delegatedUserId(), ownList.stream()
             .filter(source -> source.kind() == NotebookSourceKind.PDF).map(NotebookSource::id).toList());
     ownList.stream()
-        .map(s -> SourceView.ofOwn(s, labelMap.getOrDefault(s.id(), List.of()), pdfPages.get(s.id())))
+        .map(s -> SourceView.ofOwn(s, labelMap.getOrDefault(s.id(), List.of()), originals.contains(s.id()),
+            pdfPages.get(s.id())))
         .forEach(items::add);
     var labelViews = labels.list(courseId, student).stream()
         .map(l -> new LabelView(l.id(), l.name(), l.color())).toList();
@@ -451,8 +454,10 @@ public class NotebookController {
     /** @param state queued, running, ready o failed
      * @param labels etiquetas puestas en la fuente
      * @param failure por qué falló una fuente propia, o {@code null}
-     * @param generated nota guardada desde un resumen del agente */
-    public record Status(String state, List<String> labels, FailureView failure, boolean generated) { }
+     * @param generated nota guardada desde un resumen del agente
+     * @param hasOriginal si el archivo original está guardado para verlo */
+    public record Status(String state, List<String> labels, FailureView failure, boolean generated,
+        @JsonProperty("has_original") boolean hasOriginal) { }
 
     /** @return fuente */
     public UUID id() {
@@ -509,12 +514,17 @@ public class NotebookController {
       return status.generated();
     }
 
+    /** @return si el archivo original está guardado */
+    public boolean hasOriginal() {
+      return status.hasOriginal();
+    }
+
     /** @param source fuente del material del curso
      * @return cómo se ve en el listado: lista siempre y sin etiquetas */
     static SourceView ofCourse(AgentChatSources.Source source) {
       return new SourceView(new Identity(source.id(), source.name(), "course", source.kind()),
           new Placement(source.unit(), source.contentId(), null),
-          new Status("ready", List.of(), null, false));
+          new Status("ready", List.of(), null, false, false));
     }
 
     /** @param source fuente propia del alumno
@@ -525,25 +535,33 @@ public class NotebookController {
 
     /** @param source fuente propia del alumno
      * @param labels etiquetas asociadas
-     * @param pages hojas de un PDF generado listo, o {@code null}
-     * @return cómo se ve en el listado, con la descarga si es un PDF listo */
-    static SourceView ofOwn(NotebookSource source, List<String> labels, Integer pages) {
-      var base = ofOwn(source, labels);
-      return pages == null ? base : new SourceView(base.identity(), base.placement(), base.status(),
-          new Download(pages, "sources/" + source.id() + "/file"));
+     * @return cómo se ve en el listado, sin original guardado */
+    static SourceView ofOwn(NotebookSource source, List<String> labels) {
+      return ofOwn(source, labels, false);
     }
 
     /** @param source fuente propia del alumno
      * @param labels etiquetas asociadas
+     * @param hasOriginal si su archivo original está guardado
      * @return cómo se ve en el listado */
-    static SourceView ofOwn(NotebookSource source, List<String> labels) {
+    static SourceView ofOwn(NotebookSource source, List<String> labels, boolean hasOriginal) {
+      return ofOwn(source, labels, hasOriginal, null);
+    }
+
+    /** @param source fuente propia del alumno
+     * @param labels etiquetas asociadas
+     * @param hasOriginal si su archivo original está guardado
+     * @param pages hojas de un PDF generado listo, o {@code null}
+     * @return cómo se ve en el listado, con la descarga si es un PDF listo */
+    static SourceView ofOwn(NotebookSource source, List<String> labels, boolean hasOriginal, Integer pages) {
       var failure = source.failure();
       return new SourceView(
           new Identity(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT)),
           new Placement(null, null, ownUrl(source)),
           new Status(source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
               failure == null ? null : new FailureView(failure.message(), failure.retryable()),
-              source.generated()));
+              source.generated(), hasOriginal),
+          pages == null ? Download.NONE : new Download(pages, "sources/" + source.id() + "/file"));
     }
 
     private static String ownUrl(NotebookSource source) {

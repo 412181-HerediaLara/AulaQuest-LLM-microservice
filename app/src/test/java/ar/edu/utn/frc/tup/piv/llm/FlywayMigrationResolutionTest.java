@@ -44,22 +44,23 @@ class FlywayMigrationResolutionTest {
   }
 
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
-   * de forma contigua, sobre la cabeza V306 de develop; el SDD 22 del cuaderno suma V328 (2026-11-22).
-   * Nadie debe crear una versión posterior sin pasar por acá. */
+   * de forma contigua, sobre la cabeza V306 de develop; V328–V329 son del cuaderno (elegir key y tope
+   * diario con la key propia) y el SDD 22 del cuaderno suma V330. Nadie debe crear una versión posterior
+   * sin pasar por acá. */
   @Test
-  void theMigrationsAreContiguousFromV302ToTheHeadV328() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV330() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 328; version++) {
+    for (int version = 302; version <= 330; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
-    assertThat(resolver.getResources("classpath:db/migration/V328__notebook_summary_plans_and_pdf.sql")).hasSize(1);
-    assertThat(resolver.getResources("classpath:db/migration/V329__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V330__notebook_summary_plans_and_pdf.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V331__*.sql")).isEmpty();
   }
 
-  /** V326 es la limpieza de tablas y columnas muertas y V327 la guía base del evaluador. */
+  /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base, V328–V329 y V330 el cuaderno. */
   @Test
-  void v326IsTheCleanupAndV327TheEvaluatorBaseGuide() throws IOException {
+  void v326IsTheCleanupAndTheHeadIsV330() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V326__retire_dead_tables_and_columns.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V327__evaluator_base_guide.sql")).hasSize(1);

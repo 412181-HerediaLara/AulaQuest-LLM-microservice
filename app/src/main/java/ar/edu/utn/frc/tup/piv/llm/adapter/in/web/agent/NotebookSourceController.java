@@ -4,11 +4,14 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADM
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -78,7 +81,7 @@ public class NotebookSourceController {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.addFile(courseId, student, file.getOriginalFilename(), file.getBytes());
-    return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
+    return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(courseId, student, source, List.of()));
   }
 
   /** @param courseId cohorte
@@ -105,9 +108,9 @@ public class NotebookSourceController {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.get(courseId, student, sourceId);
-    var labelNames = labels.labelNamesBySources(courseId, student, java.util.List.of(sourceId))
-        .getOrDefault(sourceId, java.util.List.of());
-    return NotebookController.SourceView.ofOwn(source, labelNames);
+    var labelNames = labels.labelNamesBySources(courseId, student, List.of(sourceId))
+        .getOrDefault(sourceId, List.of());
+    return view(courseId, student, source, labelNames);
   }
 
   /** @param courseId cohorte
@@ -128,9 +131,9 @@ public class NotebookSourceController {
     if (request.labelIds() != null) {
       labels.assign(courseId, student, sourceId, request.labelIds());
     }
-    var labelNames = labels.labelNamesBySources(courseId, student, java.util.List.of(sourceId))
-        .getOrDefault(sourceId, java.util.List.of());
-    return NotebookController.SourceView.ofOwn(source, labelNames);
+    var labelNames = labels.labelNamesBySources(courseId, student, List.of(sourceId))
+        .getOrDefault(sourceId, List.of());
+    return view(courseId, student, source, labelNames);
   }
 
   /** @param courseId cohorte
@@ -146,7 +149,7 @@ public class NotebookSourceController {
     // Un PDF que falló al generarse vuelve a su cola de PDF (SDD 22); lo demás, a la de lectura.
     var source = pdfs != null && pdfs.retryGeneration(courseId, student, sourceId)
         ? sources.get(courseId, student, sourceId) : sources.retry(courseId, student, sourceId);
-    return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
+    return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(courseId, student, source, List.of()));
   }
 
   /** @param courseId cohorte
@@ -162,6 +165,13 @@ public class NotebookSourceController {
     return ResponseEntity.noContent().build();
   }
 
+  // La fuente con si tiene el original guardado: un duplicado puede ser viejo.
+  private NotebookController.SourceView view(UUID courseId, CallerIdentity student, NotebookSource source,
+      List<String> labelNames) {
+    boolean original = sources.withOriginal(courseId, student, List.of(source.id())).contains(source.id());
+    return NotebookController.SourceView.ofOwn(source, labelNames, original);
+  }
+
   /** @param url dirección pública de una página o de un video de YouTube */
   public record LinkRequest(@NotBlank @Size(max = MAX_URL_CHARS) String url) { }
 
@@ -172,7 +182,7 @@ public class NotebookSourceController {
    * @param labelIds etiquetas a asignar, o null si no se modifican */
   public record UpdateSourceRequest(
       @Size(max = MAX_NAME_CHARS) String name,
-      @com.fasterxml.jackson.annotation.JsonProperty("label_ids") java.util.List<UUID> labelIds) {
+      @com.fasterxml.jackson.annotation.JsonProperty("label_ids") List<UUID> labelIds) {
     /** Constructor de compatibilidad para solo renombre.
      * @param nameParam nuevo nombre */
     public UpdateSourceRequest(String nameParam) {

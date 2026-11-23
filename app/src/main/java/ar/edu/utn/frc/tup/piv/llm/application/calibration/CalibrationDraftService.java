@@ -392,6 +392,10 @@ public class CalibrationDraftService {
     // Buscarla después de exigir "editable" daba un 409.
     var existing = runDispatcher.find(courseId, draftId);
     if (existing.isPresent()) {
+      if (deploymentId != null && !deploymentId.equals(existing.get().modelDeploymentId())) {
+        throw new CodedException(CatalogCodes.CALIBRATION_DRAFT_RUN_MODEL_MISMATCH,
+            "Este borrador ya tiene una corrida con otro modelo");
+      }
       return existing.get();
     }
     requireEditable(draft);

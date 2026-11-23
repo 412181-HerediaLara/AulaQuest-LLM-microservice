@@ -17,7 +17,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Planes de los resúmenes del cuaderno (V328). Un plan guardado que ya no se puede leer (un
+/** Planes de los resúmenes del cuaderno (V330). Un plan guardado que ya no se puede leer (un
  * catálogo que cambió) se trata como si no existiera. */
 @Repository
 public class JdbcSummaryPlans implements SummaryPlanPort {

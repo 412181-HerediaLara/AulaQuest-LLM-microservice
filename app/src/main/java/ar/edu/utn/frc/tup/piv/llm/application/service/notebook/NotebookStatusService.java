@@ -57,19 +57,28 @@ public class NotebookStatusService {
    * @return interacciones y créditos, o nada de eso si responde con su key */
   public Status status(UUID courseCohortId, CallerIdentity student) {
     var key = keys.resolve(courseCohortId, student);
-    if (key.use() != null) {
-      // Con su key no hay límite del curso ni créditos, pero sí el techo diario.
-      return new Status(key, allowance.usage(courseCohortId, student.delegatedUserId(), Lane.STUDENT_KEY), null);
+    var ownKey = allowance.usage(courseCohortId, student.delegatedUserId(), Lane.STUDENT_KEY);
+    if (key.ownLane()) {
+      // Con su key (o eligiéndola aunque falle) no hay límite del curso ni
+      // créditos, pero sí el techo diario.
+      return new Status(key, ownKey, null, ownKey.limit());
     }
     return new Status(key, allowance.usage(courseCohortId, student.delegatedUserId()),
-        credits(courseCohortId, student));
+        credits(courseCohortId, student), ownKey.limit());
+  }
+
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @return el tope diario que rige en el curso con la key propia */
+  public int studentDailyLimit(UUID courseCohortId, CallerIdentity student) {
+    return allowance.usage(courseCohortId, student.delegatedUserId(), Lane.STUDENT_KEY).limit();
   }
 
   /** @param courseCohortId curso
    * @param student alumno autenticado
    * @return interacciones que le quedan, o {@code null} si responde con su key */
   public Integer remaining(UUID courseCohortId, CallerIdentity student) {
-    if (keys.resolve(courseCohortId, student).use() != null) {
+    if (keys.resolve(courseCohortId, student).ownLane()) {
       return null;
     }
     return allowance.usage(courseCohortId, student.delegatedUserId()).remaining();
@@ -102,8 +111,18 @@ public class NotebookStatusService {
 
   /** @param key con qué key responde y por qué
    * @param usage interacciones, o {@code null} si responde con la key del alumno
-   * @param credits créditos, o {@code null} si responde con la key del alumno */
-  public record Status(NotebookKeyChoice key, AgentChatAllowance.Usage usage, Credits credits) { }
+   * @param credits créditos, o {@code null} si responde con la key del alumno
+   * @param studentDailyLimit tope diario con la key propia en el curso */
+  public record Status(NotebookKeyChoice key, AgentChatAllowance.Usage usage, Credits credits,
+      Integer studentDailyLimit) {
+    /** Sin el tope con la key propia.
+     * @param keyParam con qué key responde y por qué
+     * @param usageParam interacciones del carril que rige
+     * @param creditsParam créditos, o {@code null} */
+    public Status(NotebookKeyChoice keyParam, AgentChatAllowance.Usage usageParam, Credits creditsParam) {
+      this(keyParam, usageParam, creditsParam, null);
+    }
+  }
 
   /** @param enforcement ENFORCE, OBSERVE u OFF
    * @param availableCredits créditos disponibles, o {@code null} si no se cobran */

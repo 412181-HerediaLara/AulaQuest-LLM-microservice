@@ -68,10 +68,12 @@ public class NotebookInstitutionSettingsController {
    * @param limit preguntas por período
    * @param resetDay semana 1 a 7 (lunes 1); mes 1 a 31 o 0 = último; día null
    * @param resetHour hora del reinicio
-   * @param resetMinute minutos del reinicio */
+   * @param resetMinute minutos del reinicio
+   * @param studentKeyDailyLimit tope diario de interacciones con la key propia */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record QuestionsView(String period, int limit, @JsonProperty("reset_day") Integer resetDay,
-      @JsonProperty("reset_hour") int resetHour, @JsonProperty("reset_minute") int resetMinute) { }
+      @JsonProperty("reset_hour") int resetHour, @JsonProperty("reset_minute") int resetMinute,
+      @JsonProperty("student_key_daily_limit") int studentKeyDailyLimit) { }
 
   /** @param maxFiles archivos por alumno
    * @param maxFileMb tamaño de cada archivo, en MB
@@ -103,7 +105,8 @@ public class NotebookInstitutionSettingsController {
         ceilings.put(period.name().toLowerCase(Locale.ROOT), policy.bounds().interactionCeilings().get(period));
       }
       return new Values(policy.switches().notebookEnabled(), policy.switches().studentKeyAllowed(),
-          new QuestionsView(rule.period().name(), rule.limit(), reset.day(), reset.hour(), reset.minute()),
+          new QuestionsView(rule.period().name(), rule.limit(), reset.day(), reset.hour(), reset.minute(),
+              policy.switches().studentKeyDailyLimit()),
           FilesView.of(policy.defaults().files()),
           new TeacherLimitsView(ceilings, FilesView.of(policy.bounds().fileCeiling())));
     }

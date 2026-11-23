@@ -29,11 +29,19 @@ class CalibrationModelDefaultTest {
   }
 
   @Test
-  void aCourseWithoutItsOwnUsesTheEvaluatorInUseNotTheCandidate() {
+  void theSelectedCandidateTakesPrecedenceOverACourseEvaluator() {
+    when(runs.calibrationTarget()).thenReturn(Optional.of(candidate));
+    when(runs.courseEvaluator(course)).thenReturn(Optional.of(own));
+
+    assertThat(CalibrationModelDefault.of(runs, course)).contains(candidate);
+  }
+
+  @Test
+  void aCourseUsesTheCandidateRatherThanTheEvaluatorInUse() {
     when(runs.activeEvaluator(course)).thenReturn(Optional.of(inUse));
     when(runs.calibrationTarget()).thenReturn(Optional.of(candidate));
 
-    assertThat(CalibrationModelDefault.of(runs, course)).contains(inUse);
+    assertThat(CalibrationModelDefault.of(runs, course)).contains(candidate);
   }
 
   @Test

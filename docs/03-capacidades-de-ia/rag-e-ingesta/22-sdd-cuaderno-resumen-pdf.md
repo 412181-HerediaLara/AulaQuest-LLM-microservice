@@ -17,7 +17,7 @@
   D12; el mismo día se decidieron los límites del docente (D10, D13, D14) y que el diseño sea una **evolución del
   resumen**, con la nota y el PDF como acciones separadas y «Crear PDF» solo en el panel (D1–D4). Los puntos de la segunda ronda (Q9–Q14) también quedaron
   cerrados el mismo día (§12).
-- **Base:** OpenAPI 4.126.0; última migración en `develop`: V327 (rebasado el 2026-11-22; el diseño se escribió sobre 4.116.0/V304 y se renumeró: V305 → V328, 4.117.0 → 4.127.0).
+- **Base:** OpenAPI 4.126.0; última migración en `develop`: V327 (rebasado el 2026-11-22; el diseño se escribió sobre 4.116.0/V304 y se renumeró: V305 → V328, 4.117.0 → 4.129.0).
 
 ## 2. Qué se pide, en una línea por regla
 
@@ -214,7 +214,7 @@ alcanza. «Crear PDF» manda el `POST`, cierra el modal y lleva la vista a «Mis
 Trazabilidad: el trabajo guarda `request_id` y `traceparent` y el worker los propaga a cada llamado al AI Gateway y a
 los logs. Los logs no llevan texto del plan, de las fuentes ni del PDF.
 
-## 7. Contrato (OpenAPI 4.127.0, aditiva)
+## 7. Contrato (OpenAPI 4.129.0, aditiva)
 
 | Cambio | Detalle |
 |---|---|
@@ -231,7 +231,7 @@ los logs. Los logs no llevan texto del plan, de las fuentes ni del PDF.
 Errores en RFC 7807 con el catálogo vigente. Permisos: las rutas del alumno usan `llm.conversation.read` /
 `llm.conversation.write`; `notebook/settings`, `llm.course-agent.*`; `/admin/notebook/settings`, los de ADMIN.
 
-## 8. Migraciones (V328)
+## 8. Migraciones (V330)
 
 | Cambio | Para |
 |---|---|
@@ -268,8 +268,8 @@ de edición. Las filas existentes no cambian. Retención: el archivo vive lo que
 
 | Fase | Contenido | Migración / contrato | Depende de |
 |---|---|---|---|
-| **F13 — Plan en el resumen** | `SummaryPlan`, `<plan>` en el turno de resumen, plan anterior en las versiones, rutas del plan, retoque a mano | V328 (planes) · 4.127.0 | — |
-| **F14 — PDF y descarga** | Pedido, costo, D10/D13/D14, worker, maquetador, fuente `PDF`, descarga, borrado al archivar | V328 (resto) · 4.127.0 | F13 |
+| **F13 — Plan en el resumen** | `SummaryPlan`, `<plan>` en el turno de resumen, plan anterior en las versiones, rutas del plan, retoque a mano | V330 (planes) · 4.129.0 | — |
+| **F14 — PDF y descarga** | Pedido, costo, D10/D13/D14, worker, maquetador, fuente `PDF`, descarga, borrado al archivar | V330 (resto) · 4.129.0 | F13 |
 | **F15 — FE y cierre** | Panel ancho con «Crear PDF», `notebook-pdf-modal`, `/pdf`, ítem y descarga, configuración; registro en `docs/registro/`; gate | — | Contrato |
 
 **Pruebas por fase**
@@ -303,7 +303,7 @@ de edición. Las filas existentes no cambian. Retención: el archivo vive lo que
 | # | Pregunta | Decisión |
 |---|---|---|
 | Q1 | Costo del PDF | `ceil(hojas / 2)` interacciones + créditos por costo real; con key propia, su key (D12) |
-| Q2 | Migraciones y contrato | Aprobados (V328, 4.127.0), con los ajustes de §8 por la evolución del resumen |
+| Q2 | Migraciones y contrato | Aprobados (V330, 4.129.0), con los ajustes de §8 por la evolución del resumen |
 | Q3 | Motor de render | PDFBox (D8) |
 | Q4 | ¿El docente limita el PDF? | Sí, con cualquier key; con la de la organización solo restringe (D14) |
 | Q5 | ¿Cuenta para el tope de fuentes propias? | Sí, ocupa un lugar de `max_files` (D10) |

@@ -75,7 +75,7 @@ class FlywayV303NotebookPlatformSettingsTest {
           new NotebookInstitutionPolicy.Bounds(new NotebookFileLimits(24 * MB, 20),
               Map.of(InteractionPeriod.DAILY, 50, InteractionPeriod.WEEKLY, 300, InteractionPeriod.MONTHLY, 900),
               Map.of(InteractionPeriod.DAILY, 40, InteractionPeriod.WEEKLY, 150, InteractionPeriod.MONTHLY, 800)));
-      var saved = settings.save(org, policy, admin);
+      var saved = settings.save(org, policy, admin, false);
       assertThat(saved.policy()).isEqualTo(policy);
       assertThat(saved.updatedAt()).isNotNull();
       assertThat(settings.find(org)).hasValueSatisfying(found -> assertThat(found.policy()).isEqualTo(policy));
@@ -83,7 +83,7 @@ class FlywayV303NotebookPlatformSettingsTest {
       // Guardar de nuevo reemplaza la fila.
       var open = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, true), policy.defaults(),
           policy.reset(), policy.bounds());
-      settings.save(org, open, admin);
+      settings.save(org, open, admin, false);
       assertThat(settings.forCourse(course).switches().notebookEnabled()).isTrue();
       assertThat(jdbc.queryForObject("select count(*) from llm.notebook_platform_settings where organization_id = ?",
           Integer.class, org)).isEqualTo(1);

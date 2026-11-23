@@ -86,7 +86,7 @@ class NotebookInstitutionSettingsServiceTest {
   @Test
   void itSavesTheWholePolicyWithDefaultsForTheOtherPeriods() {
     var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
-    when(port.save(eq(ORG), captor.capture(), eq(ADMIN))).thenAnswer(call ->
+    when(port.save(eq(ORG), captor.capture(), eq(ADMIN), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call ->
         new Stored(call.getArgument(1), ADMIN, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
     when(port.customizedCourses(ORG)).thenReturn(List.of());
 
@@ -105,7 +105,7 @@ class NotebookInstitutionSettingsServiceTest {
   @Test
   void aServiceDefaultAboveTheNewCeilingIsCapped() {
     var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
-    when(port.save(eq(ORG), captor.capture(), eq(ADMIN))).thenAnswer(call ->
+    when(port.save(eq(ORG), captor.capture(), eq(ADMIN), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call ->
         new Stored(call.getArgument(1), ADMIN, OffsetDateTime.now()));
     var low = new TeacherLimits(new NotebookFileLimits(24 * MB, 50), ceilings(10, 300, 500));
 
@@ -136,6 +136,6 @@ class NotebookInstitutionSettingsServiceTest {
   private void assertField(Change change, String field) {
     assertThatThrownBy(() -> service.update(ORG, change, ADMIN))
         .isInstanceOfSatisfying(CodedException.class, error -> assertThat(error.getMessage()).contains(field));
-    verify(port, never()).save(any(), any(), any());
+    verify(port, never()).save(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
   }
 }

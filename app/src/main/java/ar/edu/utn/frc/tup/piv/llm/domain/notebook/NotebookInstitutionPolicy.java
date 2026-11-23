@@ -27,8 +27,28 @@ public record NotebookInstitutionPolicy(Switches switches, NotebookCoursePolicy 
   }
 
   /** @param notebookEnabled si los alumnos ven el cuaderno
-   * @param studentKeyAllowed si el alumno puede responder con su propia key */
-  public record Switches(boolean notebookEnabled, boolean studentKeyAllowed) { }
+   * @param studentKeyAllowed si el alumno puede responder con su propia key
+   * @param studentKeyDailyLimit tope diario antiabuso con la key propia */
+  public record Switches(boolean notebookEnabled, boolean studentKeyAllowed, int studentKeyDailyLimit) {
+    /** Tope diario con la key propia cuando nadie lo fijó. */
+    public static final int DEFAULT_STUDENT_KEY_DAILY_LIMIT = 300;
+    /** Lo más alto que se puede fijar como tope diario con la key propia. */
+    public static final int MAX_STUDENT_KEY_DAILY_LIMIT = 1000;
+
+    /** Exige un tope diario positivo. */
+    public Switches {
+      if (studentKeyDailyLimit <= 0) {
+        throw new IllegalArgumentException("El tope diario con la key propia es positivo");
+      }
+    }
+
+    /** Con el tope diario por defecto.
+     * @param notebookParam si los alumnos ven el cuaderno
+     * @param studentKeyParam si el alumno puede responder con su propia key */
+    public Switches(boolean notebookParam, boolean studentKeyParam) {
+      this(notebookParam, studentKeyParam, DEFAULT_STUDENT_KEY_DAILY_LIMIT);
+    }
+  }
 
   /** @param fileCeiling lo más alto en archivos
    * @param interactionCeilings lo más alto en preguntas, por período

@@ -4,20 +4,24 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelProviderLookupPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookKeyPreferencePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookStudentKeySwitch;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.StudentCall;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyFailures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookKeySource;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Con qué key responde el cuaderno a un alumno: con la suya si el curso lo
- * permite, tiene una activa y es del proveedor del modelo que el curso ya usa
- * (nunca amplía los modelos); si no, con la del curso y sus límites. */
+/** Con qué key responde el cuaderno a un alumno: si el curso lo permite y tiene
+ * una key del proveedor del modelo del curso (nunca amplía los modelos), la que
+ * él elige. Si eligió la suya y está fallando, no responde con ninguna: nunca
+ * cae sola a la del curso. Sin key aplicable, la del curso y sus límites. */
 @Service
 public class NotebookKeyResolver {
   /** Interruptor del docente, que hace otra persona. */
@@ -30,44 +34,67 @@ public class NotebookKeyResolver {
   private final StudentAssistantKeyPort keys;
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
+  /** Lo que eligió el alumno. */
+  private final NotebookKeyPreferencePort preferences;
 
   /** @param keySwitchParam interruptor del docente
    * @param assignmentsParam modelo del cuaderno en el curso
    * @param providersParam proveedor de ese modelo
    * @param keysParam keys del alumno
-   * @param organizationsParam organización del pedido */
+   * @param organizationsParam organización del pedido
+   * @param preferencesParam lo que eligió el alumno */
   public NotebookKeyResolver(NotebookStudentKeySwitch keySwitchParam, FunctionModelAssignmentPort assignmentsParam,
       ModelProviderLookupPort providersParam, StudentAssistantKeyPort keysParam,
-      OrganizationScopeContext organizationsParam) {
+      OrganizationScopeContext organizationsParam, NotebookKeyPreferencePort preferencesParam) {
     this.keySwitch = keySwitchParam;
     this.assignments = assignmentsParam;
     this.providers = providersParam;
     this.keys = keysParam;
     this.organizations = organizationsParam;
+    this.preferences = preferencesParam;
   }
 
   /** @param courseCohortId curso
    * @param student alumno autenticado
-   * @return con qué key responde y por qué */
+   * @return con qué key responde, según lo que eligió, y por qué */
   public NotebookKeyChoice resolve(UUID courseCohortId, CallerIdentity student) {
+    return resolve(courseCohortId, student, null);
+  }
+
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @param wanted elección a evaluar, o {@code null} para la guardada
+   * @return con qué key respondería y por qué */
+  public NotebookKeyChoice resolve(UUID courseCohortId, CallerIdentity student, NotebookKeySource wanted) {
+    UUID organizationId = organizations.requireOrganizationId();
+    List<StoredKey> loaded = keys.list(organizationId, student.delegatedUserId());
     if (!keySwitch.allows(courseCohortId)) {
-      return NotebookKeyChoice.course(NotebookKeyChoice.SWITCH_OFF, List.of(), false);
+      // has_key dice igual si tiene una cargada, aunque el curso no la deje usar.
+      return NotebookKeyChoice.course(NotebookKeyChoice.SWITCH_OFF, List.of(), !loaded.isEmpty());
     }
-    List<StoredKey> active = keys.list(organizations.requireOrganizationId(), student.delegatedUserId()).stream()
-        .filter(key -> StudentAssistantKeyPort.ACTIVE.equals(key.status())).toList();
     var model = assignments.findConfiguration(ModelFunction.AGENT, courseCohortId)
         .filter(FunctionModelConfiguration::enabled).map(FunctionModelConfiguration::modelDeploymentId);
     var provider = model.flatMap(providers::providerOf);
     List<String> courseProviders = provider.map(List::of).orElse(List.of());
-    if (active.isEmpty()) {
+    if (loaded.isEmpty()) {
       return NotebookKeyChoice.course(NotebookKeyChoice.NO_KEY, courseProviders, false);
     }
-    if (provider.isEmpty()) {
-      return NotebookKeyChoice.course(NotebookKeyChoice.NO_COURSE_MODEL, courseProviders, true);
+    NotebookKeySource choice = wanted != null ? wanted
+        : preferences.find(organizationId, courseCohortId, student.delegatedUserId()).orElse(NotebookKeySource.STUDENT);
+    var own = provider.flatMap(name -> loaded.stream().filter(key -> key.provider().equals(name)).findFirst());
+    if (own.isEmpty()) {
+      String reason = provider.isEmpty() ? NotebookKeyChoice.NO_COURSE_MODEL : NotebookKeyChoice.PROVIDER_MISMATCH;
+      return new NotebookKeyChoice(null, reason, courseProviders, true, choice, null);
     }
-    return active.stream().filter(key -> key.provider().equals(provider.get())).findFirst()
-        .map(key -> NotebookKeyChoice.student(new StudentKeyUse(new StudentCall(key.credentialId(), model.get()),
-            key.provider()), courseProviders))
-        .orElseGet(() -> NotebookKeyChoice.course(NotebookKeyChoice.PROVIDER_MISMATCH, courseProviders, true));
+    StoredKey key = own.get();
+    String failure = StudentAssistantKeyPort.ACTIVE.equals(key.status()) ? null
+        : StudentKeyFailures.reasonOfStored(key.lastFailureReason());
+    if (choice == NotebookKeySource.COURSE || failure != null) {
+      String reason = choice == NotebookKeySource.COURSE ? NotebookKeyChoice.CHOSEN_COURSE
+          : NotebookKeyChoice.KEY_FAILING;
+      return new NotebookKeyChoice(null, reason, courseProviders, true, choice, failure);
+    }
+    return NotebookKeyChoice.student(new StudentKeyUse(new StudentCall(key.credentialId(), model.get()),
+        key.provider()), courseProviders);
   }
 }

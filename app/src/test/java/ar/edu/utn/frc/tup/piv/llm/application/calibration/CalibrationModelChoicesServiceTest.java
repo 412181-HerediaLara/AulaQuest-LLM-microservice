@@ -44,14 +44,14 @@ class CalibrationModelChoicesServiceTest {
   }
 
   @Test
-  void theDefaultIsTheEvaluatorOfTheCourseEvenIfThereIsAGlobalTarget() {
+  void theDefaultIsTheGlobalTargetEvenIfTheCourseHasAnEvaluator() {
     candidates();
     when(runs.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(B.id())));
     when(runs.calibrationTarget()).thenReturn(Optional.of(new DeploymentTarget(A.id())));
 
     var choices = service.choices(COURSE);
 
-    assertThat(choices.defaultDeploymentId()).isEqualTo(B.id());
+    assertThat(choices.defaultDeploymentId()).isEqualTo(A.id());
     assertThat(choices.items()).containsExactly(modelOf(B, Source.COURSE_ASSIGNED), modelOf(A, Source.CANDIDATE));
   }
 
