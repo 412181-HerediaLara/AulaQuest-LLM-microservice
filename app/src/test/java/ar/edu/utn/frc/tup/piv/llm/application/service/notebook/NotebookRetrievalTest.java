@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -59,8 +57,9 @@ class NotebookRetrievalTest {
   @Test
   void itSearchesBothCorporaAndKeepsTheEvidence() {
     UUID courseDoc = UUID.randomUUID();
-    when(courseQuery.retrieveCohortContextBalanced(eq(COURSE), eq("¿qué es una pila?"), anyInt(), anyInt(),
-        eq(true), eq(Set.of(courseDoc)))).thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.9)));
+    when(courseQuery.retrieveCohortContextBalanced(eq(new RagQueryService.BalancedQuery(
+        COURSE, "¿qué es una pila?", 12, NotebookRetrieval.DEFAULT_PER_SOURCE_CANDIDATES, true, Set.of(courseDoc)))))
+        .thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.9)));
     when(ownSearch.search(any())).thenReturn(List.of(chunk(OWN_SOURCE, "Mi resumen de pilas.", 0.8)));
 
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR,
@@ -74,7 +73,7 @@ class NotebookRetrievalTest {
   @Test
   void withoutChosenOwnSourcesTheQuestionIsNotVectorizedForThem() {
     UUID courseDoc = UUID.randomUUID();
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any()))
+    when(courseQuery.retrieveCohortContextBalanced(any()))
         .thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.9)));
 
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?",
@@ -87,7 +86,7 @@ class NotebookRetrievalTest {
 
   @Test
   void withoutAnyCandidateThereIsNothingToAnswerWith() {
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any())).thenReturn(List.of());
+    when(courseQuery.retrieveCohortContextBalanced(any())).thenReturn(List.of());
 
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(UUID.randomUUID()),
         Set.of(OWN_SOURCE)), POLICY);
@@ -99,7 +98,7 @@ class NotebookRetrievalTest {
   @Test
   void fragmentsThatDoNotReachThePolicyAreOfferedAsNearby() {
     UUID courseDoc = UUID.randomUUID();
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any()))
+    when(courseQuery.retrieveCohortContextBalanced(any()))
         .thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.3)));
 
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(courseDoc), Set.of()), POLICY);
@@ -116,7 +115,7 @@ class NotebookRetrievalTest {
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(), Set.of(OWN_SOURCE)), POLICY);
 
     assertThat(result.evidence()).extracting(DocumentChunk::documentId).containsExactly(OWN_SOURCE);
-    verify(courseQuery, never()).retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any());
+    verify(courseQuery, never()).retrieveCohortContextBalanced(any());
   }
 
   // SDD 23: el incidente de «Observabilidad y Arquitectura de Despliegue».
@@ -129,22 +128,22 @@ class NotebookRetrievalTest {
       candidates.add(chunk(observability, "Observabilidad: métricas, logs y trazas.", 0.90 - i * 0.001));
     }
     candidates.add(chunk(deployment, "Despliegue: canary y blue-green.", 0.82));
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any()))
-        .thenReturn(candidates);
+    when(courseQuery.retrieveCohortContextBalanced(any())).thenReturn(candidates);
 
     var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "resumen de ambos temas",
         Set.of(observability, deployment), Set.of()), POLICY);
 
     assertThat(result.evidence()).extracting(DocumentChunk::documentId).contains(observability, deployment);
-    verify(courseQuery).retrieveCohortContextBalanced(eq(COURSE), eq("resumen de ambos temas"), eq(12),
-        eq(NotebookRetrieval.DEFAULT_PER_SOURCE_CANDIDATES), eq(true), eq(Set.of(observability, deployment)));
+    verify(courseQuery).retrieveCohortContextBalanced(eq(new RagQueryService.BalancedQuery(COURSE,
+        "resumen de ambos temas", 12, NotebookRetrieval.DEFAULT_PER_SOURCE_CANDIDATES, true,
+        Set.of(observability, deployment))));
   }
 
   @Test
   void withoutSupportTheNearbyAlternateTheSources() {
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any()))
+    when(courseQuery.retrieveCohortContextBalanced(any()))
         .thenReturn(List.of(chunk(first, "Uno.", 0.40), chunk(first, "Dos.", 0.39), chunk(first, "Tres.", 0.38),
             chunk(second, "Otro.", 0.20)));
 
@@ -185,7 +184,7 @@ class NotebookRetrievalTest {
   @Test
   void theTurnLeavesATraceWithCountsPerSourceAndNoContent() {
     UUID courseDoc = UUID.randomUUID();
-    when(courseQuery.retrieveCohortContextBalanced(any(), any(), anyInt(), anyInt(), anyBoolean(), any()))
+    when(courseQuery.retrieveCohortContextBalanced(any()))
         .thenReturn(List.of(chunk(courseDoc, "Contenido privado del PDF.", 0.9)));
     Logger logger = (Logger) LoggerFactory.getLogger(NotebookRetrieval.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();

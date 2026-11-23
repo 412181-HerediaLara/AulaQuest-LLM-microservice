@@ -257,21 +257,27 @@ public class RagQueryService {
     return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments);
   }
 
-  /** Como {@link #retrieveCohortContext(UUID, String, int, boolean, Set)}, más
-   * los {@code perDocument} mejores de cada documento permitido cuando hay más
-   * de uno: así ninguna fuente elegida queda afuera por otra que se parece más
-   * a la pregunta completa (SDD 23). La consulta se vectoriza una sola vez.
-   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
    * @param queryText texto de la consulta, a vectorizar
    * @param topK cantidad a recuperar entre todos los documentos (positiva)
    * @param perDocument cantidad a recuperar de cada documento; 0 no agrega nada
    * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
-   * @param allowedDocuments documentos permitidos, o {@code null} para todos
-   * @return la unión sin repetidos, por similitud */
-  public List<DocumentChunk> retrieveCohortContextBalanced(
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos */
+  public record BalancedQuery(
       UUID cohortId, String queryText, int topK, int perDocument, boolean excludeInstructionSuspect,
-      Set<UUID> allowedDocuments) {
-    Optional<Scope> scope = scope(cohortId, queryText, topK, allowedDocuments);
+      Set<UUID> allowedDocuments) { }
+
+  /** Como {@link #retrieveCohortContext(UUID, String, int, boolean, Set)}, más
+   * los mejores de cada documento permitido cuando hay más de uno (SDD 23).
+   * La consulta se vectoriza una sola vez.
+   * @param query parámetros de la búsqueda equilibrada
+   * @return la unión sin repetidos, por similitud */
+  public List<DocumentChunk> retrieveCohortContextBalanced(BalancedQuery query) {
+    UUID cohortId = query.cohortId();
+    int topK = query.topK();
+    int perDocument = query.perDocument();
+    boolean excludeInstructionSuspect = query.excludeInstructionSuspect();
+    Optional<Scope> scope = scope(cohortId, query.queryText(), topK, query.allowedDocuments());
     if (scope.isEmpty()) {
       return List.of();
     }

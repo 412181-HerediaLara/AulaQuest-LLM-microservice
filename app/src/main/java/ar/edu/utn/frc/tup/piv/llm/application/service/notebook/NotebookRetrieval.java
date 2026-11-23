@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +76,7 @@ public class NotebookRetrieval {
    * @param ownSearchParam búsqueda sobre fuentes propias
    * @param embeddingsParam servicio de embeddings
    * @param floor fragmentos mínimos por fuente con material
-   * @param perSourceCandidates candidatos que se piden a cada fuente
+   * @param perSourceCandidatesParam candidatos que se piden a cada fuente
    * @param maxEvidence tope de la evidencia con varias fuentes */
   @Autowired
   public NotebookRetrieval(
@@ -85,10 +84,10 @@ public class NotebookRetrieval {
       NotebookChunkSearchPort ownSearchParam,
       EmbeddingInvocationService embeddingsParam,
       @Value("${llm.agent.notebook.retrieval.per-source-floor:2}") int floor,
-      @Value("${llm.agent.notebook.retrieval.per-source-candidates:12}") int perSourceCandidates,
+      @Value("${llm.agent.notebook.retrieval.per-source-candidates:12}") int perSourceCandidatesParam,
       @Value("${llm.agent.notebook.retrieval.max-evidence:16}") int maxEvidence) {
     this(courseQueryParam, ownSearchParam, embeddingsParam,
-        new Balance(floor, perSourceCandidates, maxEvidence));
+        new Balance(floor, perSourceCandidatesParam, maxEvidence));
   }
 
   /** @param courseQueryParam consulta sobre el material del curso
@@ -146,8 +145,8 @@ public class NotebookRetrieval {
     List<DocumentChunk> candidates = new ArrayList<>();
 
     if (courseDocuments != null && !courseDocuments.isEmpty()) {
-      candidates.addAll(courseQuery.retrieveCohortContextBalanced(courseCohortId, question,
-          candidateLimit(policy.topK()), perSourceCandidates, true, courseDocuments));
+      candidates.addAll(courseQuery.retrieveCohortContextBalanced(new RagQueryService.BalancedQuery(
+          courseCohortId, question, candidateLimit(policy.topK()), perSourceCandidates, true, courseDocuments)));
     }
 
     if (ownSources != null && !ownSources.isEmpty()) {
@@ -177,7 +176,6 @@ public class NotebookRetrieval {
     List<DocumentChunk> nearby = Stream.concat(selection.chunks().stream(),
             reranked.stream().filter(c -> c.similarityScore() < policy.minScore()))
         .filter(c -> !Double.isNaN(c.similarityScore()))
-        .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
         .toList();
     return logged(courseCohortId, candidates.size(), selection.budget(),
         new Result(List.of(), SourceBalancedSelection.interleaveBySource(nearby)), false);
@@ -196,15 +194,20 @@ public class NotebookRetrieval {
     float[] vector = embeddingResult.vector();
     String currentModel = embeddingResult.model();
     Map<UUID, DocumentChunk> union = new LinkedHashMap<>();
-    ownSearch.search(new NotebookChunkSearchPort.Query(courseCohortId, learnerId, vector, limit,
-        query.ownSources(), currentModel)).forEach(c -> union.putIfAbsent(c.id(), c));
+    searchOwn(query, vector, limit, query.ownSources(), currentModel, union);
     if (perSourceCandidates > 0 && query.ownSources().size() > 1) {
       for (UUID source : query.ownSources()) {
-        ownSearch.search(new NotebookChunkSearchPort.Query(courseCohortId, learnerId, vector,
-            perSourceCandidates, Set.of(source), currentModel)).forEach(c -> union.putIfAbsent(c.id(), c));
+        searchOwn(query, vector, perSourceCandidates, Set.of(source), currentModel, union);
       }
     }
     return List.copyOf(union.values());
+  }
+
+  private void searchOwn(Query query, float[] vector, int topK,
+      Set<UUID> allowedSources, String model, Map<UUID, DocumentChunk> union) {
+    ownSearch.search(new NotebookChunkSearchPort.Query(query.courseCohortId(),
+        query.student().delegatedUserId(), vector, topK, allowedSources, model))
+        .forEach(c -> union.putIfAbsent(c.id(), c));
   }
 
   // presupuesto es null cuando todavía no hubo selección (AC7, SDD 23 §4.5).
