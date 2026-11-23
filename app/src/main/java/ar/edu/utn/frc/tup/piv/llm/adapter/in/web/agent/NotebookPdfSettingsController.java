@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfSettin
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,6 +37,8 @@ public class NotebookPdfSettingsController {
   private static final String COURSE_READ = "llm.course-agent.read";
   /** Permiso de escritura de la configuración del curso. */
   private static final String COURSE_WRITE = "llm.course-agent.write";
+  /** Campo del tope de archivos. */
+  private static final String MAX_FILES = "max_files";
 
   /** Límites del PDF. */
   private final NotebookPdfSettingsService settings;
@@ -75,11 +78,30 @@ public class NotebookPdfSettingsController {
    * @return cómo queda */
   @RequirePermission(value = COURSE_WRITE, legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/settings/pdf")
-  public CourseView updateCourse(@PathVariable UUID courseId, @RequestBody CourseRequest request) {
+  public CourseView updateCourse(@PathVariable UUID courseId, @RequestBody CourseChange request) {
     GatewayUserSupport.requireHumanAccount();
     var actor = courses.requireCourseEditor(courseId, authorization::require);
-    var change = new NotebookPdfSettingsPort.Course(request.pdfEnabled(), request.pdfMaxPages(), request.maxFiles());
+    // max_files también se fija desde /settings: si no viene, se conserva lo guardado.
+    if (request.maxFiles() == null) {
+      return CourseView.of(settings.updateKeepingFiles(courseId, request.pdfEnabled(), request.pdfMaxPages(),
+          actor.delegatedUserId()));
+    }
+    var change = new NotebookPdfSettingsPort.Course(request.pdfEnabled(), request.pdfMaxPages(),
+        maxFilesOf(request.maxFiles()));
     return CourseView.of(settings.update(courseId, change, actor.delegatedUserId()));
+  }
+
+  // Un null explícito toma lo de la organización; cualquier otra cosa que no sea
+  // un entero es un pedido inválido.
+  private static Integer maxFilesOf(JsonNode value) {
+    if (value.isNull()) {
+      return null;
+    }
+    if (!value.canConvertToInt() || !value.isIntegralNumber()) {
+      throw CatalogCodes.unprocessable("max_files tiene que ser un número entero", MAX_FILES,
+          CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1));
+    }
+    return value.intValue();
   }
 
   /** @return lo de la organización */
@@ -104,7 +126,15 @@ public class NotebookPdfSettingsController {
     return PlatformView.of(settings.updatePlatform(organizations.requireOrganizationId(), change, actor));
   }
 
-  /** Lo que manda el docente.
+  /** Lo que pide cambiar el docente.
+   * @param pdfEnabled si se puede crear PDF, o {@code null}
+   * @param pdfMaxPages hojas máximas, o {@code null}
+   * @param maxFiles {@code null} si no vino (conserva lo guardado),
+   *     null de JSON para lo de la organización, o el tope */
+  public record CourseChange(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
+      @JsonProperty("pdf_max_pages") Integer pdfMaxPages, @JsonProperty(MAX_FILES) JsonNode maxFiles) { }
+
+  /** Lo que fijó el docente o lo que rige.
    * @param pdfEnabled si se puede crear PDF, o {@code null} para lo de la organización
    * @param pdfMaxPages hojas máximas, o {@code null}
    * @param maxFiles archivos por alumno, o {@code null} */

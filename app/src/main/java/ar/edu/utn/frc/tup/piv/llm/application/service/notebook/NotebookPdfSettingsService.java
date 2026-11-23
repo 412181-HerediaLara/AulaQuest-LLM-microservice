@@ -106,19 +106,41 @@ public class NotebookPdfSettingsService {
    * @return cómo queda */
   @Transactional
   public CourseView update(UUID courseCohortId, Course change, UUID actor) {
+    return apply(courseCohortId, change, true, actor);
+  }
+
+  /** Reemplaza lo del PDF y conserva el tope de archivos guardado.
+   * @param courseCohortId curso
+   * @param pdfEnabled si se puede crear PDF, o {@code null}
+   * @param pdfMaxPages hojas máximas, o {@code null}
+   * @param actor docente
+   * @return cómo queda */
+  @Transactional
+  public CourseView updateKeepingFiles(UUID courseCohortId, Boolean pdfEnabled, Integer pdfMaxPages, UUID actor) {
+    return apply(courseCohortId, new Course(pdfEnabled, pdfMaxPages, null), false, actor);
+  }
+
+  private CourseView apply(UUID courseCohortId, Course requested, boolean filesSent, UUID actor) {
     requireEditable(courseCohortId);
     courseLocks.lock(courseCohortId);
     CourseKey key = requireEditable(courseCohortId);
+    // Con el lock tomado: el tope guardado no cambia hasta que esto termine.
+    Course change = filesSent ? requested : new Course(requested.pdfEnabled(), requested.pdfMaxPages(),
+        settings.course(courseCohortId).maxFiles());
     Platform platform = platformForCourse(courseCohortId);
     requirePositive(change.pdfMaxPages(), PDF_MAX_PAGES);
-    requirePositive(change.maxFiles(), MAX_FILES);
+    if (filesSent) {
+      requirePositive(change.maxFiles(), MAX_FILES);
+    }
     if (Boolean.TRUE.equals(change.pdfEnabled()) && !platform.pdfEnabled()) {
       throw unprocessable(PDF_ENABLED, "La organización no permite crear resúmenes en PDF", Map.of());
     }
     if (key == CourseKey.INSTITUTION) {
       requireAtMost(change.pdfMaxPages(), platform.pdfMaxPages(), PDF_MAX_PAGES);
-      requireAtMost(change.maxFiles(), institutions.forCourse(courseCohortId).defaults().files().maxFiles(),
-          MAX_FILES);
+      if (filesSent) {
+        requireAtMost(change.maxFiles(), institutions.forCourse(courseCohortId).defaults().files().maxFiles(),
+            MAX_FILES);
+      }
     }
     settings.saveCourse(courseCohortId, change, actor);
     return view(courseCohortId);

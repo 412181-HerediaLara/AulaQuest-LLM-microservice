@@ -19,11 +19,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSet
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import com.fasterxml.jackson.databind.node.IntNode;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -62,7 +64,8 @@ class NotebookPdfSettingsControllerTest {
     when(settings.update(COURSE, new Course(false, 6, 8), USER)).thenReturn(view);
 
     var read = controller.course(COURSE);
-    var written = controller.updateCourse(COURSE, new NotebookPdfSettingsController.CourseRequest(false, 6, 8));
+    var written = controller.updateCourse(COURSE,
+        new NotebookPdfSettingsController.CourseChange(false, 6, IntNode.valueOf(8)));
 
     assertThat(read.answersWith()).isEqualTo("INSTITUTION");
     assertThat(read.restrictOnly()).isTrue();
@@ -86,5 +89,34 @@ class NotebookPdfSettingsControllerTest {
     assertThatThrownBy(() -> controller.updatePlatform(new NotebookPdfSettingsController.PlatformView(true, null)))
         .isInstanceOf(CodedException.class);
     verify(settings, never()).updatePlatform(eq(ORG), eq(new Platform(true, 0)), any());
+  }
+
+  // max_files también se fija desde /settings: si no viene se conserva; si viene
+  // en null vuelve a lo de la organización, como el resto de los campos.
+  @Test
+  void withoutMaxFilesTheStoredTopIsKeptAndWithNullItTakesTheOrganizationOne() throws Exception {
+    signIn("PROFESSOR");
+    var teacher = CallerIdentity.ofUser(USER, "req-1", null);
+    when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(teacher);
+    var view = new NotebookPdfSettingsService.CourseView(new Course(false, null, 5),
+        new NotebookPdfSettingsService.Rules(false, 10), new Platform(true, 10), 10, 5, CourseKey.TEACHER, true);
+    when(settings.updateKeepingFiles(COURSE, false, null, USER)).thenReturn(view);
+    when(settings.update(COURSE, new Course(false, null, null), USER)).thenReturn(view);
+    var json = Jackson2ObjectMapperBuilder.json().build();
+
+    var absent = json.readValue("{\"pdf_enabled\": false}", NotebookPdfSettingsController.CourseChange.class);
+    var cleared = json.readValue("{\"pdf_enabled\": false, \"max_files\": null}",
+        NotebookPdfSettingsController.CourseChange.class);
+    var sent = json.readValue("{\"max_files\": 7}", NotebookPdfSettingsController.CourseChange.class);
+
+    assertThat(absent.maxFiles()).isNull();
+    assertThat(cleared.maxFiles().isNull()).isTrue();
+    assertThat(sent.maxFiles().intValue()).isEqualTo(7);
+    assertThat(controller.updateCourse(COURSE, absent).stored().maxFiles()).isEqualTo(5);
+    verify(settings).updateKeepingFiles(COURSE, false, null, USER);
+    controller.updateCourse(COURSE, cleared);
+    verify(settings).update(COURSE, new Course(false, null, null), USER);
+    var text = json.readValue("{\"max_files\": \"diez\"}", NotebookPdfSettingsController.CourseChange.class);
+    assertThatThrownBy(() -> controller.updateCourse(COURSE, text)).isInstanceOf(CodedException.class);
   }
 }

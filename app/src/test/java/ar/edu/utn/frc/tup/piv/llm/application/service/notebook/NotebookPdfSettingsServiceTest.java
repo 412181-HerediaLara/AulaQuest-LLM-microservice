@@ -103,6 +103,20 @@ class NotebookPdfSettingsServiceTest {
         .isInstanceOf(CodedException.class);
   }
 
+  // Sin max_files en el pedido se conserva el tope guardado, aunque con la key de
+  // la institución ya no se pudiera fijar: no se vuelve a validar lo que no cambia.
+  @Test
+  void changingOnlyThePdfLimitsKeepsTheStoredFileTop() {
+    when(courses.courseKeyOf(COURSE)).thenReturn(CourseKey.INSTITUTION);
+    when(port.course(COURSE)).thenReturn(new Course(null, null, 40));
+
+    service.updateKeepingFiles(COURSE, false, 6, ACTOR);
+
+    verify(port).saveCourse(COURSE, new Course(false, 6, 40), ACTOR);
+    assertThatThrownBy(() -> service.updateKeepingFiles(COURSE, null, 12, ACTOR))
+        .isInstanceOf(CodedException.class);
+  }
+
   @Test
   void aCutPolicyCannotBeChanged() {
     when(courses.courseKeyOf(COURSE)).thenReturn(CourseKey.CUT);
