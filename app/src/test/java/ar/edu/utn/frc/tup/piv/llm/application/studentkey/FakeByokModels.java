@@ -112,8 +112,20 @@ public final class FakeByokModels implements ByokModelPort {
 
   /** {@inheritDoc} */
   @Override
-  public boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
+  public boolean providerModelExists(UUID organizationId, String provider, UUID courseOrNull, String modelId) {
     return false;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<UUID> courseCopies(UUID organizationId, String provider, String modelId) {
+    return List.of();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void promoteCourseCopies(UUID organizationId, List<UUID> copies, UUID target) {
+    throw new UnsupportedOperationException(NOT_USED);
   }
 
   /** {@inheritDoc} */

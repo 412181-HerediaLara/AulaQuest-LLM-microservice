@@ -164,11 +164,39 @@ public class ByokModelRepository implements ByokModelPort {
 
   /** {@inheritDoc} */
   @Override
-  public boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId) {
-    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments"
-        + " where organization_id=? and byok_provider_id=? and byok_course_cohort_id is not distinct from ?::uuid"
-        + " and model_id=? and state='ENABLED')", Boolean.class, organizationId, byokProviderId, courseOrNull,
+  public boolean providerModelExists(UUID organizationId, String provider, UUID courseOrNull, String modelId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments d"
+        + " join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
+        + " where d.organization_id=? and p.provider=? and d.byok_course_cohort_id is not distinct from ?::uuid"
+        + " and d.model_id=? and d.state='ENABLED')", Boolean.class, organizationId, provider, courseOrNull,
         modelId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<UUID> courseCopies(UUID organizationId, String provider, String modelId) {
+    return jdbc.queryForList("select d.id from llm.model_deployments d"
+        + " join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
+        + " where d.organization_id=? and p.provider=? and d.byok_course_cohort_id is not null"
+        + " and d.model_id=? and d.state='ENABLED' order by d.id", UUID.class, organizationId, provider, modelId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public void promoteCourseCopies(UUID organizationId, List<UUID> copies, UUID target) {
+    for (UUID copy : copies) {
+      // Un fijado por curso, proveedor y función: si el curso ya fija el de
+      // la organización, se va el de la copia.
+      jdbc.update("update llm.course_student_key_model p set deployment_id=? where p.organization_id=?"
+          + " and p.deployment_id=? and not exists (select 1 from llm.course_student_key_model q"
+          + " where q.organization_id=p.organization_id and q.course_cohort_id=p.course_cohort_id"
+          + " and q.provider=p.provider and q.function=p.function and q.deployment_id=?)",
+          target, organizationId, copy, target);
+      jdbc.update("delete from llm.course_student_key_model where organization_id=? and deployment_id=?",
+          organizationId, copy);
+      removeCatalogModel(organizationId, copy);
+    }
   }
 
   /** {@inheritDoc} */

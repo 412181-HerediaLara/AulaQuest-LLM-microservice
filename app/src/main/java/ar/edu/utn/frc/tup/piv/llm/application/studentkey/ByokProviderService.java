@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.ByokModel;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Origin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort.CatalogProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokProviderPort.NewProvider;
@@ -32,6 +31,12 @@ public class ByokProviderService {
   private static final int HTTP_FORBIDDEN = 403;
   /** Código del 403 cuando los profesores no pueden agregar. */
   public static final String TEACHERS_OFF = "BYOK_CATALOG_TEACHERS_OFF";
+  /** Param del 409 de modelo repetido: dónde ya está cargado. */
+  public static final String PARAM_SCOPE = "scope";
+  /** Alcance de la organización en el 409 de modelo repetido. */
+  public static final String SCOPE_ORGANIZATION = "ORGANIZATION";
+  /** Alcance del curso en el 409 de modelo repetido. */
+  public static final String SCOPE_COURSE = "COURSE";
   /** Proveedores máximos por curso. */
   static final int MAX_COURSE_PROVIDERS = 10;
   /** Modelos máximos por curso. */
@@ -135,14 +140,16 @@ public class ByokProviderService {
         : ByokProviderRules.requireUrl(chosen != null ? chosen.baseUrl() : draft.baseUrl(), insecure);
     String id = nativeKnown ? chosen.id() : ByokProviderId.of(ByokProviderId.OPENAI_COMPATIBLE, url);
     if (id == null || ByokProviderId.reservedForAnother(id, ByokProviderId.adapterOf(id), url)) {
-      throw CatalogCodes.unprocessable("La URL no corresponde a un proveedor compatible con OpenAI.", "base_url",
+      throw CatalogCodes.unprocessable(nativeKnown ? "El proveedor conocido no se puede cargar en el catálogo."
+          : "La URL no corresponde a un proveedor compatible con OpenAI.", "base_url",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
-    // B9: el mismo id con otra URL en cualquier alcance de la organización es un 409.
+    // B9: el mismo id con otra URL en cualquier alcance de la organización
+    // es un 409. Con BYOK solo del catálogo (ADR-037 D1) los modelos no
+    // traen otra URL que la de su proveedor: alcanza con estos.
     List<CatalogProvider> sameId = providers.listAllActive(organization).stream()
         .filter(found -> found.provider().equals(id)).toList();
     sameId.forEach(found -> ByokProviderRules.requireSameUrl(Optional.of(found), url));
-    requireSameUrlAsCredentialModels(organization, id, url);
     // La de la organización manda sobre la del curso, sin importar el orden.
     Optional<CatalogProvider> reused = sameId.stream().filter(found -> found.courseCohortId() == null).findFirst()
         .or(() -> sameId.stream().filter(found -> found.courseCohortId().equals(courseOrNull)).findFirst());
@@ -180,9 +187,16 @@ public class ByokProviderService {
     requireNotLoaded(organization, courseOrNull, target, modelId);
     ByokProviderRules.requireBelow(models.countCatalogModels(organization, courseOrNull),
         courseOrNull == null ? MAX_ORG_MODELS : MAX_COURSE_MODELS, "model_id");
+    // D4: la organización manda sobre el curso; lo que los cursos ya
+    // tenían pasa al de la organización.
+    List<UUID> courseCopies = courseOrNull == null ? models.courseCopies(organization, target.provider(), modelId)
+        : List.of();
     Instant now = clock.instant();
     ByokModel created = models.addProviderModel(organization, target.id(), courseOrNull, modelId);
     models.markCatalogModel(organization, created.deploymentId(), retention, !noStore, actor, now);
+    if (!courseCopies.isEmpty()) {
+      models.promoteCourseCopies(organization, courseCopies, created.deploymentId());
+    }
     return ByokProviderRules.marked(created, retention, actor, now);
   }
 
@@ -222,17 +236,22 @@ public class ByokProviderService {
     }
   }
 
-  // D4: un modelo por proveedor y alcance; el curso tampoco repite el que la organización ya tiene.
+  // D4: un modelo por proveedor (su id público, no su fila) y alcance; el
+  // curso tampoco repite el que la organización ya tiene. El 409 lleva
+  // params.scope para que el front diga dónde está cargado.
   private void requireNotLoaded(UUID organization, UUID courseOrNull, CatalogProvider target, String modelId) {
-    String where = null;
-    if (models.providerModelExists(organization, target.id(), null, modelId)) {
-      where = "la organización";
-    } else if (courseOrNull != null && models.providerModelExists(organization, target.id(), courseOrNull, modelId)) {
-      where = "este curso";
+    String scope = null;
+    if (models.providerModelExists(organization, target.provider(), null, modelId)) {
+      scope = SCOPE_ORGANIZATION;
+    } else if (courseOrNull != null
+        && models.providerModelExists(organization, target.provider(), courseOrNull, modelId)) {
+      scope = SCOPE_COURSE;
     }
-    if (where != null) {
-      throw CodedException.withStatus(HTTP_CONFLICT, CatalogCodes.CONFLICT,
-          "El modelo " + modelId + " ya está cargado en " + target.label() + " en " + where + ".");
+    if (scope != null) {
+      String where = SCOPE_ORGANIZATION.equals(scope) ? "la organización" : "este curso";
+      throw new CodedException(CatalogCodes.CONFLICT,
+          "El modelo " + modelId + " ya está cargado en " + target.label() + " en " + where + ".",
+          Map.of(PARAM_SCOPE, scope)).withHttpStatus(HTTP_CONFLICT);
     }
   }
 
@@ -251,16 +270,5 @@ public class ByokProviderService {
     Optional<CatalogProvider> inOrganization = providers.findActive(organization, null, id);
     return inOrganization.isPresent() || courseOrNull == null ? inOrganization
         : providers.findActive(organization, courseOrNull, id);
-  }
-
-  // Un modelo con credencial del mismo host y otra URL ocupa el id.
-  private void requireSameUrlAsCredentialModels(UUID organization, String id, String url) {
-    boolean clash = models.list(organization).stream().filter(model -> model.provider().equals(id))
-        .map(ByokModel::origin).map(Origin::baseUrl)
-        .anyMatch(other -> other != null && !other.replaceAll("/+$", "").equals(url));
-    if (clash) {
-      throw CodedException.withStatus(HTTP_CONFLICT, CatalogCodes.CONFLICT,
-          "Ese host ya es un proveedor con otra URL.");
-    }
   }
 }

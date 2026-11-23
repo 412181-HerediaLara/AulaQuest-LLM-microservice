@@ -272,4 +272,37 @@ class CourseByokCatalogIT extends AbstractIntegrationIT {
     assertThat(catalog.admittedIds(TestOrganization.ID, java.util.List.of(course))).doesNotContain(name);
     call(course, put(policy).content(pin), 422);
   }
+
+  @Test
+  void anOrganizationModelTakesOverTheCourseCopyAndItsPinInsteadOfShowingItTwice() throws Exception {
+    // El curso cargó Groq y el modelo antes que la organización: quedan dos filas "api-groq-com".
+    teachersCanAdd(true);
+    addGroq(course, 201);
+    String copy = addModel(course, "api-groq-com", "openai/gpt-oss-120b", 201).get("deployment_id").asText();
+    String policy = "/api/llm/courses/" + course + "/student-key-policy";
+    call(course, put(policy).content(pinBody("api-groq-com", copy)), 200);
+    admin(post("/api/llm/admin/byok-providers").content("{\"known_id\":\"groq\"}"), 201);
+
+    String own = admin(post("/api/llm/admin/byok-models/catalog").content(
+        "{\"provider\":\"api-groq-com\",\"model_id\":\"openai/gpt-oss-120b\",\"accept_retention\":true}"), 201)
+        .get("deployment_id").asText();
+
+    JsonNode pinned = call(course, get(policy), 200).get("models");
+    assertThat(pinned).hasSize(1);
+    assertThat(pinned.get(0).get("deployment_id").asText()).isEqualTo(own).isNotEqualTo(copy);
+    JsonNode repeated = addModel(course, "api-groq-com", "openai/gpt-oss-120b", 409);
+    assertThat(repeated.get("code").asText()).isEqualTo("CONFLICT");
+    assertThat(repeated.get("params").get("scope").asText()).isEqualTo("ORGANIZATION");
+  }
+
+  @Test
+  void aModelRepeatedInTheSameCourseSaysItIsInTheCourse() throws Exception {
+    teachersCanAdd(true);
+    addGroq(course, 201);
+    addModel(course, "api-groq-com", "llama-3", 201);
+
+    JsonNode repeated = addModel(course, "api-groq-com", "llama-3", 409);
+
+    assertThat(repeated.get("params").get("scope").asText()).isEqualTo("COURSE");
+  }
 }

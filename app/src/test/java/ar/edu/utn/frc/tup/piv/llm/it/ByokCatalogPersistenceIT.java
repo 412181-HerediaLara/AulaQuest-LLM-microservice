@@ -68,8 +68,8 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
     assertThat(models.list(organization)).extracting(ByokModel::deploymentId).containsExactly(added.deploymentId());
     assertThat(models.catalogModel(organization, added.deploymentId())).isPresent();
     assertThat(models.existing(organization, Set.of(added.deploymentId()))).containsExactly(added.deploymentId());
-    assertThat(models.providerModelExists(organization, orgProvider.id(), null, "model-a")).isTrue();
-    assertThat(models.providerModelExists(organization, orgProvider.id(), course, "model-a")).isFalse();
+    assertThat(models.providerModelExists(organization, PROVIDER, null, "model-a")).isTrue();
+    assertThat(models.providerModelExists(organization, PROVIDER, course, "model-a")).isFalse();
     assertThat(models.countCatalogModels(organization, null)).isEqualTo(1);
     assertThat(providers.modelCounts(organization)).containsEntry(orgProvider.id(), 1);
   }
@@ -89,7 +89,7 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
     assertThat(availableFor(other)).containsExactly(orgModel.deploymentId());
     assertThat(models.countCatalogModels(organization, course)).isEqualTo(1);
     assertThat(models.countCatalogModels(organization, null)).isEqualTo(1);
-    assertThat(models.providerModelExists(organization, orgProvider.id(), course, "model-course")).isTrue();
+    assertThat(models.providerModelExists(organization, PROVIDER, course, "model-course")).isTrue();
     assertThat(providers.modelCounts(organization)).containsEntry(orgProvider.id(), 1);
   }
 
@@ -179,7 +179,7 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select state from llm.model_deployments where id = ?", String.class,
         used.deploymentId())).isEqualTo("DISABLED");
     assertThat(availableFor(course)).isEmpty();
-    assertThat(models.providerModelExists(organization, orgProvider.id(), course, "model-used")).isFalse();
+    assertThat(models.providerModelExists(organization, PROVIDER, course, "model-used")).isFalse();
   }
 
   @Test
@@ -269,6 +269,66 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
 
     assertThat(settings.teachersCanAdd(organization)).isFalse();
     assertThat(settings.find(organization)).hasValueSatisfying(found -> assertThat(found.enabled()).isTrue());
+  }
+
+  @Test
+  void aRepeatedModelIsFoundByThePublicProviderIdAcrossProviderRows() {
+    // El curso creó su propia fila con el mismo id público que el proveedor de la organización.
+    CatalogProvider ofCourse = providers.create(organization, new NewProvider(course, PROVIDER, "Curso", URL, null),
+        actor, NOW);
+    models.addProviderModel(organization, ofCourse.id(), course, "model-shared");
+
+    assertThat(models.providerModelExists(organization, PROVIDER, course, "model-shared")).isTrue();
+    assertThat(models.providerModelExists(organization, PROVIDER, null, "model-shared")).isFalse();
+    assertThat(models.providerModelExists(organization, "api-other-llm-test", course, "model-shared")).isFalse();
+    assertThat(models.courseCopies(organization, PROVIDER, "model-shared")).hasSize(1);
+    assertThat(models.courseCopies(organization, PROVIDER, "model-other")).isEmpty();
+  }
+
+  @Test
+  void promotingCourseCopiesRepointsTheirPinsAndTakesThemOutOfTheCatalog() {
+    UUID other = UUID.randomUUID();
+    CatalogProvider ofCourse = providers.create(organization, new NewProvider(course, PROVIDER, "Curso", URL, null),
+        actor, NOW);
+    ByokModel copyA = models.addProviderModel(organization, ofCourse.id(), course, "model-shared");
+    ByokModel copyB = models.addProviderModel(organization, orgProvider.id(), other, "model-shared");
+    pin(course, copyA.deploymentId(), 0);
+    pin(other, copyB.deploymentId(), 3);
+    ByokModel target = models.addProviderModel(organization, orgProvider.id(), null, "model-shared");
+
+    models.promoteCourseCopies(organization, models.courseCopies(organization, PROVIDER, "model-shared"),
+        target.deploymentId());
+
+    assertThat(models.courseCopies(organization, PROVIDER, "model-shared")).isEmpty();
+    assertThat(count("select count(*) from llm.model_deployments where id = ?", copyA.deploymentId())).isZero();
+    assertThat(count("select count(*) from llm.model_deployments where id = ?", copyB.deploymentId())).isZero();
+    assertThat(jdbc.queryForList("select deployment_id from llm.course_student_key_model where organization_id = ?"
+        + " order by position", UUID.class, organization))
+        .containsExactly(target.deploymentId(), target.deploymentId());
+    assertThat(jdbc.queryForObject("select position from llm.course_student_key_model where course_cohort_id = ?",
+        Integer.class, other)).isEqualTo(3);
+  }
+
+  @Test
+  void aCourseThatAlreadyPinsTheOrganizationModelKeepsASinglePin() {
+    ByokModel copy = models.addProviderModel(organization, orgProvider.id(), course, "model-shared");
+    ByokModel target = models.addProviderModel(organization, orgProvider.id(), null, "model-shared");
+    pin(course, copy.deploymentId(), 0);
+    pin(course, target.deploymentId(), 1);
+
+    models.promoteCourseCopies(organization, List.of(copy.deploymentId()), target.deploymentId());
+
+    assertThat(jdbc.queryForList("select deployment_id from llm.course_student_key_model where course_cohort_id = ?",
+        UUID.class, course)).containsExactly(target.deploymentId());
+  }
+
+  private void pin(UUID courseId, UUID deploymentId, int position) {
+    jdbc.update("insert into llm.course_student_key_policy (organization_id, course_cohort_id, practice_mode,"
+        + " assessment_mode, updated_by, updated_at) values (?, ?, 'STUDENT_ONLY', 'SYSTEM_ONLY', ?, now())"
+        + " on conflict (organization_id, course_cohort_id) do nothing", organization, courseId, actor);
+    jdbc.update("insert into llm.course_student_key_model (organization_id, course_cohort_id, provider, model_id,"
+        + " deployment_id, position, function) values (?, ?, ?, 'model-shared', ?, ?, 'code_agent')",
+        organization, courseId, PROVIDER, deploymentId, position);
   }
 
   private int count(String sql, UUID id) {

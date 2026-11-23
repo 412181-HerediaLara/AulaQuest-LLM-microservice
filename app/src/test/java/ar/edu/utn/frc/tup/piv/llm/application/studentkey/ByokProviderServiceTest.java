@@ -103,7 +103,7 @@ class ByokProviderServiceTest {
   }
 
   @Test
-  void theSameHostWithAnotherUrlIs409InAnyScopeOfTheOrganizationAndAmongCredentialModels() {
+  void theSameHostWithAnotherUrlIs409InAnyScopeOfTheOrganization() {
     var otherUrl = "https://llm.example.org/other";
     when(providers.listAllActive(ORG)).thenReturn(List.of(provider(null, "llm-example-org", otherUrl)));
     assertThatThrownBy(() -> service.createProvider(ORG, null, other("Mi", "https://llm.example.org/v1"), ACTOR))
@@ -117,12 +117,16 @@ class ByokProviderServiceTest {
     // Y el ADMIN, después del curso A.
     assertThatThrownBy(() -> service.createProvider(ORG, null, other("Mi", "https://llm.example.org/v1"), ACTOR))
         .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
-
-    when(providers.listAllActive(ORG)).thenReturn(List.of());
-    when(models.list(ORG)).thenReturn(List.of(credentialModel(GROQ_ID, "https://api.groq.com/other")));
-    assertThatThrownBy(() -> service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR))
-        .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
     verify(providers, never()).create(any(), any(), any(), any());
+  }
+
+  @Test
+  void modelsOfOrganizationCredentialsNoLongerReserveTheProviderUrl() {
+    // ADR-037 D1: los modelos de credenciales ya no son BYOK, así que el alta no los consulta.
+    service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR);
+
+    verify(models, never()).list(any());
+    verify(providers).create(ORG, new NewProvider(null, GROQ_ID, "Groq", GROQ_URL, "groq"), ACTOR, NOW);
   }
 
   @Test
@@ -169,7 +173,6 @@ class ByokProviderServiceTest {
     var existing = provider(null, GROQ_ID, GROQ_URL);
     when(providers.listAllActive(ORG)).thenReturn(List.of(existing));
     when(settings.teachersCanAdd(ORG)).thenReturn(true);
-    when(models.list(ORG)).thenReturn(List.of(credentialModel(GROQ_ID, GROQ_URL + "/")));
 
     assertThat(service.createProvider(ORG, COURSE, new ProviderDraft("groq", null, null), ACTOR)).isSameAs(existing);
     assertThat(service.createProvider(ORG, null, new ProviderDraft("groq", null, null), ACTOR)).isSameAs(existing);
@@ -241,10 +244,10 @@ class ByokProviderServiceTest {
     when(providers.findActive(ORG, COURSE, GROQ_ID)).thenReturn(Optional.of(target));
     assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "no valido!", true), ACTOR))
         .satisfies(failure -> assertThat(((CodedException) failure).httpStatus()).isEqualTo(422));
-    when(models.providerModelExists(ORG, target.id(), COURSE, "llama")).thenReturn(true);
+    when(models.providerModelExists(ORG, target.provider(), COURSE, "llama")).thenReturn(true);
     assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true), ACTOR))
         .satisfies(failure -> assertStatus(failure, 409, "CONFLICT"));
-    when(models.providerModelExists(ORG, target.id(), COURSE, "llama")).thenReturn(false);
+    when(models.providerModelExists(ORG, target.provider(), COURSE, "llama")).thenReturn(false);
     when(models.countCatalogModels(ORG, COURSE)).thenReturn(50);
     assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true), ACTOR))
         .satisfies(failure -> assertThat(((CodedException) failure).errors().toString()).contains("max=50"));
@@ -345,11 +348,6 @@ class ByokProviderServiceTest {
     assertThat(service.known()).extracting(ByokProviderService.KnownProvider::id).containsExactly("groq");
   }
 
-  private static ByokModel credentialModel(String id, String url) {
-    return new ByokModel(UUID.randomUUID(), id, "m", "m", false, true, new Origin("openai-compatible", url, "Groq"),
-        Policy.defaults(RetentionClass.UNKNOWN));
-  }
-
   @Test
   void aNativeKnownProviderKeepsItsFixedIdAndUrlAndAFreeUrlStaysReserved() {
     var known = new StudentKeyCatalogProperties();
@@ -371,12 +369,73 @@ class ByokProviderServiceTest {
     when(settings.teachersCanAdd(ORG)).thenReturn(true);
     var target = provider(null, GROQ_ID, GROQ_URL);
     when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(target));
-    when(models.providerModelExists(ORG, target.id(), null, "llama")).thenReturn(true);
+    when(models.providerModelExists(ORG, target.provider(), null, "llama")).thenReturn(true);
 
     assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true),
         ACTOR)).satisfies(failure -> {
           assertStatus(failure, 409, "CONFLICT");
           assertThat(failure.getMessage()).contains("la organización");
+          assertThat(((CodedException) failure).params()).containsEntry("scope", "ORGANIZATION");
         });
+  }
+
+  @Test
+  void aRepeatedModelOfTheSameCourseSaysItIsInTheCourse() {
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    var target = provider(COURSE, GROQ_ID, GROQ_URL);
+    when(providers.findActive(ORG, COURSE, GROQ_ID)).thenReturn(Optional.of(target));
+    when(models.providerModelExists(ORG, GROQ_ID, COURSE, "llama")).thenReturn(true);
+
+    assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true),
+        ACTOR)).satisfies(failure -> {
+          assertStatus(failure, 409, "CONFLICT");
+          assertThat(((CodedException) failure).params()).containsEntry("scope", "COURSE");
+        });
+    verify(models, never()).courseCopies(any(), any(), any());
+  }
+
+  @Test
+  void theDuplicateCheckUsesThePublicProviderIdNotTheProviderRow() {
+    // El curso tiene su propia fila "groq"; el modelo de la organización está en otra fila con el mismo id.
+    when(settings.teachersCanAdd(ORG)).thenReturn(true);
+    var ofCourse = provider(COURSE, GROQ_ID, GROQ_URL);
+    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.empty());
+    when(providers.findActive(ORG, COURSE, GROQ_ID)).thenReturn(Optional.of(ofCourse));
+    when(models.providerModelExists(ORG, GROQ_ID, null, "llama")).thenReturn(true);
+
+    assertThatThrownBy(() -> service.addModel(ORG, COURSE, new ByokProviderService.NewModel(GROQ_ID, "llama", true),
+        ACTOR)).satisfies(failure -> assertThat(((CodedException) failure).params())
+            .containsEntry("scope", "ORGANIZATION"));
+    verify(models, never()).addProviderModel(any(), any(), any(), any());
+  }
+
+  @Test
+  void anOrganizationModelTakesOverTheCopiesTheCoursesAlreadyHad() {
+    var target = provider(null, GROQ_ID, GROQ_URL);
+    var copy = UUID.randomUUID();
+    var created = new ByokModel(UUID.randomUUID(), GROQ_ID, "llama", "llama", false, false,
+        new Origin("openai-compatible", GROQ_URL, "Groq"), Policy.defaults(RetentionClass.UNKNOWN));
+    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(target));
+    when(models.courseCopies(ORG, GROQ_ID, "llama")).thenReturn(List.of(copy));
+    when(models.addProviderModel(ORG, target.id(), null, "llama")).thenReturn(created);
+
+    service.addModel(ORG, null, new ByokProviderService.NewModel(GROQ_ID, "llama", true), ACTOR);
+
+    var order = org.mockito.Mockito.inOrder(models);
+    order.verify(models).addProviderModel(ORG, target.id(), null, "llama");
+    order.verify(models).promoteCourseCopies(ORG, List.of(copy), created.deploymentId());
+  }
+
+  @Test
+  void anOrganizationModelWithoutCourseCopiesPromotesNothing() {
+    var target = provider(null, GROQ_ID, GROQ_URL);
+    when(providers.findActive(ORG, null, GROQ_ID)).thenReturn(Optional.of(target));
+    when(models.addProviderModel(ORG, target.id(), null, "llama")).thenReturn(new ByokModel(UUID.randomUUID(),
+        GROQ_ID, "llama", "llama", false, false, new Origin("openai-compatible", GROQ_URL, "Groq"),
+        Policy.defaults(RetentionClass.UNKNOWN)));
+
+    service.addModel(ORG, null, new ByokProviderService.NewModel(GROQ_ID, "llama", true), ACTOR);
+
+    verify(models, never()).promoteCourseCopies(any(), any(), any());
   }
 }
