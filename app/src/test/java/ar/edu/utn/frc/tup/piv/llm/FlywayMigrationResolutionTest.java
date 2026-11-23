@@ -44,16 +44,16 @@ class FlywayMigrationResolutionTest {
   }
 
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
-   * de forma contigua, sobre la cabeza V306 de develop; V328–V329 son del cuaderno (elegir key y tope
-   * diario con la key propia). Nadie debe crear una versión posterior sin pasar por acá. */
+   * de forma contigua, sobre la cabeza V306 de develop; V328–V330 son del cuaderno (elegir key, tope
+   * diario y modelo con la key propia). Nadie debe crear una versión posterior sin pasar por acá. */
   @Test
-  void theMigrationsAreContiguousFromV302ToTheHeadV329() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV330() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 329; version++) {
+    for (int version = 302; version <= 330; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
-    assertThat(resolver.getResources("classpath:db/migration/V330__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V331__*.sql")).isEmpty();
   }
 
   /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base y V328–V329 el cuaderno. */

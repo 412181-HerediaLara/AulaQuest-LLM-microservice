@@ -1,0 +1,45 @@
+# Cuaderno: la key del alumno de otro proveedor responde con los modelos que fijó el curso
+
+Fecha: 2026-11-23. Feature aditiva del back (el front, en paralelo, contra el mismo contrato). Contrato 4.130.0 (el plan
+decía 4.129.0; develop ya la usaba para la prueba de enlaces).
+Migración V330, aprobada por Lucas el 2026-11-23 junto con el plan (opción 1, aditiva).
+
+## Reglas
+
+1. El cuaderno reusa la configuración de la ayuda de código sin tocarla: los modelos que el docente fijó por proveedor
+   (`llm.course_student_key_model`, función `code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado
+   por el ADMIN, retención aceptada). Sin modelos fijados el comportamiento es el de antes.
+2. Sin flag ni propiedad nueva: lo acotan el interruptor `student_key_enabled` del cuaderno, las keys de alumnos de la
+   organización y los modelos fijados. Se ignora el `practice_mode` del agente.
+3. Solo cuentan las keys `ACTIVE`; una `FAILING`/`SUSPENDED` no abre la rama nueva. Sin cooldown ni respaldo.
+4. Con elección `student`, en orden: (a) el modelo que eligió el alumno si sigue usable; (b) key del proveedor del modelo
+   del curso → el modelo del curso, como antes; (c) si no (antes `PROVIDER_MISMATCH`) → el primer modelo fijado usable
+   de la primera key activa, por prioridad, que tenga uno; (d) si no, como antes. Con elección `course` responde la del
+   curso; en el caso (c) el motivo es `CHOSEN_COURSE`.
+5. El modelo elegido se revalida en cada pedido; si dejó de ser usable se ignora en silencio. `NO_COURSE_MODEL` sigue
+   igual.
+
+## Qué cambió
+
+- **Preferencia de modelo.** `NotebookModelPreferencePort` + `JdbcNotebookModelPreference` sobre
+  `llm.notebook_model_preference` (V330, PK organización + curso + alumno, FK al despliegue con `ON DELETE CASCADE`).
+- **Modelos fijados.** `NotebookPinnedKeys` (nuevo) lee la política del curso, el catálogo de proveedores admitidos y la
+  habilitación/retención del ADMIN, solo lectura; `StudentKeyChain` y `StudentKeyModelPicker` no se tocaron.
+- **Resolver.** `NotebookKeyResolver` recibe `NotebookPinnedKeys` por un setter opcional (`usePinnedKeys`, sin tocar el
+  constructor) y suma las ramas (a) y (c). `NotebookKeyChoice` y las vistas del estado no cambian de forma: cambia el valor
+  (`source = student`, `applicable = true`, `reason = null` donde antes daba `PROVIDER_MISMATCH`).
+- **Endpoint.** `NotebookKeyModelController`: `GET/PUT /courses/{courseId}/agent/notebook/key/model`, mismos permisos y
+  puerta que `PUT .../key`. 422 `deployment_id` con `params.reason = MODEL_NOT_AVAILABLE` si el modelo no se ofrece.
+
+## Pruebas
+
+Unitarias: `NotebookPinnedKeysTest` (filtros, orden, prioridad, preferencia válida y obsoleta),
+`NotebookKeyResolverPinnedKeysTest` (sin servicio igual que antes, mismatch con y sin pin, elección curso, preferencia,
+`SWITCH_OFF`, `NO_KEY`, `NO_COURSE_MODEL`) y `NotebookKeyModelControllerTest`. Siguen verdes los existentes del cuaderno.
+`FlywayMigrationResolutionTest` sube la cabeza a V330. Con Testcontainers: `FlywayV330NotebookModelPreferenceTest` y
+`AgentNotebookPinnedKeysIT` (llamada real cruzada de proveedor contra WireMock).
+
+## Fuera de alcance
+
+Respaldo entre keys y cooldown ("opción 2"), curso sin modelo `AGENT`, cambios a la configuración del agente y a
+`GET .../agent/notebook`.
