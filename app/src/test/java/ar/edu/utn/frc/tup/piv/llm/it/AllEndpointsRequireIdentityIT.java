@@ -175,7 +175,11 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
   // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
   // que suma develop (4.114.0).
-  private static final int INVENTARIO_ESPERADO = 481;
+  // 491: descubrimiento real con el resumen en PDF del cuaderno (SDD 22, 4.127.0): develop daba 483 y se suman
+  // 8 rutas (GET/PUT .../messages/{id}/summary-plan, POST .../summary-pdf, GET .../sources/{id}/file, GET/PUT
+  // .../settings/pdf y GET/PUT /admin/notebook/settings/pdf). Revisadas: llevan @RequirePermission, figuran en
+  // develop-route-roles.tsv y el contrato documenta su 503.
+  private static final int INVENTARIO_ESPERADO = 491;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

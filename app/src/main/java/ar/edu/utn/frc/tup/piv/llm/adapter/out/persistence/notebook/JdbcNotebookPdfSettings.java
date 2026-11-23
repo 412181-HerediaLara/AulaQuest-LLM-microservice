@@ -43,8 +43,8 @@ public class JdbcNotebookPdfSettings implements NotebookPdfSettingsPort {
   public Course course(UUID courseCohortId) {
     return jdbc.query("select pdf_enabled, pdf_max_pages, max_files from llm.notebook_course_settings"
         + " where organization_id = ? and course_cohort_id = ?",
-        (rs, n) -> new Course(rs.getObject(1, Boolean.class), rs.getObject(2, Integer.class),
-            rs.getObject(3, Integer.class)),
+        (rs, n) -> new Course(rs.getObject("pdf_enabled", Boolean.class), rs.getObject("pdf_max_pages", Integer.class),
+            rs.getObject("max_files", Integer.class)),
         organizations.organizationFilter(), courseCohortId).stream().findFirst().orElse(Course.NONE);
   }
 

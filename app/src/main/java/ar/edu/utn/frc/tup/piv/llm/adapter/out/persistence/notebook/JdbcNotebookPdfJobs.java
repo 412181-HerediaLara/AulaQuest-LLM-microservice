@@ -184,7 +184,7 @@ public class JdbcNotebookPdfJobs implements NotebookPdfJobPort {
   public Optional<StoredFile> file(UUID sourceId, UUID courseCohortId, UUID learnerId) {
     return jdbc.query("select s.name, f.bytes, f.page_count from llm.notebook_source_files f"
         + " join llm.notebook_sources s on s.id = f.source_id where f.source_id = ? and" + SOURCE_OWNER,
-        (rs, n) -> new StoredFile(rs.getString(1), rs.getBytes(2), rs.getInt(3)),
+        (rs, n) -> new StoredFile(rs.getString("name"), rs.getBytes("bytes"), rs.getInt("page_count")),
         sourceId, organizations.organizationFilter(), courseCohortId, learnerId).stream().findFirst();
   }
 

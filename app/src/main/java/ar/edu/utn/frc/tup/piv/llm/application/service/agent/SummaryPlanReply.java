@@ -7,7 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** El plan que el modelo agrega al final de un resumen (SDD 22, F13): un bloque
- * {@code <plan>…</plan>} con JSON. Se saca del texto antes de publicarlo y se valida aparte; si no
+ * {@code plan} con JSON, entre las etiquetas de apertura y cierre. Se saca del texto antes de publicarlo y se valida aparte; si no
  * viene o no es válido, el plan sale de los subtítulos del resumen. El texto que se publica nunca
  * lleva el bloque, ni siquiera uno sin cerrar. */
 final class SummaryPlanReply {

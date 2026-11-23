@@ -69,6 +69,8 @@ public class NotebookPdfWriter {
   private static final int PREVIOUS_TAIL_CHARS = 600;
   /** Palabras mínimas al condensar. */
   private static final int MIN_CONDENSED_WORDS = 60;
+  /** Número del llamado de condensación, aparte de los de redacción. */
+  private static final int CONDENSE_CALL = 10_000;
   /** Citas en el texto. */
   private static final Pattern CITATION = Pattern.compile("\\[(\\d{1,3})]");
 
@@ -163,7 +165,7 @@ public class NotebookPdfWriter {
     int target = Math.max(MIN_CONDENSED_WORDS,
         section.words() - extraPages * request.frozen().config().fontSize().wordsPerPage());
     String user = "<texto>\n" + AgentPromptBuilder.untrusted(section.markdown()) + "\n</texto>\n\nPalabras: " + target;
-    String shorter = clean(generate(request, CONDENSE_SYSTEM_PROMPT, user, 10_000), section.title());
+    String shorter = clean(generate(request, CONDENSE_SYSTEM_PROMPT, user, CONDENSE_CALL), section.title());
     var reviewed = guard.review(shorter, CONDENSE_SYSTEM_PROMPT);
     if (reviewed.isEmpty() || reviewed.get().isBlank()) {
       return content;

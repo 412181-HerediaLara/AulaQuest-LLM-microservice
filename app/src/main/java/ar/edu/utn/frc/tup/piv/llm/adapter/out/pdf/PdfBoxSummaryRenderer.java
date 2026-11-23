@@ -27,6 +27,26 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
   static final String SOURCES_TITLE = "Fuentes consultadas";
   /** Título del índice. */
   static final String TOC_TITLE = "Índice";
+  /** Título del documento sin portada, respecto del cuerpo. */
+  private static final float TITLE_SCALE = 1.8f;
+  /** Título en la portada, respecto del cuerpo. */
+  private static final float COVER_TITLE_SCALE = 2.4f;
+  /** Dónde empieza la portada, como parte de la altura útil. */
+  private static final float COVER_TOP = 0.35f;
+  /** Título de una sección y de la lista de fuentes. */
+  private static final float SECTION_TITLE_SCALE = 1.4f;
+  /** Subtítulo dentro de una sección. */
+  private static final float SUBHEADING_SCALE = 1.15f;
+  /** Título del índice. */
+  private static final float TOC_TITLE_SCALE = 1.6f;
+  /** Espacio antes de una sección y después del título del índice. */
+  private static final float SECTION_SPACE = 0.6f;
+  /** Espacio después de un título. */
+  private static final float SMALL_SPACE = 0.3f;
+  /** Espacio después de un párrafo. */
+  private static final float PARAGRAPH_SPACE = 0.4f;
+  /** Cuánto más chico va el código. */
+  private static final float CODE_SHRINK = 1.5f;
   /** Formato de la fecha de la portada. */
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -49,7 +69,7 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
         layout.newPage();
         firstNumbered = layout.pageNumber();
         if (!config.cover()) {
-          layout.text(List.of(new PdfMarkdown.Run(content.title(), PdfMarkdown.Style.BOLD)), body * 1.8f, "");
+          layout.text(List.of(new PdfMarkdown.Run(content.title(), PdfMarkdown.Style.BOLD)), body * TITLE_SCALE, "");
           layout.space(body);
         }
         for (PdfContent.Section section : content.sections()) {
@@ -78,8 +98,8 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
 
   private static void cover(PdfLayout layout, PdfContent content, LocalDate date, float body) throws IOException {
     layout.newPage();
-    layout.moveTo(0.35f);
-    layout.text(List.of(new PdfMarkdown.Run(content.title(), PdfMarkdown.Style.BOLD)), body * 2.4f, "");
+    layout.moveTo(COVER_TOP);
+    layout.text(List.of(new PdfMarkdown.Run(content.title(), PdfMarkdown.Style.BOLD)), body * COVER_TITLE_SCALE, "");
     layout.space(body);
     layout.text(List.of(new PdfMarkdown.Run(COVER_NOTE, PdfMarkdown.Style.PLAIN)), body, "");
     layout.text(List.of(new PdfMarkdown.Run(DATE.format(date), PdfMarkdown.Style.PLAIN)), body, "");
@@ -91,29 +111,29 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
   }
 
   private static void section(PdfLayout layout, PdfContent.Section section, float body) throws IOException {
-    layout.space(body * 0.6f);
-    layout.text(List.of(new PdfMarkdown.Run(section.title(), PdfMarkdown.Style.BOLD)), body * 1.4f, "");
-    layout.space(body * 0.3f);
+    layout.space(body * SECTION_SPACE);
+    layout.text(List.of(new PdfMarkdown.Run(section.title(), PdfMarkdown.Style.BOLD)), body * SECTION_TITLE_SCALE, "");
+    layout.space(body * SMALL_SPACE);
     for (PdfMarkdown.Block block : PdfMarkdown.blocks(section.markdown())) {
       switch (block.kind()) {
         case HEADING -> {
-          layout.space(body * 0.3f);
-          layout.text(block.runs(), body * 1.15f, "");
+          layout.space(body * SMALL_SPACE);
+          layout.text(block.runs(), body * SUBHEADING_SCALE, "");
         }
         case PARAGRAPH -> {
           layout.text(block.runs(), body, "");
-          layout.space(body * 0.4f);
+          layout.space(body * PARAGRAPH_SPACE);
         }
         case ITEM -> layout.text(block.runs(), body, block.marker());
-        case CODE -> layout.raw(block.runs().get(0).text(), body - 1.5f);
+        default -> layout.raw(block.runs().get(0).text(), body - CODE_SHRINK);
       }
     }
   }
 
   private static void sources(PdfLayout layout, List<String> sources, float body) throws IOException {
     layout.space(body);
-    layout.text(List.of(new PdfMarkdown.Run(SOURCES_TITLE, PdfMarkdown.Style.BOLD)), body * 1.4f, "");
-    layout.space(body * 0.3f);
+    layout.text(List.of(new PdfMarkdown.Run(SOURCES_TITLE, PdfMarkdown.Style.BOLD)), body * SECTION_TITLE_SCALE, "");
+    layout.space(body * SMALL_SPACE);
     for (int i = 0; i < sources.size(); i++) {
       layout.text(List.of(new PdfMarkdown.Run(sources.get(i), PdfMarkdown.Style.PLAIN)), body - 1,
           "[" + (i + 1) + "]");
@@ -125,8 +145,8 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
       throws IOException {
     try (PdfLayout layout = new PdfLayout(document, sizeOf(config))) {
       layout.openOn(toc);
-      layout.text(List.of(new PdfMarkdown.Run(TOC_TITLE, PdfMarkdown.Style.BOLD)), body * 1.6f, "");
-      layout.space(body * 0.6f);
+      layout.text(List.of(new PdfMarkdown.Run(TOC_TITLE, PdfMarkdown.Style.BOLD)), body * TOC_TITLE_SCALE, "");
+      layout.space(body * SECTION_SPACE);
       for (Entry entry : entries) {
         layout.entry(entry.title(), String.valueOf(entry.page()), body);
       }

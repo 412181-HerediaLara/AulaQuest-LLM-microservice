@@ -23,6 +23,10 @@ final class PdfLayout implements Closeable {
   static final float MARGIN = 56f;
   /** Interlineado, como proporción del tamaño de letra. */
   private static final float LEADING = 1.4f;
+  /** Unidades por punto de las métricas de las fuentes Type 1. */
+  private static final float UNITS = 1000f;
+  /** Tamaño del número de hoja. */
+  private static final float FOOTER_SIZE = 9f;
   /** Sangría de un ítem de lista. */
   private static final float ITEM_INDENT = 16f;
   /** Reemplazos de caracteres que WinAnsi no tiene. */
@@ -117,7 +121,7 @@ final class PdfLayout implements Closeable {
     PDFont font = fonts.get(PdfMarkdown.Style.CODE);
     String text = safe(line, PdfMarkdown.Style.CODE);
     float width = size.getWidth() - 2 * MARGIN;
-    while (!text.isEmpty() && font.getStringWidth(text) / 1000 * fontSize > width) {
+    while (!text.isEmpty() && font.getStringWidth(text) / UNITS * fontSize > width) {
       text = text.substring(0, text.length() - 1);
     }
     draw(List.of(new Word(text, PdfMarkdown.Style.CODE)), MARGIN, fontSize);
@@ -133,10 +137,10 @@ final class PdfLayout implements Closeable {
     ensureRoom(fontSize * LEADING);
     PDFont font = fonts.get(PdfMarkdown.Style.PLAIN);
     String number = safe(right, PdfMarkdown.Style.PLAIN);
-    float numberWidth = font.getStringWidth(number) / 1000 * fontSize;
+    float numberWidth = font.getStringWidth(number) / UNITS * fontSize;
     String title = safe(left, PdfMarkdown.Style.PLAIN);
     float max = size.getWidth() - 2 * MARGIN - numberWidth - fontSize * 2;
-    while (!title.isEmpty() && font.getStringWidth(title) / 1000 * fontSize > max) {
+    while (!title.isEmpty() && font.getStringWidth(title) / UNITS * fontSize > max) {
       title = title.substring(0, title.length() - 1);
     }
     draw(List.of(new Word(title, PdfMarkdown.Style.PLAIN)), MARGIN, fontSize);
@@ -152,10 +156,10 @@ final class PdfLayout implements Closeable {
     try (var footer = new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true)) {
       PDFont font = fonts.get(PdfMarkdown.Style.PLAIN);
       String text = String.valueOf(number);
-      float fontSize = 9f;
+      float fontSize = FOOTER_SIZE;
       footer.beginText();
       footer.setFont(font, fontSize);
-      footer.newLineAtOffset(size.getWidth() - MARGIN - font.getStringWidth(text) / 1000 * fontSize, MARGIN / 2);
+      footer.newLineAtOffset(size.getWidth() - MARGIN - font.getStringWidth(text) / UNITS * fontSize, MARGIN / 2);
       footer.showText(text);
       footer.endText();
     }
@@ -244,7 +248,7 @@ final class PdfLayout implements Closeable {
   private float width(Word word, float fontSize) {
     try {
       float actual = word.style() == PdfMarkdown.Style.CODE ? fontSize - 1 : fontSize;
-      return fonts.get(word.style()).getStringWidth(word.text()) / 1000 * actual;
+      return fonts.get(word.style()).getStringWidth(word.text()) / UNITS * actual;
     } catch (IOException | IllegalArgumentException unmeasurable) {
       return word.text().length() * fontSize / 2;
     }

@@ -32,6 +32,8 @@ public class NotebookSummaryPlanController {
   private static final String READ = "llm.conversation.read";
   /** Permiso de escritura del chat del agente. */
   private static final String WRITE = "llm.conversation.write";
+  /** Largo máximo del id de una sección. */
+  private static final int MAX_SECTION_ID_CHARS = 40;
 
   /** Quién puede abrir el cuaderno y dónde. */
   private final NotebookAccess access;
@@ -108,7 +110,7 @@ public class NotebookSummaryPlanController {
    * @param depth brief, normal o deep
    * @param examples si lleva ejemplos */
   public record SectionInput(
-      @Size(max = 40) String id,
+      @Size(max = MAX_SECTION_ID_CHARS) String id,
       @NotNull @Size(min = 1, max = SummaryPlan.MAX_TITLE_CHARS) String title,
       @Size(max = SummaryPlan.MAX_TEXT_CHARS) String focus,
       String depth,

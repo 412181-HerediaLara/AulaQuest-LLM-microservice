@@ -100,6 +100,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("notebook_source_chunks", "Hereda de notebook_sources"),
       entry("notebook_source_uploads", "Hereda de notebook_sources"),
       entry("notebook_source_labels", "Hereda de notebook_sources"),
+      entry("notebook_source_files", "Hereda de notebook_sources: el PDF generado de una fuente (V328)"),
       entry("notebook_note_texts", "Hereda de notebook_sources"),
       entry("help_feature_routes", "Rutas de guías de ayuda: alcance plataforma (los manuales son PLATFORM), sin organización"),
       entry("flyway_schema_history", "Historial de Flyway"));

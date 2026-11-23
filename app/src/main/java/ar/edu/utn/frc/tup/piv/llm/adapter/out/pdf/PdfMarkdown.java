@@ -18,6 +18,13 @@ final class PdfMarkdown {
   /** Negrita, cursiva o código dentro del texto. */
   private static final Pattern INLINE = Pattern.compile("\\*\\*(.+?)\\*\\*|__(.+?)__|`([^`]+)`|\\*(.+?)\\*|_(.+?)_");
 
+  /** Grupo del código en {@link #INLINE}. */
+  private static final int CODE_GROUP = 3;
+  /** Grupo de la cursiva con asteriscos. */
+  private static final int STAR_ITALIC_GROUP = 4;
+  /** Grupo de la cursiva con guiones bajos. */
+  private static final int UNDERSCORE_ITALIC_GROUP = 5;
+
   private PdfMarkdown() { }
 
   /** Cómo se ve un tramo de texto. */
@@ -111,10 +118,11 @@ final class PdfMarkdown {
       }
       if (matcher.group(1) != null || matcher.group(2) != null) {
         runs.add(new Run(matcher.group(1) != null ? matcher.group(1) : matcher.group(2), Style.BOLD));
-      } else if (matcher.group(3) != null) {
-        runs.add(new Run(matcher.group(3), Style.CODE));
+      } else if (matcher.group(CODE_GROUP) != null) {
+        runs.add(new Run(matcher.group(CODE_GROUP), Style.CODE));
       } else {
-        runs.add(new Run(matcher.group(4) != null ? matcher.group(4) : matcher.group(5), Style.ITALIC));
+        runs.add(new Run(matcher.group(STAR_ITALIC_GROUP) != null ? matcher.group(STAR_ITALIC_GROUP)
+            : matcher.group(UNDERSCORE_ITALIC_GROUP), Style.ITALIC));
       }
       last = matcher.end();
     }

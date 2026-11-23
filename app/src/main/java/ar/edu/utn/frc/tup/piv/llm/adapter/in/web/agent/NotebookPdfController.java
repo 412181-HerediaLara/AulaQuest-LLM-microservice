@@ -40,6 +40,8 @@ public class NotebookPdfController {
   private static final String READ = "llm.conversation.read";
   /** Permiso de escritura del chat del agente. */
   private static final String WRITE = "llm.conversation.write";
+  /** Etiquetas que se le pueden poner al PDF al crearlo. */
+  private static final int MAX_LABELS = 20;
 
   /** Quién puede abrir el cuaderno y dónde. */
   private final NotebookAccess access;
@@ -107,7 +109,7 @@ public class NotebookPdfController {
       Boolean cover,
       Boolean toc,
       @JsonProperty("sources_list") Boolean sourcesList,
-      @JsonProperty("label_ids") @Size(max = 20) List<UUID> labelIds) {
+      @JsonProperty("label_ids") @Size(max = MAX_LABELS) List<UUID> labelIds) {
 
     PdfConfig toConfig() {
       var size = pageSize == null ? PdfConfig.PageSize.A4

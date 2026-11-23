@@ -347,7 +347,8 @@ public class NotebookController {
    * @param limits límites de las fuentes propias
    * @param usage interacciones del período y cuándo se restablecen
    * @param credits créditos del alumno, o null con su key
-   * @param key con qué key responde */
+   * @param key con qué key responde
+   * @param pdf lo que necesita el modal del PDF (SDD 22), o null si no está desplegado */
   public record InfoView(boolean available, @JsonUnwrapped NotebookStatusView.Quota quota, LimitsView limits,
       NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key,
       PdfView pdf) {
@@ -524,13 +525,17 @@ public class NotebookController {
 
     /** @param source fuente propia del alumno
      * @param labels etiquetas asociadas
-     * @return cómo se ve en el listado */
+     * @param pages hojas de un PDF generado listo, o {@code null}
+     * @return cómo se ve en el listado, con la descarga si es un PDF listo */
     static SourceView ofOwn(NotebookSource source, List<String> labels, Integer pages) {
       var base = ofOwn(source, labels);
       return pages == null ? base : new SourceView(base.identity(), base.placement(), base.status(),
           new Download(pages, "sources/" + source.id() + "/file"));
     }
 
+    /** @param source fuente propia del alumno
+     * @param labels etiquetas asociadas
+     * @return cómo se ve en el listado */
     static SourceView ofOwn(NotebookSource source, List<String> labels) {
       var failure = source.failure();
       return new SourceView(
