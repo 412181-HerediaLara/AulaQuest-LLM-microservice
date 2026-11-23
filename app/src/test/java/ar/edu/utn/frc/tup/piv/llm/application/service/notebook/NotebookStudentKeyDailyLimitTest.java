@@ -144,11 +144,40 @@ class NotebookStudentKeyDailyLimitTest {
           assertThat(e.errors().getFirst()).containsEntry("field", "student_key_daily_limit")
               .containsEntry("params", Map.of("min", 1, "max", (long) INSTITUTION));
         });
-    // Cero o negativo los corta el pedido (422) y, por las dudas, el dominio.
     assertThatThrownBy(() -> service.patch(COURSE, patchOf(Field.of(0)), ACTOR))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.httpStatus()).isEqualTo(422));
     assertThat(service.patch(COURSE, patchOf(Field.of(INSTITUTION)), ACTOR).effective().rules()
         .studentKeyDailyLimit()).isEqualTo(INSTITUTION);
+  }
+
+  @Test
+  void aStoredCeilingAboveALoweredInstitutionOneDoesNotBlockOtherChanges() {
+    // El curso guardó 90 y después el ADMIN bajó el de la organización a 50.
+    courseStored(90);
+    var service = courseService(true);
+    var onlyFiles = new NotebookSettingsPatch(Field.absent(), Field.of(4), Field.absent(), Field.absent(),
+        NotebookSettingsPatch.Extras.NONE);
+
+    var saved = service.patch(COURSE, onlyFiles, ACTOR);
+
+    assertThat(saved.stored().overrides().files().maxFiles()).isEqualTo(4);
+    assertThat(saved.stored().overrides().extras().studentKeyDailyLimit()).isEqualTo(90);
+    assertThat(saved.effective().rules().studentKeyDailyLimit()).isEqualTo(INSTITUTION);
+    // Mandarlo de nuevo sí se valida.
+    assertThatThrownBy(() -> service.patch(COURSE, patchOf(Field.of(90)), ACTOR))
+        .isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void theFullReplaceAlsoValidatesTheCeiling() {
+    var service = courseService(true);
+    var change = new NotebookCourseSettingsService.Change(null, null, null, null,
+        new NotebookCourseExtras(null, null, null, null, null, INSTITUTION + 1));
+
+    assertThatThrownBy(() -> service.update(COURSE, change, ACTOR)).isInstanceOf(CodedException.class);
+    assertThat(service.update(COURSE, new NotebookCourseSettingsService.Change(null, null, null, null,
+        new NotebookCourseExtras(null, null, null, null, null, 10)), ACTOR).effective().rules()
+        .studentKeyDailyLimit()).isEqualTo(10);
   }
 
   @Test
@@ -172,7 +201,7 @@ class NotebookStudentKeyDailyLimitTest {
 
   private NotebookInstitutionPolicy savedBy(Change change) {
     var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
-    when(admins.save(eq(ORG), captor.capture(), eq(ACTOR))).thenAnswer(call -> new NotebookInstitutionSettingsPort
+    when(admins.save(eq(ORG), captor.capture(), eq(ACTOR), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call -> new NotebookInstitutionSettingsPort
         .Stored(call.getArgument(1), ACTOR, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
     when(admins.customizedCourses(ORG)).thenReturn(List.of());
     adminService.update(ORG, change, ACTOR);
@@ -184,6 +213,7 @@ class NotebookStudentKeyDailyLimitTest {
     when(admins.find(ORG)).thenReturn(Optional.empty());
 
     assertThat(savedBy(adminChange(1000)).switches().studentKeyDailyLimit()).isEqualTo(1000);
+    verify(admins).save(eq(ORG), any(), eq(ACTOR), eq(false));
     assertThatThrownBy(() -> adminService.update(ORG, adminChange(1001), ACTOR))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.httpStatus()).isEqualTo(422));
   }
@@ -193,6 +223,8 @@ class NotebookStudentKeyDailyLimitTest {
     when(admins.find(ORG)).thenReturn(Optional.empty());
     assertThat(savedBy(adminChange(null)).switches().studentKeyDailyLimit())
         .isEqualTo(NotebookInstitutionPolicy.Switches.DEFAULT_STUDENT_KEY_DAILY_LIMIT);
+    // Sin el campo, el upsert conserva el de la fila aunque otro ADMIN lo cambie a la vez.
+    verify(admins).save(eq(ORG), any(), eq(ACTOR), eq(true));
 
     var stored = new NotebookInstitutionSettingsPort.Stored(savedBy(adminChange(120)), ACTOR, null);
     when(admins.find(ORG)).thenReturn(Optional.of(stored));

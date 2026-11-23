@@ -60,7 +60,7 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
 
   /** {@inheritDoc} */
   @Override
-  public Stored save(UUID organizationId, NotebookInstitutionPolicy policy, UUID actor) {
+  public Stored save(UUID organizationId, NotebookInstitutionPolicy policy, UUID actor, boolean keepOwnKeyDaily) {
     var rule = policy.defaults().interactions();
     var files = policy.defaults().files();
     var bounds = policy.bounds();
@@ -81,7 +81,10 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
         + " ceiling_weekly = excluded.ceiling_weekly, ceiling_monthly = excluded.ceiling_monthly,"
         + " ceiling_max_files = excluded.ceiling_max_files, ceiling_file_bytes = excluded.ceiling_file_bytes,"
         + " ceiling_links_and_notes = excluded.ceiling_links_and_notes,"
-        + " student_key_daily_limit = excluded.student_key_daily_limit,"
+        // Sin el tope en el pedido se conserva el de la fila, aunque otro ADMIN
+        // lo haya cambiado mientras tanto.
+        + " student_key_daily_limit = case when ? then s.student_key_daily_limit"
+        + " else excluded.student_key_daily_limit end,"
         + " updated_by = excluded.updated_by, updated_at = excluded.updated_at returning " + COLUMNS,
         (rs, n) -> map(rs), organizationId, policy.switches().notebookEnabled(),
         policy.switches().studentKeyAllowed(), rule.period().name(), reset.day(), reset.hour(), reset.minute(),
@@ -89,7 +92,7 @@ public class JdbcNotebookInstitutionSettings implements NotebookInstitutionSetti
         ceilings.get(InteractionPeriod.DAILY), ceilings.get(InteractionPeriod.WEEKLY),
         ceilings.get(InteractionPeriod.MONTHLY), bounds.fileCeiling().maxFiles(),
         bounds.fileCeiling().maxFileBytes(), bounds.fileCeiling().maxLinksAndNotes(),
-        policy.switches().studentKeyDailyLimit(), actor).getFirst();
+        policy.switches().studentKeyDailyLimit(), actor, keepOwnKeyDaily).getFirst();
   }
 
   /** {@inheritDoc} */

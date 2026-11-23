@@ -82,14 +82,20 @@ class NotebookKeyResolverTest {
   }
 
   @Test
-  void withTheSwitchOffItIsTheCourseKeyWithoutReadingTheStudentKeys() {
+  void withTheSwitchOffItIsTheCourseKeyAndStillTellsWhetherTheStudentHasAKey() {
     when(keySwitch.allows(COURSE)).thenReturn(false);
+    when(keys.list(ORG, STUDENT)).thenReturn(List.of(key("openai", StudentAssistantKeyPort.ACTIVE)));
 
     var choice = resolver.resolve(COURSE, ACTOR);
 
     assertThat(choice.source()).isEqualTo("course");
     assertThat(choice.reason()).isEqualTo(NotebookKeyChoice.SWITCH_OFF);
-    verify(keys, never()).list(any(), any());
+    assertThat(choice.hasKey()).isTrue();
+    assertThat(choice.applicable()).isFalse();
+    verify(preferences, never()).find(any(), any(), any());
+
+    when(keys.list(ORG, STUDENT)).thenReturn(List.of());
+    assertThat(resolver.resolve(COURSE, ACTOR).hasKey()).isFalse();
   }
 
   @Test

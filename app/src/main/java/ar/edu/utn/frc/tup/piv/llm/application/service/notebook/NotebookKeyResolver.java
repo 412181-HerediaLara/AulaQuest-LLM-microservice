@@ -66,11 +66,12 @@ public class NotebookKeyResolver {
    * @param wanted elección a evaluar, o {@code null} para la guardada
    * @return con qué key respondería y por qué */
   public NotebookKeyChoice resolve(UUID courseCohortId, CallerIdentity student, NotebookKeySource wanted) {
-    if (!keySwitch.allows(courseCohortId)) {
-      return NotebookKeyChoice.course(NotebookKeyChoice.SWITCH_OFF, List.of(), false);
-    }
     UUID organizationId = organizations.requireOrganizationId();
     List<StoredKey> loaded = keys.list(organizationId, student.delegatedUserId());
+    if (!keySwitch.allows(courseCohortId)) {
+      // has_key dice igual si tiene una cargada, aunque el curso no la deje usar.
+      return NotebookKeyChoice.course(NotebookKeyChoice.SWITCH_OFF, List.of(), !loaded.isEmpty());
+    }
     var model = assignments.findConfiguration(ModelFunction.AGENT, courseCohortId)
         .filter(FunctionModelConfiguration::enabled).map(FunctionModelConfiguration::modelDeploymentId);
     var provider = model.flatMap(providers::providerOf);

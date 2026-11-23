@@ -2542,7 +2542,7 @@ paths:
       operationId: getNotebookSourceFile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: The original file, headers: {Content-Disposition: {description: 'inline for a valid PDF, attachment otherwise, with filename*', schema: {type: string}}, X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}, Cache-Control: {schema: {type: string, example: 'no-store, private'}}}, content: {application/pdf: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: 'The original file: a valid PDF inline as application/pdf; anything else as an attachment with the type it was uploaded with (for example application/vnd.openxmlformats-officedocument.wordprocessingml.document, text/plain or text/markdown), or application/octet-stream when that type cannot be read', headers: {Content-Disposition: {description: 'inline for a valid PDF, attachment otherwise, with filename*', schema: {type: string}}, X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}, Cache-Control: {schema: {type: string, example: 'no-store, private'}}}, content: {application/pdf: {schema: {type: string, format: binary}}, '*/*': {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
@@ -12757,7 +12757,7 @@ components:
       required: [source, has_key, applicable, reason, course_providers, choice, student_daily_limit]
       properties:
         source: {type: string, enum: [student, course], description: 'Key that answers now; with KEY_FAILING it is course but nothing answers (424)'}
-        has_key: {type: boolean, description: 'Whether the student has any key loaded, active or not (since 4.127.0; before, only an active one)'}
+        has_key: {type: boolean, description: 'Whether the student has any key loaded, active or not, also with SWITCH_OFF (since 4.127.0; before, only an active one, and always false with SWITCH_OFF)'}
         applicable: {type: boolean, description: 'Whether the student key, active and of the course provider, could answer in this course'}
         reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, CHOSEN_COURSE, KEY_FAILING, null], description: 'Why the student key does not answer. CHOSEN_COURSE and KEY_FAILING since 4.127.0: with KEY_FAILING the chat answers 424 LLM_STUDENT_KEY_FAILED and never falls back to the course key'}
         course_providers: {type: array, items: {type: string}, description: 'Providers of the model the course uses for the notebook'}

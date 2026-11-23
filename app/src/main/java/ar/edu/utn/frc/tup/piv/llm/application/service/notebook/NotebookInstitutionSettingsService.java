@@ -91,7 +91,8 @@ public class NotebookInstitutionSettingsService {
         defaults.interactionDefaults(rule, teacher.questions()));
     var policy = new NotebookInstitutionPolicy(switchesOf(organizationId, change),
         new NotebookCoursePolicy(change.files(), rule), change.reset(), bounds);
-    return viewOf(organizationId, settings.save(organizationId, policy, actor));
+    return viewOf(organizationId,
+        settings.save(organizationId, policy, actor, change.studentKeyDailyLimit() == null));
   }
 
   // Sin tope diario en el pedido se conserva el que rige: un cliente que no lo

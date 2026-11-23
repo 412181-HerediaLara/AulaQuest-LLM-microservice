@@ -99,8 +99,14 @@ class FlywayV328NotebookKeyChoiceTest {
     var fallback = settings.forCourse(course);
     var policy = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(true, true, 750),
         fallback.defaults(), fallback.reset(), fallback.bounds());
-    settings.save(org, policy, UUID.randomUUID());
+    settings.save(org, policy, UUID.randomUUID(), false);
     assertThat(settings.forCourse(course).switches().studentKeyDailyLimit()).isEqualTo(750);
+    // Un pedido sin el tope que leyó otro valor no pisa el que está en la fila.
+    var stale = new NotebookInstitutionPolicy(new NotebookInstitutionPolicy.Switches(false, true, 300),
+        fallback.defaults(), fallback.reset(), fallback.bounds());
+    var kept = settings.save(org, stale, UUID.randomUUID(), true);
+    assertThat(kept.policy().switches().studentKeyDailyLimit()).isEqualTo(750);
+    assertThat(kept.policy().switches().notebookEnabled()).isFalse();
   }
 
   private static void course(JdbcTemplate jdbc) {

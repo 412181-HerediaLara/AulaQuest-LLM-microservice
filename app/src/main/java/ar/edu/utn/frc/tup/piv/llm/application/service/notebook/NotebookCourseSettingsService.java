@@ -105,6 +105,7 @@ public class NotebookCourseSettingsService {
   @Transactional
   public CourseSettings update(UUID courseCohortId, Change change, UUID actor) {
     lockWithTeacherKey(courseCohortId);
+    requireOwnKeyDaily(courseCohortId, change.extras().studentKeyDailyLimit());
     return save(courseCohortId, change, actor);
   }
 
@@ -122,11 +123,6 @@ public class NotebookCourseSettingsService {
         && !institutions.forCourse(courseCohortId).switches().studentKeyAllowed()) {
       throw invalid(STUDENT_KEY, "La institución no permite la key propia del alumno");
     }
-    if (extras.studentKeyDailyLimit() != null) {
-      int ceiling = Math.min(NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT,
-          institutions.forCourse(courseCohortId).switches().studentKeyDailyLimit());
-      requireRange(extras.studentKeyDailyLimit(), ceiling, STUDENT_KEY_DAILY_LIMIT, ceiling);
-    }
     var overrides = new NotebookCoursePolicy.Overrides(
         new NotebookFileLimits.Overrides(change.maxFileBytes(), change.maxFiles(), change.maxLinksAndNotes()),
         new NotebookInteractionRule.Overrides(change.interactionLimit(), change.interactionPeriod()), extras);
@@ -141,8 +137,22 @@ public class NotebookCourseSettingsService {
   @Transactional
   public CourseSettings patch(UUID courseCohortId, NotebookSettingsPatch patch, UUID actor) {
     lockWithTeacherKey(courseCohortId);
+    // Solo se valida el tope si viene: uno guardado sobre un techo que el ADMIN
+    // bajó se conserva y al aplicarlo rige el de la organización.
+    var asked = patch.extras().studentKeyDailyLimit();
+    if (asked.present()) {
+      requireOwnKeyDaily(courseCohortId, asked.value());
+    }
     var stored = settings.find(courseCohortId).map(Stored::overrides).orElse(null);
     return save(courseCohortId, patch.mergedWith(stored), actor);
+  }
+
+  private void requireOwnKeyDaily(UUID courseCohortId, Integer value) {
+    if (value != null) {
+      int ceiling = Math.min(NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT,
+          institutions.forCourse(courseCohortId).switches().studentKeyDailyLimit());
+      requireRange(value, ceiling, STUDENT_KEY_DAILY_LIMIT, ceiling);
+    }
   }
 
   /** @param courseCohortId curso que vuelve a los valores de la institución
