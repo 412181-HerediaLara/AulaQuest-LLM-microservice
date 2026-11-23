@@ -12,6 +12,15 @@ final class ChatReplyMapper {
   private ChatReplyMapper() { }
 
   static ProviderReply map(JsonNode response) {
+    return map(response, null);
+  }
+
+  /** @param response chat-completions body
+   * @param normalizer recovers tool calls leaked as text, or {@code null} to
+   *     leave the content untouched
+   * @return the reply; markup that cannot be recovered raises
+   *     {@code TOOL_CALL_MARKUP_UNPARSED} instead of reaching the user */
+  static ProviderReply map(JsonNode response, ToolCallNormalizer normalizer) {
     JsonNode choice = response.path("choices").path(0);
     String text = choice.path("message").path("content").asText("");
     JsonNode usage = response.path("usage");
@@ -23,11 +32,21 @@ final class ChatReplyMapper {
       calls.add(new ToolCall(call.path("id").asText(null), function.path("name").asText(null),
           function.path("arguments").asText(null)));
     }
+    String finish = normalized(choice.path("finish_reason").asText(null));
+    FinishReason reason = finishReason(finish);
+    if (calls.isEmpty() && normalizer != null && normalizer.active()) {
+      var recovered = normalizer.normalize(text);
+      if (!recovered.calls().isEmpty()) {
+        text = recovered.prose();
+        calls.addAll(recovered.calls());
+        reason = FinishReason.TOOL_USE;
+      }
+    }
     String fingerprint = normalized(response.path("system_fingerprint").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
         fingerprint, new ProviderReply.ReportedUsage(input, output, null,
             cachedTokens(usage), null),
-        finishReason(normalized(choice.path("finish_reason").asText(null))), calls);
+        reason, calls);
   }
 
   static FinishReason finishReason(String reason) {
