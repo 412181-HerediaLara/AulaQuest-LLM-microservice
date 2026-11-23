@@ -52,12 +52,18 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
   private static final String MERGE_SNAPSHOT =
       "update llm.model_deployments set capabilities=(capabilities-'declared_by_user_id'-'reason')"
           + "||cast(? as jsonb) where id=?";
-  /** Looks up a live deployment of a credential with its capabilities. */
+  /** Looks up a live deployment or an archived candidate still assigned to a function. */
   private static final String SELECT_ONE =
       "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id,"
           + "d.capabilities->>'source' as limits_source,d.capabilities::text as capabilities_json"
           + " from llm.model_deployments d"
-          + " where d.id=? and d.credential_id=? and d.candidate_archived_at is null";
+          + " where d.id=? and d.credential_id=? and (d.candidate_archived_at is null or d.id in ("
+          + "select model_deployment_id from llm.function_model_config"
+          + " union select model_deployment_id from llm.function_model_backups"
+          + " union select model_deployment_id from llm.course_function_model_config"
+          + " union select previous_model_deployment_id from llm.course_function_model_config"
+          + " where activation_state<>'ACTIVE' and previous_model_deployment_id is not null"
+          + " union select model_deployment_id from llm.course_function_model_backups))";
   /** Drops every snapshot key and keeps the rest of the capabilities. */
   private static final String CLEAR_SNAPSHOT =
       "update llm.model_deployments set capabilities=capabilities-'context_window_tokens'"
