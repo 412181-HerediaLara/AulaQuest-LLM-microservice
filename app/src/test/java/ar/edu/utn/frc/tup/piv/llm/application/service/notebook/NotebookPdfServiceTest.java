@@ -224,6 +224,26 @@ class NotebookPdfServiceTest {
     assertThat(service.retryGeneration(COURSE, STUDENT, failed.id())).isFalse();
   }
 
+  // Reintentar vuelve a cobrar, así que rigen las reglas de hoy: si el docente
+  // apagó el PDF o bajó las hojas, no se encola ni se cobra.
+  @Test
+  void retryingAppliesTheRulesInForceBeforeChargingAgain() {
+    var failed = source(NotebookSourceKind.PDF, NotebookSourceState.FAILED, "PDF_GENERATION_FAILED");
+    when(jobs.failed(failed.id(), COURSE, STUDENT_ID)).thenReturn(Optional.of(
+        new NotebookPdfJobPort.Failed(Lane.COURSE, 8)));
+    when(sources.find(failed.id(), COURSE, STUDENT_ID)).thenReturn(Optional.of(failed));
+
+    when(settings.rules(COURSE)).thenReturn(new NotebookPdfSettingsService.Rules(false, 10));
+    assertThatThrownBy(() -> service.retryGeneration(COURSE, STUDENT, failed.id()))
+        .extracting(failure -> ((CodedException) failure).code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED);
+
+    when(settings.rules(COURSE)).thenReturn(new NotebookPdfSettingsService.Rules(true, 6));
+    assertThatThrownBy(() -> service.retryGeneration(COURSE, STUDENT, failed.id()))
+        .extracting(failure -> ((CodedException) failure).code()).isEqualTo(CatalogCodes.VALIDATION_ERROR);
+    verify(context, never()).charge(any(), any(), any(), anyInt());
+    verify(jobs, never()).requeue(any(), any(), any(), any());
+  }
+
   @Test
   void leavesOtherRetriesToTheReadingQueue() {
     var file = source(NotebookSourceKind.FILE, NotebookSourceState.FAILED, "SOURCE_UNREACHABLE");

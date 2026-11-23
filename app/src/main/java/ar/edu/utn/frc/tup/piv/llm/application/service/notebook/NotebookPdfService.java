@@ -93,10 +93,7 @@ public class NotebookPdfService {
       UUID requestKey) {
     UUID learner = student.delegatedUserId();
     UUID key = requestKey != null ? requestKey : UUID.randomUUID();
-    var rules = pdfSettings.rules(courseCohortId);
-    if (!context.properties().enabled() || !rules.enabled()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED, "El curso no permite crear resúmenes en PDF");
-    }
+    var rules = enabledRules(courseCohortId);
     var existing = jobs.sourceByKey(courseCohortId, learner, key);
     if (existing.isPresent()) {
       return find(courseCohortId, learner, existing.get());
@@ -157,6 +154,10 @@ public class NotebookPdfService {
     if (failure == null || !failure.retryable()) {
       return false;
     }
+    // Se cobra de nuevo, así que rigen las mismas reglas que al pedirlo: el
+    // docente o el ADMIN pudieron apagar el PDF o bajar las hojas.
+    var rules = enabledRules(courseCohortId);
+    requirePages(failed.get().pages(), failed.get().lane() == Lane.COURSE ? rules.maxPages() : null);
     return Boolean.TRUE.equals(transactions.execute(status -> {
       sources.lockOwner(courseCohortId, learner);
       if (jobs.hasActive(courseCohortId, learner)) {
@@ -202,6 +203,14 @@ public class NotebookPdfService {
    * @return las hojas de los PDF que ya están, por fuente */
   public Map<UUID, Integer> pages(UUID courseCohortId, UUID learnerId, List<UUID> sourceIds) {
     return jobs.pages(courseCohortId, learnerId, sourceIds);
+  }
+
+  private NotebookPdfSettingsService.Rules enabledRules(UUID courseCohortId) {
+    var rules = pdfSettings.rules(courseCohortId);
+    if (!context.properties().enabled() || !rules.enabled()) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED, "El curso no permite crear resúmenes en PDF");
+    }
+    return rules;
   }
 
   private void requirePages(int pages, Integer courseMax) {
