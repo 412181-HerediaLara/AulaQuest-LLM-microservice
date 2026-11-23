@@ -153,4 +153,22 @@ class AgentPromptBuilderTest {
     assertThat(AgentPromptBuilder.chatUserPrompt(near, true, strict, turn))
         .contains("alcanza como fuente para responder");
   }
+
+  // SDD 23: un resumen de varios temas que las fuentes cubren en parte.
+  @Test
+  void aSummaryThatTheSourcesCoverInPartSummarizesWhatTheyCover() {
+    assertThat(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
+        .contains("Si pide varios temas y las fuentes cubren solo algunos, resumí los que cubren")
+        .contains("uncovered: true")
+        .contains(AgentReply.COURSE_TOPIC_TAG + " solo si las fuentes no cubren ninguno");
+    var units = new ar.edu.utn.frc.tup.piv.llm.domain.rag.StudentSections.Units(List.of(), List.of(), java.util.Map.of());
+    var turn = new AgentPromptBuilder.ChatTurn(MentionContext.Background.EMPTY, "resumí A y B");
+    var strict = new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(), List.of("A.pdf", "B.pdf"), true);
+    var near = List.of(ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "A.pdf", 1, 0, "texto").conSimilitud(0.2));
+
+    assertThat(AgentPromptBuilder.chatUserPrompt(near, false, strict, turn))
+        .contains("si responden una parte, respondé esa parte con " + AgentReply.MATERIAL_TAG + " o "
+            + AgentReply.SUMMARY_TAG + " y decí qué parte no cubren");
+  }
 }

@@ -14,6 +14,7 @@ Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y lu
 10. [SDD: cuaderno del alumno (NotebookLM por curso)](18-sdd-cuaderno-del-alumno.md)
 11. [SDD: cuaderno del alumno, segunda etapa (profesor personalizado, seguridad, resúmenes y preguntas)](19-sdd-cuaderno-profesor-y-estudio.md)
 12. [SDD: cuaderno del alumno, resumen en PDF acordado con el profesor (evolución del resumen)](22-sdd-cuaderno-resumen-pdf.md)
+13. [SDD: cuaderno del alumno, que cada fuente elegida llegue al modelo](23-sdd-cuaderno-recuperacion-por-fuente.md)
 
 El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
 calidad**) está en

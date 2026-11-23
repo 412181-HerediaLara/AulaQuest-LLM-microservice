@@ -637,4 +637,50 @@ class AgentChatNotebookGuardsTest {
     verify(runtime).saveSummaryPlan(eq(COURSE), eq(STUDENT), eq(turn.reply().id()), plan.capture());
     assertThat(plan.getValue().sections().get(0).id()).isEqualTo("s4");
   }
+
+  // SDD 23, AC6: dos temas en fuentes distintas, uno cubierto solo en parte.
+  @Test
+  void aSummaryOfTwoTopicsThatTheSourcesCoverInPartIsPublishedWithoutTheNoSourcesNotice() {
+    UUID deployment = UUID.randomUUID();
+    var observabilityChunk = DocumentChunk.nuevo(COURSE, DOC, "observability.pdf", 4, 1,
+        "La observabilidad se apoya en métricas, logs y trazas.").conSimilitud(0.9);
+    var deploymentChunk = DocumentChunk.nuevo(COURSE, deployment, "despliegue.pdf", 21, 0,
+        "El despliegue canary envía una parte del tráfico a la versión nueva.").conSimilitud(0.84);
+    when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
+        .thenReturn(new NotebookRuntime.Retrieved(List.of(observabilityChunk, deploymentChunk), List.of()));
+    modelSays("[RESUMEN] ## Observabilidad y despliegue\nLa observabilidad usa métricas, logs y trazas. El"
+        + " despliegue canary prueba la versión nueva con parte del tráfico. Blue-green no aparece en las"
+        + " fuentes elegidas.\n<plan>{\"title\":\"Observabilidad y despliegue\",\"sections\":["
+        + "{\"title\":\"Observabilidad\"},{\"title\":\"Despliegue canary\"},"
+        + "{\"title\":\"Blue-green\",\"uncovered\":true}]}</plan>");
+
+    var turn = askNotebook("haceme un resumen sobre observabilidad y despliegue", CONVERSATION);
+
+    assertThat(turn.reply().kind()).isEqualTo("summary");
+    assertThat(turn.reply().content()).doesNotContain(AgentReply.NOT_IN_SOURCES_NOTICE).contains("canary");
+    assertThat(turn.reply().citations()).extracting(AgentChatPort.Citation::documentId)
+        .containsExactlyInAnyOrder(DOC, deployment);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue()).contains("métricas, logs y trazas", "canary");
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan> plan =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan.class);
+    verify(runtime).saveSummaryPlan(eq(COURSE), eq(STUDENT), eq(turn.reply().id()), plan.capture());
+    assertThat(plan.getValue().sections()).extracting(sec -> sec.title() + ":" + sec.uncovered())
+        .containsExactly("Observabilidad:false", "Despliegue canary:false", "Blue-green:true");
+  }
+
+  // Si no cubren ninguno, sigue valiendo el aviso: no se inventa un resumen.
+  @Test
+  void aSummaryOfTopicsNoSourceCoversKeepsTheNoSourcesNotice() {
+    when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
+        .thenReturn(new NotebookRuntime.Retrieved(List.of(), List.of()));
+    modelSays("[TEMA_DEL_CURSO] Eso no aparece en las fuentes que elegiste.");
+
+    var turn = askNotebook("haceme un resumen sobre blue-green y chaos engineering", CONVERSATION);
+
+    assertThat(turn.reply().kind()).isEqualTo("course_topic");
+    assertThat(turn.reply().content()).endsWith(AgentReply.NOT_IN_SOURCES_NOTICE);
+    verify(runtime, never()).saveSummaryPlan(any(), any(), any(), any());
+  }
 }

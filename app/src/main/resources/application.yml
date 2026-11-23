@@ -901,6 +901,13 @@ llm:
       student-key-default: ${LLM_NOTEBOOK_STUDENT_KEY_DEFAULT:false}
       # Largo máximo de un resumen del cuaderno (SDD 19, F10).
       summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
+      # Reparto de la evidencia entre las fuentes elegidas (SDD 23): cada fuente con material sobre
+      # el umbral aporta per-source-floor fragmentos; a cada una se le piden per-source-candidates
+      # y la evidencia crece hasta max-evidence (nunca por debajo del top_k de rag_support_settings).
+      retrieval:
+        per-source-floor: ${LLM_NOTEBOOK_RETRIEVAL_PER_SOURCE_FLOOR:2}
+        per-source-candidates: ${LLM_NOTEBOOK_RETRIEVAL_PER_SOURCE_CANDIDATES:12}
+        max-evidence: ${LLM_NOTEBOOK_RETRIEVAL_MAX_EVIDENCE:16}
       # Resumen en PDF (SDD 22). Apagado por defecto; además rige lo que fijan el ADMIN y el docente.
       pdf:
         enabled: ${LLM_NOTEBOOK_PDF_ENABLED:false}
