@@ -25,17 +25,18 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Asks a deployment, through the gateway like the other admin tests, to call a
- * trivial tool. A call that the provider adapter recovered from text markup counts. */
+/** Asks a deployment, through the gateway like the other admin tests, to
+ * call a trivial tool. A call that the provider adapter recovered from text
+ * markup counts. */
 @Component
-public class ToolCallingProbeAdapter implements ToolCallingProbePort {
+public final class ToolCallingProbeAdapter implements ToolCallingProbePort {
   /** Name of the only tool of the probe. */
   static final String PROBE_TOOL = "record_check";
   /** Reason when the model answered with text and no tool call. */
   static final String NO_TOOL_CALL = "NO_TOOL_CALL";
   /** Reason when the model called another tool. */
   static final String WRONG_TOOL = "WRONG_TOOL";
-  /** Reason when the arguments were not a JSON object that satisfies the probe schema. */
+  /** Reason when the arguments do not satisfy the probe schema. */
   static final String INVALID_ARGUMENTS = "INVALID_ARGUMENTS";
   /** Timeout of the probe call. */
   private static final int PROBE_TIMEOUT_SECONDS = 60;
@@ -123,8 +124,9 @@ public class ToolCallingProbeAdapter implements ToolCallingProbePort {
     }
   }
 
-  // The probe schema is flat: every required property must be present and every
-  // declared string property must be a string. No JSON-schema library is on the classpath.
+  // The probe schema is flat: every required property must be present and
+  // every declared string property must be a string. No JSON-schema library
+  // is on the classpath.
   private boolean satisfiesSchema(JsonNode arguments) throws JsonProcessingException {
     JsonNode schema = json.readTree(SCHEMA);
     for (JsonNode required : schema.path("required")) {

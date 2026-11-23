@@ -32,7 +32,8 @@ public class ToolCallingVerificationService {
 
   /** @param deploymentId deployment to verify
    * @return whether it passed and, if not, why
-   * @throws ResourceNotFoundException if it does not exist or is of another organization */
+   * @throws ResourceNotFoundException if it does not exist or is of another
+   *     organization */
   public ToolCallingProbePort.Outcome verify(UUID deploymentId) {
     var outcome = probe.probe(deploymentId).orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
     if (outcome.verified()) {

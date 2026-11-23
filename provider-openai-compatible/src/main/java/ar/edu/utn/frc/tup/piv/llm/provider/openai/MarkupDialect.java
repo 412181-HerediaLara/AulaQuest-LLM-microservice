@@ -34,11 +34,11 @@ interface MarkupDialect {
     }
   }
 
-  /** Every opened wrapper must be closed, in order, before the calls count: a batch
-   * cut before its closing tag may be missing calls, so none of it is executed.
+  /** Every opened wrapper must be closed, in order, before the calls count: a
+   * batch cut before its closing tag may miss calls, so none of it is executed.
    * @param wrappers matcher over the wrapper tags found outside the calls
-   * @param isOpening whether a matched tag opens the wrapper (otherwise it closes it)
-   * @throws IllegalArgumentException if a wrapper is left open or closed before it opens */
+   * @param isOpening whether a matched tag opens (otherwise closes) the wrapper
+   * @throws IllegalArgumentException if a wrapper is left open or closed early */
   static void requireClosedWrappers(Matcher wrappers, Predicate<String> isOpening) {
     int open = 0;
     while (wrappers.find()) {

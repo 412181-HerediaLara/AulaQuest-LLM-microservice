@@ -169,6 +169,7 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
         .get("id").asText();
     String own = call(post(base + "/provider-credentials/" + key + "/models")
         .content("{\"model_id\":\"fake-evaluator-v1\"}"), 200).get("id").asText();
+    verified(UUID.fromString(own));
 
     var assigned = call(put(base + "/model-assignments/code_agent")
         .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 200);

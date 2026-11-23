@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * provider adapters through {@link ToolCallMarkupEvents}. */
 @Component
 public class ToolCallMarkupMetrics {
-  /** Counter name, following the {@code <area>_<what>_total} convention. */
+  /** Counter name, following the {@code area_what_total} convention. */
   public static final String METRIC = "llm_tool_call_markup_total";
 
   /** Registry the counter is registered in. */

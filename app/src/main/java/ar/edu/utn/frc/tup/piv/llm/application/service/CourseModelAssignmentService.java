@@ -83,7 +83,8 @@ public class CourseModelAssignmentService {
     this.teamChanges = teamChangesParam;
   }
 
-  /** @param toolGuardParam verificación de tool calling de las funciones con herramientas */
+  /** @param toolGuardParam verificación de tool calling de las funciones
+   *     con herramientas */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setToolCallingGuard(ToolCallingGuard toolGuardParam) {
     this.toolGuard = toolGuardParam;

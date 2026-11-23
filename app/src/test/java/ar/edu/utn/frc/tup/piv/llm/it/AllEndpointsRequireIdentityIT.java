@@ -175,7 +175,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
   // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
   // que suma develop (4.114.0).
-  private static final int INVENTARIO_ESPERADO = 481;
+  // 487: 481 más POST /admin/deployments/{id}/verify-tool-calling (verificación de tool calling del modelo,
+  // ADMIN o Back Office con llm.provider.write, documentada en el contrato) más las 5 rutas que develop
+  // ya traía por encima del 481 anterior (el descubrimiento da 486 sin esta rama).
+  private static final int INVENTARIO_ESPERADO = 487;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
