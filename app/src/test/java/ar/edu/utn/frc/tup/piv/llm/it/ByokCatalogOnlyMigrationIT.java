@@ -57,7 +57,7 @@ class ByokCatalogOnlyMigrationIT {
     Flyway head = flyway(null);
     head.migrate();
 
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("334");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("335");
     head.validate();
   }
 

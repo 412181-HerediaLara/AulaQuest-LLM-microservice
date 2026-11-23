@@ -261,7 +261,10 @@ public class AgentChatService {
     }
     // Sin reserva monetaria, la toma del turno evita repetir la llamada en paralelo.
     Duration lease = modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN).plusSeconds(TURN_LEASE_MARGIN);
-    return notebookTurn.exclusive(chosen.tracking(), lease, () -> AiCallScope.with(charge.attribution(),
+    // Con la key del alumno, las llamadas auxiliares salen por la plataforma pero
+    // no cuentan como consumo del curso (student_key_turn en ai_call_log).
+    var attribution = charge.attribution().withStudentKeyTurn(chosen.studentKey() != null);
+    return notebookTurn.exclusive(chosen.tracking(), lease, () -> AiCallScope.with(attribution,
         () -> chosen.studentKey() == null ? answer(courseCohortId, student, charge.text(), chosen)
             : AiCallScope.withSystemKeyOnly(() -> answer(courseCohortId, student, charge.text(), chosen))));
   }

@@ -19,6 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSet
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookCoursePolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFileLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInstitutionPolicy;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,7 +40,7 @@ class NotebookPdfSettingsServiceTest {
   private final NotebookInstitutionDefaults defaults = mock(NotebookInstitutionDefaults.class);
   private final NotebookPdfSettingsService service =
       new NotebookPdfSettingsService(port, courses, locks, new NotebookPdfInstitutions(institutions, rows, defaults),
-          10);
+          10, new NotebookPdfProperties(true, 100, 60_000));
 
   @BeforeEach
   void organization() {
@@ -141,6 +143,42 @@ class NotebookPdfSettingsServiceTest {
 
     assertThatThrownBy(() -> service.updatePlatform(ORG, new Platform(true, 0), ACTOR))
         .isInstanceOf(CodedException.class);
+  }
+
+  // Ni el ADMIN ni el docente con su key pasan la guarda técnica: al crear el
+  // PDF se recortaría igual y la configuración diría algo que no rige.
+  @Test
+  void noKeyGoesPastTheTechnicalPageGuard() {
+    when(rows.find(ORG)).thenReturn(Optional.of(mock(NotebookInstitutionSettingsPort.Stored.class)));
+    service.updatePlatform(ORG, new Platform(true, 100), ACTOR);
+    assertThatThrownBy(() -> service.updatePlatform(ORG, new Platform(true, 101), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, NotebookPdfSettingsServiceTest::pastTheGuard);
+
+    when(courses.courseKeyOf(COURSE)).thenReturn(CourseKey.TEACHER);
+    when(port.platformForCourse(COURSE)).thenReturn(Optional.of(new Platform(true, 100)));
+    service.update(COURSE, new Course(null, 100, null), ACTOR);
+    assertThatThrownBy(() -> service.update(COURSE, new Course(null, 101, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, NotebookPdfSettingsServiceTest::pastTheGuard);
+    assertThatThrownBy(() -> service.updateKeepingFiles(COURSE, null, 101, ACTOR))
+        .isInstanceOf(CodedException.class);
+    verify(port, never()).savePlatform(ORG, new Platform(true, 101), ACTOR);
+  }
+
+  private static void pastTheGuard(CodedException error) {
+    assertThat(error.errors().get(0)).containsEntry("field", "pdf_max_pages")
+        .containsEntry("params", Map.of("min", 1, "max", 100));
+  }
+
+  @Test
+  void exposesTheServiceFlagTheTechnicalGuardAndTheLastSave() {
+    var saved = new NotebookPdfSettingsPort.Saved(Instant.parse("2026-11-23T10:00:00Z"), ACTOR);
+    when(port.platformSaved(ORG)).thenReturn(Optional.of(saved));
+
+    assertThat(service.limits()).isEqualTo(new NotebookPdfSettingsService.Limits(true, 100));
+    assertThat(service.switchedOffBy(COURSE)).isEqualTo("COURSE");
+    when(port.platformForCourse(COURSE)).thenReturn(Optional.of(new Platform(false, 10)));
+    assertThat(service.switchedOffBy(COURSE)).isEqualTo("ORGANIZATION");
+    assertThat(service.platformSaved(ORG)).contains(saved);
   }
 
   @Test

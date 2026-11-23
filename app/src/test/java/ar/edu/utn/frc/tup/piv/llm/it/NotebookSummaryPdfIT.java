@@ -268,13 +268,19 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     UUID organization = TestOrganization.ID;
     jdbc.update("delete from llm.notebook_platform_settings where organization_id = ?", organization);
     assertThat(pdfSettings.platform(organization)).isEmpty();
+    assertThat(pdfSettings.platformSaved(organization)).isEmpty();
     assertThat(pdfSettings.savePlatform(organization, new NotebookPdfSettingsPort.Platform(true, 8),
         UUID.randomUUID())).isFalse();
 
     institutionRows.save(organization, institutionDefaults.fallback(), UUID.randomUUID(), false);
     assertThat(pdfSettings.platform(organization)).contains(new NotebookPdfSettingsPort.Platform(false, 10));
+    UUID admin = UUID.randomUUID();
     assertThat(pdfSettings.savePlatform(organization, new NotebookPdfSettingsPort.Platform(true, 8),
-        UUID.randomUUID())).isTrue();
+        admin)).isTrue();
+    assertThat(pdfSettings.platformSaved(organization)).hasValueSatisfying(saved -> {
+      assertThat(saved.updatedBy()).isEqualTo(admin);
+      assertThat(saved.updatedAt()).isNotNull();
+    });
     assertThat(pdfSettings.platformForCourse(course)).contains(new NotebookPdfSettingsPort.Platform(true, 8));
     assertThat(plans.deleteByCohort(course)).isZero();
     jdbc.update("delete from llm.notebook_platform_settings where organization_id = ?", organization);
