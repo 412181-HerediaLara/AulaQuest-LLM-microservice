@@ -62,6 +62,14 @@ class NotebookPdfWorkerTest {
         lane, CHARGE, UUID.randomUUID(), attempts, new NotebookSourcePort.Trace("req", "00-t-01"));
   }
 
+  // El adaptador corre la devolución dentro de la transacción del fallo.
+  private void refundsWhenFailed(NotebookPdfJobPort.Job failed, String code) {
+    when(jobs.fail(eq(failed), eq(code), any())).thenAnswer(call -> {
+      call.<Runnable>getArgument(2).run();
+      return true;
+    });
+  }
+
   @BeforeEach
   void setUp() {
     when(organizations.bindOrganization(any())).thenReturn(mock(OrganizationScopeContext.Binding.class));
@@ -123,7 +131,7 @@ class NotebookPdfWorkerTest {
 
     var last = job(NotebookPdfWorker.MAX_ATTEMPTS, Lane.COURSE);
     when(jobs.claimNext(any())).thenReturn(Optional.of(last));
-    when(jobs.fail(last, NotebookPdfWorker.GENERATION_FAILED)).thenReturn(true);
+    refundsWhenFailed(last, NotebookPdfWorker.GENERATION_FAILED);
 
     worker.processNext();
     verify(context).release(COURSE, STUDENT, Lane.COURSE, CHARGE);
@@ -134,7 +142,7 @@ class NotebookPdfWorkerTest {
     var job = job(1, Lane.COURSE);
     when(jobs.claimNext(any())).thenReturn(Optional.of(job));
     when(writer.write(any())).thenThrow(new NotebookPdfException("PDF_NO_MATERIAL"));
-    when(jobs.fail(job, "PDF_NO_MATERIAL")).thenReturn(false);
+    when(jobs.fail(eq(job), eq("PDF_NO_MATERIAL"), any())).thenReturn(false);
 
     worker.processNext();
 
@@ -158,7 +166,8 @@ class NotebookPdfWorkerTest {
   @Test
   void eachRoundGivesUpTheJobsThatExhaustedTheirAttemptsWithoutClosing() {
     var abandoned = job(NotebookPdfWorker.MAX_ATTEMPTS, Lane.COURSE);
-    when(jobs.abandonExhausted(NotebookPdfWorker.GENERATION_FAILED)).thenReturn(List.of(abandoned));
+    when(jobs.exhausted()).thenReturn(List.of(abandoned));
+    refundsWhenFailed(abandoned, NotebookPdfWorker.GENERATION_FAILED);
     when(jobs.claimNext(any())).thenReturn(Optional.empty());
 
     worker.poll();
@@ -168,9 +177,39 @@ class NotebookPdfWorkerTest {
     verify(jobs).claimNext(any());
   }
 
+  // Si un agotado no se puede cerrar (la devolución falla y su transacción se
+  // revierte), los demás se cierran igual y él queda para la vuelta siguiente.
+  @Test
+  void anAbandonedJobThatCannotBeClosedDoesNotStopTheOthers() {
+    var stuck = job(NotebookPdfWorker.MAX_ATTEMPTS, Lane.COURSE);
+    var other = job(NotebookPdfWorker.MAX_ATTEMPTS, Lane.STUDENT_KEY);
+    when(jobs.exhausted()).thenReturn(List.of(stuck, other));
+    when(jobs.fail(eq(stuck), any(), any())).thenThrow(new IllegalStateException("db"));
+    refundsWhenFailed(other, NotebookPdfWorker.GENERATION_FAILED);
+
+    assertThat(worker.releaseAbandoned()).isEqualTo(1);
+    verify(context).release(COURSE, STUDENT, Lane.STUDENT_KEY, CHARGE);
+  }
+
+  // La devolución corre dentro de la transacción que deja fallido el trabajo.
+  @Test
+  void theRefundRunsInsideTheFailure() {
+    var job = job(1, Lane.COURSE);
+    when(jobs.claimNext(any())).thenReturn(Optional.of(job));
+    when(writer.write(any())).thenThrow(new NotebookPdfException("PDF_NO_MATERIAL"));
+
+    worker.processNext();
+
+    var refund = ArgumentCaptor.forClass(Runnable.class);
+    verify(jobs).fail(eq(job), eq("PDF_NO_MATERIAL"), refund.capture());
+    verify(context, never()).release(any(), any(), any(), any());
+    refund.getValue().run();
+    verify(context).release(COURSE, STUDENT, Lane.COURSE, CHARGE);
+  }
+
   @Test
   void withNothingAbandonedItReleasesNothing() {
-    when(jobs.abandonExhausted(any())).thenReturn(List.of());
+    when(jobs.exhausted()).thenReturn(List.of());
 
     assertThat(worker.releaseAbandoned()).isZero();
     verify(context, never()).release(any(), any(), any(), any());

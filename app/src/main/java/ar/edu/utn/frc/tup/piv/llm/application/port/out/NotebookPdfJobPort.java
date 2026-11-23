@@ -97,11 +97,10 @@ public interface NotebookPdfJobPort {
    * @return el próximo trabajo con intentos disponibles, si hay */
   Optional<Job> claimNext(Duration lease);
 
-  /** Deja fallidos, con sus fuentes, los trabajos cuyo último intento se
-   * cortó sin cerrarse (reclamo vencido con {@link #MAX_ATTEMPTS}).
-   * @param code motivo interno
-   * @return los que se dejaron fallidos, para devolver lo cobrado */
-  List<Job> abandonExhausted(String code);
+  /** Los trabajos cuyo último intento se cortó sin cerrarse: reclamo
+   * vencido con {@link #MAX_ATTEMPTS}. Quedan como estaban.
+   * @return los trabajos agotados, para dejarlos fallidos */
+  List<Job> exhausted();
 
   /** @param id trabajo
    * @param token reclamo
@@ -122,11 +121,13 @@ public interface NotebookPdfJobPort {
    * @return si se reprogramó */
   boolean retryLater(UUID id, UUID token, Duration backoff);
 
-  /** Deja el trabajo y su fuente fallidos.
+  /** Deja el trabajo y su fuente fallidos y devuelve lo cobrado, todo junto:
+   * si la devolución falla, el trabajo sigue como estaba.
    * @param job trabajo
    * @param code motivo interno
+   * @param refund devuelve las interacciones del trabajo
    * @return si el trabajo seguía siendo de este worker */
-  boolean fail(Job job, String code);
+  boolean fail(Job job, String code, Runnable refund);
 
   /** Vuelve a encolar el trabajo fallido de una fuente.
    * @param sourceId fuente PDF

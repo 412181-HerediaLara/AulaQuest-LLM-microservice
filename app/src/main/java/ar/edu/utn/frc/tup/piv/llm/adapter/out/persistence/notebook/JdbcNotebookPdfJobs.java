@@ -105,17 +105,9 @@ public class JdbcNotebookPdfJobs implements NotebookPdfJobPort {
 
   /** {@inheritDoc} */
   @Override
-  @Transactional
-  public List<Job> abandonExhausted(String code) {
-    List<Job> abandoned = jdbc.query("update llm.notebook_pdf_jobs set state = 'FAILED', failure_code = ?,"
-        + " claim_token = null, claimed_until = null, updated_at = now() where id in (select id from"
-        + " llm.notebook_pdf_jobs where state = 'RUNNING' and claimed_until < now() and attempts >= ?"
-        + " for update skip locked) returning " + JOB_COLUMNS, (rs, n) -> job(rs), code, MAX_ATTEMPTS);
-    for (Job job : abandoned) {
-      jdbc.update("update llm.notebook_sources set state = 'FAILED', failure_code = ?, next_attempt_at = now(),"
-          + " updated_at = now() where id = ? and state <> 'READY'", code, job.sourceId());
-    }
-    return abandoned;
+  public List<Job> exhausted() {
+    return jdbc.query("select " + JOB_COLUMNS + " from llm.notebook_pdf_jobs where state = 'RUNNING'"
+        + " and claimed_until < now() and attempts >= ?", (rs, n) -> job(rs), MAX_ATTEMPTS);
   }
 
   /** {@inheritDoc} */
@@ -160,13 +152,16 @@ public class JdbcNotebookPdfJobs implements NotebookPdfJobPort {
   /** {@inheritDoc} */
   @Override
   @Transactional
-  public boolean fail(Job job, String code) {
+  public boolean fail(Job job, String code, Runnable refund) {
     boolean updated = jdbc.update("update llm.notebook_pdf_jobs set state = 'FAILED', failure_code = ?,"
         + " claim_token = null, claimed_until = null, updated_at = now()"
         + " where id = ? and claim_token = ? and state = 'RUNNING'", code, job.id(), job.token()) > 0;
     if (updated) {
       jdbc.update("update llm.notebook_sources set state = 'FAILED', failure_code = ?, next_attempt_at = now(),"
           + " updated_at = now() where id = ? and state <> 'READY'", code, job.sourceId());
+      // En la misma transacción: si no se puede devolver, el trabajo no queda
+      // fallido y la próxima vuelta lo vuelve a intentar.
+      refund.run();
     }
     return updated;
   }

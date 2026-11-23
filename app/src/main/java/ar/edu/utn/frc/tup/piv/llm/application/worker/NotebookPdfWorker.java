@@ -94,15 +94,19 @@ public class NotebookPdfWorker {
   // y se devuelven las interacciones.
   /** @return cuántos trabajos se dejaron fallidos */
   public int releaseAbandoned() {
-    List<Job> abandoned = jobs.abandonExhausted(GENERATION_FAILED);
-    for (Job job : abandoned) {
+    int released = 0;
+    for (Job job : jobs.exhausted()) {
       LOG.warn("Cuaderno: un PDF agotó sus intentos sin cerrarse [sourceId={}, intentos={}]",
           job.sourceId(), job.attempts());
+      // Uno que no se puede cerrar no frena a los demás: queda para la próxima.
       try (var ignored = organizations.bindOrganization(job.organizationId())) {
-        context.release(job.courseCohortId(), job.learnerId(), job.lane(), job.charge());
+        released += failAndRefund(job, GENERATION_FAILED) ? 1 : 0;
+      } catch (RuntimeException notClosed) {
+        LOG.warn("Cuaderno: no se pudo cerrar un PDF agotado [sourceId={}, motivo={}]", job.sourceId(),
+            notClosed.getClass().getSimpleName());
       }
     }
-    return abandoned.size();
+    return released;
   }
 
   /** @return si había un PDF para generar */
@@ -153,9 +157,12 @@ public class NotebookPdfWorker {
       jobs.retryLater(job.id(), job.token(), BACKOFF.get(Math.min(job.attempts(), BACKOFF.size()) - 1));
       return;
     }
-    if (jobs.fail(job, code)) {
-      context.release(job.courseCohortId(), job.learnerId(), job.lane(), job.charge());
-    }
+    failAndRefund(job, code);
+  }
+
+  private boolean failAndRefund(Job job, String code) {
+    return jobs.fail(job, code,
+        () -> context.release(job.courseCohortId(), job.learnerId(), job.lane(), job.charge()));
   }
 
   /** @param failure lo que falló

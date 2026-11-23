@@ -168,7 +168,7 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     var claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
     assertThat(jobs.retryLater(claimed.id(), claimed.token(), Duration.ZERO)).isTrue();
     claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
-    assertThat(jobs.fail(claimed, "PDF_GENERATION_FAILED")).isTrue();
+    assertThat(jobs.fail(claimed, "PDF_GENERATION_FAILED", () -> { })).isTrue();
     var failedSource = sources.find(source, course, student).orElseThrow();
     assertThat(failedSource.state()).isEqualTo(NotebookSourceState.FAILED);
     assertThat(failedSource.failure().retryable()).isTrue();
@@ -195,7 +195,7 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     var claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
     jdbc.update("update llm.notebook_pdf_jobs set claimed_until = now() - interval '1 minute' where id = ?",
         claimed.id());
-    assertThat(jobs.abandonExhausted("PDF_GENERATION_FAILED")).isEmpty();
+    assertThat(jobs.exhausted()).extracting(NotebookPdfJobPort.Job::sourceId).doesNotContain(source);
     claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
     assertThat(claimed.attempts()).isEqualTo(2);
 
@@ -203,13 +203,24 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
         + " where id = ?", NotebookPdfJobPort.MAX_ATTEMPTS, claimed.id());
     assertThat(jobs.claimNext(Duration.ofMinutes(5))).isEmpty();
 
-    var abandoned = jobs.abandonExhausted("PDF_GENERATION_FAILED");
-    assertThat(abandoned).extracting(NotebookPdfJobPort.Job::sourceId).containsExactly(source);
-    assertThat(abandoned.get(0).charge().count()).isEqualTo(2);
+    var abandoned = jobs.exhausted().stream().filter(job -> job.sourceId().equals(source)).findFirst()
+        .orElseThrow();
+    assertThat(abandoned.charge().count()).isEqualTo(2);
+
+    // Si la devolución falla, la transacción se revierte: sigue agotado y nada cambió.
+    assertThatThrownBy(() -> jobs.fail(abandoned, "PDF_GENERATION_FAILED", () -> {
+      throw new IllegalStateException("devolución");
+    })).isInstanceOf(IllegalStateException.class);
+    assertThat(jobs.hasActive(course, student)).isTrue();
+    assertThat(sources.find(source, course, student).orElseThrow().state()).isNotEqualTo(NotebookSourceState.FAILED);
+
+    var refunded = new java.util.concurrent.atomic.AtomicBoolean();
+    assertThat(jobs.fail(abandoned, "PDF_GENERATION_FAILED", () -> refunded.set(true))).isTrue();
+    assertThat(refunded).isTrue();
     assertThat(jobs.hasActive(course, student)).isFalse();
     assertThat(sources.find(source, course, student).orElseThrow().state()).isEqualTo(NotebookSourceState.FAILED);
     assertThat(jobs.failed(source, course, student)).isPresent();
-    assertThat(jobs.abandonExhausted("PDF_GENERATION_FAILED")).isEmpty();
+    assertThat(jobs.exhausted()).extracting(NotebookPdfJobPort.Job::sourceId).doesNotContain(source);
   }
 
   @Test
