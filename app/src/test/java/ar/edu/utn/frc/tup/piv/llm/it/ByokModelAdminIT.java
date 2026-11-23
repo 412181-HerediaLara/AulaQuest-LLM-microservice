@@ -24,32 +24,29 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
   private final UUID otherOrganization = UUID.randomUUID();
   private UUID gemini;
   private UUID openAi;
+  /** Modelo de credencial de la organización (no BYOK). */
   private UUID groq;
+  /** Modelo de una credencial de OpenAI, proveedor admitido: tampoco es BYOK. */
+  private UUID credentialOpenAi;
   private UUID foreign;
 
   @BeforeEach
   void seed() {
+    // La base se comparte entre clases: las marcas que dejaron otras (el test se revierte) no cuentan aquí.
+    jdbc.update("delete from llm.byok_enabled_model where organization_id = ?", TestOrganization.ID);
     gemini = deployment("gemini", "{}", TestOrganization.ID, "gemini-2.5-flash");
     openAi = deployment("openai-compatible", "{\"baseUrl\":\"https://api.openai.com/v1\"}", TestOrganization.ID,
         "gpt-4.1-mini");
-    groq = deployment("openai-compatible", "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}",
-        TestOrganization.ID, "llama-3");
+    // Modelo de una credencial de la organización: ya no es BYOK.
+    groq = ByokCatalogSeed.credentialModel(jdbc, TEACHER, TestOrganization.ID, "openai-compatible",
+        "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}", "llama-3");
+    credentialOpenAi = ByokCatalogSeed.credentialModel(jdbc, TEACHER, TestOrganization.ID, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "gpt-from-credential");
     foreign = deployment("gemini", "{}", otherOrganization, "gemini-other-org");
-    hideCatalogModelsLeftByOtherTests(gemini, openAi, groq, foreign);
   }
 
   private UUID deployment(String providerKey, String config, UUID organization, String model) {
-    UUID credential = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
-        + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
-        + " course_cohort_id, organization_id) values (?, ?, ?, ?::jsonb, 'x', ?, 'ACTIVE',"
-        + " 'GLOBAL'::llm.provider_credential_scope, 'VAULT', ?, 1, null, ?)",
-        credential, providerKey, "Sistema " + credential, config, TEACHER, "tpi/it/" + credential, organization);
-    UUID deployment = UUID.randomUUID();
-    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
-        + " model_version, capabilities, evaluator_state) values (?, ?, ?, '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE')",
-        deployment, credential, providerKey, model);
-    return deployment;
+    return ByokCatalogSeed.catalogModel(jdbc, TEACHER, organization, null, providerKey, config, model);
   }
 
   private MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
@@ -95,6 +92,23 @@ class ByokModelAdminIT extends AbstractIntegrationIT {
     assertThat(item.get("display_name").asText()).isNotBlank();
     assertThat(item.get("tutor_enabled").asBoolean()).isFalse();
     assertThat(item.get("code_agent_enabled").asBoolean()).isFalse();
+  }
+
+  @Test
+  void theListingNeverOffersTheModelsOfTheOrganizationCredentials() throws Exception {
+    JsonNode listing = call(admin(get(ROUTE)), 200);
+
+    assertThat(find(listing, credentialOpenAi)).isNull();
+    assertThat(find(listing, groq)).isNull();
+    assertThat(find(listing, openAi)).isNotNull();
+  }
+
+  @Test
+  void aCredentialModelIsRejectedWith422AndStoresNothing() throws Exception {
+    JsonNode problem = call(admin(put(ROUTE).content(marks(mark(credentialOpenAi, false, true)))), 422);
+
+    assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+    assertThat(storedRows()).isZero();
   }
 
   @Test

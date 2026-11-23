@@ -49,8 +49,6 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   private final UUID student = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
-  private final UUID openaiCredential = UUID.randomUUID();
-  private final UUID geminiCredential = UUID.randomUUID();
   private final UUID openaiCode = UUID.randomUUID();
   private final UUID geminiCode = UUID.randomUUID();
   private final UUID openaiTutor = UUID.randomUUID();
@@ -65,12 +63,15 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
         systemCredential, "Sistema " + systemCredential, system.value(), system.nonce(), TEACHER);
     // Desde #508 el proveedor de la key sale del despliegue que habilita el ADMIN (ByokProviderId):
     // openai es openai-compatible con la URL fija de OpenAI y gemini, su propio adaptador.
-    credential(openaiCredential, "openai-compatible", "{\"baseUrl\":\"https://api.openai.com/v1\"}");
-    credential(geminiCredential, "gemini", "{}");
     deployment(systemDeployment, systemCredential, "openai-compatible", "sys-model");
-    deployment(openaiCode, openaiCredential, "openai-compatible", "openai-model");
-    deployment(geminiCode, geminiCredential, "gemini", "gemini-model");
-    deployment(openaiTutor, openaiCredential, "openai-compatible", "openai-tutor-model");
+    // Los modelos BYOK salen del catálogo; el del sistema es el único que usa una credencial de la organización.
+    String openAiUrl = "{\"baseUrl\":\"https://api.openai.com/v1\"}";
+    ByokCatalogSeed.catalogModel(jdbc, openaiCode, TEACHER, TestOrganization.ID, null, "openai-compatible", openAiUrl,
+        "openai-model");
+    ByokCatalogSeed.catalogModel(jdbc, geminiCode, TEACHER, TestOrganization.ID, null, "gemini", "{}",
+        "gemini-model");
+    ByokCatalogSeed.catalogModel(jdbc, openaiTutor, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        openAiUrl, "openai-tutor-model");
     enable(openaiCode, false, true);
     enable(geminiCode, false, true);
     ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
@@ -364,14 +365,6 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
         + "assessment_mode,updated_by,updated_at) values (?,?,?,'SYSTEM_ONLY',?,now())",
         TestOrganization.ID, id, mode, TEACHER);
     return id;
-  }
-
-  private void credential(UUID id, String providerKey, String configuration) {
-    var secret = crypto.encrypt("{\"apiKey\":\"sk-admin-" + providerKey + "-0011223344556677\"}");
-    jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
-        + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
-        + " values (?,?,?,?,?::jsonb,?,?,'sk-a...6677',?,'ACTIVE')", TestOrganization.ID, id, providerKey,
-        "BYOK " + providerKey + " " + id, configuration, secret.value(), secret.nonce(), TEACHER);
   }
 
   private void deployment(UUID id, UUID credential, String providerKey, String model) {

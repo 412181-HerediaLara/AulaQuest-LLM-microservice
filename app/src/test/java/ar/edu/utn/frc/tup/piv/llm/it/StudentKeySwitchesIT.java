@@ -185,7 +185,6 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
   private final UUID attempt = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID studentCredential = UUID.randomUUID();
-  private final UUID catalogCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
   private final UUID pinnedDeployment = UUID.randomUUID();
   private final UUID catalogDeployment = UUID.randomUUID();
@@ -228,8 +227,8 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
         TestOrganization.ID, pinnedDeployment, catalogDeployment);
     jdbc.update("delete from llm.model_deployments where id in (?, ?, ?)", systemDeployment, pinnedDeployment,
         catalogDeployment);
-    jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?)", systemCredential, studentCredential,
-        catalogCredential);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
+    jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
     jdbc.update("delete from llm.student_key_settings where organization_id = ?", TestOrganization.ID);
     jdbc.update("delete from llm.student_key_provider_setting where organization_id = ?", TestOrganization.ID);
@@ -246,7 +245,8 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
         TestOrganization.ID, systemCredential, "Sistema " + systemCredential, providerConfiguration(),
         secret.value(), secret.nonce(), TEACHER);
     deployment(systemDeployment, systemCredential, "sys-model");
-    deployment(pinnedDeployment, systemCredential, "pinned-model");
+    ByokCatalogSeed.catalogModel(jdbc, pinnedDeployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"" + StudentKeyCatalog.OPENAI_BASE_URL + "\"}", "pinned-model");
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);
@@ -254,8 +254,8 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
   }
 
   private void catalogOffer() {
-    vaultCredential(catalogCredential, "{\"baseUrl\":\"" + StudentKeyCatalog.OPENAI_BASE_URL + "\"}");
-    deployment(catalogDeployment, catalogCredential, "gpt-4.1-mini");
+    ByokCatalogSeed.catalogModel(jdbc, catalogDeployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"" + StudentKeyCatalog.OPENAI_BASE_URL + "\"}", "gpt-4.1-mini");
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
         + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
         + " values (?,?,false,true,?,now(),true,?,now())", TestOrganization.ID, catalogDeployment, TEACHER,
@@ -274,13 +274,6 @@ class StudentKeySwitchesIT extends AbstractIntegrationIT {
         + "status,last_failure_reason,last_failure_at,consent_version,consent_accepted_at,created_at)"
         + " values (?,?,?,'openai',?,'ACTIVE',null,null,'byok-v1',now(),now())", UUID.randomUUID(),
         TestOrganization.ID, student, studentCredential);
-  }
-
-  private void vaultCredential(UUID id, String configuration) {
-    jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
-        + "public_configuration,secret_mask,created_by_user_id,state,scope,secret_source,secret_ref,secret_version)"
-        + " values (?,?,'openai-compatible',?,?::jsonb,'x',?,'ACTIVE','GLOBAL'::llm.provider_credential_scope,"
-        + "'VAULT',?,1)", TestOrganization.ID, id, "Sistema " + id, configuration, TEACHER, "tpi/it/" + id);
   }
 
   private void deployment(UUID id, UUID credential, String model) {

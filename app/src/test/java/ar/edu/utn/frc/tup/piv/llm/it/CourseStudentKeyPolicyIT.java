@@ -73,8 +73,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     geminiDeployment = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-2.5-flash");
     openAiDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://api.openai.com/v1\"}", "GLOBAL", null,
         TestOrganization.ID, "gpt-4.1-mini");
-    groqDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}", "GLOBAL",
-        null, TestOrganization.ID, "llama-3");
+    // Modelo de una credencial de la organización: no es BYOK, no se ofrece ni se puede fijar.
+    groqDeployment = ByokCatalogSeed.credentialModel(jdbc, TEACHER, TestOrganization.ID, "openai-compatible",
+        "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}", "llama-3");
     foreignOrganizationDeployment = deployment("gemini", "{}", "GLOBAL", null, otherOrganization, "gemini-other-org");
     otherCourseDeployment = deployment("gemini", "{}", "COURSE", UUID.randomUUID(), TestOrganization.ID,
         "gemini-other-course");
@@ -84,8 +85,6 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     enable(foreignOrganizationDeployment, false, true);
     enable(otherCourseDeployment, false, true);
     ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
-    hideCatalogModelsLeftByOtherTests(geminiDeployment, openAiDeployment, groqDeployment,
-        foreignOrganizationDeployment, otherCourseDeployment);
   }
 
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
@@ -108,21 +107,12 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
 
   private UUID deployment(String providerKey, String config, String scope, UUID cohort, UUID organization,
       String model) {
-    UUID credential = UUID.randomUUID();
     if (cohort != null) {
       jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
           + " on conflict (course_id) do nothing", cohort, organization);
     }
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
-        + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
-        + " course_cohort_id, organization_id) values (?, ?, ?, ?::jsonb, 'x', ?, 'ACTIVE',"
-        + " ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
-        credential, providerKey, "Sistema " + credential, config, TEACHER, scope, "tpi/it/" + credential, cohort,
-        organization);
-    UUID deployment = UUID.randomUUID();
-    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
-        + " model_version, capabilities, evaluator_state) values (?, ?, ?, '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE')",
-        deployment, credential, providerKey, model);
+    // Catálogo BYOK: las credenciales de la organización ya no son modelos BYOK.
+    UUID deployment = ByokCatalogSeed.catalogModel(jdbc, TEACHER, organization, cohort, providerKey, config, model);
     return deployment;
   }
 
@@ -184,6 +174,21 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
         .doesNotContain(groqDeployment.toString(), foreignOrganizationDeployment.toString(),
             otherCourseDeployment.toString());
     assertThat(policy.get("available_models").get(0).get("display_name").asText()).isNotBlank();
+  }
+
+  @Test
+  void theModelsOfTheOrganizationCredentialsAreNeverAvailableNorPinnable() throws Exception {
+    UUID credentialOpenAi = ByokCatalogSeed.credentialModel(jdbc, TEACHER, TestOrganization.ID, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "gpt-from-credential");
+    enable(credentialOpenAi, false, true);
+
+    JsonNode policy = asProfessor(get(policyUri()), 200);
+
+    assertThat(values(policy.get("available_models"), "deployment_id")).doesNotContain(credentialOpenAi.toString());
+    JsonNode problem = asProfessor(put(policyUri()).content(
+        pin("STUDENT_ONLY", "openai", credentialOpenAi.toString())), 422);
+    assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+    assertThat(policies.find(TestOrganization.ID, course)).isEmpty();
   }
 
   @Test
@@ -299,6 +304,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   void aPinnedModelThatIsNoLongerEnabledIsReportedInvalidAndIsKeptWhenSavedAgain() throws Exception {
     asProfessor(put(policyUri()).content(pinFunction("STUDENT_ONLY", "gemini", "code_agent", geminiDeployment)), 200);
     enable(geminiDeployment, false, false);
+    // Gemini sigue admitido por otro modelo marcado del catálogo de la organización.
+    enable(deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-still-enabled"), false, true);
 
     JsonNode policy = asProfessor(get(policyUri()), 200);
 
@@ -558,6 +565,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     originalAllowlist = ReflectionTestUtils.getField(target, "allowlist");
     ReflectionTestUtils.setField(target, "allowlist",
         java.util.Set.of("openai", "gemini", "api-groq-com", "opencode-ai", "chatgpt-codex"));
+    groqDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://api.groq.com/openai/v1\"}", "GLOBAL",
+        null, TestOrganization.ID, "llama-3");
+    enable(groqDeployment, false, true);
     openCodeDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://opencode.ai/zen/v1\"}", "GLOBAL",
         null, TestOrganization.ID, "opencode-model");
     enable(openCodeDeployment, false, true);
@@ -614,8 +624,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aPinWhoseCredentialWasDeactivatedIsKeptInvalid() throws Exception {
-    assertGroqKeptInvalid(() -> jdbc.update("update llm.provider_credentials set state = 'DISABLED' where id ="
-        + " (select credential_id from llm.model_deployments where id = ?)", groqDeployment));
+  void aPinWhoseCatalogProviderWasRemovedIsKeptInvalid() throws Exception {
+    assertGroqKeptInvalid(() -> jdbc.update("update llm.byok_provider set removed_at = now() where id ="
+        + " (select byok_provider_id from llm.model_deployments where id = ?)", groqDeployment));
   }
 }
