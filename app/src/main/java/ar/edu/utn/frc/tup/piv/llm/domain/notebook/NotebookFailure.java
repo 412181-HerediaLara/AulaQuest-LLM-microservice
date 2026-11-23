@@ -55,7 +55,10 @@ public record NotebookFailure(String message, boolean retryable) {
           "Tu key no respondió mientras se armaba el PDF. Revisala en tu perfil y probá de nuevo."),
       terminal("PDF_NO_MATERIAL",
           "Tus fuentes no traen material para ninguna sección del resumen, así que no armamos el PDF."
-              + " Elegí otras fuentes y pedí un resumen nuevo."));
+              + " Elegí otras fuentes y pedí un resumen nuevo."),
+      terminal("PDF_UNREADABLE",
+          "No pudimos leer lo que pediste para este PDF. Las interacciones se devolvieron: pedí un resumen"
+              + " nuevo y armá el PDF otra vez."));
 
   /** @param code motivo interno del worker, o {@code null}
    * @return lo que se le dice al alumno; un motivo desconocido es nuestro */

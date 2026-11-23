@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -218,16 +219,35 @@ public class JdbcNotebookPdfJobs implements NotebookPdfJobPort {
     return pages;
   }
 
+  // Un trabajo que ya no se puede leer (un catálogo que cambió) vuelve sin lo
+  // congelado: el worker lo deja fallido en vez de trabar la cola.
   private static Job job(ResultSet rs) throws SQLException {
-    var plan = SummaryPlanJson.read(rs.getString("plan"))
-        .orElseThrow(() -> new SQLException("Plan congelado ilegible"));
-    var frozen = new Frozen(rs.getObject("message_id", UUID.class), rs.getObject("conversation_id", UUID.class),
-        plan, config(tree(rs.getString("config"))), selection(tree(rs.getString("selection"))));
     return new Job(rs.getObject("id", UUID.class), rs.getObject("source_id", UUID.class),
         rs.getObject("organization_id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
-        rs.getObject("learner_id", UUID.class), frozen, Lane.valueOf(rs.getString("lane")),
-        charge(rs.getString("charge")), rs.getObject("claim_token", UUID.class), rs.getInt("attempts"),
+        rs.getObject("learner_id", UUID.class), frozenOrNull(rs), Lane.valueOf(rs.getString("lane")),
+        chargeOrNull(rs.getString("charge")), rs.getObject("claim_token", UUID.class), rs.getInt("attempts"),
         new NotebookSourcePort.Trace(rs.getString("request_id"), rs.getString("traceparent")));
+  }
+
+  private static Frozen frozenOrNull(ResultSet rs) throws SQLException {
+    var plan = SummaryPlanJson.read(rs.getString("plan"));
+    if (plan.isEmpty()) {
+      return null;
+    }
+    try {
+      return new Frozen(rs.getObject("message_id", UUID.class), rs.getObject("conversation_id", UUID.class),
+          plan.get(), config(tree(rs.getString("config"))), selection(tree(rs.getString("selection"))));
+    } catch (SQLException | IllegalArgumentException unreadable) {
+      return null;
+    }
+  }
+
+  private static Charge chargeOrNull(String json) {
+    try {
+      return charge(json);
+    } catch (SQLException | IllegalArgumentException | DateTimeException unreadable) {
+      return null;
+    }
   }
 
   static String config(PdfConfig config) {

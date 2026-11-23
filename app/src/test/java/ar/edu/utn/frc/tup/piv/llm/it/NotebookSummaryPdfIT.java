@@ -223,6 +223,29 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     assertThat(jobs.exhausted()).extracting(NotebookPdfJobPort.Job::sourceId).doesNotContain(source);
   }
 
+  // Un trabajo guardado que ya no se puede leer (un catálogo que cambió) se
+  // reclama igual, sin lo congelado, para dejarlo fallido y seguir con la cola.
+  @Test
+  void aJobThatCanNoLongerBeReadIsClaimedToBeFailedInsteadOfStoppingTheQueue() {
+    UUID message = summary("summary");
+    UUID key = UUID.randomUUID();
+    UUID source = pdfSource(key);
+    jobs.insert(job(source, message, key));
+    jdbc.update("update llm.notebook_pdf_jobs set plan_snapshot = '\"no es un plan\"'::jsonb where source_id = ?",
+        source);
+
+    var claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
+    assertThat(claimed.sourceId()).isEqualTo(source);
+    assertThat(claimed.frozen()).isNull();
+    assertThat(claimed.charge().count()).isEqualTo(2);
+
+    assertThat(jobs.fail(claimed, "PDF_UNREADABLE", () -> { })).isTrue();
+    var failed = sources.find(source, course, student).orElseThrow();
+    assertThat(failed.state()).isEqualTo(NotebookSourceState.FAILED);
+    assertThat(failed.failure().retryable()).isFalse();
+    assertThat(jobs.hasActive(course, student)).isFalse();
+  }
+
   @Test
   void theLimitsOfACourseOfAnotherOrganizationAreNotOverwritten() {
     pdfSettings.saveCourse(course, new NotebookPdfSettingsPort.Course(false, 6, 8), UUID.randomUUID());

@@ -207,6 +207,31 @@ class NotebookPdfWorkerTest {
     verify(context).release(COURSE, STUDENT, Lane.COURSE, CHARGE);
   }
 
+  // Un trabajo que ya no se puede leer no traba la cola: queda fallido, se
+  // devuelve lo cobrado y no se escribe nada.
+  @Test
+  void aJobThatCannotBeReadIsFailedAndRefundedWithoutWritingAnything() {
+    var unreadable = new NotebookPdfJobPort.Job(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), COURSE,
+        STUDENT, null, Lane.COURSE, CHARGE, UUID.randomUUID(), 1, new NotebookSourcePort.Trace("req", "00-t-01"));
+    when(jobs.claimNext(any())).thenReturn(Optional.of(unreadable));
+    refundsWhenFailed(unreadable, NotebookPdfWorker.UNREADABLE);
+
+    assertThat(worker.processNext()).isTrue();
+
+    verify(writer, never()).write(any());
+    verify(context).release(COURSE, STUDENT, Lane.COURSE, CHARGE);
+  }
+
+  @Test
+  void aFailureClosingTheExhaustedJobsDoesNotStopTheNextPdf() {
+    when(jobs.exhausted()).thenThrow(new IllegalStateException("db"));
+    when(jobs.claimNext(any())).thenReturn(Optional.empty());
+
+    worker.poll();
+
+    verify(jobs).claimNext(any());
+  }
+
   @Test
   void withNothingAbandonedItReleasesNothing() {
     when(jobs.exhausted()).thenReturn(List.of());

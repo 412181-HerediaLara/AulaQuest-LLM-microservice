@@ -62,7 +62,7 @@ public interface NotebookPdfJobPort {
   // - organizationId: organización
   // - courseCohortId: curso
   // - learnerId: alumno
-  // - frozen: lo congelado del pedido
+  // - frozen: lo congelado del pedido, o null si ya no se puede leer
   // - lane: con qué key se genera
   // - charge: interacciones cobradas, o null
   // - token: reclamo

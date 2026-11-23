@@ -47,6 +47,8 @@ public class NotebookPdfWorker {
   private static final ZoneId ZONE = ZoneId.of("America/Argentina/Cordoba");
   /** Motivo de un fallo del modelo, que se reintenta. */
   static final String GENERATION_FAILED = "PDF_GENERATION_FAILED";
+  /** Motivo de un trabajo que ya no se puede leer: no se reintenta. */
+  static final String UNREADABLE = "PDF_UNREADABLE";
 
   /** Cola de los PDF. */
   private final NotebookPdfJobPort jobs;
@@ -81,8 +83,14 @@ public class NotebookPdfWorker {
   /** Procesa un PDF por vuelta. */
   @Scheduled(fixedDelayString = "${llm.agent.notebook.pdf.worker-delay-ms:5000}")
   public void poll() {
+    // Cerrar los agotados y generar el siguiente van por separado: una falla en
+    // uno no frena al otro.
     try {
       releaseAbandoned();
+    } catch (RuntimeException unexpected) {
+      LOG.warn("Cuaderno: falló el cierre de PDF agotados [motivo={}]", unexpected.getClass().getSimpleName());
+    }
+    try {
       processNext();
     } catch (RuntimeException unexpected) {
       LOG.warn("Cuaderno: falló una vuelta del worker de PDF [motivo={}]", unexpected.getClass().getSimpleName());
@@ -119,6 +127,11 @@ public class NotebookPdfWorker {
     try (var ignored = organizations.bindOrganization(job.organizationId());
         var unused = WorkerCorrelation.bind(job.trace().requestId(), job.trace().traceparent(),
             job.courseCohortId())) {
+      if (job.frozen() == null) {
+        LOG.warn("Cuaderno: un PDF no se puede leer, queda fallido [sourceId={}]", job.sourceId());
+        failAndRefund(job, UNREADABLE);
+        return true;
+      }
       try {
         generate(job);
       } catch (RuntimeException failure) {
