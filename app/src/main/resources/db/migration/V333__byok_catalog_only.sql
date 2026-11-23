@@ -137,46 +137,57 @@ UPDATE byok_mig_src s SET valid = false, skip_reason = 'BASE_URL_CONFLICT'
 -- (habilitado y con la retención admitida o aceptada), o el del curso no lo era. Copiar la marca o la
 -- aceptación del curso a la organización lo habilitaría en todos los cursos, así que si no se puede,
 -- queda en el curso (como antes) y se registra para que el ADMIN decida.
--- La elegibilidad se calcula como la deja el paso 5: la fusión de las marcas de las credenciales GLOBAL
--- y del modelo vigente del catálogo (aceptado si alguna lo aceptó; la primera retención declarada).
--- Sin retención declarada no se cuenta como elegible (conservador: el curso conserva su copia).
+-- La elegibilidad se calcula sobre las MISMAS marcas que fusiona el paso 5 y con la MISMA selección:
+-- las de las credenciales GLOBAL que se mudan más la del deployment del catálogo que el paso 4 reutiliza
+-- (el vigente y no archivado de menor id), aceptado si alguna lo aceptó y con la primera retención
+-- declarada por (updated_at, deployment_id). El desempate por deployment_id importa: un mismo guardado
+-- deja el mismo updated_at en todas sus marcas, y con dos órdenes distintos 2c podía decidir con una
+-- retención y el paso 5 guardar otra. Sin retención declarada no se cuenta como elegible (conservador:
+-- el curso conserva su copia).
 CREATE TEMP TABLE byok_mig_org_model ON COMMIT DROP AS
-WITH models AS (
-  SELECT g.org, g.slug, g.model_id FROM byok_mig_src g WHERE g.valid AND g.orig_course IS NULL
-  UNION
-  SELECT d.organization_id, b.provider, d.model_id
+WITH org_catalog AS (
+  SELECT DISTINCT ON (d.organization_id, b.provider, d.model_id)
+         d.organization_id AS org, b.provider AS slug, d.model_id, d.id AS dep_id
     FROM llm.model_deployments d
     JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
    WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
+     AND d.candidate_archived_at IS NULL
+   ORDER BY d.organization_id, b.provider, d.model_id, d.id
+), models AS (
+  SELECT g.org, g.slug, g.model_id FROM byok_mig_src g WHERE g.valid AND g.orig_course IS NULL
+  UNION
+  SELECT c.org, c.slug, c.model_id FROM org_catalog c
 ), marks AS (
-  SELECT g.org, g.slug, g.model_id, e.accepted_for_assisted_levels AS accepted, e.retention_class,
-         e.updated_at
+  SELECT g.org, g.slug, g.model_id, e.deployment_id, e.accepted_for_assisted_levels AS accepted,
+         e.retention_class, e.updated_at
     FROM byok_mig_src g
     JOIN llm.byok_enabled_model e ON e.deployment_id = g.dep_id
    WHERE g.valid AND g.orig_course IS NULL
   UNION ALL
-  SELECT d.organization_id, b.provider, d.model_id, e.accepted_for_assisted_levels, e.retention_class,
+  SELECT c.org, c.slug, c.model_id, e.deployment_id, e.accepted_for_assisted_levels, e.retention_class,
          e.updated_at
-    FROM llm.model_deployments d
-    JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
-    JOIN llm.byok_enabled_model e ON e.deployment_id = d.id AND e.code_agent_enabled
-   WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
+    FROM org_catalog c
+    JOIN llm.byok_enabled_model e ON e.deployment_id = c.dep_id
 )
 SELECT m.org, m.slug, m.model_id,
        count(k.org) > 0
          AND pg_temp.byok_mig_assisted(bool_or(k.accepted),
-               (array_agg(k.retention_class ORDER BY k.updated_at)
+               (array_agg(k.retention_class ORDER BY k.updated_at, k.deployment_id)
                   FILTER (WHERE k.retention_class IS NOT NULL AND k.retention_class <> 'UNKNOWN'))[1])
          AS eligible
   FROM models m
   LEFT JOIN marks k ON k.org = m.org AND k.slug = m.slug AND k.model_id = m.model_id
  GROUP BY m.org, m.slug, m.model_id;
 
+-- Se decide por grupo (curso, proveedor, modelo): si alguna credencial del curso daba acceso, ninguna
+-- del grupo se separa hacia la organización salvo que el de la organización sea elegible.
 UPDATE byok_mig_src s SET course = NULL
  WHERE s.valid AND s.course IS NOT NULL
    AND EXISTS (SELECT 1 FROM byok_mig_org_model o
                 WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id)
-   AND (NOT s.has_access
+   AND (NOT EXISTS (SELECT 1 FROM byok_mig_src x
+                     WHERE x.valid AND x.has_access AND x.org = s.org AND x.orig_course = s.orig_course
+                       AND x.slug = s.slug AND x.model_id = s.model_id)
         OR EXISTS (SELECT 1 FROM byok_mig_org_model o
                     WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id AND o.eligible));
 
@@ -283,18 +294,22 @@ SELECT s.dep_id AS old_dep, t.dep_id AS new_dep, t.org, t.course,
 
 -- 5. Una sola habilitación por modelo (V270: solo code_agent; V295: aceptación y retención). La marca
 -- de un modelo de curso que pasó a la organización no se copia: lo habilitaría en todos los cursos
--- (2c solo lo pasa cuando el de la organización ya está habilitado o el del curso no lo estaba).
+-- (2c solo lo pasa cuando el de la organización ya es elegible o el del curso no lo era). Toda elección
+-- desempata por deployment_id, igual que 2c: con marcas del mismo updated_at el resultado no depende del
+-- orden en que las lea la base.
 CREATE TEMP TABLE byok_mig_marks ON COMMIT DROP AS
 SELECT x.org, x.new_dep AS deployment_id,
        bool_or(x.accepted_for_assisted_levels) AS accepted,
-       (array_agg(x.accepted_by ORDER BY x.accepted_at) FILTER (WHERE x.accepted_for_assisted_levels))[1] AS accepted_by,
+       (array_agg(x.accepted_by ORDER BY x.accepted_at, x.deployment_id)
+          FILTER (WHERE x.accepted_for_assisted_levels))[1] AS accepted_by,
        min(x.accepted_at) FILTER (WHERE x.accepted_for_assisted_levels) AS accepted_at,
-       coalesce((array_agg(x.probe_mode ORDER BY x.accepted_at) FILTER (WHERE x.accepted_for_assisted_levels))[1],
+       coalesce((array_agg(x.probe_mode ORDER BY x.accepted_at, x.deployment_id)
+                   FILTER (WHERE x.accepted_for_assisted_levels))[1],
                 'MODELS') AS probe_mode,
-       coalesce((array_agg(x.retention_class ORDER BY x.updated_at)
+       coalesce((array_agg(x.retention_class ORDER BY x.updated_at, x.deployment_id)
                    FILTER (WHERE x.retention_class IS NOT NULL AND x.retention_class <> 'UNKNOWN'))[1],
                 (array_agg(x.retention_class) FILTER (WHERE x.retention_class = 'UNKNOWN'))[1]) AS retention_class,
-       (array_agg(x.updated_by ORDER BY x.updated_at DESC))[1] AS updated_by,
+       (array_agg(x.updated_by ORDER BY x.updated_at DESC, x.deployment_id))[1] AS updated_by,
        max(x.updated_at) AS updated_at
   FROM (SELECT mp.org, mp.new_dep, m.* FROM byok_mig_map mp
           JOIN llm.byok_enabled_model m ON m.deployment_id = mp.old_dep
@@ -369,9 +384,14 @@ SELECT DISTINCT p.organization_id, p.course_cohort_id
   JOIN byok_mig_course_copies cc ON cc.copy_dep = p.deployment_id
 EXCEPT SELECT organization_id, course_cohort_id FROM byok_mig_touched;
 
--- Primero se agregan al mapa, así los fijados de las copias se repuntan y colapsan con los demás.
+-- Primero se agregan al mapa, así los fijados de las copias se repuntan y colapsan con los demás. El
+-- mapa se resuelve de punta a punta: si el destino de un deployment de credencial es una copia de curso
+-- que 6b saca del catálogo, el fijado va directo al de la organización y nunca queda en la copia
+-- DISABLED.
 CREATE TEMP TABLE byok_mig_pin_map ON COMMIT DROP AS
-SELECT old_dep, new_dep FROM byok_mig_map
+SELECT mp.old_dep, coalesce(cc.org_dep, mp.new_dep) AS new_dep
+  FROM byok_mig_map mp
+  LEFT JOIN byok_mig_course_copies cc ON cc.copy_dep = mp.new_dep
 UNION ALL
 SELECT copy_dep, org_dep FROM byok_mig_course_copies;
 

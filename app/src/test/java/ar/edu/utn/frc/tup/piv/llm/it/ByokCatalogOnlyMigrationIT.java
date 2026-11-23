@@ -317,6 +317,49 @@ class ByokCatalogOnlyMigrationIT {
   }
 
   @Test
+  void marksSavedAtTheSameInstantNeverLeaveAnUnusablePin() {
+    // Un mismo guardado deja el mismo updated_at en todas sus marcas. Con retenciones distintas empatadas,
+    // la decisión de 2c y la marca que guarda el paso 5 tienen que ser la misma, por los dos caminos:
+    // dos credenciales GLOBAL, o una GLOBAL más el modelo que ya estaba en el catálogo.
+    flyway("332").migrate();
+    String sameInstant = "2026-01-01T00:00:00Z";
+    UUID groqProvider = UUID.randomUUID();
+    jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
+        + " created_at) values (?, ?, 'api-groq-com', 'Groq', ?, 'groq', ?, now())", groqProvider, ORG, GROQ_URL,
+        ADMIN);
+    UUID globalA = credential("GLOBAL", null, GROQ_URL, "ga");
+    UUID globalB = credential("GLOBAL", null, GROQ_URL, "gb");
+    UUID ofCourse = credential("COURSE", COURSE_B, GROQ_URL, "course");
+    policy(COURSE_B, TEACHER);
+    int models = 12;
+    for (int i = 0; i < models; i++) {
+      String model = "tie-model-" + i;
+      String first = i % 4 < 2 ? "OWNER_VISIBLE_POSSIBLE" : "NOT_VISIBLE_TO_OWNER";
+      String second = i % 4 < 2 ? "NOT_VISIBLE_TO_OWNER" : "OWNER_VISIBLE_POSSIBLE";
+      UUID one = deployment(globalA, "openai-compatible", model);
+      mark(one, first, false, null, "MODELS", sameInstant, ADMIN);
+      UUID other = i % 2 == 0 ? deployment(globalB, "openai-compatible", model)
+          : catalogDeployment(groqProvider, model);
+      mark(other, second, false, null, "MODELS", sameInstant, ADMIN);
+      UUID courseModel = deployment(ofCourse, "openai-compatible", model);
+      mark(courseModel, "OWNER_VISIBLE_POSSIBLE", true, TEACHER, "MODELS", sameInstant, TEACHER);
+      pin(COURSE_B, courseModel, i);
+    }
+
+    flyway(null).migrate();
+
+    List<UUID> pinned = jdbc.queryForList("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ? order by position", UUID.class, COURSE_B);
+    assertThat(pinned).hasSize(models);
+    assertThat(pinned).allSatisfy(deployment -> assertThat(eligibleForCodeAgent(deployment))
+        .as("fijado %s vigente y elegible para el Agente de código", deployment).isTrue());
+    // Y la decisión quedó guardada de forma coherente: cada fijado de organización tiene la retención con
+    // la que se decidió promoverlo, y ninguno quedó en una copia de curso desactivada.
+    assertThat(count("select count(*) from llm.course_student_key_model p join llm.model_deployments d"
+        + " on d.id = p.deployment_id where d.state <> 'ENABLED'")).isZero();
+  }
+
+  @Test
   void aCourseCredentialModelStaysWhenTheGlobalOneWouldNotBeEligible() {
     flyway("332").migrate();
     UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
