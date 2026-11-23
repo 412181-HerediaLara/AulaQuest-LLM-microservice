@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -40,6 +41,8 @@ final class AssistantStepRunner {
   private static final String COMPLETED = "COMPLETED";
   /** Registry status of a cancelled step. */
   private static final String CANCELLED = "CANCELLED";
+  /** Code of the provider failure raised for a tool call leaked as unreadable text. */
+  private static final String MARKUP_UNPARSED = "TOOL_CALL_MARKUP_UNPARSED";
   /** Routing reason of the calls that use no key of the student. */
   private static final String ROUTING_ORG = "ORG";
 
@@ -195,12 +198,12 @@ final class AssistantStepRunner {
     }
     // A turn that chose the system keeps its credential, deployment and model
     // in every step.
-    Supplier<ModelInvocationResult> call = choice.pinnedSystem()
+    Supplier<ModelInvocationResult> call = () -> retryLeakedMarkup(admission, choice.pinnedSystem()
         ? () -> models.invokeAssistantPinned(function, conversation,
             new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()), admission.actor(),
             new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))
         : () -> models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
-            admission.actor());
+            admission.actor()));
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
       return call.get();
@@ -208,6 +211,33 @@ final class AssistantStepRunner {
     var request = LogicalInvocationRequest.assistant(function, admission.actor(), attribution,
         command.idempotencyKey(), admission.fingerprint());
     return individual.invoke(request, caps.stepTimeout(), List.of(function), call);
+  }
+
+  // The model answered with a tool call written as text that could not be read
+  // (TOOL_CALL_MARKUP_UNPARSED). Nothing was executed, so the same call is made
+  // once more, unless the client cancelled; a second failure goes up as usual. A
+  // stream that already sent data refuses the second attempt on its own.
+  private ModelInvocationResult retryLeakedMarkup(Admission admission, Supplier<ModelInvocationResult> call) {
+    try {
+      return call.get();
+    } catch (RuntimeException first) {
+      if (!leakedMarkup(first) || gates.inFlight().isCancelled(admission.stepUuid())) {
+        throw first;
+      }
+      LOG.warn("event=tool_call_markup_retry step={} function={}", admission.stepId(),
+          admission.command().assistance().modelFunction());
+      return call.get();
+    }
+  }
+
+  static boolean leakedMarkup(Throwable failure) {
+    var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider && MARKUP_UNPARSED.equals(provider.code())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // The key of the turn: the primary or backup key of the student in a
@@ -237,10 +267,11 @@ final class AssistantStepRunner {
     try {
       var turn = new GatewayTargetRevision.StudentTurn(command.context().attemptMode(),
           command.context().attemptId(), gates.studentKeys().pinnedAttemptId(choice).orElse(null));
-      result = GatewayTargetRevision.StudentTurn.with(turn, () -> models.invokeAssistantWithStudentKey(function,
-          conversation, new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()),
-          admission.actor(),
-          new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId())));
+      result = GatewayTargetRevision.StudentTurn.with(turn, () -> retryLeakedMarkup(admission,
+          () -> models.invokeAssistantWithStudentKey(function,
+              conversation, new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()),
+              admission.actor(),
+              new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))));
     } catch (RuntimeException failure) {
       throw keyFailure(admission, choice, failure);
     }

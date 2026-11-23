@@ -25,6 +25,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.List;
@@ -113,5 +116,45 @@ class AssistantStepFunctionTest {
     assertThatThrownBy(() -> service(null).step(command(Assistance.ASSISTED), actor))
         .isInstanceOf(CodedException.class)
         .satisfies(failure -> assertThat(((CodedException) failure).code()).isEqualTo(CatalogCodes.SERVICE_UNAVAILABLE));
+  }
+
+  private static ProviderException leakedMarkup() {
+    return new ProviderException("TOOL_CALL_MARKUP_UNPARSED", "unreadable", null,
+        ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+  }
+
+  @Test
+  void aToolCallLeakedAsUnreadableTextIsRetriedOnceInsteadOfSurfacingText() {
+    when(models.invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(new IllegalStateException("gateway", leakedMarkup()))
+        .thenReturn(new ModelInvocationResult("fixed", "fake", "model", 1, 1));
+
+    var result = service(null).step(command(Assistance.AGENT), actor);
+
+    assertThat(result).isNotNull();
+    verify(models, org.mockito.Mockito.times(2))
+        .invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void aSecondLeakedToolCallFailsTheStepAsUnavailable() {
+    when(models.invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(leakedMarkup());
+
+    assertThatThrownBy(() -> service(null).step(command(Assistance.AGENT), actor))
+        .isInstanceOf(CodedException.class)
+        .satisfies(failure -> assertThat(((CodedException) failure).code()).isEqualTo(CatalogCodes.SERVICE_UNAVAILABLE));
+    verify(models, org.mockito.Mockito.times(2))
+        .invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void otherProviderFailuresAreNotRetriedByTheStep() {
+    when(models.invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "boom"));
+
+    assertThatThrownBy(() -> service(null).step(command(Assistance.AGENT), actor))
+        .isInstanceOf(CodedException.class);
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
   }
 }
