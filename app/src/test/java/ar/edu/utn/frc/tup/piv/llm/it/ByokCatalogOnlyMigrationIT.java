@@ -269,12 +269,13 @@ class ByokCatalogOnlyMigrationIT {
   }
 
   @Test
-  void aCourseCopyMovesToAnEnabledOrganizationModelWithoutTouchingItsMark() {
+  void aCourseCopyMovesToAnEligibleOrganizationModelWithoutTouchingItsMark() {
     flyway("332").migrate();
     UUID[] ids = organizationAndCourseCopy();
     UUID own = ids[0];
     UUID copy = ids[1];
-    mark(own, "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS", "2025-12-01T00:00:00Z", ADMIN);
+    // NOT_VISIBLE_TO_OWNER atiende al Agente de código sin aceptación: el destino es elegible.
+    mark(own, "NOT_VISIBLE_TO_OWNER", false, null, "MODELS", "2025-12-01T00:00:00Z", ADMIN);
 
     flyway(null).migrate();
 
@@ -283,11 +284,60 @@ class ByokCatalogOnlyMigrationIT {
     assertThat(count("select count(*) from llm.byok_enabled_model where deployment_id = ?", copy)).isZero();
     assertThat(jdbc.queryForList("select position || ':' || deployment_id from llm.course_student_key_model"
         + " where course_cohort_id = ?", String.class, COURSE_B)).containsExactly("0:" + own);
+    assertThat(eligibleForCodeAgent(own)).isTrue();
     // La aceptación del docente no se vuelve institucional: la marca del ADMIN queda como estaba.
     assertThat(jdbc.queryForMap("select accepted_for_assisted_levels, updated_by from llm.byok_enabled_model"
         + " where deployment_id = ?", own)).containsEntry("accepted_for_assisted_levels", false)
         .containsEntry("updated_by", ADMIN);
     assertThat(count("select count(*) from llm.byok_catalog_only_skipped")).isZero();
+  }
+
+  @Test
+  void aCourseCopyStaysWhenTheEnabledOrganizationModelRetentionIsNotAllowed() {
+    flyway("332").migrate();
+    UUID[] ids = organizationAndCourseCopy();
+    UUID own = ids[0];
+    UUID copy = ids[1];
+    // Habilitado, pero OWNER_VISIBLE_POSSIBLE sin aceptar: la cadena lo rechaza (retention_not_allowed).
+    mark(own, "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS", "2025-12-01T00:00:00Z", ADMIN);
+
+    flyway(null).migrate();
+
+    assertThat(jdbc.queryForObject("select state from llm.model_deployments where id = ?", String.class, copy))
+        .isEqualTo("ENABLED");
+    UUID pinned = jdbc.queryForObject("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ?", UUID.class, COURSE_B);
+    assertThat(pinned).isEqualTo(copy);
+    assertThat(eligibleForCodeAgent(pinned)).isTrue();
+    assertThat(eligibleForCodeAgent(own)).isFalse();
+    assertThat(jdbc.queryForObject("select accepted_for_assisted_levels from llm.byok_enabled_model"
+        + " where deployment_id = ?", Boolean.class, own)).isFalse();
+    assertThat(jdbc.queryForObject("select reason from llm.byok_catalog_only_skipped where deployment_id = ?",
+        String.class, copy)).isEqualTo("KEPT_IN_COURSE");
+  }
+
+  @Test
+  void aCourseCredentialModelStaysWhenTheGlobalOneWouldNotBeEligible() {
+    flyway("332").migrate();
+    UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
+    UUID ofCourse = deployment(credential("COURSE", COURSE_B, GROQ_URL, "course"), "openai-compatible", LLAMA);
+    mark(global, "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
+    mark(ofCourse, "OWNER_VISIBLE_POSSIBLE", true, TEACHER, "MODELS", "2026-01-02T00:00:00Z", TEACHER);
+    policy(COURSE_B, TEACHER);
+    pin(COURSE_B, ofCourse, 0);
+
+    flyway(null).migrate();
+
+    UUID pinned = jdbc.queryForObject("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ?", UUID.class, COURSE_B);
+    assertThat(jdbc.queryForObject("select byok_course_cohort_id from llm.model_deployments where id = ?",
+        UUID.class, pinned)).isEqualTo(COURSE_B);
+    assertThat(eligibleForCodeAgent(pinned)).isTrue();
+    UUID orgTarget = jdbc.queryForObject("select id from llm.model_deployments where model_id = ?"
+        + " and credential_id is null and byok_course_cohort_id is null", UUID.class, LLAMA);
+    assertThat(eligibleForCodeAgent(orgTarget)).isFalse();
+    assertThat(jdbc.queryForObject("select reason from llm.byok_catalog_only_skipped where deployment_id = ?",
+        String.class, ofCourse)).isEqualTo("KEPT_IN_COURSE");
   }
 
   @Test
@@ -433,6 +483,16 @@ class ByokCatalogOnlyMigrationIT {
   private static List<UUID> catalogDeployments(UUID provider, String model) {
     return jdbc.queryForList("select id from llm.model_deployments where byok_provider_id = ? and model_id = ?"
         + " and credential_id is null", UUID.class, provider, model);
+  }
+
+  /** Lo que exige la cadena del alumno para el Agente de código (StudentKeyChain): vigente, habilitado y
+   * con la retención admitida o aceptada. Una retención sin declarar no se da por admitida acá. */
+  private static boolean eligibleForCodeAgent(UUID deployment) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments d"
+        + " join llm.byok_enabled_model e on e.deployment_id = d.id"
+        + " where d.id = ? and d.state = 'ENABLED' and e.code_agent_enabled"
+        + " and (e.accepted_for_assisted_levels"
+        + " or e.retention_class in ('FORCED_NO_STORE', 'NOT_VISIBLE_TO_OWNER')))", Boolean.class, deployment));
   }
 
   private static int count(String sql, Object... args) {

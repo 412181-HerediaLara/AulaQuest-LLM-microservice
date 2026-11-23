@@ -10,8 +10,9 @@
 -- mano en el catálogo si corresponde.
 -- D4: un modelo que la organización ya tiene (de una credencial GLOBAL que se muda o en su catálogo
 -- vigente) no se copia a un curso: los fijados del curso pasan al de la organización, sin copiar la
--- marca del curso. Si eso le quitara el acceso al curso (el de la organización no está habilitado y el
--- del curso sí), queda en el curso y se registra como KEPT_IN_COURSE.
+-- marca del curso. Si eso le quitara el acceso al curso (el de la organización no es elegible para el
+-- Agente de código, por marca o por retención, y el del curso sí), queda en el curso y se registra como
+-- KEPT_IN_COURSE.
 -- No toca provider_credentials, los deployments de credencial ni assistant_turn_credential.
 
 -- 1. Gemini y Anthropic nativos pueden vivir en el catálogo.
@@ -36,6 +37,15 @@ CREATE FUNCTION pg_temp.byok_mig_norm_url(raw TEXT) RETURNS TEXT LANGUAGE sql IM
               ELSE 'https://' || lower(m[1]) || coalesce(':' || nullif(m[2], '443'), '')
                    || regexp_replace(coalesce(m[3], ''), '/+$', '') END
     FROM (SELECT regexp_match(btrim(raw), '^https://([^/:?#@]+)(?::([0-9]{1,5}))?([/?#].*)?$', 'i') AS m) parts
+$f$;
+
+-- La cadena del alumno solo usa para el Agente de código un modelo cuya retención lo admite sin aceptación
+-- o que el ADMIN aceptó (StudentKeyChain.retentionReason / ModelRetention.assistedAllowed). Sin retención
+-- declarada la app la deriva del host, cosa que esta migración no replica: quien la llama decide en qué
+-- sentido es conservador.
+CREATE FUNCTION pg_temp.byok_mig_assisted(accepted BOOLEAN, retention TEXT) RETURNS BOOLEAN
+  LANGUAGE sql IMMUTABLE AS $f$
+  SELECT coalesce(accepted, false) OR retention IN ('FORCED_NO_STORE', 'NOT_VISIBLE_TO_OWNER')
 $f$;
 
 -- 2. Deployments de credencial en uso (marca o fijado), con el id de proveedor derivado.
@@ -67,6 +77,12 @@ WITH raw AS (
 )
 SELECT dep_id, cred_id, org, course, course AS orig_course, provider_key, model_id, slug, host,
        EXISTS (SELECT 1 FROM llm.byok_enabled_model e WHERE e.deployment_id = dep_id) AS marked,
+       -- Si el curso podía usarlo hoy; ante una retención sin declarar se asume que sí (conservador).
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model e
+                WHERE e.deployment_id = dep_id AND e.code_agent_enabled
+                  AND (e.retention_class IS NULL
+                       OR pg_temp.byok_mig_assisted(e.accepted_for_assisted_levels, e.retention_class)))
+         AS has_access,
        false AS kept_in_course,
        CASE provider_key WHEN 'gemini' THEN 'https://generativelanguage.googleapis.com'
                          WHEN 'anthropic' THEN 'https://api.anthropic.com'
@@ -117,29 +133,52 @@ UPDATE byok_mig_src s SET valid = false, skip_reason = 'BASE_URL_CONFLICT'
 
 -- 2c. D4: un modelo que la organización tiene en ese proveedor (una credencial GLOBAL que se muda o su
 -- catálogo vigente) no se copia a un curso. El de la credencial del curso pasa al de la organización
--- solo si así conserva el acceso: el de la organización está habilitado, o el del curso no lo estaba.
--- Copiar la marca del curso a la organización lo habilitaría en todos los cursos, así que si no se
--- puede, queda en el curso (como antes) y se registra para que el ADMIN decida.
+-- solo si así conserva el acceso: el de la organización va a quedar elegible para el Agente de código
+-- (habilitado y con la retención admitida o aceptada), o el del curso no lo era. Copiar la marca o la
+-- aceptación del curso a la organización lo habilitaría en todos los cursos, así que si no se puede,
+-- queda en el curso (como antes) y se registra para que el ADMIN decida.
+-- La elegibilidad se calcula como la deja el paso 5: la fusión de las marcas de las credenciales GLOBAL
+-- y del modelo vigente del catálogo (aceptado si alguna lo aceptó; la primera retención declarada).
+-- Sin retención declarada no se cuenta como elegible (conservador: el curso conserva su copia).
 CREATE TEMP TABLE byok_mig_org_model ON COMMIT DROP AS
-SELECT g.org, g.slug, g.model_id, bool_or(g.marked) AS enabled
-  FROM byok_mig_src g
- WHERE g.valid AND g.orig_course IS NULL
- GROUP BY g.org, g.slug, g.model_id
-UNION ALL
-SELECT d.organization_id, b.provider, d.model_id, bool_or(coalesce(e.code_agent_enabled, false))
-  FROM llm.model_deployments d
-  JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
-  LEFT JOIN llm.byok_enabled_model e ON e.deployment_id = d.id
- WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
- GROUP BY d.organization_id, b.provider, d.model_id;
+WITH models AS (
+  SELECT g.org, g.slug, g.model_id FROM byok_mig_src g WHERE g.valid AND g.orig_course IS NULL
+  UNION
+  SELECT d.organization_id, b.provider, d.model_id
+    FROM llm.model_deployments d
+    JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
+   WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
+), marks AS (
+  SELECT g.org, g.slug, g.model_id, e.accepted_for_assisted_levels AS accepted, e.retention_class,
+         e.updated_at
+    FROM byok_mig_src g
+    JOIN llm.byok_enabled_model e ON e.deployment_id = g.dep_id
+   WHERE g.valid AND g.orig_course IS NULL
+  UNION ALL
+  SELECT d.organization_id, b.provider, d.model_id, e.accepted_for_assisted_levels, e.retention_class,
+         e.updated_at
+    FROM llm.model_deployments d
+    JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
+    JOIN llm.byok_enabled_model e ON e.deployment_id = d.id AND e.code_agent_enabled
+   WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
+)
+SELECT m.org, m.slug, m.model_id,
+       count(k.org) > 0
+         AND pg_temp.byok_mig_assisted(bool_or(k.accepted),
+               (array_agg(k.retention_class ORDER BY k.updated_at)
+                  FILTER (WHERE k.retention_class IS NOT NULL AND k.retention_class <> 'UNKNOWN'))[1])
+         AS eligible
+  FROM models m
+  LEFT JOIN marks k ON k.org = m.org AND k.slug = m.slug AND k.model_id = m.model_id
+ GROUP BY m.org, m.slug, m.model_id;
 
 UPDATE byok_mig_src s SET course = NULL
  WHERE s.valid AND s.course IS NOT NULL
    AND EXISTS (SELECT 1 FROM byok_mig_org_model o
                 WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id)
-   AND (NOT s.marked
+   AND (NOT s.has_access
         OR EXISTS (SELECT 1 FROM byok_mig_org_model o
-                    WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id AND o.enabled));
+                    WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id AND o.eligible));
 
 UPDATE byok_mig_src s SET kept_in_course = true
  WHERE s.valid AND s.course IS NOT NULL
@@ -284,15 +323,24 @@ SELECT DISTINCT p.organization_id, p.course_cohort_id
 
 -- 6b. D4 también para lo que ya estaba en el catálogo (ADR-036): una copia de curso de un modelo que la
 -- organización tiene en el mismo proveedor (mismo id público) sale del catálogo y sus fijados pasan al de
--- la organización, si así conserva el acceso (el de la organización está habilitado o la copia no lo
--- estaba). La copia queda DISABLED, como hace removeCatalogModel cuando está referenciada. Si no, queda
--- como está y se registra (KEPT_IN_COURSE) para que el ADMIN decida.
+-- la organización, si así conserva el acceso: el de la organización es elegible para el Agente de código
+-- (habilitado y con la retención admitida o aceptada, ya fusionadas en el paso 5) o la copia no lo era.
+-- La copia queda DISABLED, como hace removeCatalogModel cuando está referenciada. Si no, queda como está
+-- y se registra (KEPT_IN_COURSE) para que el ADMIN decida; la aceptación del docente nunca pasa a la
+-- organización. Mismo criterio conservador que 2c ante una retención sin declarar.
 CREATE TEMP TABLE byok_mig_course_dups ON COMMIT DROP AS
 SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep, c.organization_id AS org, cb.provider,
        c.model_id, c.byok_course_cohort_id AS course,
        EXISTS (SELECT 1 FROM llm.byok_enabled_model m WHERE m.deployment_id = c.id) AS copy_marked,
        EXISTS (SELECT 1 FROM llm.byok_enabled_model m
-                WHERE m.deployment_id = o.id AND m.code_agent_enabled) AS org_enabled
+                WHERE m.deployment_id = c.id AND m.code_agent_enabled
+                  AND (m.retention_class IS NULL
+                       OR pg_temp.byok_mig_assisted(m.accepted_for_assisted_levels, m.retention_class)))
+         AS copy_access,
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model m
+                WHERE m.deployment_id = o.id AND m.code_agent_enabled
+                  AND pg_temp.byok_mig_assisted(m.accepted_for_assisted_levels, m.retention_class))
+         AS org_eligible
   FROM llm.model_deployments c
   JOIN llm.byok_provider cb ON cb.id = c.byok_provider_id AND cb.removed_at IS NULL
   JOIN llm.byok_provider ob ON ob.organization_id = c.organization_id AND ob.course_cohort_id IS NULL
@@ -300,10 +348,10 @@ SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep, c.organization_id A
   JOIN llm.model_deployments o ON o.byok_provider_id = ob.id AND o.byok_course_cohort_id IS NULL
                               AND o.model_id = c.model_id AND o.state = 'ENABLED' AND o.credential_id IS NULL
  WHERE c.byok_course_cohort_id IS NOT NULL AND c.state = 'ENABLED' AND c.credential_id IS NULL
- ORDER BY c.id, org_enabled DESC, o.id;
+ ORDER BY c.id, org_eligible DESC, o.id;
 
 CREATE TEMP TABLE byok_mig_course_copies ON COMMIT DROP AS
-SELECT copy_dep, org_dep FROM byok_mig_course_dups WHERE org_enabled OR NOT copy_marked;
+SELECT copy_dep, org_dep FROM byok_mig_course_dups WHERE org_eligible OR NOT copy_access;
 
 INSERT INTO llm.byok_catalog_only_skipped (organization_id, credential_id, deployment_id, provider, model_id,
                                            pinned_course_cohort_id, had_admin_mark, reason)
@@ -311,7 +359,7 @@ SELECT DISTINCT d.org, NULL::uuid, d.copy_dep, d.provider, d.model_id, p.course_
        'KEPT_IN_COURSE'
   FROM byok_mig_course_dups d
   LEFT JOIN llm.course_student_key_model p ON p.deployment_id = d.copy_dep
- WHERE NOT (d.org_enabled OR NOT d.copy_marked)
+ WHERE NOT (d.org_eligible OR NOT d.copy_access)
    -- Las que salen de una credencial que quedó en el curso ya están registradas desde 2c.
    AND d.copy_dep NOT IN (SELECT new_dep FROM byok_mig_map);
 

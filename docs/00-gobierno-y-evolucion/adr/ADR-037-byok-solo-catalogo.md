@@ -33,6 +33,20 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   catálogo (solo hay filas con `removed_at`) no se vuelve a crear. Lo que no se muda queda en
   `llm.byok_catalog_only_skipped`. Las posiciones de los fijados se renumeran 0..n-1 por curso, como las escribe la
   política. No toca credenciales ni su historial.
+- **D3.1 — Excepción `KEPT_IN_COURSE`.** El paso al modelo de la organización solo se hace si el curso conserva el
+  acceso: el de la organización es elegible para el Agente de código tal como lo evalúa la cadena del alumno
+  (habilitado y con retención `FORCED_NO_STORE`/`NOT_VISIBLE_TO_OWNER` o aceptada por el ADMIN), o el del curso no lo
+  era. Si no, el modelo del curso queda en el curso con su marca y su fijado, y se registra como `KEPT_IN_COURSE`. La
+  aceptación del docente nunca se copia a la organización: lo habilitaría en todos los cursos. Ante una retención sin
+  declarar, la migración es conservadora: no cuenta al de la organización como elegible y sí al del curso. Es la única
+  situación en la que D4 admite el mismo modelo en la organización y en un curso, y es transitoria.
+  **Cómo se resuelve:** el ADMIN decide si habilita el modelo de la organización (Keys de alumnos, aceptando la
+  retención si hace falta). Si lo habilita, el curso ve las dos entradas: el guardado de marcas del ADMIN no toca las
+  de los modelos de curso. Entonces el docente (o el ADMIN desde el curso) fija el de la organización en la política
+  del curso y después quita la copia del catálogo del curso (`DELETE /courses/{courseId}/student-key-catalog/models/
+  {deploymentId}`, «Quitar del catálogo» en el detalle del modelo), que la saca también de la política. En ese orden
+  el curso no se queda sin modelo en ningún momento. Si el ADMIN decide no habilitarlo, la copia del curso sigue
+  sirviendo como antes. Los casos pendientes se listan con la consulta de `docs/registro/2026-11-23-byok-solo-catalogo.md`.
 - **D4 — Una entrada por modelo.** Un `model_id` aparece una vez por proveedor y alcance: uno por (organización,
   proveedor) y uno por (curso, proveedor), sin repetir el que la organización ya tiene. El proveedor se compara por su
   id público, no por su fila: un "groq" del curso y uno de la organización son el mismo proveedor. El alta repetida es
@@ -53,4 +67,6 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   32 caracteres, URL ilegible o proveedor dado de baja) pierden su marca y sus fijados. Quedan en
   `llm.byok_catalog_only_skipped` (y en un `NOTICE`) con el curso que los tenía fijados, para revisarlos después del
   deploy (consulta en `docs/registro/2026-11-23-byok-solo-catalogo.md`).
+- Un curso con `KEPT_IN_COURSE` puede ver el mismo modelo dos veces una vez que el ADMIN habilita el de la
+  organización, hasta que el docente fija el de la organización y quita su copia (D3.1).
 - Gemini y Anthropic del catálogo solo se prueban con un stub; la primera llamada real la valida una persona.
