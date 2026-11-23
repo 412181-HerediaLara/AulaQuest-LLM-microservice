@@ -273,6 +273,18 @@ public enum LlmErrorCode {
   LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
   /** La pregunta ya terminó, así que no se puede cancelar. */
   LLM_NOTEBOOK_TURN_ALREADY_COMPLETED(HttpStatus.CONFLICT),
+  /** El docente o la organización apagaron el resumen en PDF. */
+  LLM_NOTEBOOK_PDF_DISABLED(HttpStatus.CONFLICT),
+  /** Ya hay un PDF en preparación para el alumno en el curso. */
+  LLM_NOTEBOOK_PDF_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** El PDF todavía no está listo para descargar. */
+  LLM_NOTEBOOK_PDF_NOT_READY(HttpStatus.CONFLICT),
+  /** El resumen no tiene plan o no hay fuentes elegidas. */
+  LLM_NOTEBOOK_PLAN_EMPTY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El plan cambió desde que el alumno lo leyó. */
+  LLM_NOTEBOOK_PLAN_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** Solo se retoca el plan del último resumen de la conversación. */
+  LLM_NOTEBOOK_PLAN_NOT_LATEST(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 

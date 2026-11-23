@@ -126,6 +126,16 @@ final class AgentPromptBuilder {
           + NotebookSummaries.REQUESTED_MAX_CHARS + " caracteres; si las fuentes no cubren el tema, usá "
           + AgentReply.COURSE_TOPIC_TAG + ". Si llega <resumen_anterior> y te pide cambios, devolvé el"
           + " resumen completo con los cambios, también con " + AgentReply.SUMMARY_TAG + "."
+          + " Después del texto de un resumen agregá un bloque <plan>…</plan> con un objeto JSON con"
+          + " estas claves: title (el título), goal (para qué lo quiere el alumno, o vacío), level"
+          + " (basic, intermediate o advanced), sections (de 1 a 10, en el orden del resumen; cada una"
+          + " con title, focus: qué explica, depth: brief, normal o deep, examples: true o false, y"
+          + " uncovered: true si las fuentes no tienen nada sobre esa sección), emphasis y exclude"
+          + " (listas cortas de lo que pidió enfatizar y dejar afuera). Si llega <plan_del_resumen>,"
+          + " partí de ese plan, aplicá lo que pidió el alumno y conservá el id de cada sección que"
+          + " sigue. El alumno no ve el bloque: no lo menciones. Si te pide un PDF, armá primero el"
+          + " resumen; si dice que ya está listo, decile que lo cree con el botón «Crear PDF» del"
+          + " panel del resumen: vos no lo podés crear."
           + " Enseñá: explicá un concepto paso a paso, y cuando ayude"
           + " cerrá con una pregunta corta para que compruebe que lo entendió o proponé el próximo"
           + " paso; si se equivoca, corregilo con tacto y mostrale por qué. No des la solución"
@@ -146,7 +156,8 @@ final class AgentPromptBuilder {
   private static final Pattern PROMPT_TAGS =
       Pattern.compile(
           "<\\s*/?\\s*(material_no_confiable|contexto_no_confiable|pregunta_alumno|"
-              + "respuesta_larga|unidades_del_alumno|fuentes_elegidas|preferencias_del_alumno|resumen_anterior)[^>]*>",
+              + "respuesta_larga|unidades_del_alumno|fuentes_elegidas|preferencias_del_alumno|resumen_anterior|"
+              + "plan_del_resumen|plan|seccion|texto_anterior|texto)[^>]*>",
           Pattern.CASE_INSENSITIVE);
   /** Tope de caracteres de cada texto de fondo. */
   private static final int BACKGROUND_MAX_CHARS = AgentMentionLimits.BACKGROUND_MAX_CHARS;

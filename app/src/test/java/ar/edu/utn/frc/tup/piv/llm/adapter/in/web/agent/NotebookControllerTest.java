@@ -221,9 +221,13 @@ class NotebookControllerTest {
         .get("items").get(0);
 
     assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "name", "origin", "kind", "unit",
-        "content_id", "url", "state", "labels", "failure", "generated", "has_original");
+        "content_id", "url", "state", "labels", "failure", "generated", "has_original", "page_count",
+        "download_url");
     assertThat(json.get("content_id").asText()).isEqualTo("content-42");
     assertThat(json.get("has_original").asBoolean()).isFalse();
+    // SDD 22: solo un PDF generado lleva hojas y descarga.
+    assertThat(json.get("page_count").isNull()).isTrue();
+    assertThat(json.get("download_url").isNull()).isTrue();
     assertThat(json.get("url").isNull()).isTrue();
     assertThat(json.get("origin").asText()).isEqualTo("course");
     assertThat(json.get("state").asText()).isEqualTo("ready");
@@ -488,5 +492,45 @@ class NotebookControllerTest {
         .doesNotContain("createdAt");
     assertThat(mapper.writeValueAsString(new AgentChatController.Question("x", null, null, UUID.randomUUID())))
         .contains("\"conversation_id\"");
+  }
+
+  // SDD 22: los resúmenes llevan su plan; los PDF, sus hojas y su descarga; la info, los límites del PDF.
+  @Test
+  void summariesCarryTheirPlanPdfsTheirPagesAndTheInfoThePdfLimits() {
+    signIn();
+    var plans = mock(ar.edu.utn.frc.tup.piv.llm.application.service.notebook.SummaryPlanService.class);
+    var pdfs = mock(ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService.class);
+    var settings = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
+    var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard, settings);
+    var withPdfs = new NotebookController(chat, access, status, own, labels, conversations);
+    withPdfs.usePlans(plans);
+    withPdfs.usePdfs(pdfs);
+    var summary = message(AgentChatPort.AGENT, "## Micro", "summary");
+    var question = message(AgentChatPort.STUDENT, "un resumen", null);
+    var plan = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan("Micro", "", null,
+        List.of(new ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan.Section("s1", "A", "", null, false,
+            false)), List.of(), List.of());
+    when(plans.plans(eq(COURSE), eq(STUDENT), eq(List.of(summary.id())))).thenReturn(java.util.Map.of(summary.id(),
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.SummaryPlanPort.Stored(summary.id(), plan, 1, AT)));
+    when(chat.history(eq(COURSE), any(), any())).thenReturn(List.of(question, summary));
+    var pdf = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.PDF, "Micro", null,
+        NotebookSourceState.READY, null, AT, true);
+    when(own.list(eq(COURSE), any())).thenReturn(List.of(pdf));
+    when(pdfs.pages(eq(COURSE), eq(STUDENT), eq(List.of(pdf.id())))).thenReturn(java.util.Map.of(pdf.id(), 4));
+    when(pdfs.status(eq(COURSE), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService.Status(true, null, 100, 2));
+
+    var history = withPdfs.messages(COURSE, null).messages();
+    var item = withPdfs.sources(COURSE).items().get(0);
+    var info = withPdfs.info(COURSE);
+
+    assertThat(history.get(0).plan()).isNull();
+    assertThat(history.get(1).plan().sections().get(0).id()).isEqualTo("s1");
+    assertThat(item.download().pageCount()).isEqualTo(4);
+    assertThat(item.download().downloadUrl()).isEqualTo("sources/" + pdf.id() + "/file");
+    assertThat(item.generated()).isTrue();
+    assertThat(info.pdf().enabled()).isTrue();
+    assertThat(info.pdf().maxPages()).isNull();
+    assertThat(info.pdf().pagesPerInteraction()).isEqualTo(2);
   }
 }

@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyFailures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SummaryPlanPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
@@ -37,6 +39,8 @@ public class NotebookRuntime {
   private TutorIntentClassifier classifier = TutorIntentClassifier.disabled();
   /** Con qué key responde el cuaderno, o {@code null} si siempre es la del curso. */
   private NotebookKeyResolver keyResolver;
+  /** Planes de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
+  private SummaryPlanService summaryPlans;
 
   /** @param retrievalParam búsqueda combinada sobre ambos corpus
    * @param sourcesParam fuentes propias del alumno
@@ -137,6 +141,32 @@ public class NotebookRuntime {
   @Autowired(required = false)
   public void useKeyResolver(NotebookKeyResolver keysParam) {
     this.keyResolver = keysParam;
+  }
+
+  /** Guarda y lee los planes de los resúmenes; sin él, los resúmenes no llevan plan.
+   * @param plansParam planes de los resúmenes */
+  @Autowired(required = false)
+  public void useSummaryPlans(SummaryPlanService plansParam) {
+    this.summaryPlans = plansParam;
+  }
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param messageId resumen
+   * @return el plan de ese resumen, si lo tiene */
+  public java.util.Optional<SummaryPlan> summaryPlan(UUID courseCohortId, UUID learnerId, UUID messageId) {
+    return summaryPlans == null ? java.util.Optional.empty()
+        : summaryPlans.find(courseCohortId, learnerId, messageId).map(SummaryPlanPort.Stored::plan);
+  }
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param messageId resumen recién guardado
+   * @param plan plan que propuso el modelo */
+  public void saveSummaryPlan(UUID courseCohortId, UUID learnerId, UUID messageId, SummaryPlan plan) {
+    if (summaryPlans != null) {
+      summaryPlans.saveProposed(courseCohortId, learnerId, messageId, plan);
+    }
   }
 
   /** @param courseCohortId curso

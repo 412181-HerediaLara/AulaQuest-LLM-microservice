@@ -202,17 +202,22 @@ public class AgentChatController {
    * @param reply respuesta del agente */
   public record TurnView(MessageView question, MessageView reply) { }
 
-  /** @param id mensaje
-   * @param role student o agent
-   * @param text texto
-   * @param kind material, course_topic, small_talk u off_topic
-   * @param citations fuentes del material
-   * @param createdAt cuándo se escribió */
+  // Un mensaje de la conversación.
+  // - id: mensaje; role: student o agent; text: texto
+  // - kind: material, course_topic, small_talk u off_topic
+  // - citations: fuentes del material; createdAt: cuándo se escribió
+  // - plan: plan de un resumen del cuaderno (SDD 22); no aparece si no tiene
   public record MessageView(UUID id, String role, String text, String kind, List<CitationView> citations,
-      @JsonProperty("created_at") OffsetDateTime createdAt) {
+      @JsonProperty("created_at") OffsetDateTime createdAt,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      SummaryPlanView plan) {
     static MessageView of(AgentChatPort.Message message) {
+      return of(message, null);
+    }
+
+    static MessageView of(AgentChatPort.Message message, SummaryPlanView plan) {
       return new MessageView(message.id(), message.role(), message.content(), message.kind(),
-          message.citations().stream().map(CitationView::of).toList(), message.createdAt());
+          message.citations().stream().map(CitationView::of).toList(), message.createdAt(), plan);
     }
   }
 

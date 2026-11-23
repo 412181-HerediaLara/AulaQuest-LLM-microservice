@@ -39,7 +39,7 @@ public class NotebookSourceOriginalService {
   }
 
   // Solo un PDF de verdad va incrustado: lo demás se descarga.
-  private static boolean isPdf(byte[] bytes) {
+  static boolean isPdf(byte[] bytes) {
     try {
       HelpPdfExtractor.requirePdfSignature(bytes);
       return true;

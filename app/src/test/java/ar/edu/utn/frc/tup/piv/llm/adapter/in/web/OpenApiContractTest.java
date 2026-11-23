@@ -272,6 +272,40 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
+  // 4.131.0 (SDD 22): the plan of each summary, the PDF from a summary and its limits; the PDF is
+  // downloaded from the file route of any own source (4.128.0).
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookSummaryPdfContractPublished4131WithItsRoutesSchemasAndCodes() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+
+    assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
+        .contains("## Cambios de la 4.131.0");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan"))
+        .containsOnlyKeys("get", "put");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf"))
+        .containsOnlyKeys("post");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/sources/{sourceId}/file"))
+        .containsOnlyKeys("get");
+    assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/settings/pdf"))
+        .containsOnlyKeys("get", "put");
+    assertThat((Map<String, Object>) paths.get("/admin/notebook/settings/pdf")).containsOnlyKeys("get", "put");
+    Map<String, Object> schemas = schemas();
+    assertThat(schemas).containsKeys("NotebookSummaryPlan", "NotebookSummaryPlanInput", "NotebookPdfRequest",
+        "NotebookPlatformPdfSettings", "NotebookCoursePdfSettings", "NotebookCoursePdfSettingsInput");
+    Map<String, Object> source =
+        (Map<String, Object>) ((Map<String, Object>) schemas.get("NotebookSource")).get("properties");
+    assertThat(source).containsKeys("page_count", "download_url");
+    assertThat((List<String>) ((Map<String, Object>) source.get("kind")).get("enum")).contains("pdf");
+    Map<String, Object> message =
+        (Map<String, Object>) ((Map<String, Object>) schemas.get("AgentChatMessage")).get("properties");
+    assertThat(message).containsKey("plan");
+    assertThat(java.nio.file.Files.readString(CONTRACT))
+        .contains("LLM_NOTEBOOK_PDF_DISABLED", "LLM_NOTEBOOK_PDF_IN_PROGRESS", "LLM_NOTEBOOK_PDF_NOT_READY",
+            "LLM_NOTEBOOK_PLAN_EMPTY", "LLM_NOTEBOOK_PLAN_VERSION_CONFLICT", "LLM_NOTEBOOK_PLAN_NOT_LATEST");
+  }
+
   // 4.116.0 removes the daily steps quota of the assistant: no 429 on the step route.
   @Test
   @SuppressWarnings("unchecked")

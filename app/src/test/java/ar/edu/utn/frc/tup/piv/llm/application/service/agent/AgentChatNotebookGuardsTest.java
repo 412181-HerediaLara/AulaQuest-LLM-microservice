@@ -589,4 +589,52 @@ class AgentChatNotebookGuardsTest {
     verify(runtime, never()).studentKey(any(), any());
     assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
   }
+
+  @Test
+  void aSummaryKeepsItsPlanApartFromThePublishedText() {
+    modelSays("[RESUMEN] ## Pilas\nUna pila es LIFO.\n<plan>{\"title\":\"Pilas\",\"sections\":"
+        + "[{\"title\":\"Qué es\",\"depth\":\"deep\"}]}</plan>");
+
+    var turn = askNotebook("Haceme un resumen de pilas", CONVERSATION);
+
+    assertThat(turn.reply().kind()).isEqualTo("summary");
+    assertThat(turn.reply().content()).isEqualTo("## Pilas\nUna pila es LIFO.").doesNotContain("plan");
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan> plan =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan.class);
+    verify(runtime).saveSummaryPlan(eq(COURSE), eq(STUDENT), eq(turn.reply().id()), plan.capture());
+    assertThat(plan.getValue().sections()).extracting(s -> s.id() + ":" + s.title()).containsExactly("s1:Qué es");
+  }
+
+  @Test
+  void anotherAnswerNeverSavesAPlan() {
+    modelSays("[MATERIAL] Una pila es LIFO. <plan>{\"title\":\"Pilas\",\"sections\":[{\"title\":\"A\"}]}</plan>");
+
+    var turn = askNotebook(QUESTION, CONVERSATION);
+
+    assertThat(turn.reply().content()).isEqualTo("Una pila es LIFO.");
+    verify(runtime, never()).saveSummaryPlan(any(), any(), any(), any());
+  }
+
+  @Test
+  void aNewVersionReadsThePlanOfThePreviousSummary() {
+    UUID previousId = UUID.randomUUID();
+    when(chats.recent(any(), any(), any(), anyInt())).thenReturn(List.of(
+        new AgentChatPort.Message(previousId, AgentChatPort.AGENT, "## Pilas\nUna pila es LIFO.",
+            new AgentChatPort.MessageDetails("summary", List.of()), java.time.OffsetDateTime.now(), UUID.randomUUID())));
+    var previousPlan = new ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan("Pilas", "", null,
+        List.of(new ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan.Section("s4", "Qué es", "", null, false,
+            false)), List.of(), List.of());
+    when(runtime.summaryPlan(COURSE, STUDENT, previousId)).thenReturn(Optional.of(previousPlan));
+    modelSays("[RESUMEN] ## Pilas\nMás corto.\n### Qué es\nLIFO.");
+
+    var turn = askNotebook("Hacelo más corto", CONVERSATION);
+
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue()).contains("<plan_del_resumen>", "\"s4\"");
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan> plan =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan.class);
+    verify(runtime).saveSummaryPlan(eq(COURSE), eq(STUDENT), eq(turn.reply().id()), plan.capture());
+    assertThat(plan.getValue().sections().get(0).id()).isEqualTo("s4");
+  }
 }

@@ -49,6 +49,9 @@ public class NotebookSourceController {
   /** Etiquetas del cuaderno. */
   private final ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labels;
 
+  /** PDF de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService pdfs;
+
   /** @param accessParam quién puede abrir el cuaderno y dónde
    * @param sourcesParam fuentes propias
    * @param labelsParam etiquetas del cuaderno */
@@ -57,6 +60,13 @@ public class NotebookSourceController {
     this.access = accessParam;
     this.sources = sourcesParam;
     this.labels = labelsParam;
+  }
+
+  /** Reintenta en su cola un PDF que falló al generarse.
+   * @param pdfsParam PDF de los resúmenes */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void usePdfs(ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService pdfsParam) {
+    this.pdfs = pdfsParam;
   }
 
   /** @param courseId cohorte
@@ -136,7 +146,10 @@ public class NotebookSourceController {
       @PathVariable UUID sourceId) {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    var source = sources.retry(courseId, student, sourceId);
+    // Un PDF que falló al generarse vuelve a su cola de PDF (SDD 22); lo demás,
+    // a la de lectura.
+    var source = pdfs != null && pdfs.retryGeneration(courseId, student, sourceId)
+        ? sources.get(courseId, student, sourceId) : sources.retry(courseId, student, sourceId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(courseId, student, source, List.of()));
   }
 
