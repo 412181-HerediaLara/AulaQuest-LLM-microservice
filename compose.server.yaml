@@ -108,6 +108,10 @@ services:
       LLM_RAG_SECTION_AVAILABILITY_ENABLED: "${LLM_RAG_SECTION_AVAILABILITY_ENABLED:-false}"
       # Cuaderno del alumno (SDD 18): apagado hasta que el frontend lo ofrezca; se enciende por entorno.
       LLM_NOTEBOOK_ENABLED: "${LLM_NOTEBOOK_ENABLED:-false}"
+      # Resumen en PDF del cuaderno (SDD 22): apagado por defecto; además rigen el ADMIN y el docente.
+      LLM_NOTEBOOK_PDF_ENABLED: "${LLM_NOTEBOOK_PDF_ENABLED:-false}"
+      LLM_NOTEBOOK_PDF_TECHNICAL_MAX_PAGES: "${LLM_NOTEBOOK_PDF_TECHNICAL_MAX_PAGES:-100}"
+      LLM_NOTEBOOK_PDF_DEFAULT_MAX_PAGES: "${LLM_NOTEBOOK_PDF_DEFAULT_MAX_PAGES:-10}"
       # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
       # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
       # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal

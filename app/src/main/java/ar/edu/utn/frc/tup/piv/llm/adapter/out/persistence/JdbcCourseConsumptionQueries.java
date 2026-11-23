@@ -93,6 +93,7 @@ public class JdbcCourseConsumptionQueries implements CourseConsumptionQueryPort 
     return " from llm.ai_call_log where course_cohort_id=:course and occurred_at>=:from and occurred_at<:until"
         + " and user_id is not null and domain=:domain"
         + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))"
+        + " and not student_key_turn"
         + (query.filter().includeNonAi() ? "" : " and (course_ai_enabled is null or course_ai_enabled)");
   }
 
@@ -103,10 +104,12 @@ public class JdbcCourseConsumptionQueries implements CourseConsumptionQueryPort 
         .addValue("domain", AiCallDomain.TUTOR.wire());
   }
 
-  // Lo de la plataforma: las keys personales van aparte (2026-10-21) y las de los
-  // alumnos (STUDENT) no gastan créditos de la plataforma.
+  // Lo de la plataforma: las keys personales van aparte (2026-10-21), las de los
+  // alumnos (STUDENT) no gastan créditos de la plataforma y tampoco las llamadas
+  // auxiliares de un turno con la key del alumno (student_key_turn).
   private static String scope(CourseConsumptionQuery query) {
-    return filters(query) + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))";
+    return filters(query) + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))"
+        + " and not student_key_turn";
   }
 
   private static String filters(CourseConsumptionQuery query) {

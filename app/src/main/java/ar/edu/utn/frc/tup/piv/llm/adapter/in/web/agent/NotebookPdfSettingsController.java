@@ -18,8 +18,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfSettin
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +46,10 @@ public class NotebookPdfSettingsController {
   private static final String PDF_MAX_PAGES = "pdf_max_pages";
   /** Campo del tope de archivos. */
   private static final String MAX_FILES = "max_files";
+  /** Campo de la bandera del servicio. */
+  private static final String SERVICE_ENABLED = "service_enabled";
+  /** Campo de la guarda técnica de hojas. */
+  private static final String TECHNICAL_MAX_PAGES = "technical_max_pages";
 
   /** Límites del PDF. */
   private final NotebookPdfSettingsService settings;
@@ -73,7 +80,7 @@ public class NotebookPdfSettingsController {
   public CourseView course(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
     courses.requireCourseManager(courseId, authorization::require);
-    return CourseView.of(settings.view(courseId));
+    return CourseView.of(settings.view(courseId), settings.limits());
   }
 
   /** Reemplaza lo fijado: un campo ausente o en {@code null} toma lo de la
@@ -89,11 +96,11 @@ public class NotebookPdfSettingsController {
     // max_files también se fija desde /settings: si no viene, se conserva lo guardado.
     if (request.maxFiles() == null) {
       return CourseView.of(settings.updateKeepingFiles(courseId, request.pdfEnabled(), request.pdfMaxPages(),
-          actor.delegatedUserId()));
+          actor.delegatedUserId()), settings.limits());
     }
     var change = new NotebookPdfSettingsPort.Course(request.pdfEnabled(), request.pdfMaxPages(),
         maxFilesOf(request.maxFiles()));
-    return CourseView.of(settings.update(courseId, change, actor.delegatedUserId()));
+    return CourseView.of(settings.update(courseId, change, actor.delegatedUserId()), settings.limits());
   }
 
   // Un null explícito toma lo de la organización; cualquier otra cosa que no sea
@@ -114,21 +121,27 @@ public class NotebookPdfSettingsController {
   @GetMapping("${app.api.private-path}/admin/notebook/settings/pdf")
   public PlatformView platform() {
     HumanPrincipalSupport.requireUser();
-    return PlatformView.of(settings.platform(organizations.requireOrganizationId()));
+    UUID organization = organizations.requireOrganizationId();
+    return platformView(organization, settings.platform(organization));
+  }
+
+  private PlatformView platformView(UUID organization, NotebookPdfSettingsPort.Platform platform) {
+    return PlatformView.of(platform, settings.limits(), settings.platformSaved(organization));
   }
 
   /** @param request lo nuevo, completo
    * @return cómo queda */
   @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("${app.api.private-path}/admin/notebook/settings/pdf")
-  public PlatformView updatePlatform(@RequestBody PlatformView request) {
+  public PlatformView updatePlatform(@RequestBody PlatformChange request) {
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     if (request.pdfEnabled() == null || request.pdfMaxPages() == null) {
       throw CatalogCodes.unprocessable("pdf_enabled y pdf_max_pages son obligatorios",
           request.pdfEnabled() == null ? PDF_ENABLED : PDF_MAX_PAGES, CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     var change = new NotebookPdfSettingsPort.Platform(request.pdfEnabled(), request.pdfMaxPages());
-    return PlatformView.of(settings.updatePlatform(organizations.requireOrganizationId(), change, actor));
+    UUID organization = organizations.requireOrganizationId();
+    return platformView(organization, settings.updatePlatform(organization, change, actor));
   }
 
   /** Lo que pide cambiar el docente.
@@ -147,14 +160,27 @@ public class NotebookPdfSettingsController {
   public record CourseRequest(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
       @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages, @JsonProperty(MAX_FILES) Integer maxFiles) { }
 
-  /** Lo de la organización.
+  /** Lo que pide el ADMIN; los campos de solo lectura de la vista se ignoran.
    * @param pdfEnabled si se puede crear PDF
    * @param pdfMaxPages hojas máximas por PDF */
+  public record PlatformChange(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages) { }
+
+  // Lo de la organización.
+  // - pdfEnabled, pdfMaxPages: lo que fijó el ADMIN
+  // - serviceEnabled, technicalMaxPages: lo técnico, solo lectura
+  // - updatedAt, updatedBy: último guardado de la fila, que comparte con
+  //   el resto del cuaderno; null si la organización no guardó nada
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record PlatformView(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
-      @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages) {
-    static PlatformView of(NotebookPdfSettingsPort.Platform platform) {
-      return new PlatformView(platform.pdfEnabled(), platform.pdfMaxPages());
+  public record PlatformView(@JsonProperty(PDF_ENABLED) boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) int pdfMaxPages, @JsonProperty(SERVICE_ENABLED) boolean serviceEnabled,
+      @JsonProperty(TECHNICAL_MAX_PAGES) int technicalMaxPages, @JsonProperty("updated_at") Instant updatedAt,
+      @JsonProperty("updated_by") UUID updatedBy) {
+    static PlatformView of(NotebookPdfSettingsPort.Platform platform, NotebookPdfSettingsService.Limits limits,
+        Optional<NotebookPdfSettingsPort.Saved> saved) {
+      return new PlatformView(platform.pdfEnabled(), platform.pdfMaxPages(), limits.serviceEnabled(),
+          limits.technicalMaxPages(), saved.map(NotebookPdfSettingsPort.Saved::updatedAt).orElse(null),
+          saved.map(NotebookPdfSettingsPort.Saved::updatedBy).orElse(null));
     }
   }
 
@@ -162,23 +188,35 @@ public class NotebookPdfSettingsController {
   // - stored: lo que fijó; null en cada campo que toma lo de la organización
   // - effective: lo que rige para sus alumnos
   // - organization: lo de la organización
-  // - answersWith: TEACHER, INSTITUTION o CUT
-  // - editable: si lo puede cambiar
-  // - restrictOnly: si solo puede bajar (responde la key de la institución)
+  // - access: con qué key responde y si puede cambiarlo
+  // - service: lo técnico, solo lectura
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record CourseView(CourseRequest stored, CourseRequest effective, OrganizationView organization,
-      @JsonProperty("answers_with") String answersWith, boolean editable,
-      @JsonProperty("restrict_only") boolean restrictOnly) {
-    static CourseView of(NotebookPdfSettingsService.CourseView view) {
+      @JsonUnwrapped AccessView access, @JsonUnwrapped ServiceView service) {
+    static CourseView of(NotebookPdfSettingsService.CourseView view, NotebookPdfSettingsService.Limits limits) {
       var stored = view.stored();
       var key = view.answersWith();
       return new CourseView(new CourseRequest(stored.pdfEnabled(), stored.pdfMaxPages(), stored.maxFiles()),
           new CourseRequest(view.effective().enabled(), view.effective().maxPages(), view.maxFiles()),
           new OrganizationView(view.organization().pdfEnabled(), view.organization().pdfMaxPages(),
               view.organizationMaxFiles()),
-          key.name(), view.editable(), key == NotebookCourseSettingsService.CourseKey.INSTITUTION);
+          new AccessView(key.name(), view.editable(), key == NotebookCourseSettingsService.CourseKey.INSTITUTION),
+          new ServiceView(limits.serviceEnabled(), limits.technicalMaxPages()));
     }
   }
+
+  /** Con qué key responde el curso y si el docente puede cambiarlo.
+   * @param answersWith TEACHER, INSTITUTION o CUT
+   * @param editable si lo puede cambiar
+   * @param restrictOnly si solo puede bajar (responde la key de la institución) */
+  public record AccessView(@JsonProperty("answers_with") String answersWith, boolean editable,
+      @JsonProperty("restrict_only") boolean restrictOnly) { }
+
+  /** Lo técnico del servicio, que no cambia ni el ADMIN ni el docente.
+   * @param serviceEnabled si el PDF existe en el servicio
+   * @param technicalMaxPages hojas máximas de cualquier PDF */
+  public record ServiceView(@JsonProperty(SERVICE_ENABLED) boolean serviceEnabled,
+      @JsonProperty(TECHNICAL_MAX_PAGES) int technicalMaxPages) { }
 
   /** Lo de la organización que ve el docente.
    * @param pdfEnabled si se puede crear PDF

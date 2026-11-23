@@ -46,12 +46,13 @@ class FlywayMigrationResolutionTest {
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
    * de forma contigua, sobre la cabeza V306 de develop; V328–V329 son del cuaderno (elegir key y tope
    * diario con la key propia), V330 verifica el tool calling por modelo y el SDD 22 del cuaderno suma
-   * V331; V332 programa el respaldo junto con el modo, V333 guarda el modelo de la key propia y V334 deja
-   * el BYOK solo en su catálogo. Nadie debe crear una versión posterior sin pasar por acá. */
+   * V331; V332 programa el respaldo junto con el modo, V333 guarda el modelo de la key propia, V334 deja
+   * el BYOK solo en su catálogo y V335 marca las llamadas auxiliares de un turno con la key del alumno.
+   * Nadie debe crear una versión posterior sin pasar por acá. */
   @Test
-  void theMigrationsAreContiguousFromV302ToTheHeadV334() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV335() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 334; version++) {
+    for (int version = 302; version <= 335; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
@@ -59,7 +60,8 @@ class FlywayMigrationResolutionTest {
     assertThat(resolver.getResources("classpath:db/migration/V332__pending_fallback.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V333__notebook_model_preference.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V334__byok_catalog_only.sql")).hasSize(1);
-    assertThat(resolver.getResources("classpath:db/migration/V335__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V335__ai_call_log_student_key_turn.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V336__*.sql")).isEmpty();
   }
 
   /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base, V328–V329 y V331 el cuaderno,

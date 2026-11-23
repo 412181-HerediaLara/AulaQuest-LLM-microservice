@@ -553,8 +553,11 @@ class AgentChatNotebookGuardsTest {
   void withTheStudentKeyTheIntentClassifierRunsWithTheSystemKeyNeverTheTeacherKey() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
     var systemOnly = new java.util.concurrent.atomic.AtomicBoolean();
+    var studentKeyTurn = new java.util.concurrent.atomic.AtomicBoolean();
     when(runtime.classify(anyString(), any())).thenAnswer(call -> {
       systemOnly.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly());
+      studentKeyTurn.set(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current().studentKeyTurn());
       return new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "clasificador", 5L, null, "intent-v2");
     });
     when(models.invokeAgentWithStudentKey(eq(ModelFunction.AGENT), any(), eq(STUDENT_KEY.call())))
@@ -563,14 +566,19 @@ class AgentChatNotebookGuardsTest {
     askNotebook(QUESTION, null);
 
     assertThat(systemOnly).isTrue();
+    // Sale por la key de la plataforma, pero marcada: no es consumo del curso.
+    assertThat(studentKeyTurn).isTrue();
     assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly()).isFalse();
   }
 
   @Test
   void withTheCourseKeyTheIntentClassifierKeepsItsUsualRouting() {
     var systemOnly = new java.util.concurrent.atomic.AtomicBoolean(true);
+    var studentKeyTurn = new java.util.concurrent.atomic.AtomicBoolean(true);
     when(runtime.classify(anyString(), any())).thenAnswer(call -> {
       systemOnly.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.systemKeyOnly());
+      studentKeyTurn.set(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current().studentKeyTurn());
       return new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "clasificador", 5L, null, "intent-v2");
     });
     modelSays("[MATERIAL] Una pila es LIFO.");
@@ -578,6 +586,7 @@ class AgentChatNotebookGuardsTest {
     askNotebook(QUESTION, null);
 
     assertThat(systemOnly).isFalse();
+    assertThat(studentKeyTurn).isFalse();
   }
 
   @Test

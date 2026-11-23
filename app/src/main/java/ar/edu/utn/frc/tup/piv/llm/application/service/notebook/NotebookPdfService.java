@@ -206,11 +206,21 @@ public class NotebookPdfService {
   }
 
   private NotebookPdfSettingsService.Rules enabledRules(UUID courseCohortId) {
+    // La causa va en params.reason, en orden: el servicio, el ADMIN, el docente.
+    if (!context.properties().enabled()) {
+      throw disabled("SERVICE", "Los resúmenes en PDF no están disponibles en este momento");
+    }
     var rules = pdfSettings.rules(courseCohortId);
-    if (!context.properties().enabled() || !rules.enabled()) {
-      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED, "El curso no permite crear resúmenes en PDF");
+    if (!rules.enabled()) {
+      throw "ORGANIZATION".equals(pdfSettings.switchedOffBy(courseCohortId))
+          ? disabled("ORGANIZATION", "La institución no permite crear resúmenes en PDF")
+          : disabled("COURSE", "El curso no permite crear resúmenes en PDF");
     }
     return rules;
+  }
+
+  private static CodedException disabled(String reason, String detail) {
+    return new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED, detail, Map.of("reason", reason));
   }
 
   private void requirePages(int pages, Integer courseMax) {

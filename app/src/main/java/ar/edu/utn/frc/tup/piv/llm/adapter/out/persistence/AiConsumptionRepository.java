@@ -87,9 +87,11 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String NOT_CALIBRATION = " and function_key <> 'CALIBRATION'";
 
   /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no
-   * cuentan; el alcance nulo se conserva como plataforma. */
+   * cuentan, ni las llamadas auxiliares de un turno con la key del alumno
+   * (student_key_turn); el alcance nulo se conserva como plataforma. */
   private static final String PLATFORM_SPEND =
-      " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))";
+      " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))"
+          + " and not student_key_turn";
 
   /** Costo de una llamada {@code l} según sus tokens: el que se guardó o, si se
    * guardó en cero porque el modelo no tenía precio, el precio vigente en ese

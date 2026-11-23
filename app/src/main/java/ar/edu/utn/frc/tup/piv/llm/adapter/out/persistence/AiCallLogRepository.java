@@ -35,11 +35,11 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " model, domain, course_cohort_id, user_id, course_ai_enabled,"
           + " input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
           + " attempts, request_id, traceparent, credential_id, credential_scope, organization_id,"
-          + " cached_tokens, routing_reason, notebook_credit_usage)"
+          + " cached_tokens, routing_reason, notebook_credit_usage, student_key_turn)"
           + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
           + " coalesce(cast(? as llm.provider_credential_scope),"
           + " (select scope from llm.provider_credentials where id = ?)), "
-          + ORGANIZATION_OF_CALL.formatted("?", "?", "?") + ", ?, ?, ?)";
+          + ORGANIZATION_OF_CALL.formatted("?", "?", "?") + ", ?, ?, ?, ?)";
 
   /** Solo las funciones de {@code ModelFunction}: cualquier otra function_key
    * (por ejemplo {@code CALIBRATION}) no tiene tope y no debe llegar a {@code
@@ -107,7 +107,8 @@ public class AiCallLogRepository implements AiCallLogPort {
         measure.cachedTokens(),
         attribution.routingReason() != null ? attribution.routingReason()
             : call.routingReason() == null ? null : call.routingReason().name(),
-        attribution.notebookCreditUsage());
+        attribution.notebookCreditUsage(),
+        attribution.studentKeyTurn());
   }
 
   /** {@inheritDoc} */
@@ -144,6 +145,7 @@ public class AiCallLogRepository implements AiCallLogPort {
         entry.organizationId(),
         null,
         attribution.routingReason(),
+        false,
         false);
   }
 

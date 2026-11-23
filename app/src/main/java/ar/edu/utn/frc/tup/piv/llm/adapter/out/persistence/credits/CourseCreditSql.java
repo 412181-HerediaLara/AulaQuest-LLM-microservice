@@ -24,7 +24,7 @@ final class CourseCreditSql {
           where course_cohort_id=:course and kind='STUDENT'
         union all select user_id,occurred_at from llm.ai_call_log where course_cohort_id=:course and user_id is not null
           and function_key<>'CALIBRATION'
-          and (credential_scope is null or credential_scope not in ('USER','STUDENT'))
+          and (credential_scope is null or credential_scope not in ('USER','STUDENT')) and not student_key_turn
       ) candidates group by student_id
       """;
   /** Agrega USD antes de convertir; no compensa deudas de alumnos distintos. */

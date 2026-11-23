@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.134.0
+  version: 4.135.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.135.0 (cuaderno: lo técnico del PDF en su configuración)
+
+    Aditiva. `GET`/`PUT /admin/notebook/settings/pdf` (`NotebookPlatformPdfSettings`) suman, de solo lectura, `service_enabled` (la bandera técnica `LLM_NOTEBOOK_PDF_ENABLED`: si está apagada nadie crea PDF aunque el ADMIN y el docente lo prendan), `technical_max_pages` (la guarda técnica de hojas de cualquier PDF) y `updated_at`/`updated_by` (último guardado de la fila de la organización, que comparte con el resto del cuaderno; null sin configuración guardada). El `PUT` ignora esos campos si vienen en el body (`NotebookPlatformPdfSettingsInput`). `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (`NotebookCoursePdfSettings`) suman `service_enabled` y `technical_max_pages`. `effective.pdf_enabled` no mezcla la bandera técnica: sigue describiendo lo que configuraron las personas. Los dos `PUT` responden 422 `VALIDATION_ERROR` con `field=pdf_max_pages` y `params = {min: 1, max: technical_max_pages}` si `pdf_max_pages` pasa la guarda técnica, con cualquier key del curso. El 409 `LLM_NOTEBOOK_PDF_DISABLED` de `POST .../summary-pdf` y de `POST /sources/{sourceId}/retry` suma `params.reason`, en este orden de precedencia: `SERVICE` (bandera técnica apagada), `ORGANIZATION` (lo apagó el ADMIN) o `COURSE` (lo apagó el docente); el `detail` cambia según la causa, el código y el estado no.
 
     ## Cambios de la 4.134.0 (BYOK solo desde su catálogo)
 
@@ -2537,7 +2541,7 @@ paths:
       description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.131.0.'
       operationId: putNotebookInstitutionPdfSettings
       security: [{gatewayUser: []}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettingsInput'}}}}
       responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
     delete:
@@ -12998,12 +13002,23 @@ components:
         toc: {type: boolean, default: true, description: 'Only from three pages'}
         sources_list: {type: boolean, default: true}
         label_ids: {type: array, maxItems: 20, items: {type: string, format: uuid}}
-    NotebookPlatformPdfSettings:
+    NotebookPlatformPdfSettingsInput:
       type: object
+      description: 'What the ADMIN sets. The read-only fields of NotebookPlatformPdfSettings are ignored if sent. Since 4.135.0'
       required: [pdf_enabled, pdf_max_pages]
       properties:
         pdf_enabled: {type: boolean}
+        pdf_max_pages: {type: integer, minimum: 1, description: 'At most technical_max_pages (422 field=pdf_max_pages, params.max)'}
+    NotebookPlatformPdfSettings:
+      type: object
+      required: [pdf_enabled, pdf_max_pages, service_enabled, technical_max_pages, updated_at, updated_by]
+      properties:
+        pdf_enabled: {type: boolean}
         pdf_max_pages: {type: integer, minimum: 1}
+        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service (LLM_NOTEBOOK_PDF_ENABLED); when false nobody creates PDFs. Since 4.135.0'}
+        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard of any PDF. Since 4.135.0'}
+        updated_at: {type: string, format: date-time, nullable: true, readOnly: true, description: 'Last save of the organization notebook settings row (shared with /admin/notebook/settings). Since 4.135.0'}
+        updated_by: {type: string, format: uuid, nullable: true, readOnly: true, description: 'Who saved last. Since 4.135.0'}
     NotebookCoursePdfSettingsInput:
       type: object
       properties:
@@ -13012,7 +13027,7 @@ components:
         max_files: {type: integer, nullable: true, minimum: 1}
     NotebookCoursePdfSettings:
       type: object
-      required: [stored, effective, organization, answers_with, editable, restrict_only]
+      required: [stored, effective, organization, answers_with, editable, restrict_only, service_enabled, technical_max_pages]
       properties:
         stored: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
         effective: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
@@ -13026,6 +13041,8 @@ components:
         answers_with: {type: string, enum: [TEACHER, INSTITUTION, CUT]}
         editable: {type: boolean}
         restrict_only: {type: boolean, description: 'With the institution key the teacher can only lower the limits'}
+        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service; not mixed into effective.pdf_enabled. Since 4.135.0'}
+        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard; pdf_max_pages above it is rejected with any key. Since 4.135.0'}
     NotebookUsage:
       type: object
       description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'

@@ -41,6 +41,14 @@ public class JdbcNotebookPdfSettings implements NotebookPdfSettingsPort {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<Saved> platformSaved(UUID organizationId) {
+    return jdbc.query("select updated_at, updated_by from llm.notebook_platform_settings where organization_id = ?",
+        (rs, n) -> new Saved(rs.getTimestamp(1).toInstant(), rs.getObject(2, UUID.class)), organizationId)
+        .stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Course course(UUID courseCohortId) {
     return jdbc.query("select pdf_enabled, pdf_max_pages, max_files from llm.notebook_course_settings"
         + " where organization_id = ? and course_cohort_id = ?",

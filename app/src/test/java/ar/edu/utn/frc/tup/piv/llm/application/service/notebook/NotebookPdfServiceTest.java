@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.notebook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -174,6 +175,27 @@ class NotebookPdfServiceTest {
     when(plans.find(COURSE, STUDENT_ID, MESSAGE)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.request(COURSE, STUDENT, MESSAGE, config(2), KEY))
         .extracting(failure -> ((CodedException) failure).code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_PLAN_EMPTY);
+  }
+
+  // El 409 dice quién lo apagó, en orden: el servicio, el ADMIN, el docente.
+  @Test
+  void theRefusalSaysWhichSwitchIsOff() {
+    when(settings.rules(COURSE)).thenReturn(new NotebookPdfSettingsService.Rules(false, 10));
+    when(settings.switchedOffBy(COURSE)).thenReturn("COURSE");
+    assertThat(reasonOfRequest()).isEqualTo("COURSE");
+    when(settings.switchedOffBy(COURSE)).thenReturn("ORGANIZATION");
+    assertThat(reasonOfRequest()).isEqualTo("ORGANIZATION");
+
+    when(context.properties()).thenReturn(new NotebookPdfProperties(false, 100, 1000));
+    assertThat(reasonOfRequest()).isEqualTo("SERVICE");
+    verify(sources, never()).insert(any());
+  }
+
+  private Object reasonOfRequest() {
+    var failure = catchThrowableOfType(CodedException.class,
+        () -> service.request(COURSE, STUDENT, MESSAGE, config(2), KEY));
+    assertThat(failure.code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_PDF_DISABLED);
+    return failure.params().get("reason");
   }
 
   @Test
