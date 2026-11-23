@@ -55,7 +55,9 @@ cargado.
 - **C1 — Lista del servidor.** Un proveedor del catálogo (fila vigente en `byok_provider` de la organización, de
   cualquier alcance) queda admitido aunque no esté en `llm.student-keys.admitted-providers`; esa lista sigue
   limitando los que salen de credenciales. Gemini nunca entra por el catálogo.
-- **C2 — Fuera de alcance.** El Cuaderno del alumno no usa el catálogo; es solo del Agente de código del asistente.
+- **C2 — Alcance.** Desde el 2026-11-23, el Cuaderno del alumno también usa los modelos del catálogo que el curso
+  fijó para `code_agent`, con los mismos filtros de proveedor, habilitación y retención. No modifica la configuración
+  del asistente ni su modo de práctica. Ver [registro del cambio](../../registro/2026-11-23-cuaderno-modelos-del-curso-con-key-propia.md).
 - **C3 — Lista fija.** `openai`, `groq`, `openrouter` y `opencode` están verificadas en producción; `deepseek`,
   `mistral`, `together` y `xai` no se verificaron (comentario en `application.yml`).
 - **C4 — Modelos del profesor.** Puede agregar modelos a un proveedor de la organización (creado por el ADMIN) o a uno

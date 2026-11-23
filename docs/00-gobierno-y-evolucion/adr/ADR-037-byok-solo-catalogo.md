@@ -25,7 +25,7 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   `provider_key` del despliegue. Solo se crean eligiendo el conocido; una URL propia es siempre compatible con OpenAI
   y un host reservado sigue siendo 422. Un proveedor de catálogo queda admitido para la key del alumno (extiende C1
   de ADR-036); el turno sale por el adaptador nativo y el host fijo.
-- **D3 — Migración V333.** Relaja `model_deployments_byok_catalog_chk` a los tres adaptadores y lleva al catálogo,
+- **D3 — Migración V334.** Relaja `model_deployments_byok_catalog_chk` a los tres adaptadores y lleva al catálogo,
   una sola vez por (organización, alcance, proveedor, modelo), lo que ya estaba marcado o fijado, fusionando marcas y
   repuntando fijados. Un modelo que la organización ya tiene en ese proveedor (por una credencial GLOBAL o en su
   catálogo) no se copia a un curso: el de la credencial del curso va a la organización, y las copias de curso que ya
@@ -53,7 +53,7 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   409 `CONFLICT` con `params.scope` (`ORGANIZATION` o `COURSE`). La organización manda sobre el curso, como en el alta
   de proveedores: si el ADMIN carga un modelo que algún curso ya tenía, los fijados de esos cursos pasan al de la
   organización y la copia del curso sale del catálogo.
-- **D5 — Contrato.** OpenAPI 4.132.0 → 4.133.0. Aditivo en el esquema, pero cambia el comportamiento (los `GET` dejan
+- **D5 — Contrato.** OpenAPI 4.133.0 → 4.134.0. Aditivo en el esquema, pero cambia el comportamiento (los `GET` dejan
   de devolver modelos de credenciales y los `PUT` los rechazan): se despliega junto con el front
   (2026-P4-FE/2026-PIV-TPI-FE#3171).
 - **Sin cambios.** `admitted-providers` (sigue limitando lo que ya limitaba), credenciales de la organización,

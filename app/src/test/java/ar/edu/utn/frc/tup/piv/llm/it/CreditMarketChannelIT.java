@@ -123,7 +123,9 @@ class CreditMarketChannelIT {
     // V305 y V306: tope de links y notas y reinicio mensual del cuaderno. V307 a V327: evaluador sostenible (skills por defecto, retiro de overlays y grupos de estabilidad, procedencia de notas, sistema único de skills, correcciones de notas, ensayo del modelo, copiloto de calibración, corrida de desafío por borrador, retiro de overlays de desafío, dudas y equipo del evaluador, reglas del docente, deriva y líneas base de calibración, retiro de tablas muertas, guía base del evaluador).
     // V328–V329 (key y tope diario del cuaderno), V330 (tool calling verificado) y V331 (plan del resumen y
     // PDF del cuaderno, SDD 22) y V332 (respaldo programado de la política por función).
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(91);
+    // V333 adds the notebook model preference and V334 moves BYOK to its catalog, without changing
+    // credit-market data.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(93);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

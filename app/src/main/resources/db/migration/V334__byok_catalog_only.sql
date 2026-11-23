@@ -212,7 +212,7 @@ CREATE TABLE llm.byok_catalog_only_skipped (
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
 COMMENT ON TABLE llm.byok_catalog_only_skipped IS
-  'V333 (ADR-037): lo que no se mudó al catálogo BYOK (UNREADABLE_PROVIDER_ID, PROVIDER_REMOVED, '
+  'V334 (ADR-037): lo que no se mudó al catálogo BYOK (UNREADABLE_PROVIDER_ID, PROVIDER_REMOVED, '
   'BASE_URL_CONFLICT: se perdió su marca y su fijado) y lo que quedó en el curso junto a un modelo igual '
   'de la organización sin habilitar (KEPT_IN_COURSE: conserva su acceso; credential_id nulo si ya era '
   'del catálogo). Lo revisa el ADMIN.';

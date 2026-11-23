@@ -15,7 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V333 moves what BYOK uses from organization credentials into the BYOK catalog. */
+/** V334 moves what BYOK uses from organization credentials into the BYOK catalog. */
 class ByokCatalogOnlyMigrationIT {
 
   private static final UUID ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
@@ -57,13 +57,13 @@ class ByokCatalogOnlyMigrationIT {
     Flyway head = flyway(null);
     head.migrate();
 
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("333");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("334");
     head.validate();
   }
 
   @Test
   void movesWhatIsInUseIntoTheCatalogOnceAndDropsTheRest() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID g1 = credential("GLOBAL", null, GROQ_URL + "/", "g1");
     UUID g2 = credential("GLOBAL", null, GROQ_URL, "g2");
     UUID g3 = credential("GLOBAL", null, GROQ_URL, "g3");
@@ -158,7 +158,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCourseCredentialWithAModelTheOrganizationDoesNotHaveBecomesACourseProvider() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID courseCredential = credential("COURSE", COURSE_B, GROQ_URL, "course");
     UUID dCourse = deployment(courseCredential, "openai-compatible", LLAMA);
     policy(COURSE_B, TEACHER);
@@ -178,7 +178,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aModelOfAGlobalAndACourseCredentialEndsAsASingleOrganizationModel() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
     UUID ofCourse = deployment(credential("COURSE", COURSE_B, GROQ_URL, "course"), "openai-compatible", LLAMA);
     mark(global, null, false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
@@ -200,7 +200,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aProviderSomeoneTookOutOfTheCatalogIsNotCreatedAgainAndTheSkipIsRecorded() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     jdbc.update("insert into llm.byok_provider (organization_id, provider, label, base_url, known_id, created_by,"
         + " created_at, removed_at) values (?, 'api-groq-com', 'Groq', ?, 'groq', ?, now(), now())", ORG, GROQ_URL,
         ADMIN);
@@ -223,7 +223,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void pinPositionsAreRenumberedPerCourseFromZeroKeepingTheOrderAcrossProviders() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID openaiProvider = UUID.randomUUID();
     jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
         + " created_at) values (?, ?, 'openai', 'OpenAI', 'https://api.openai.com/v1', 'openai', ?, now())",
@@ -270,7 +270,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCourseCopyMovesToAnEligibleOrganizationModelWithoutTouchingItsMark() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID[] ids = organizationAndCourseCopy();
     UUID own = ids[0];
     UUID copy = ids[1];
@@ -294,7 +294,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCourseCopyStaysWhenTheEnabledOrganizationModelRetentionIsNotAllowed() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID[] ids = organizationAndCourseCopy();
     UUID own = ids[0];
     UUID copy = ids[1];
@@ -321,7 +321,7 @@ class ByokCatalogOnlyMigrationIT {
     // Un mismo guardado deja el mismo updated_at en todas sus marcas. Con retenciones distintas empatadas,
     // la decisión de 2c y la marca que guarda el paso 5 tienen que ser la misma, por los dos caminos:
     // dos credenciales GLOBAL, o una GLOBAL más el modelo que ya estaba en el catálogo.
-    flyway("332").migrate();
+    flyway("333").migrate();
     String sameInstant = "2026-01-01T00:00:00Z";
     UUID groqProvider = UUID.randomUUID();
     jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
@@ -364,7 +364,7 @@ class ByokCatalogOnlyMigrationIT {
     // El curso tiene el modelo por dos credenciales: una deja usar el Agente de código y la otra no. La
     // organización lo tiene sin habilitar para eso. 2c lo deja en el curso; la fusión tiene que conservar
     // la marca que lo hacía utilizable, y 6b no puede mandar el fijado a la organización.
-    flyway("332").migrate();
+    flyway("333").migrate();
     String sameInstant = "2026-01-01T00:00:00Z";
     UUID global = credential("GLOBAL", null, GROQ_URL, "g");
     UUID courseOne = credential("COURSE", COURSE_B, GROQ_URL, "c1");
@@ -404,7 +404,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCourseCredentialModelStaysWhenTheGlobalOneWouldNotBeEligible() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
     UUID ofCourse = deployment(credential("COURSE", COURSE_B, GROQ_URL, "course"), "openai-compatible", LLAMA);
     mark(global, "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
@@ -428,7 +428,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCourseCopyStaysInItsCourseWhenTheOrganizationModelIsNotEnabled() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID[] ids = organizationAndCourseCopy();
     UUID own = ids[0];
     UUID copy = ids[1];
@@ -450,7 +450,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aMarkedCourseCredentialModelStaysInTheCourseNextToANotEnabledOrganizationOne() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
     UUID ofCourse = deployment(credential("COURSE", COURSE_B, GROQ_URL, "course"), "openai-compatible", LLAMA);
     mark(ofCourse, null, true, TEACHER, "MODELS", "2026-01-01T00:00:00Z", TEACHER);
@@ -477,7 +477,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void anUppercaseSchemeAndHostAreNormalizedBeforeInsertingTheProvider() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID marked = deployment(credential("GLOBAL", null, "HTTPS://API.GROQ.COM/openai/v1/", "upper"),
         "openai-compatible", LLAMA);
     mark(marked, null, false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
@@ -490,7 +490,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aDisabledCatalogDeploymentIsNotReusedAsTheTarget() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID groqProvider = UUID.randomUUID();
     jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
         + " created_at) values (?, ?, 'api-groq-com', 'Groq', ?, 'groq', ?, now())", groqProvider, ORG, GROQ_URL,
@@ -515,7 +515,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void anOrganizationProviderRemovalDoesNotDropTheCourseOne() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     jdbc.update("insert into llm.byok_provider (organization_id, provider, label, base_url, known_id, created_by,"
         + " created_at, removed_at) values (?, 'api-groq-com', 'Groq', ?, 'groq', ?, now(), now())", ORG, GROQ_URL,
         ADMIN);
@@ -539,7 +539,7 @@ class ByokCatalogOnlyMigrationIT {
 
   @Test
   void aCredentialWithAnotherBaseUrlForTheSameProviderIdIsNotMigrated() {
-    flyway("332").migrate();
+    flyway("333").migrate();
     UUID groqProvider = UUID.randomUUID();
     jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
         + " created_at) values (?, ?, 'api-groq-com', 'Groq', ?, 'groq', ?, now())", groqProvider, ORG, GROQ_URL,

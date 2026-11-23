@@ -15,13 +15,17 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookKeySource;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** Con qué key responde el cuaderno a un alumno: si el curso lo permite y tiene
- * una key del proveedor del modelo del curso (nunca amplía los modelos), la que
- * él elige. Si eligió la suya y está fallando, no responde con ninguna: nunca
- * cae sola a la del curso. Sin key aplicable, la del curso y sus límites. */
+/** Con qué key responde el cuaderno a un alumno: si el curso lo permite, la que
+ * él elige. Su key responde con el modelo del curso si es de ese proveedor, o con
+ * un modelo que el curso fijó para la ayuda de código si es de otro (nunca fuera
+ * de esos). Si eligió la suya del proveedor del curso y está fallando, no responde
+ * con ninguna: nunca cae sola a la del curso. Sin key aplicable, la del curso y
+ * sus límites. */
 @Service
 public class NotebookKeyResolver {
   /** Interruptor del docente, que hace otra persona. */
@@ -36,6 +40,8 @@ public class NotebookKeyResolver {
   private final OrganizationScopeContext organizations;
   /** Lo que eligió el alumno. */
   private final NotebookKeyPreferencePort preferences;
+  /** Modelos fijados por el curso para la key del alumno; sin él, los de hoy. */
+  private NotebookPinnedKeys pinned;
 
   /** @param keySwitchParam interruptor del docente
    * @param assignmentsParam modelo del cuaderno en el curso
@@ -52,6 +58,14 @@ public class NotebookKeyResolver {
     this.keys = keysParam;
     this.organizations = organizationsParam;
     this.preferences = preferencesParam;
+  }
+
+  /** Deja responder con la key del alumno de otro proveedor, con los modelos
+   * que el curso fijó para ella; sin él, solo la del proveedor del curso.
+   * @param pinnedParam modelos fijados por el curso para la key del alumno */
+  @Autowired(required = false)
+  public void usePinnedKeys(NotebookPinnedKeys pinnedParam) {
+    this.pinned = pinnedParam;
   }
 
   /** @param courseCohortId curso
@@ -81,10 +95,18 @@ public class NotebookKeyResolver {
     }
     NotebookKeySource choice = wanted != null ? wanted
         : preferences.find(organizationId, courseCohortId, student.delegatedUserId()).orElse(NotebookKeySource.STUDENT);
+    UUID studentId = student.delegatedUserId();
+    // Sin modelo del curso queda como antes: el cuaderno no tiene con qué responder.
+    Optional<StudentKeyUse> preferred = choice == NotebookKeySource.COURSE || provider.isEmpty() ? Optional.empty()
+        : pinnedUse(courseCohortId, studentId, loaded, true);
+    if (preferred.isPresent()) {
+      return NotebookKeyChoice.student(preferred.get(), courseProviders);
+    }
     var own = provider.flatMap(name -> loaded.stream().filter(key -> key.provider().equals(name)).findFirst());
     if (own.isEmpty()) {
-      String reason = provider.isEmpty() ? NotebookKeyChoice.NO_COURSE_MODEL : NotebookKeyChoice.PROVIDER_MISMATCH;
-      return new NotebookKeyChoice(null, reason, courseProviders, true, choice, null);
+      return provider.isEmpty()
+          ? new NotebookKeyChoice(null, NotebookKeyChoice.NO_COURSE_MODEL, courseProviders, true, choice, null)
+          : mismatch(pinnedUse(courseCohortId, studentId, loaded, false), courseProviders, choice);
     }
     StoredKey key = own.get();
     String failure = StudentAssistantKeyPort.ACTIVE.equals(key.status()) ? null
@@ -96,5 +118,22 @@ public class NotebookKeyResolver {
     }
     return NotebookKeyChoice.student(new StudentKeyUse(new StudentCall(key.credentialId(), model.get()),
         key.provider()), courseProviders);
+  }
+
+  // Other providers require course pins and the pinned-key service.
+  private Optional<StudentKeyUse> pinnedUse(UUID courseCohortId, UUID studentId, List<StoredKey> loaded,
+      boolean saved) {
+    return pinned == null ? Optional.empty() : pinned.pick(courseCohortId, studentId, loaded, saved);
+  }
+
+  // A key from another provider can answer with a usable course pin.
+  private static NotebookKeyChoice mismatch(Optional<StudentKeyUse> fixed, List<String> courseProviders,
+      NotebookKeySource choice) {
+    if (fixed.isEmpty()) {
+      return new NotebookKeyChoice(null, NotebookKeyChoice.PROVIDER_MISMATCH, courseProviders, true, choice, null);
+    }
+    return choice == NotebookKeySource.COURSE
+        ? new NotebookKeyChoice(null, NotebookKeyChoice.CHOSEN_COURSE, courseProviders, true, choice, null)
+        : NotebookKeyChoice.student(fixed.get(), courseProviders);
   }
 }
