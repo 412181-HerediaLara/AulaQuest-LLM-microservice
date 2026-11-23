@@ -105,7 +105,8 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aFullProviderOnlyOffersItsRegisteredModelsUntilOneIsRemoved() throws Exception {
+  void aProviderWithRegisteredModelsStillOffersItsWholeCatalog() throws Exception {
+    // PR 552: sin tope de modelos por credencial, la prueba de conexión ofrece siempre el catálogo.
     String credential = body(post(BASE + "/provider-credentials").content(
         "{\"provider_key\":\"fake\",\"display_name\":\"Lleno " + UUID.randomUUID()
             + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")).get("id").asText();
@@ -123,7 +124,7 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     mvc.perform(admin(delete(BASE + "/model-deployments/" + ids.getFirst()))).andExpect(status().isNoContent());
 
     assertThat(catalog).isGreaterThan(registered.size());
-    assertThat(offered).containsExactlyInAnyOrderElementsOf(registered);
+    assertThat(offered).hasSize(catalog).containsAll(registered);
     assertThat(body(post(test)).path("models").size()).isEqualTo(catalog);
   }
 

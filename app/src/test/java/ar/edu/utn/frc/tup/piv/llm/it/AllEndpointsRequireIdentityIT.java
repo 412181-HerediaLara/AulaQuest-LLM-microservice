@@ -175,7 +175,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
   // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
   // que suma develop (4.114.0).
-  private static final int INVENTARIO_ESPERADO = 481;
+  // 486: 481 más GET /admin/consumption/courses, GET .../ai-consumption/credits/roster,
+  // POST /rag/links/check, PUT /courses/{courseId}/agent/notebook/key y
+  // GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file, que suma develop.
+  private static final int INVENTARIO_ESPERADO = 486;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
