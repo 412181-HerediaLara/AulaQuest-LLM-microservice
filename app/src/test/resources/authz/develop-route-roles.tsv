@@ -293,6 +293,8 @@ NotebookCourseSettingsController.reset	llm.course-agent.write	DOCENTE,GESTOR,PRO
 NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.createLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.deleteLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookKeyController.choose	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceFileController.file	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.info	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.listLabels	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.sources	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
