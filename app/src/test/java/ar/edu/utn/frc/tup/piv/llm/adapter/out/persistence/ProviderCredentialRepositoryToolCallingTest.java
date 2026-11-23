@@ -24,11 +24,11 @@ class ProviderCredentialRepositoryToolCallingTest {
     UUID verified = UUID.randomUUID();
     UUID pending = UUID.randomUUID();
     UUID missing = UUID.randomUUID();
-    when(jdbc.queryForObject(contains("tool_calls_verified_at is not null"), eq(Boolean.class), eq(verified)))
+    when(jdbc.queryForObject(contains("tool_calls_verified_config"), eq(Boolean.class), eq(verified)))
         .thenReturn(true);
-    when(jdbc.queryForObject(contains("tool_calls_verified_at is not null"), eq(Boolean.class), eq(pending)))
+    when(jdbc.queryForObject(contains("tool_calls_verified_config"), eq(Boolean.class), eq(pending)))
         .thenReturn(false);
-    when(jdbc.queryForObject(contains("tool_calls_verified_at is not null"), eq(Boolean.class), eq(missing)))
+    when(jdbc.queryForObject(contains("tool_calls_verified_config"), eq(Boolean.class), eq(missing)))
         .thenReturn(null);
 
     assertThat(repository.unverified(List.of(verified, pending, missing))).containsExactlyInAnyOrder(pending, missing);
@@ -41,6 +41,6 @@ class ProviderCredentialRepositoryToolCallingTest {
 
     repository.markVerified(id);
 
-    verify(jdbc).update(contains("set tool_calls_verified_at=now()"), eq(id));
+    verify(jdbc).update(contains("tool_calls_verified_at=now(), tool_calls_verified_config"), eq(id));
   }
 }

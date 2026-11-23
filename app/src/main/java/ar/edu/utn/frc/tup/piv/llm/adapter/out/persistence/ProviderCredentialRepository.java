@@ -30,6 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ProviderCredentialRepository implements ProviderCredentialPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.ToolCallingVerificationPort {
+  /** Huella de lo que el probe de tool calling verificó: proveedor, configuración pública de la
+   * credencial (base URL), modelo y versión. Alias SQL: {@code d} deployment, {@code c} credencial. */
+  private static final String TOOL_CALLS_FINGERPRINT = "encode(sha256(convert_to(concat_ws('|', c.provider_key,"
+      + " c.public_configuration::text, d.provider_key, d.adapter_version, d.model_id, d.model_version),"
+      + " 'UTF8')), 'hex')";
   /** Filas afectadas esperadas de un `update` puntual por id. */
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
@@ -518,13 +523,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort,
   }
 
   /** @param deploymentIds modelos a consultar
-   * @return los que nunca obtuvieron una llamada a herramienta válida (también los inexistentes) */
+   * @return los que nunca obtuvieron una llamada a herramienta válida, o cuya configuración
+   *     (proveedor, base URL, modelo) cambió desde que la obtuvieron (también los inexistentes) */
   @Override
   public java.util.Set<UUID> unverified(java.util.Collection<UUID> deploymentIds) {
     var missing = new java.util.HashSet<>(deploymentIds);
     for (UUID id : deploymentIds) {
       boolean verified = Boolean.TRUE.equals(jdbc.queryForObject(
-          "select exists(select 1 from llm.model_deployments where id=? and tool_calls_verified_at is not null)",
+          "select exists(select 1 from llm.model_deployments d join llm.provider_credentials c"
+              + " on c.id=d.credential_id where d.id=? and d.tool_calls_verified_at is not null"
+              + " and d.tool_calls_verified_config = " + TOOL_CALLS_FINGERPRINT + ")",
           Boolean.class, id));
       if (verified) {
         missing.remove(id);
@@ -533,11 +541,13 @@ public class ProviderCredentialRepository implements ProviderCredentialPort,
     return missing;
   }
 
-  /** Marca que el modelo devolvió una llamada a herramienta estructurada válida.
+  /** Marca que el modelo devolvió una llamada a herramienta estructurada válida, atada a la
+   * configuración actual del modelo y su credencial.
    * @param id modelo verificado */
   @Override
   public void markVerified(UUID id) {
-    jdbc.update("update llm.model_deployments set tool_calls_verified_at=now() where id=?", id);
+    jdbc.update("update llm.model_deployments d set tool_calls_verified_at=now(), tool_calls_verified_config = "
+        + TOOL_CALLS_FINGERPRINT + " from llm.provider_credentials c where d.id=? and c.id=d.credential_id", id);
   }
 
   /** Una calibración institucional aprobada cuenta como verificación del chat:

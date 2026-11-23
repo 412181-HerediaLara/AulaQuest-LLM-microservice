@@ -90,6 +90,15 @@ class ToolCallingProbeAdapterTest {
     answer(reply("", new ToolCall("c", "record_check", "[1]")));
     assertThat(adapter.probe(deploymentId).orElseThrow().reason()).isEqualTo("INVALID_ARGUMENTS");
 
+    answer(reply("", new ToolCall("c", "record_check", "{}")));
+    assertThat(adapter.probe(deploymentId).orElseThrow().reason()).isEqualTo("INVALID_ARGUMENTS");
+
+    answer(reply("", new ToolCall("c", "record_check", "{\"value\":null}")));
+    assertThat(adapter.probe(deploymentId).orElseThrow().reason()).isEqualTo("INVALID_ARGUMENTS");
+
+    answer(reply("", new ToolCall("c", "record_check", "{\"value\":5}")));
+    assertThat(adapter.probe(deploymentId).orElseThrow().reason()).isEqualTo("INVALID_ARGUMENTS");
+
     answer(reply("", new ToolCall("c", "record_check", "{not json")));
     var outcome = adapter.probe(deploymentId).orElseThrow();
     assertThat(outcome.verified()).isFalse();

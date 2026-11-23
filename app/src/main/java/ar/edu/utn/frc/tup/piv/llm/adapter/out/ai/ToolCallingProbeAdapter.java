@@ -35,7 +35,7 @@ public class ToolCallingProbeAdapter implements ToolCallingProbePort {
   static final String NO_TOOL_CALL = "NO_TOOL_CALL";
   /** Reason when the model called another tool. */
   static final String WRONG_TOOL = "WRONG_TOOL";
-  /** Reason when the arguments were not a JSON object. */
+  /** Reason when the arguments were not a JSON object that satisfies the probe schema. */
   static final String INVALID_ARGUMENTS = "INVALID_ARGUMENTS";
   /** Timeout of the probe call. */
   private static final int PROBE_TIMEOUT_SECONDS = 60;
@@ -117,9 +117,28 @@ public class ToolCallingProbeAdapter implements ToolCallingProbePort {
     }
     try {
       JsonNode arguments = json.readTree(call.argumentsJson());
-      return arguments != null && arguments.isObject() ? null : INVALID_ARGUMENTS;
+      return arguments != null && arguments.isObject() && satisfiesSchema(arguments) ? null : INVALID_ARGUMENTS;
     } catch (JsonProcessingException invalid) {
       return INVALID_ARGUMENTS;
     }
+  }
+
+  // The probe schema is flat: every required property must be present and every
+  // declared string property must be a string. No JSON-schema library is on the classpath.
+  private boolean satisfiesSchema(JsonNode arguments) throws JsonProcessingException {
+    JsonNode schema = json.readTree(SCHEMA);
+    for (JsonNode required : schema.path("required")) {
+      if (!arguments.hasNonNull(required.asText())) {
+        return false;
+      }
+    }
+    for (var property : schema.path("properties").properties()) {
+      JsonNode value = arguments.get(property.getKey());
+      boolean string = "string".equals(property.getValue().path("type").asText());
+      if (value != null && string && !value.isTextual()) {
+        return false;
+      }
+    }
+    return true;
   }
 }
