@@ -108,7 +108,7 @@ public class NotebookPdfWorker {
   private void generate(Job job) {
     var frozen = job.frozen();
     var student = CallerIdentity.ofUser(job.learnerId(), job.trace().requestId(), job.trace().traceparent());
-    var request = new NotebookPdfWriter.Request(job.id(), job.attempts(), student, job.courseCohortId(),
+    var request = new NotebookPdfWriter.Request(job.id(), job.token(), student, job.courseCohortId(),
         frozen.conversationId(), new NotebookPdfWriter.Frozen(frozen.plan(), frozen.config(),
             frozen.selection().courseDocuments(), frozen.selection().ownSources(), job.lane() == Lane.STUDENT_KEY),
         () -> jobs.extend(job.id(), job.token(), LEASE));

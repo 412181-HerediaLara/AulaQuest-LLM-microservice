@@ -100,13 +100,14 @@ public class NotebookPdfWriter {
 
   /** Lo que se escribe.
    * @param jobId trabajo, para las claves de cobro
-   * @param attempt intento del trabajo
+   * @param claim reclamo de este intento, único aunque el reintento
+   *     manual cuente de cero: cada intento cobra con claves propias
    * @param student alumno, con la traza del pedido
    * @param courseCohortId curso
    * @param conversationId conversación del resumen, para el perfil del profesor
    * @param frozen plan, configuración y fuentes congeladas
    * @param heartbeat se llama antes de cada llamado, para renovar el reclamo */
-  public record Request(UUID jobId, int attempt, CallerIdentity student, UUID courseCohortId, UUID conversationId,
+  public record Request(UUID jobId, UUID claim, CallerIdentity student, UUID courseCohortId, UUID conversationId,
       Frozen frozen, Runnable heartbeat) { }
 
   /** Lo congelado del pedido.
@@ -230,7 +231,7 @@ public class NotebookPdfWriter {
       return AiCallScope.with(attribution, body);
     }
     boolean personal = AiCallScope.with(attribution, () -> limits.policy().personalFirst(course));
-    UUID key = UUID.nameUUIDFromBytes((request.jobId() + ":" + request.attempt() + ":" + operation)
+    UUID key = UUID.nameUUIDFromBytes((request.jobId() + ":" + request.claim() + ":" + operation)
         .getBytes(StandardCharsets.UTF_8));
     return limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(request.student(), attribution, key,

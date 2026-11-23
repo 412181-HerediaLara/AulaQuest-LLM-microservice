@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfProperties;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -61,7 +63,7 @@ class NotebookPdfWriterTest {
 
   private NotebookPdfWriter.Request request(int pages, boolean ownKey, SummaryPlan.Depth depth) {
     var config = new PdfConfig("Microservicios", pages, null, null, true, true, true, List.of());
-    return new NotebookPdfWriter.Request(UUID.randomUUID(), 1, STUDENT, COURSE, UUID.randomUUID(),
+    return new NotebookPdfWriter.Request(UUID.randomUUID(), UUID.randomUUID(), STUDENT, COURSE, UUID.randomUUID(),
         new NotebookPdfWriter.Frozen(plan(depth), config, Set.of(DOC), Set.of(), ownKey), beats::incrementAndGet);
   }
 
@@ -84,6 +86,29 @@ class NotebookPdfWriterTest {
         .thenReturn(new NotebookRuntime.Retrieved(List.of(CHUNK), List.of()));
     when(runtime.retrieve(eq(COURSE), eq(STUDENT), eq("Seguridad"), any(), any()))
         .thenReturn(new NotebookRuntime.Retrieved(List.of(), List.of()));
+  }
+
+  // Un reintento manual vuelve a contar los intentos desde cero: las claves de
+  // cobro salen del reclamo, así no repiten las de la ronda anterior.
+  @Test
+  void eachClaimOfTheSameJobChargesWithItsOwnKeys() {
+    var gate = mock(MultidomainBudgetGate.class);
+    when(gate.invoke(any(), any(), any(), any())).thenAnswer(call -> call.<Supplier<?>>getArgument(3).get());
+    var limits = new AgentChatService.Limits(mock(AgentChatAllowance.class), gate, mock(RagQueryGuardrail.class),
+        new AgentMentionMetrics(new SimpleMeterRegistry()), Clock.systemUTC(), policy);
+    var charged = new NotebookPdfWriter(models, limits, runtime, new NotebookPdfProperties(true, 100, 1000));
+    modelSays("Kafka reparte particiones [1].");
+    UUID job = UUID.randomUUID();
+    var config = new PdfConfig("Microservicios", 1, null, null, true, true, true, List.of());
+    var frozen = new NotebookPdfWriter.Frozen(plan(SummaryPlan.Depth.NORMAL), config, Set.of(DOC), Set.of(), false);
+
+    charged.write(new NotebookPdfWriter.Request(job, UUID.randomUUID(), STUDENT, COURSE, null, frozen, () -> { }));
+    charged.write(new NotebookPdfWriter.Request(job, UUID.randomUUID(), STUDENT, COURSE, null, frozen, () -> { }));
+
+    ArgumentCaptor<LogicalInvocationRequest> requests = ArgumentCaptor.forClass(LogicalInvocationRequest.class);
+    verify(gate, atLeast(4)).invoke(any(), requests.capture(), any(), any());
+    var keys = requests.getAllValues().stream().map(request -> request.key().idempotencyKey()).toList();
+    assertThat(keys).doesNotHaveDuplicates();
   }
 
   @Test
