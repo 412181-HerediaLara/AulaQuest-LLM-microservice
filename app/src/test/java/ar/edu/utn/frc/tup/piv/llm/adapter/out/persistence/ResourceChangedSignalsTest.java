@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -23,6 +25,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -106,6 +109,13 @@ class ResourceChangedSignalsTest {
     pending.beforeCommit(false);
 
     verify(jdbc, times(3)).update(anyString(), any(Object[].class));
+  }
+
+  @Test
+  void aFailedSignalNeverReachesTheCaller() {
+    when(jdbc.update(anyString(), any(Object[].class))).thenThrow(new QueryTimeoutException("outbox lento"));
+
+    assertThatCode(() -> ResourceChangedSignals.credits(jdbc, COURSE)).doesNotThrowAnyException();
   }
 
   @Test

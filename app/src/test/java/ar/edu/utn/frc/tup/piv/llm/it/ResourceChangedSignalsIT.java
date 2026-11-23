@@ -108,6 +108,30 @@ class ResourceChangedSignalsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aSignalThatFailsInsideTheTransactionDoesNotUndoTheChange() {
+    UUID course = ownedCourse();
+    // message_key es VARCHAR(200): este recurso hace fallar el insert de la señal.
+    String broken = "llm." + "x".repeat(250);
+
+    new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+      ResourceChangedSignals.platform(jdbc, broken);
+      ResourceChangedSignals.credits(jdbc, course);
+    });
+
+    assertThat(rows(ResourceChangedSignals.COURSE_AI_CREDITS + ":" + course)).hasSize(1);
+    assertThat(rows(broken)).isEmpty();
+  }
+
+  @Test
+  void aSignalThatFailsOutsideATransactionIsOnlyLogged() {
+    String broken = "llm." + "y".repeat(250);
+
+    ResourceChangedSignals.platform(jdbc, broken);
+
+    assertThat(rows(broken)).isEmpty();
+  }
+
+  @Test
   void aCourseWithoutOwningOrganizationEmitsNothing() {
     UUID course = UUID.randomUUID();
     keys.add(ResourceChangedSignals.COURSE_AI_CREDITS + ":" + course);

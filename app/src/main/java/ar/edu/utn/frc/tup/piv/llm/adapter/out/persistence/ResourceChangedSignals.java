@@ -3,11 +3,16 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import java.sql.Savepoint;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -35,6 +40,8 @@ public final class ResourceChangedSignals {
   static final String PLATFORM_ADMINS = "platform_admins";
   /** Productor del sobre, como los demás eventos de {@code llm.events}. */
   private static final String PRODUCER = "llm-service";
+  /** Bitácora de señales descartadas; nunca lleva datos de negocio. */
+  private static final Logger LOG = LoggerFactory.getLogger(ResourceChangedSignals.class);
 
   /** Inserta la señal de curso salvo que ya haya una igual sin publicar. La
    * organización sale de {@code llm.course_organizations}; un curso sin dueño
@@ -116,7 +123,33 @@ public final class ResourceChangedSignals {
     TransactionSynchronizationManager.registerSynchronization(pending);
   }
 
+  // La señal nunca frena el cambio que la originó: dentro de una transacción
+  // va en un savepoint (en Postgres un insert fallido aborta la transacción
+  // entera) y, si falla, se descarta solo la señal y queda en el log.
   static void write(JdbcTemplate jdbc, Signal signal) {
+    try {
+      if (TransactionSynchronizationManager.isActualTransactionActive()) {
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+          Savepoint savepoint = connection.setSavepoint();
+          try {
+            insert(jdbc, signal);
+          } catch (DataAccessException failure) {
+            connection.rollback(savepoint);
+            throw failure;
+          }
+          connection.releaseSavepoint(savepoint);
+          return null;
+        });
+      } else {
+        insert(jdbc, signal);
+      }
+    } catch (DataAccessException failure) {
+      LOG.warn("No se pudo encolar RESOURCE_CHANGED; la tabla no se refresca sola [resource={}]",
+          signal.resource(), failure);
+    }
+  }
+
+  private static void insert(JdbcTemplate jdbc, Signal signal) {
     String requestId = valid(TraceContext.REQUEST_ID_MDC_KEY, TraceContext::isValidRequestId);
     String traceparent = valid(TraceContext.TRACEPARENT_MDC_KEY, TraceContext::isValidTraceparent);
     String key = signal.messageKey();
