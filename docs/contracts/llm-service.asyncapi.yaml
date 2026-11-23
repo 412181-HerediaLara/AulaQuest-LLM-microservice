@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.31.0
+  version: 9.33.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -2253,6 +2253,14 @@ components:
 
 # Historial de versiones
 
+# - **v9.33.0 (2026-11-23):** se retira `RESOURCE_CHANGED` (#555 suspendida el 2026-11-22: las tablas se refrescan
+#   desde el front cada 15 s). Nunca se desplegó y nadie lo consume.
+#
+# - **v9.32.0 (2026-11-22):** aditivo. Nuevo `RESOURCE_CHANGED` en `llm.events` (issue #555): señal sin datos para que
+#   Notificaciones avise por su SSE que cambió una tabla de consumo o de créditos de IA. Recursos
+#   `llm.ai-consumption` (`platform_admins`), `llm.course-ai-consumption` y `llm.course-ai-credits` (`course_staff`).
+#   Los consumidores existentes de `llm.events` lo ignoran por event_type.
+#
 # - **v9.31.0 (2026-11-21):** integración con develop. Une las dos líneas que publicaron en paralelo: la nuestra (v9.26.0 a v9.30.0, evaluador sostenible y calibración) y la de develop (`PROVIDER_CREDENTIAL_*` y la disponibilidad del material del RAG). Los números v9.25.0 y v9.26.0 aparecen dos veces, una por cada línea, y las dos entradas de cada número se conservan: primero las nuestras y después las de develop.
 #
 # - **v9.30.0 (2026-11-19):** pendientes de la integración, ambos aditivos. (1) `SCORE_CALCULATED` documenta `uncalibrated`

@@ -59,6 +59,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   private static final String MODELS = "/api/llm/admin/model-deployments/";
   private static final String MY_KEY_SPEND = "/api/llm/me/ai-consumption/credentials";
   private static final String EVALUATORS = "/api/llm/admin/evaluator-models";
+  private static final String DEPLOYMENTS = "/api/llm/admin/deployments/";
   private static final int CANDIDATE_SLOT = 3;
   private static final String PROVIDER = "org-isolation";
 
@@ -185,6 +186,18 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
 
     assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
     assertThat(jdbc.queryForObject("select candidate_archived_at is null from llm.model_deployments where id = ?",
+        Boolean.class, otherDeployment)).isTrue();
+  }
+
+  @Test
+  void anotherOrganizationsModelIsNotProbedForToolCalling() throws Exception {
+    JsonNode foreign = body(mvc.perform(asHumanAdmin(post(DEPLOYMENTS + otherDeployment + "/verify-tool-calling")))
+        .andExpect(status().isNotFound()));
+    JsonNode missing = body(mvc.perform(asHumanAdmin(post(DEPLOYMENTS + UUID.randomUUID() + "/verify-tool-calling")))
+        .andExpect(status().isNotFound()));
+
+    assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
+    assertThat(jdbc.queryForObject("select tool_calls_verified_at is null from llm.model_deployments where id = ?",
         Boolean.class, otherDeployment)).isTrue();
   }
 

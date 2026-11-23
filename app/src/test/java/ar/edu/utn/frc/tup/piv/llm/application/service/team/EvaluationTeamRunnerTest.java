@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -556,8 +558,13 @@ class EvaluationTeamRunnerTest {
     assertThatThrownBy(() -> runner.evaluate(request(staged(), RULES)))
         .isInstanceOfSatisfying(TeamEvaluationException.class,
             failure -> assertThat(failure.kind()).isEqualTo(TeamEvaluationException.Kind.UNAVAILABLE));
-    verify(models, times(2)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
+    // La primera tanda lanza 2 llamadas en paralelo y la falla fatal cancela la
+    // otra: según cómo se agenden los hilos, esa llega o no al modelo. Lo que
+    // no puede pasar es una segunda tanda (la regla permite hasta 5).
+    verify(models, atLeast(1)).invokeWithSettings(eq(ModelFunction.EVALUATOR), any(Prompts.class),
         any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
+    verify(models, atMost(StagedScoringRule.DEFAULT_INITIAL_CALLS)).invokeWithSettings(eq(ModelFunction.EVALUATOR),
+        any(Prompts.class), any(ModelInvocationService.ProfileSettings.class), any(Duration.class), anyList());
   }
 
   @Test

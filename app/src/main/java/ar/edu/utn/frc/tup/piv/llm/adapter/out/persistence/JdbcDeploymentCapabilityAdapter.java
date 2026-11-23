@@ -52,7 +52,8 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
   private static final String MERGE_SNAPSHOT =
       "update llm.model_deployments set capabilities=(capabilities-'declared_by_user_id'-'reason')"
           + "||cast(? as jsonb) where id=?";
-  /** Looks up a live deployment or an archived candidate still assigned to a function. */
+  /** Looks up a live deployment or an archived candidate still assigned
+   * to a function. */
   private static final String SELECT_ONE =
       "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id,"
           + "d.capabilities->>'source' as limits_source,d.capabilities::text as capabilities_json"

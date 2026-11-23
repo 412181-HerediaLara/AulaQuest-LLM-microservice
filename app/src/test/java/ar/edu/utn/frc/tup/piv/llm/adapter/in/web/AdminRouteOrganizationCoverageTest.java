@@ -50,6 +50,7 @@ class AdminRouteOrganizationCoverageTest {
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
+      entry("DeploymentToolCallingController", "AdminProviderOrganizationIsolationIT"),
       entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"),
       entry("RubricTemplateController", "InstitutionalOrganizationIsolationIT"),
       entry("RubricTemplateDetailedPromptController", "InstitutionalOrganizationIsolationIT"),
@@ -72,6 +73,7 @@ class AdminRouteOrganizationCoverageTest {
       entry("ByokProviderAdminController", "ByokProviderAdminIT"),
       entry("StudentKeySettingsController", "StudentKeySwitchesIT"),
       entry("NotebookInstitutionSettingsController", "NotebookInstitutionSettingsIT"),
+      entry("NotebookPdfSettingsController", "NotebookSummaryPdfIT"),
       entry("PracticalGraderModelsController", "PracticalGraderModelsAdminIT"),
       entry("CoursePracticalGraderBudgetController", "CoursePracticalGraderBudgetIT"));
 

@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSelection
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import java.nio.charset.StandardCharsets;
@@ -233,8 +234,11 @@ public class AgentChatService {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_TURN_CANCELLED, "La pregunta se canceló");
     }
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
-    return AgentChatHistory.save(chats, new AgentChatHistory.Owner(courseCohortId, learner), ask.conversationId(),
+    var saved = AgentChatHistory.save(chats, new AgentChatHistory.Owner(courseCohortId, learner), ask.conversationId(),
         new AgentChatPort.NewTurn(key, text, askedAt, answer, student.requestId(), student.traceparent()));
+    // El plan queda atado a esta versión del resumen (SDD 22, F13).
+    notebookTurn.savePlan(courseCohortId, learner, saved.reply().id(), reply.plan());
+    return saved;
   }
 
   /** @param selection fuentes del curso elegidas
@@ -344,8 +348,10 @@ public class AgentChatService {
     StudentMaterialScope.Scope scope = selection.scope();
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
+    Optional<SummaryPlan> previousPlan = notebookTurn.previousPlan(notebook, courseCohortId, student,
+        retrieved.found());
     var prompts = notebookTurn.prompts(notebook, courseCohortId, student, chosen.conversationId(),
-        retrieved.found().flatMap(NotebookTurn.Found::previousSummary));
+        retrieved.found().flatMap(NotebookTurn.Found::previousSummary), previousPlan);
     var background = new MentionContext.Background(null, null, retrieved.found().map(NotebookTurn.Found::prior)
         .orElseGet(() -> priorMessages(courseCohortId, student, chosen.conversationId(), scope.documents())));
     String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported,
@@ -363,8 +369,9 @@ public class AgentChatService {
           new GatewayTargetRevision.StudentNotebook(courseCohortId, student.delegatedUserId()),
           () -> StudentKeyReplies.generate(models, prompt, student, chosen.studentKey()));
     };
-    AgentReply.Parsed parsed = AgentReply.parse(model.generate(prompts.system(), userPrompt), supported,
-        !material.isEmpty());
+    // El bloque <plan> nunca se publica: se saca antes de leer la etiqueta.
+    SummaryPlanReply.Split split = SummaryPlanReply.split(model.generate(prompts.system(), userPrompt));
+    AgentReply.Parsed parsed = AgentReply.parse(split.text(), supported, !material.isEmpty());
     if (parsed.text().isBlank()) {
       return new Reply(EMPTY_REPLY, AgentReply.Kind.SMALL_TALK, List.of());
     }
@@ -382,7 +389,8 @@ public class AgentChatService {
             .toList()
         : List.of();
     LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", kind, courseCohortId);
-    return new Reply(AgentReply.publishable(kind, body, notebook), kind, citations);
+    SummaryPlan plan = notebookTurn.planOf(notebook, kind, split.plan(), body, previousPlan);
+    return new Reply(AgentReply.publishable(kind, body, notebook), kind, citations, null, plan);
   }
 
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId,
@@ -422,21 +430,22 @@ public class AgentChatService {
   /** @param text lo que se muestra
    * @param source de dónde sale
    * @param citations fuentes del material
-   * @param charge interacción que gastó, o {@code null} si no gastó */
+   * @param charge interacción que gastó, o {@code null} si no gastó
+   * @param plan plan de un resumen del cuaderno, o {@code null} */
   private record Reply(String text, AgentReply.Kind source, List<AgentChatPort.Citation> citations,
-      Slot charge) {
+      Slot charge, SummaryPlan plan) {
     /** Una respuesta que no gastó cuota.
      * @param textParam lo que se muestra
      * @param sourceParam de dónde sale
      * @param citationsParam fuentes del material */
     Reply(String textParam, AgentReply.Kind sourceParam, List<AgentChatPort.Citation> citationsParam) {
-      this(textParam, sourceParam, citationsParam, null);
+      this(textParam, sourceParam, citationsParam, null, null);
     }
 
     /** @param slot interacción que gastó
      * @return la misma respuesta, con la interacción que gastó */
     Reply charged(Slot slot) {
-      return new Reply(text, source, citations, slot);
+      return new Reply(text, source, citations, slot, plan);
     }
 
     /** @return el valor guardado de {@code reply_kind} */

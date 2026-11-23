@@ -141,6 +141,55 @@ class FunctionAvailabilityPolicyTest {
   }
 
   @Test
+  void aDuePendingChangeBringsItsFallbackAndCapWithTheMode() {
+    var fallback = new PendingFallback(true, new BigDecimal("5"), FallbackCapPeriod.WEEK);
+    var pending = new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, NOW, ADMIN, NOW.minusSeconds(60), fallback);
+    var policy = new FunctionAvailabilityPolicy(ORG, ModelFunction.TUTOR, FunctionMode.ORGANIZATION, false, null,
+        null, 72, pending, 3, ADMIN, NOW);
+
+    assertThat(policy.inForceAt(NOW.minusSeconds(1))).as("antes de la fecha rige lo de hoy").isSameAs(policy);
+    var inForce = policy.inForceAt(NOW);
+    assertThat(inForce.mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(inForce.fallbackToOrganization()).isTrue();
+    assertThat(inForce.fallbackCapUsd()).isEqualByComparingTo("5");
+    assertThat(inForce.fallbackCapPeriod()).isEqualTo(FallbackCapPeriod.WEEK);
+    assertThat(inForce.pending()).as("ya aplicado").isNull();
+    assertThat(inForce.version()).as("misma fila").isEqualTo(3);
+  }
+
+  @Test
+  void aDuePendingChangeWithoutFallbackKeepsTheOneInForce() {
+    var pending = new PendingModeChange(FunctionMode.OFF, NOW, ADMIN, NOW.minusSeconds(60));
+    var policy = new FunctionAvailabilityPolicy(ORG, ModelFunction.TUTOR, FunctionMode.ORGANIZATION, true,
+        new BigDecimal("8"), FallbackCapPeriod.MONTH, 72, pending, 1, ADMIN, NOW);
+
+    var inForce = policy.inForceAt(NOW);
+
+    assertThat(inForce.mode()).isEqualTo(FunctionMode.OFF);
+    assertThat(inForce.fallbackToOrganization()).isTrue();
+    assertThat(inForce.fallbackCapUsd()).isEqualByComparingTo("8");
+    assertThat(inForce.fallbackCapPeriod()).isEqualTo(FallbackCapPeriod.MONTH);
+    var withoutPending = policy(FunctionMode.OFF, null);
+    assertThat(withoutPending.inForceAt(NOW)).as("sin pendiente").isSameAs(withoutPending);
+  }
+
+  @Test
+  void aScheduledFallbackFollowsTheSameCapRulesAsTheOneInForce() {
+    var cap = new BigDecimal("3");
+    assertThatThrownBy(() -> new PendingFallback(false, cap, FallbackCapPeriod.MONTH)).as("tope sin respaldo")
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new PendingFallback(true, BigDecimal.ZERO, FallbackCapPeriod.MONTH)).as("tope cero")
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new PendingFallback(true, cap, null)).as("tope sin período")
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new PendingFallback(true, null, FallbackCapPeriod.MONTH)).as("período sin tope")
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(new PendingFallback(false, null, null).toOrganization()).as("sin respaldo").isFalse();
+    assertThat(new PendingModeChange(FunctionMode.OFF, NOW, ADMIN, NOW).fallback()).as("mantiene el vigente")
+        .isNull();
+  }
+
+  @Test
   void historyEntriesNeedAReasonAndNeverBelongToSocialModeration() {
     assertThatThrownBy(() -> entry(ModelFunction.TUTOR, " ")).as("sin motivo")
         .isInstanceOf(IllegalArgumentException.class);

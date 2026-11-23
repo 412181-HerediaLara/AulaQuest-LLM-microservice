@@ -273,6 +273,18 @@ public enum LlmErrorCode {
   LLM_NOTEBOOK_TURN_CANCELLED(HttpStatus.CONFLICT),
   /** La pregunta ya terminó, así que no se puede cancelar. */
   LLM_NOTEBOOK_TURN_ALREADY_COMPLETED(HttpStatus.CONFLICT),
+  /** El docente o la organización apagaron el resumen en PDF. */
+  LLM_NOTEBOOK_PDF_DISABLED(HttpStatus.CONFLICT),
+  /** Ya hay un PDF en preparación para el alumno en el curso. */
+  LLM_NOTEBOOK_PDF_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** El PDF todavía no está listo para descargar. */
+  LLM_NOTEBOOK_PDF_NOT_READY(HttpStatus.CONFLICT),
+  /** El resumen no tiene plan o no hay fuentes elegidas. */
+  LLM_NOTEBOOK_PLAN_EMPTY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El plan cambió desde que el alumno lo leyó. */
+  LLM_NOTEBOOK_PLAN_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** Solo se retoca el plan del último resumen de la conversación. */
+  LLM_NOTEBOOK_PLAN_NOT_LATEST(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 
@@ -386,8 +398,9 @@ public enum LlmErrorCode {
   CALIBRATION_ACTIVATION_NOT_ACTIVE(HttpStatus.CONFLICT),
   /** Política de calibración no configurada. */
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
-  /** La revisión del borrador de calibración cambió. */
+  /** El borrador ya tiene una corrida con otro modelo. */
   CALIBRATION_DRAFT_RUN_MODEL_MISMATCH(HttpStatus.CONFLICT),
+  /** La revisión del borrador de calibración cambió. */
   CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
   /** No hay un usuario delegado que firme la operación. */
   CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),
@@ -523,6 +536,8 @@ public enum LlmErrorCode {
   LLM_MODEL_NOT_ALLOWED_FOR_GRADING(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función usa herramientas y el modelo no pasó la verificación de tool calling. */
+  LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED(HttpStatus.CONFLICT),
   /** Una función del curso intenta usar la key personal de un docente. */
   LLM_PERSONAL_KEY_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El proveedor del modelo no está instalado. */

@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcNotebookSources implements NotebookSourcePort {
   /** Columnas de una fuente. */
   static final String COLUMNS = "id, course_cohort_id, learner_id, kind, name, source_url, state,"
-      + " failure_code, created_at, generated_from_message_id is not null as generated";
+      + " failure_code, created_at, (generated_from_message_id is not null or kind = 'PDF') as generated";
   /** Filtro del dueño: organización, curso y alumno. */
   private static final String OWNER = " where organization_id = ? and course_cohort_id = ?"
       + " and learner_id = ?";
@@ -168,6 +168,10 @@ public class JdbcNotebookSources implements NotebookSourcePort {
     jdbc.update("delete from llm.notebook_conversation_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
     jdbc.update("delete from llm.notebook_turns where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
+    // SDD 22: los planes de los resúmenes; los trabajos y archivos de PDF caen
+    // con sus fuentes.
+    jdbc.update("delete from llm.notebook_summary_plans where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);
     return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
         courseCohortId, organization, organization);

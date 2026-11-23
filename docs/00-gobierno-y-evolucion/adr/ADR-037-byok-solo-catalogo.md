@@ -25,13 +25,13 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   `provider_key` del despliegue. Solo se crean eligiendo el conocido; una URL propia es siempre compatible con OpenAI
   y un host reservado sigue siendo 422. Un proveedor de catálogo queda admitido para la key del alumno (extiende C1
   de ADR-036); el turno sale por el adaptador nativo y el host fijo.
-- **D3 — Migración V330.** Relaja `model_deployments_byok_catalog_chk` a los tres adaptadores y lleva al catálogo,
+- **D3 — Migración V333.** Relaja `model_deployments_byok_catalog_chk` a los tres adaptadores y lleva al catálogo,
   una sola vez por (organización, alcance, proveedor, modelo), lo que ya estaba marcado o fijado, fusionando marcas y
   repuntando fijados. No toca credenciales ni su historial.
 - **D4 — Una entrada por modelo.** Un `model_id` aparece una vez por proveedor y alcance: uno por (organización,
   proveedor) y uno por (curso, proveedor), sin repetir el que la organización ya tiene. El alta repetida es 409
   `CONFLICT` con el lugar donde ya está cargado.
-- **D5 — Contrato.** OpenAPI 4.128.0 → 4.129.0, aditivo.
+- **D5 — Contrato.** OpenAPI 4.128.0 → 4.133.0, aditivo.
 - **Sin cambios.** `admitted-providers` (sigue limitando lo que ya limitaba), credenciales de la organización,
   Codex device login, `/model-assignments`, `/function-policies` y el Cuaderno.
 

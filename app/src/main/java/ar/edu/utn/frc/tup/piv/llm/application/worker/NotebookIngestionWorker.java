@@ -178,7 +178,8 @@ public class NotebookIngestionWorker {
   private List<ExtractedPage> extract(Claim claim) throws IOException {
     NotebookSource source = claim.source();
     return switch (source.kind()) {
-      case FILE, NOTE -> {
+      // Un PDF generado se lee como un archivo: sus bytes los deja el worker de PDF.
+      case FILE, NOTE, PDF -> {
         if (claim.bytes() == null) {
           throw new NotebookReadException(INVALID_FILE);
         }

@@ -15,7 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V330 moves what BYOK uses from organization credentials into the BYOK catalog. */
+/** V333 moves what BYOK uses from organization credentials into the BYOK catalog. */
 class ByokCatalogOnlyMigrationIT {
 
   private static final UUID ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
@@ -57,13 +57,13 @@ class ByokCatalogOnlyMigrationIT {
     Flyway head = flyway(null);
     head.migrate();
 
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("330");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("333");
     head.validate();
   }
 
   @Test
   void movesWhatIsInUseIntoTheCatalogOnceAndDropsTheRest() {
-    flyway("329").migrate();
+    flyway("332").migrate();
     UUID g1 = credential("GLOBAL", null, GROQ_URL + "/", "g1");
     UUID g2 = credential("GLOBAL", null, GROQ_URL, "g2");
     UUID g3 = credential("GLOBAL", null, GROQ_URL, "g3");

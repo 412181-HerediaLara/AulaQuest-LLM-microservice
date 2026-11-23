@@ -24,9 +24,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +43,10 @@ final class AssistantStepRunner {
   private static final String COMPLETED = "COMPLETED";
   /** Registry status of a cancelled step. */
   private static final String CANCELLED = "CANCELLED";
+  /** Code of the provider failure raised for a tool call leaked as unreadable text. */
+  private static final String MARKUP_UNPARSED = "TOOL_CALL_MARKUP_UNPARSED";
+  /** Least time left in the step for a second attempt to be worth making. */
+  private static final Duration MIN_RETRY_BUDGET = Duration.ofSeconds(2);
   /** Routing reason of the calls that use no key of the student. */
   private static final String ROUTING_ORG = "ORG";
 
@@ -122,7 +129,7 @@ final class AssistantStepRunner {
         ? conversation : conversation.withStreaming(session.streaming());
     AssistantInFlight inFlight = gates.inFlight();
     try {
-      Called called = AiCallScope.with(attribution, () -> call(admission, attribution, sent));
+      Called called = AiCallScope.with(attribution, () -> call(admission, attribution, sent, session));
       ModelInvocationResult model = called.model();
       if (session != null) {
         session.finish();
@@ -178,29 +185,33 @@ final class AssistantStepRunner {
 
   // The key of the turn is chosen once, then every call of the step carries
   // the reason it went there.
-  private Called call(Admission admission, AiCallAttribution base, AssistantConversation conversation) {
+  private Called call(Admission admission, AiCallAttribution base, AssistantConversation conversation,
+      AssistantStreamSession session) {
     ModelFunction function = admission.command().assistance().modelFunction();
     StudentKeyRouting.CredentialChoice choice = choose(admission, function);
     var routed = new AiCallAttribution(base.domain(), base.courseCohortId(), base.userId(), choice.routingReason());
-    return new Called(AiCallScope.with(routed, () -> invoke(admission, routed, conversation, choice)), choice);
+    return new Called(AiCallScope.with(routed, () -> invoke(admission, routed, conversation, choice, session)),
+        choice);
   }
 
   private ModelInvocationResult invoke(Admission admission, AiCallAttribution attribution,
-      AssistantConversation conversation, StudentKeyRouting.CredentialChoice choice) {
+      AssistantConversation conversation, StudentKeyRouting.CredentialChoice choice,
+      AssistantStreamSession session) {
     Command command = admission.command();
     ModelFunction function = command.assistance().modelFunction();
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
     if (choice.student()) {
-      return invokeWithStudentKey(admission, conversation, choice);
+      return invokeWithStudentKey(admission, conversation, choice, session);
     }
     // A turn that chose the system keeps its credential, deployment and model
     // in every step.
-    Supplier<ModelInvocationResult> call = choice.pinnedSystem()
-        ? () -> models.invokeAssistantPinned(function, conversation,
-            new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()), admission.actor(),
-            new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))
-        : () -> models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
-            admission.actor());
+    Supplier<ModelInvocationResult> call = () -> retryLeakedMarkup(new Retry(admission, session, caps.stepTimeout()),
+        choice.pinnedSystem()
+            ? timeout -> models.invokeAssistantPinned(function, conversation,
+                new ModelInvocationService.StepLimits(timeout, caps.maxOutputTokens()), admission.actor(),
+                new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))
+            : timeout -> models.invokeAssistant(function, conversation, timeout, caps.maxOutputTokens(),
+                admission.actor()));
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
       return call.get();
@@ -208,6 +219,49 @@ final class AssistantStepRunner {
     var request = LogicalInvocationRequest.assistant(function, admission.actor(), attribution,
         command.idempotencyKey(), admission.fingerprint());
     return individual.invoke(request, caps.stepTimeout(), List.of(function), call);
+  }
+
+  // The step and the budget its attempts share; session is null for a JSON step.
+  private record Retry(Admission admission, AssistantStreamSession session, Duration budget) { }
+
+  // The model answered with a tool call written as text that could not be read
+  // (TOOL_CALL_MARKUP_UNPARSED). Nothing was executed, so the same call is made
+  // once more, unless the client cancelled. The second attempt gets what is left
+  // of the step timeout, not a fresh one, and is skipped (the step fails as
+  // unavailable, like any other model failure) when less than MIN_RETRY_BUDGET
+  // remains. A streamed step is retried only while nothing was emitted, held or
+  // sent to the client: after that a second attempt would repeat or glue text.
+  private ModelInvocationResult retryLeakedMarkup(Retry retry, Function<Duration, ModelInvocationResult> call) {
+    long started = System.nanoTime();
+    try {
+      return call.apply(retry.budget());
+    } catch (RuntimeException first) {
+      Admission admission = retry.admission();
+      if (!leakedMarkup(first) || gates.inFlight().isCancelled(admission.stepUuid())) {
+        throw first;
+      }
+      Duration remaining = retry.budget().minusNanos(System.nanoTime() - started);
+      if (remaining.compareTo(MIN_RETRY_BUDGET) < 0
+          || retry.session() != null && !retry.session().canRetry()) {
+        LOG.warn("event=tool_call_markup_not_retried step={} function={} remainingMs={} streamed={}",
+            admission.stepId(), admission.command().assistance().modelFunction(), remaining.toMillis(),
+            retry.session() != null);
+        throw first;
+      }
+      LOG.warn("event=tool_call_markup_retry step={} function={}", admission.stepId(),
+          admission.command().assistance().modelFunction());
+      return call.apply(remaining);
+    }
+  }
+
+  static boolean leakedMarkup(Throwable failure) {
+    var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider && MARKUP_UNPARSED.equals(provider.code())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // The key of the turn: the primary or backup key of the student in a
@@ -229,7 +283,7 @@ final class AssistantStepRunner {
   // the system or the backup key inside the turn. A failure goes back with its
   // reason and next source.
   private ModelInvocationResult invokeWithStudentKey(Admission admission, AssistantConversation conversation,
-      StudentKeyRouting.CredentialChoice choice) {
+      StudentKeyRouting.CredentialChoice choice, AssistantStreamSession session) {
     Command command = admission.command();
     ModelFunction function = command.assistance().modelFunction();
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
@@ -237,10 +291,12 @@ final class AssistantStepRunner {
     try {
       var turn = new GatewayTargetRevision.StudentTurn(command.context().attemptMode(),
           command.context().attemptId(), gates.studentKeys().pinnedAttemptId(choice).orElse(null));
-      result = GatewayTargetRevision.StudentTurn.with(turn, () -> models.invokeAssistantWithStudentKey(function,
-          conversation, new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()),
-          admission.actor(),
-          new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId())));
+      result = GatewayTargetRevision.StudentTurn.with(turn, () -> retryLeakedMarkup(
+          new Retry(admission, session, caps.stepTimeout()),
+          timeout -> models.invokeAssistantWithStudentKey(function,
+              conversation, new ModelInvocationService.StepLimits(timeout, caps.maxOutputTokens()),
+              admission.actor(),
+              new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))));
     } catch (RuntimeException failure) {
       throw keyFailure(admission, choice, failure);
     }
