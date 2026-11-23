@@ -219,7 +219,7 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void codexAndCredentialDeploymentsStillAppearAsBefore() {
+  void codexStaysInTheCatalogAndCredentialDeploymentsAreNoLongerByok() {
     ByokModel codex = models.addCatalogModel(organization, "gpt-codex-x");
     UUID credential = UUID.randomUUID();
     jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
@@ -234,25 +234,21 @@ class ByokCatalogPersistenceIT extends AbstractIntegrationIT {
     models.addProviderModel(organization, orgProvider.id(), null, "model-catalog");
 
     assertThat(models.list(organization)).filteredOn(found -> !PROVIDER.equals(found.provider()))
-        .extracting(ByokModel::deploymentId).containsExactlyInAnyOrder(codex.deploymentId(), viaCredential);
-    assertThat(models.list(organization)).filteredOn(found -> viaCredential.equals(found.deploymentId()))
-        .singleElement().satisfies(found -> {
-          assertThat(found.provider()).isEqualTo("api-credential-llm-test");
-          assertThat(found.origin().baseUrl()).isEqualTo("https://api.credential-llm.test/v1");
-        });
-    assertThat(availableFor(course)).contains(codex.deploymentId(), viaCredential);
+        .extracting(ByokModel::deploymentId).containsExactly(codex.deploymentId());
+    assertThat(availableFor(course)).contains(codex.deploymentId()).doesNotContain(viaCredential);
     assertThat(models.catalogModel(organization, codex.deploymentId())).isPresent();
     assertThat(models.catalogModel(organization, viaCredential)).isEmpty();
     assertThat(models.removeCatalogModel(organization, viaCredential)).isFalse();
   }
 
   @Test
-  void aCatalogDeploymentCannotCarryACredentialOrAnotherAdapter() {
-    UUID credential = UUID.randomUUID();
-    assertThatThrownBy(() -> jdbc.update("insert into llm.model_deployments(id,provider_key,model_id,"
-        + "model_version,state,capabilities,organization_id,byok_provider_id) values (?,'gemini','m','m','ENABLED',"
-        + "'{\"kind\":\"chat\"}'::jsonb,?,?)", credential, organization, orgProvider.id()))
-        .isInstanceOf(DataIntegrityViolationException.class);
+  void aCatalogDeploymentCanBeNativeButNotCodexOrCarryACredential() {
+    String insert = "insert into llm.model_deployments(id,provider_key,model_id,model_version,state,capabilities,"
+        + "organization_id,byok_provider_id) values (?,?,'m','m','ENABLED','{\"kind\":\"chat\"}'::jsonb,?,?)";
+    assertThat(jdbc.update(insert, UUID.randomUUID(), "gemini", organization, orgProvider.id())).isEqualTo(1);
+    assertThat(jdbc.update(insert, UUID.randomUUID(), "anthropic", organization, orgProvider.id())).isEqualTo(1);
+    assertThatThrownBy(() -> jdbc.update(insert, UUID.randomUUID(), "chatgpt-codex", organization,
+        orgProvider.id())).isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test
