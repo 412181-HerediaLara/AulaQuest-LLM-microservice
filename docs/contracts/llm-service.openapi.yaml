@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.128.0
+  version: 4.129.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.129.0 (tool calling verificado para las funciones con herramientas)
+
+    Aditiva. Un modelo que contesta la llamada a una herramienta como texto (por ejemplo el marcado DSML de DeepSeek) en lugar del campo estructurado `tool_calls` dejaba ese texto en el chat del alumno y no ejecutaba nada. Ahora el proveedor `openai-compatible` recupera esas llamadas cuando el pedido ofreció herramientas (DSML, la forma antigua de DeepSeek y `<tool_call>` de Qwen/Hermes; solo con nombres de herramientas ofrecidas), y si el marcado no se puede leer falla con el código interno `TOOL_CALL_MARKUP_UNPARSED` (reintentable: no se ejecutó nada) en vez de mostrarlo. El paso `/assistant/steps` repite una vez la llamada al modelo antes de responder 503. Los pedidos con herramientas envían `tool_choice: "auto"`.
+
+    Nuevo `POST /admin/deployments/{deploymentId}/verify-tool-calling` (ADMIN o Back Office, permiso `llm.provider.write`): manda un pedido mínimo con una herramienta trivial y marca el modelo como verificado (`llm.model_deployments.tool_calls_verified_at`, migración V330, nullable) solo si responde con una llamada estructurada válida (una recuperada del marcado cuenta). Responde `200` con `tool_calls_verified` y, si no pasó, `reason` (`NO_TOOL_CALL`, `WRONG_TOOL` o `INVALID_ARGUMENTS`); `404` si el modelo es de otra organización. Una falla del proveedor responde como en `test-model`.
+
+    Las funciones que envían herramientas (hoy solo `code_agent`) rechazan con `409 LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED` (`params.function` y `params.deploymentIds`) la asignación nueva de un modelo no verificado: `PUT /model-assignments/code_agent`, `PUT /model-assignments/code_agent/candidates` (principal y respaldos) y la asignación por curso. Las asignaciones que ya existen no cambian; volver a guardar el mismo modelo sí exige verificarlo antes. La key personal del docente no pasa por esta verificación.
 
     ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
 
@@ -3199,6 +3207,14 @@ paths:
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
       responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/deployments/{deploymentId}/verify-tool-calling:
+    post:
+      summary: Verify that a deployment answers with a structured tool call
+      description: 'Sends one minimal request with a trivial tool and records the deployment as tool-calling verified only when the reply carries a structured call to that tool with a JSON object as arguments (a call recovered from text markup by the provider adapter counts). Required before assigning the deployment to a function that sends tools (`code_agent`): otherwise those assignments answer 409 LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED.'
+      operationId: verifyDeploymentToolCalling
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Result of the probe, content: {application/json: {schema: {$ref: '#/components/schemas/ToolCallingVerification'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -10629,6 +10645,7 @@ components:
         - LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL
         - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
+        - LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_MODEL_NOT_ALLOWED_FOR_GRADING
         - LLM_PROVIDER_NOT_INSTALLED
@@ -11109,6 +11126,7 @@ components:
     CredentialPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CredentialSummary'}}}}
     ModelDescriptor: {type: object, required: [model_id, display_name, capabilities, metadata], properties: {model_id: {type: string}, display_name: {type: string}, revision: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, metadata: {type: object, additionalProperties: true}}}
     ModelPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDescriptor'}}}}
+    ToolCallingVerification: {type: object, required: [deployment_id, tool_calls_verified], properties: {deployment_id: {type: string, format: uuid}, tool_calls_verified: {type: boolean}, reason: {type: [string, 'null'], description: 'NO_TOOL_CALL, WRONG_TOOL or INVALID_ARGUMENTS. Why the probe did not verify the deployment; absent or null when it did'}}}
     ChatResponse: {type: object, required: [text, input_tokens, output_tokens], properties: {text: {type: string}, input_tokens: {type: integer}, output_tokens: {type: integer}}}
     Deployment: {type: object, required: [id, credential_id, provider_key, credential_name, model_id, state, created_at], properties: {id: {type: string, format: uuid}, credential_id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, state: {type: string}, created_at: {type: string, format: date-time}, candidate_slot: {type: integer}, chat_verified_at: {type: string, format: date-time}, capabilities: {type: object, additionalProperties: {type: string}}, limits_certified: {type: boolean, description: 'Optional (4.106.0). Whether the deployment has a certified context window.'}, limits_source: {type: string, enum: [PROVIDER, MANUAL], description: 'Optional (4.106.0). Origin of the certified limits; omitted when not certified.'}}}
     DeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Deployment'}}}}

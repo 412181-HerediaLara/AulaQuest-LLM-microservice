@@ -28,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Persistencia de credenciales y deployments neutrales al provider. El
  * comportamiento de los providers pertenece a módulos SPI. */
 @Repository
-public class ProviderCredentialRepository implements ProviderCredentialPort {
+public class ProviderCredentialRepository implements ProviderCredentialPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.ToolCallingVerificationPort {
   /** Filas afectadas esperadas de un `update` puntual por id. */
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
@@ -514,6 +515,29 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         "update llm.model_deployments set chat_verified_at=now() where id=? and"
             + " candidate_archived_at is null",
         id);
+  }
+
+  /** @param deploymentIds modelos a consultar
+   * @return los que nunca obtuvieron una llamada a herramienta válida (también los inexistentes) */
+  @Override
+  public java.util.Set<UUID> unverified(java.util.Collection<UUID> deploymentIds) {
+    var missing = new java.util.HashSet<>(deploymentIds);
+    for (UUID id : deploymentIds) {
+      boolean verified = Boolean.TRUE.equals(jdbc.queryForObject(
+          "select exists(select 1 from llm.model_deployments where id=? and tool_calls_verified_at is not null)",
+          Boolean.class, id));
+      if (verified) {
+        missing.remove(id);
+      }
+    }
+    return missing;
+  }
+
+  /** Marca que el modelo devolvió una llamada a herramienta estructurada válida.
+   * @param id modelo verificado */
+  @Override
+  public void markVerified(UUID id) {
+    jdbc.update("update llm.model_deployments set tool_calls_verified_at=now() where id=?", id);
   }
 
   /** Una calibración institucional aprobada cuenta como verificación del chat:
