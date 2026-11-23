@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.132.0
+  version: 4.133.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.133.0 (cuaderno: key del alumno de otro proveedor con los modelos fijados del curso)
+
+    Aditiva. El cuaderno reusa los modelos que el docente fijó por proveedor para la ayuda de código (`code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado por el ADMIN, retención aceptada). Una key ACTIVE del alumno de otro proveedor que el modelo del curso ya no da `PROVIDER_MISMATCH` si ese proveedor tiene un modelo fijado usable: responde con ese modelo (`key.source = student`, `applicable = true`). `GET .../agent/notebook` y `PUT .../agent/notebook/key` no cambian de forma. Nueva `GET/PUT /courses/{courseId}/agent/notebook/key/model`: los modelos fijados que el alumno puede elegir con sus keys, el que responde hoy (`selected_deployment_id`), el que eligió el alumno mientras siga entre los ofrecidos (`chosen_deployment_id`, `null` si responde el de por defecto), y la elección (`deployment_id`, o `null` para volver al de por defecto). 422 `VALIDATION_ERROR` con `errors[0].params.reason = MODEL_NOT_AVAILABLE` si el modelo no está entre los ofrecidos. Migración V333.
 
     ## Cambios de la 4.132.0 (el respaldo de la organización se programa junto con el modo)
 
@@ -2420,6 +2424,22 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyChoiceInput'}}}}
       responses: {'200': {description: The key that answers from now on, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/key/model:
+    get:
+      summary: 'Models the student key can answer the notebook with in the course'
+      description: 'Only the active student of the course, for themselves, where the notebook is available (409 LLM_AGENT_CHAT_UNAVAILABLE otherwise). The models are the ones the teacher pinned for the code agent, admitted, enabled by the ADMIN and with accepted retention, of the providers of the ACTIVE keys of the student. pinned_providers lists the providers of all usable pins of the course, whatever keys the student has. With SWITCH_OFF both lists are empty. Since 4.133.0'
+      operationId: getNotebookKeyModel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The models the student can choose and the one that answers, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyModels'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Choose the model the student key answers the notebook with in the course'
+      description: 'Only the active student of the course, for themselves, where the notebook is available (409 LLM_AGENT_CHAT_UNAVAILABLE otherwise). deployment_id must be one of models; otherwise 422 VALIDATION_ERROR (errors[0].field = deployment_id, errors[0].params.reason = MODEL_NOT_AVAILABLE). null goes back to the default model and deletes the choice. Idempotent. A choice that stops being usable is ignored. Since 4.133.0'
+      operationId: chooseNotebookKeyModel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyModelInput'}}}}
+      responses: {'200': {description: The models as they stay, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyModels'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/settings:
     get:
       summary: 'File tops of the student notebook in the course'
@@ -13040,6 +13060,29 @@ components:
       required: [source]
       properties:
         source: {type: string, enum: [course, student], description: 'Key that should answer; case-insensitive. Since 4.127.0'}
+    NotebookKeyModels:
+      type: object
+      description: 'Models the student key can answer the notebook with. Since 4.133.0'
+      required: [pinned_providers, models, selected_deployment_id, chosen_deployment_id]
+      properties:
+        pinned_providers: {type: array, items: {type: string}, description: 'Providers of the usable models pinned by the course, to tell the student which key they need'}
+        models: {type: array, items: {$ref: '#/components/schemas/NotebookKeyModel'}, description: 'Models the student can choose with their ACTIVE keys, in the course order'}
+        selected_deployment_id: {type: string, format: uuid, nullable: true, description: 'Model the student key answers with now, chosen or default; may be outside models (the course model). null when the course key answers'}
+        chosen_deployment_id: {type: string, format: uuid, nullable: true, description: 'Model the student chose with PUT, while it is still in models; null for the default one (no choice, a choice no longer usable, or SWITCH_OFF). Since 4.133.0'}
+    NotebookKeyModel:
+      type: object
+      required: [deployment_id, model_id, display_name, provider, provider_label]
+      properties:
+        deployment_id: {type: string, format: uuid}
+        model_id: {type: string}
+        display_name: {type: string}
+        provider: {type: string, description: 'Public provider name, the same as the student key'}
+        provider_label: {type: string}
+    NotebookKeyModelInput:
+      type: object
+      required: [deployment_id]
+      properties:
+        deployment_id: {type: string, format: uuid, nullable: true, description: 'Model to answer with; null goes back to the default'}
     NotebookLimits:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]

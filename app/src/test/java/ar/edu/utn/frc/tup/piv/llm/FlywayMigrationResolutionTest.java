@@ -46,18 +46,19 @@ class FlywayMigrationResolutionTest {
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
    * de forma contigua, sobre la cabeza V306 de develop; V328–V329 son del cuaderno (elegir key y tope
    * diario con la key propia), V330 verifica el tool calling por modelo y el SDD 22 del cuaderno suma
-   * V331; V332 programa el respaldo junto con el modo. Nadie debe crear una versión posterior
-   * sin pasar por acá. */
+   * V331; V332 programa el respaldo junto con el modo y V333 guarda el modelo de la key propia.
+   * Nadie debe crear una versión posterior sin pasar por acá. */
   @Test
-  void theMigrationsAreContiguousFromV302ToTheHeadV332() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV333() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 332; version++) {
+    for (int version = 302; version <= 333; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
     assertThat(resolver.getResources("classpath:db/migration/V331__notebook_summary_plans_and_pdf.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V332__pending_fallback.sql")).hasSize(1);
-    assertThat(resolver.getResources("classpath:db/migration/V333__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V333__notebook_model_preference.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V334__*.sql")).isEmpty();
   }
 
   /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base, V328–V329 y V331 el cuaderno,
