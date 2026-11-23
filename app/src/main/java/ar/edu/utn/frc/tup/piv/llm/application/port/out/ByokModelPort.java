@@ -89,12 +89,26 @@ public interface ByokModelPort {
   void markCatalogModel(UUID organizationId, UUID deploymentId, RetentionClass retention, boolean accepted,
       UUID actor, Instant at);
 
-  /** @param organizationId organización
-   * @param byokProviderId proveedor del catálogo
+  /** Compara por el id público del proveedor, no por su fila (ADR-037 D4).
+   * @param organizationId organización
+   * @param provider id público del proveedor del catálogo
    * @param courseOrNull curso, o {@code null} para los de la organización
    * @param modelId modelo del proveedor
-   * @return si ya hay un modelo habilitado igual en ese proveedor y alcance */
-  boolean providerModelExists(UUID organizationId, UUID byokProviderId, UUID courseOrNull, String modelId);
+   * @return si ya hay un modelo habilitado igual en ese alcance */
+  boolean providerModelExists(UUID organizationId, String provider, UUID courseOrNull, String modelId);
+
+  /** @param organizationId organización
+   * @param provider id público del proveedor del catálogo
+   * @param modelId modelo del proveedor
+   * @return los despliegues habilitados de ese modelo en cualquier curso */
+  List<UUID> courseCopies(UUID organizationId, String provider, String modelId);
+
+  /** Pasa las copias de curso al modelo de la organización (ADR-037 D4):
+   * repunta sus fijados y las saca con {@link #removeCatalogModel}.
+   * @param organizationId organización
+   * @param copies despliegues de curso del mismo proveedor y modelo
+   * @param target despliegue de la organización que los reemplaza */
+  void promoteCourseCopies(UUID organizationId, List<UUID> copies, UUID target);
 
   /** @param organizationId organización
    * @param courseOrNull curso, o {@code null} para los modelos de organización

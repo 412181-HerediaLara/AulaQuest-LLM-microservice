@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.134.0
+  version: 4.135.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.134.0 (cuaderno: lo técnico del PDF en su configuración)
+    ## Cambios de la 4.135.0 (cuaderno: lo técnico del PDF en su configuración)
 
     Aditiva. `GET`/`PUT /admin/notebook/settings/pdf` (`NotebookPlatformPdfSettings`) suman, de solo lectura, `service_enabled` (la bandera técnica `LLM_NOTEBOOK_PDF_ENABLED`: si está apagada nadie crea PDF aunque el ADMIN y el docente lo prendan), `technical_max_pages` (la guarda técnica de hojas de cualquier PDF) y `updated_at`/`updated_by` (último guardado de la fila de la organización, que comparte con el resto del cuaderno; null sin configuración guardada). El `PUT` ignora esos campos si vienen en el body (`NotebookPlatformPdfSettingsInput`). `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (`NotebookCoursePdfSettings`) suman `service_enabled` y `technical_max_pages`. `effective.pdf_enabled` no mezcla la bandera técnica: sigue describiendo lo que configuraron las personas. Los dos `PUT` responden 422 `VALIDATION_ERROR` con `field=pdf_max_pages` y `params = {min: 1, max: technical_max_pages}` si `pdf_max_pages` pasa la guarda técnica, con cualquier key del curso. El 409 `LLM_NOTEBOOK_PDF_DISABLED` de `POST .../summary-pdf` y de `POST /sources/{sourceId}/retry` suma `params.reason`, en este orden de precedencia: `SERVICE` (bandera técnica apagada), `ORGANIZATION` (lo apagó el ADMIN) o `COURSE` (lo apagó el docente); el `detail` cambia según la causa, el código y el estado no.
+
+    ## Cambios de la 4.134.0 (BYOK solo desde su catálogo)
+
+    Aditiva en el esquema (sin campos eliminados), pero cambia el comportamiento: los `GET` dejan de devolver modelos que antes devolvían y los `PUT` rechazan ids que antes aceptaban, así que se despliega junto con el front (2026-P4-FE/2026-PIV-TPI-FE#3171). La fuente de los modelos BYOK es solo el catálogo: un modelo BYOK es uno de un proveedor del catálogo de la organización o de un curso, o el Codex del catálogo; ni los proveedores ni las credenciales de la organización cuentan. `GET /admin/byok-models`, `GET /courses/{courseId}/student-key-policy` (`available_models`) y la cadena del alumno ya no traen modelos de credenciales de la organización. La migración V334 lleva al catálogo, una sola vez por modelo, lo que ya estaba marcado o fijado. `PUT /admin/byok-models` y `PUT /courses/{courseId}/student-key-policy` responden 422 `VALIDATION_ERROR` (`errors[0].code` `VALIDATION_INVALID_VALUE`) ante un `deployment_id` que no es del catálogo. `GET /admin/byok-providers` y el catálogo del curso suman `gemini` (Google Gemini) y `anthropic` a `known`: se cargan solo eligiendo el conocido, con su adaptador nativo y su URL fija; una URL propia sigue siendo siempre compatible con OpenAI y con host reservado responde 422. Un modelo aparece una sola vez por proveedor y alcance: el alta repetida en la organización, en el curso, o en un curso con un modelo que la organización ya tiene en ese proveedor responde 409 `CONFLICT` con `params.scope` (`ORGANIZATION` o `COURSE`): dónde ya está cargado. Un alta en la organización de un modelo que un curso ya tenía en ese proveedor lo reemplaza en el curso: los fijados del curso pasan al de la organización y la copia del curso sale del catálogo. Migración V334, ADR-037.
 
     ## Cambios de la 4.133.0 (cuaderno: key del alumno de otro proveedor con los modelos fijados del curso)
 
@@ -3805,7 +3809,7 @@ paths:
         en la lista o si `assessment_mode` es otro que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa
         función responde 422 con campo `models` y `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva
         `function` (`code_agent`; ausente equivale a `code_agent`) y `function: tutor` responde 422 con campo `models`
-        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Un modelo ya fijado en el curso que la
+        y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED`, porque el tutor socrático no usa keys de alumnos. Desde 4.134.0 un `deployment_id` que no es del catálogo BYOK (por ejemplo, de una credencial de la organización) responde 422 `VALIDATION_ERROR` con `errors[0].code` `VALIDATION_INVALID_VALUE`. Un modelo ya fijado en el curso que la
         organización dejó de habilitar o que ya no está disponible se conserva si el docente lo vuelve a mandar
         (respuesta con `valid: false`); solo los modelos nuevos pasan por esas validaciones. Un docente de solo
         lectura no puede cambiarla.
@@ -3899,13 +3903,13 @@ paths:
   /admin/byok-models:
     get:
       summary: System and Codex models of the BYOK catalog providers and their BYOK marks
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los modelos de Codex dados de alta en el catálogo de la organización (`POST /admin/byok-models/catalog`) junto con los despliegues del sistema de los proveedores BYOK.'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Incluye los modelos de Codex dados de alta en el catálogo de la organización (`POST /admin/byok-models/catalog`) solo de proveedores del catálogo (los de la organización; ya no las credenciales de la organización, desde 4.134.0).'
       operationId: listByokModels
       security: [{gatewayUser: []}]
       responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the BYOK marks of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Una marca con `accepted_for_assisted_levels: true` y ninguna función encendida de un modelo que no estaba aceptado responde 422 `VALIDATION_ERROR` (`errors[0].field` `models`, `errors[0].code` `VALIDATION_INVALID_VALUE`, `errors[0].params.deployment_id`): la aceptación se guarda junto con la habilitación, así que aceptar la retención se envía con `code_agent_enabled: true`; apagar un modelo ya aceptado sigue siendo 200 y pierde la aceptación. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Aplica a los despliegues del sistema y a los modelos de Codex del catálogo de la organización. Los modelos que no vienen quedan sin marca. Un `deployment_id` que no es del catálogo (por ejemplo, de una credencial de la organización) responde 422 `VALIDATION_ERROR` (4.134.0). Una marca con `accepted_for_assisted_levels: true` y ninguna función encendida de un modelo que no estaba aceptado responde 422 `VALIDATION_ERROR` (`errors[0].field` `models`, `errors[0].code` `VALIDATION_INVALID_VALUE`, `errors[0].params.deployment_id`): la aceptación se guarda junto con la habilitación, así que aceptar la retención se envía con `code_agent_enabled: true`; apagar un modelo ya aceptado sigue siendo 200 y pierde la aceptación. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. `tutor_enabled: true` responde 422 con campo `models` y `errors[].code` `BYOK_TUTOR_NOT_ALLOWED` (el tutor socrático no usa keys de alumnos). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
       operationId: putByokModels
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
@@ -3913,7 +3917,7 @@ paths:
   /admin/byok-models/catalog:
     post:
       summary: Add a Codex or catalog-provider model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización: `chatgpt-codex` (nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`) o un proveedor de `GET /admin/byok-providers` (4.113.0; el modelo nace marcado para el Agente de código y, si la retención del host no es `FORCED_NO_STORE`, exige `accept_retention: true`, 422 si no). Un proveedor que no es del catálogo: 422, campo `provider`; límite de 200 modelos de catálogo por organización: 422 con `params.max`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`, o con `/` al empezar, al final o repetida (`openai/gpt-oss-20b` vale): 422, campo `model_id`. Un modelo que ya está en ese proveedor: 409.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización: `chatgpt-codex` (nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`) o un proveedor de `GET /admin/byok-providers` (4.113.0; el modelo nace marcado para el Agente de código y, si la retención del host no es `FORCED_NO_STORE`, exige `accept_retention: true`, 422 si no). Un proveedor que no es del catálogo: 422, campo `provider`; límite de 200 modelos de catálogo por organización: 422 con `params.max`. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`, o con `/` al empezar, al final o repetida (`openai/gpt-oss-20b` vale): 422, campo `model_id`. Un modelo que ya está en ese proveedor: 409 `CONFLICT` con `params.scope` `ORGANIZATION` (4.134.0). Si algún curso ya tenía ese modelo en el mismo proveedor, el de la organización lo reemplaza: los fijados del curso pasan a él y la copia del curso sale del catálogo (4.134.0).'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
@@ -3929,13 +3933,13 @@ paths:
   /admin/byok-providers:
     get:
       summary: BYOK providers of the organization catalog (without credential) and the fixed list
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). `known` es la lista fija configurada (`llm.student-keys.catalog.known-providers`); `providers` son los de la organización vigentes, con la cantidad de sus modelos de organización (`models`).'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). `known` es la lista fija configurada (`llm.student-keys.catalog.known-providers`; desde 4.134.0 incluye `gemini` y `anthropic`, nativos); `providers` son los de la organización vigentes, con la cantidad de sus modelos de organización (`models`).'
       operationId: listByokProviders
       security: [{gatewayUser: []}]
       responses: {'200': {description: The known list and the providers, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a BYOK provider to the organization catalog
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Cuerpo: `known_id` de la lista fija, o bien `label` y `base_url` (uno de los dos; ambos o ninguno: 422). Siempre compatible con OpenAI. Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` (también en el alta de modelos, en las altas del curso y en las bajas del admin). 422: `known_id` desconocido; `label` vacío o de más de 80; URL que no es https pública, con credenciales, query o fragmento, o con host reservado (`chatgpt.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`); 50 proveedores de organización (`params.max`). 409 si el host ya es un proveedor con otra URL. Con la misma URL no duplica y devuelve el existente. La URL se guarda sin barra final.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano. Cuerpo: `known_id` de la lista fija, o bien `label` y `base_url` (uno de los dos; ambos o ninguno: 422). Compatible con OpenAI salvo los conocidos `gemini` y `anthropic` (adaptador nativo y URL fija; solo se cargan eligiendo `known_id`, una URL propia con su host da 422). Con el interruptor bloqueado por el Agente de código en `OFF`: 409 `STUDENT_KEYS_LOCKED_BY_CODE_AGENT` (también en el alta de modelos, en las altas del curso y en las bajas del admin). 422: `known_id` desconocido; `label` vacío o de más de 80; URL que no es https pública, con credenciales, query o fragmento, o con host reservado (`chatgpt.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`); 50 proveedores de organización (`params.max`). 409 si el host ya es un proveedor con otra URL. Con la misma URL no duplica y devuelve el existente. La URL se guarda sin barra final.'
       operationId: createByokProvider
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokProviderInput'}}}}
@@ -3976,7 +3980,7 @@ paths:
   /courses/{courseId}/student-key-catalog/models:
     post:
       summary: Add a model to a provider of the organization or of the course
-      description: 'Docente editor del curso o ADMIN. `provider` debe ser un proveedor del catálogo de la organización o de ese curso (si no, 422); el modelo queda solo para ese curso y marcado para el Agente de código, con la retención aceptada por el docente (`accept_retention: true`, obligatorio si la retención del host no es `FORCED_NO_STORE`: 422). Con `teachers_can_add` apagado: 403 `BYOK_CATALOG_TEACHERS_OFF`. Modelo repetido en el proveedor: 409. Límite de 50 modelos por curso: 422 con `params.max`. El docente lo fija con `PUT /courses/{courseId}/student-key-policy`.'
+      description: 'Docente editor del curso o ADMIN. `provider` debe ser un proveedor del catálogo de la organización o de ese curso (si no, 422); el modelo queda solo para ese curso y marcado para el Agente de código, con la retención aceptada por el docente (`accept_retention: true`, obligatorio si la retención del host no es `FORCED_NO_STORE`: 422). Con `teachers_can_add` apagado: 403 `BYOK_CATALOG_TEACHERS_OFF`. Modelo repetido en el proveedor, o que la organización ya tiene en ese proveedor: 409 `CONFLICT` con `params.scope`: `COURSE` si ya está en el curso, `ORGANIZATION` si la organización lo tiene (4.134.0). Límite de 50 modelos por curso: 422 con `params.max`. El docente lo fija con `PUT /courses/{courseId}/student-key-policy`.'
       operationId: addCourseByokModel
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -13000,7 +13004,7 @@ components:
         label_ids: {type: array, maxItems: 20, items: {type: string, format: uuid}}
     NotebookPlatformPdfSettingsInput:
       type: object
-      description: 'What the ADMIN sets. The read-only fields of NotebookPlatformPdfSettings are ignored if sent. Since 4.134.0'
+      description: 'What the ADMIN sets. The read-only fields of NotebookPlatformPdfSettings are ignored if sent. Since 4.135.0'
       required: [pdf_enabled, pdf_max_pages]
       properties:
         pdf_enabled: {type: boolean}
@@ -13011,10 +13015,10 @@ components:
       properties:
         pdf_enabled: {type: boolean}
         pdf_max_pages: {type: integer, minimum: 1}
-        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service (LLM_NOTEBOOK_PDF_ENABLED); when false nobody creates PDFs. Since 4.134.0'}
-        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard of any PDF. Since 4.134.0'}
-        updated_at: {type: string, format: date-time, nullable: true, readOnly: true, description: 'Last save of the organization notebook settings row (shared with /admin/notebook/settings). Since 4.134.0'}
-        updated_by: {type: string, format: uuid, nullable: true, readOnly: true, description: 'Who saved last. Since 4.134.0'}
+        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service (LLM_NOTEBOOK_PDF_ENABLED); when false nobody creates PDFs. Since 4.135.0'}
+        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard of any PDF. Since 4.135.0'}
+        updated_at: {type: string, format: date-time, nullable: true, readOnly: true, description: 'Last save of the organization notebook settings row (shared with /admin/notebook/settings). Since 4.135.0'}
+        updated_by: {type: string, format: uuid, nullable: true, readOnly: true, description: 'Who saved last. Since 4.135.0'}
     NotebookCoursePdfSettingsInput:
       type: object
       properties:
@@ -13037,8 +13041,8 @@ components:
         answers_with: {type: string, enum: [TEACHER, INSTITUTION, CUT]}
         editable: {type: boolean}
         restrict_only: {type: boolean, description: 'With the institution key the teacher can only lower the limits'}
-        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service; not mixed into effective.pdf_enabled. Since 4.134.0'}
-        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard; pdf_max_pages above it is rejected with any key. Since 4.134.0'}
+        service_enabled: {type: boolean, readOnly: true, description: 'Technical flag of the service; not mixed into effective.pdf_enabled. Since 4.135.0'}
+        technical_max_pages: {type: integer, readOnly: true, description: 'Technical page guard; pdf_max_pages above it is rejected with any key. Since 4.135.0'}
     NotebookUsage:
       type: object
       description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'

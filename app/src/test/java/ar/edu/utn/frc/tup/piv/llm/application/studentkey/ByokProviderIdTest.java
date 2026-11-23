@@ -73,4 +73,11 @@ class ByokProviderIdTest {
     assertThat(RetentionClass.parse(" unknown ")).isEqualTo(RetentionClass.UNKNOWN);
     assertThat(RetentionClass.parse(" ")).isNull();
   }
+
+  @Test
+  void theAdapterOfACatalogProviderIsNativeOnlyForGeminiAndAnthropic() {
+    assertThat(ByokProviderId.adapterOf("gemini")).isEqualTo("gemini");
+    assertThat(ByokProviderId.adapterOf("anthropic")).isEqualTo("anthropic");
+    assertThat(ByokProviderId.adapterOf("api-groq-com")).isEqualTo("openai-compatible");
+  }
 }

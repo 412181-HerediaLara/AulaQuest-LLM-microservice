@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** V334: las llamadas auxiliares de un turno del cuaderno con la key del alumno
+/** V335: las llamadas auxiliares de un turno del cuaderno con la key del alumno
  * quedan marcadas y no suman al consumo del curso. */
 class AiCallLogStudentKeyTurnIT extends AbstractIntegrationIT {
   @Autowired private AiCallLogPort log;

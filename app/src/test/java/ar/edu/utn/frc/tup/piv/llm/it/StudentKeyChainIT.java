@@ -95,9 +95,13 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
         openaiDeploymentCredential, "OpenAI " + openaiDeploymentCredential, fixedStudentConfiguration(),
         system.value(), system.nonce(), TEACHER);
     deployment(systemDeployment, "sys-model");
-    deployment(openaiCode, "openai-model", openaiDeploymentCredential);
-    deployment(geminiCode, "gemini-model");
-    deployment(openaiTutor, "openai-tutor-model", openaiDeploymentCredential);
+    // Los modelos BYOK salen del catálogo; solo el del sistema usa una credencial de la organización.
+    ByokCatalogSeed.catalogModel(jdbc, openaiCode, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        fixedStudentConfiguration(), "openai-model");
+    ByokCatalogSeed.catalogModel(jdbc, geminiCode, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        providerConfiguration(), "gemini-model");
+    ByokCatalogSeed.catalogModel(jdbc, openaiTutor, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        fixedStudentConfiguration(), "openai-tutor-model");
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);
@@ -127,6 +131,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
         openaiTutor);
     jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?, ?)", systemDeployment, openaiCode,
         geminiCode, openaiTutor, classifierDeployment);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?, ?)", systemCredential,
         openaiDeploymentCredential, primaryCredential, backupCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);

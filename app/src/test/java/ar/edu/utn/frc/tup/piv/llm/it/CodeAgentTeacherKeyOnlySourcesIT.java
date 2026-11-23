@@ -95,6 +95,7 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id = ?", course);
     jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?)", systemDeployment,
         moderatorDeployment, pinnedDeployment, teacherDeployment);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.credential_economic_availability where credential_id in (?, ?, ?, ?)",
         systemCredential, pinCredential, studentCredential, teacherCredential);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?, ?)", systemCredential,
@@ -111,18 +112,11 @@ class CodeAgentTeacherKeyOnlySourcesIT extends AbstractIntegrationIT {
         + " values (?,?,'openai-compatible',?,?::jsonb,?,?,'sk-s...3210',?,'ACTIVE')",
         TestOrganization.ID, systemCredential, "Sistema " + systemCredential, providerConfiguration(),
         secret.value(), secret.nonce(), TEACHER);
-    // El despliegue que el curso fija para la key del alumno declara el destino fijo de OpenAI: es lo
-    // que el ADMIN habilitó para BYOK y lo que la retención del curso mira.
-    var pin = crypto.encrypt("{\"apiKey\":\"" + SYSTEM_SECRET + "\"}");
-    jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
-        + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
-        + " values (?,?,'openai-compatible',?,?::jsonb,?,?,'sk-s...3210',?,'ACTIVE')",
-        TestOrganization.ID, pinCredential, "Pin " + pinCredential,
-        json.writeValueAsString(Map.of("baseUrl", StudentKeyCatalog.OPENAI_BASE_URL)), pin.value(),
-        pin.nonce(), TEACHER);
     deployment(systemDeployment, systemCredential, "sys-model");
     deployment(moderatorDeployment, systemCredential, "mod-model");
-    deployment(pinnedDeployment, pinCredential, "pinned-model");
+    // El modelo que el curso fija para la key del alumno es del catálogo BYOK: destino fijo de OpenAI.
+    ByokCatalogSeed.catalogModel(jdbc, pinnedDeployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        json.writeValueAsString(Map.of("baseUrl", StudentKeyCatalog.OPENAI_BASE_URL)), "pinned-model");
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);

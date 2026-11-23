@@ -17,10 +17,14 @@ import org.springframework.transaction.annotation.Transactional;
 class ByokDestinationValidationIT extends AbstractIntegrationIT {
   @Test
   void rejectsHostCollisionsAndFalseNoStoreClaims() throws Exception {
+    // Dos hosts que colisionan en el id ya no pueden ser catálogo (409 al crear el proveedor) y un modelo de
+    // credencial no es BYOK: el reemplazo lo rechaza.
     UUID first = deployment("https://api.foo-bar.com/v1");
     UUID second = deployment("https://api.foo.bar.com/v1");
     check("{\"models\":[" + mark(first, "") + "," + mark(second, "") + "]}", "models");
-    check("{\"models\":[" + mark(first, ",\"retention_class\":\"FORCED_NO_STORE\"") + "]}",
+    UUID catalog = ByokCatalogSeed.catalogModel(jdbc, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"https://api.foo-bar.com/v1\"}", "catalog-model");
+    check("{\"models\":[" + mark(catalog, ",\"retention_class\":\"FORCED_NO_STORE\"") + "]}",
         "retention_class");
   }
 

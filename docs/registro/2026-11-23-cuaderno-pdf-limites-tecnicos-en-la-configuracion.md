@@ -1,6 +1,6 @@
 # Cuaderno: lo técnico del PDF en su configuración
 
-Fecha: 2026-11-23. Cambio aditivo de contrato (`llm-service.openapi.yaml` 4.134.0). Sin migración.
+Fecha: 2026-11-23. Cambio aditivo de contrato (`llm-service.openapi.yaml` 4.135.0). Sin migración.
 
 - **Decisión anterior.** La configuración del PDF (`/admin/notebook/settings/pdf` y
   `/courses/{id}/agent/notebook/settings/pdf`) solo mostraba lo que fijaron el ADMIN y el docente. La bandera técnica
