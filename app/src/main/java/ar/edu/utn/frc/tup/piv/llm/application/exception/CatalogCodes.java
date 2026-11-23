@@ -147,9 +147,10 @@ public final class CatalogCodes {
   public static final String LLM_IDEMPOTENCY_KEY_REUSED = "LLM_IDEMPOTENCY_KEY_REUSED";
   /** El pedido original con esa clave de idempotencia sigue en curso. */
   public static final String LLM_REQUEST_IN_PROGRESS = "LLM_REQUEST_IN_PROGRESS";
-  /** La revisión del borrador de calibración cambió. */
+  /** El borrador ya tiene una corrida con otro modelo. */
   public static final String CALIBRATION_DRAFT_RUN_MODEL_MISMATCH =
       "CALIBRATION_DRAFT_RUN_MODEL_MISMATCH";
+  /** La revisión del borrador de calibración cambió. */
   public static final String CALIBRATION_DRAFT_REVISION_CONFLICT =
       "CALIBRATION_DRAFT_REVISION_CONFLICT";
   /** No hay un usuario delegado que firme la operación. */

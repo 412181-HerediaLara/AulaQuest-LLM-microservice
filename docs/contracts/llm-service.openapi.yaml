@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.129.0
+  version: 4.130.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.129.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
+    ## Cambios de la 4.130.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
 
     Aditiva. Un resumen del cuaderno (`kind: summary`) trae su plan en `plan` (nullable; no aparece en la burbuja): título, objetivo, nivel, secciones en orden con `id` estable entre versiones, foco, profundidad, si llevan ejemplos y si las fuentes no traen material (`uncovered`), y qué enfatizar o dejar afuera. Si el modelo no devuelve un plan válido, el plan sale de los subtítulos del resumen; sin subtítulos, el resumen no tiene plan. Nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan`: leer y retocar a mano (reordenar, renombrar, quitar) el plan del último resumen de la conversación, sin modelo ni cuota; `PUT` lleva la `version` leída (409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT` si cambió, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` si no es el último resumen, 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si un texto intenta cambiar las reglas, 404 si el mensaje no es un resumen del alumno o no tiene plan). Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf` (con `Idempotency-Key`): crea un PDF desde ese resumen y su plan, con las fuentes elegidas de la conversación, y responde 202 con la fuente `kind: pdf` en cola; cuesta una interacción cada dos hojas (con la key del curso, del límite del curso y créditos por costo real; con la key propia, del techo antiabuso). Errores: 409 `LLM_NOTEBOOK_PDF_DISABLED` (apagado por el servicio, el ADMIN o el docente), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS` (ya hay uno en preparación), 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` (no es el último resumen de la conversación), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (el PDF ocupa un lugar del tope de archivos), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 422 `VALIDATION_ERROR` con `field=pages` y `params.max` (pasa el máximo del docente o la guarda técnica), 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED`. `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file` (la del original, 4.128.0) también sirve el PDF generado, con las mismas reglas (un PDF válido va incrustado); 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` si falló al generarse. `NotebookSource.kind` suma `pdf` (con `generated: true`) y suma `page_count` y `download_url` (ruta relativa al cuaderno del curso), null salvo en un PDF listo. Reintentar un PDF que falló al generarse (`POST /sources/{sourceId}/retry`) lo vuelve a generar y vuelve a cobrar con las reglas vigentes (409 `LLM_NOTEBOOK_PDF_DISABLED`, 422 `field=pages`, 429). `GET /courses/{courseId}/agent/notebook` suma `pdf` (`enabled`, `max_pages`, null con la key propia, `technical_max_pages`, `pages_per_interaction`). Límites: nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (docente, con cualquier key del curso: `pdf_enabled`, `pdf_max_pages` y `max_files`, que si no viene conserva lo guardado; con la key de la institución solo puede bajarlos y nunca prende lo que apagó el ADMIN; con la política cortada, 422 `field=answers_with`) y `GET`/`PUT /admin/notebook/settings/pdf` (ADMIN: `pdf_enabled` y `pdf_max_pages`; una organización sin configuración guardada tiene el PDF apagado). Migración V330.
+
+    ## Cambios de la 4.129.0 (probar un enlace antes de cargarlo como material)
+
+    Aditiva (issue #557). Nueva `POST /rag/links/check?course_cohort_id=` con `{"url": "https://..."}`: lee el enlace con el mismo extractor del indexado (misma guarda de destinos públicos, mismo límite de tiempo y de tamaño) y responde al momento si el tutor podría usarlo. `readable: true` o `readable: false` con `failure_reason`, `failure_sub_reason` y `hint`, los mismos códigos y textos que después llegarían en `indexing_failure_*` del material; por ejemplo una página armada con JavaScript da `INVALID_FILE` / `SPA_REQUIRES_JAVASCRIPT`. Suma un sub-código propio, `PAGE_WITHOUT_TEXT`, para una página que responde pero sin texto legible. No guarda nada ni cambia la ingesta, ni el contrato con Cursos: el motivo de `MATERIAL_INDEXING_FAILED` sigue siendo el enum cerrado de siempre. Mismo acceso que subir material (`llm.rag.write` y rol docente con escritura sobre la cohorte). 400 si falta la url, supera 2048 caracteres o no es http/https.
 
     ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
 
@@ -2445,14 +2449,14 @@ paths:
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan:
     get:
       summary: 'Plan of a summary of the notebook'
-      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.129.0.'
+      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.130.0.'
       operationId: getNotebookSummaryPlan
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Retouch the plan of the last summary by hand'
-      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.129.0.'
+      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.130.0.'
       operationId: putNotebookSummaryPlan
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2461,7 +2465,7 @@ paths:
   /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
     post:
       summary: 'Create a PDF from a summary and its plan'
-      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source, also when two requests with it arrive at the same time. Only the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST). Since 4.129.0.'
+      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source, also when two requests with it arrive at the same time. Only the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST). Since 4.130.0.'
       operationId: createNotebookSummaryPdf
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
@@ -2470,14 +2474,14 @@ paths:
   /courses/{courseId}/agent/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the notebook in the course'
-      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.129.0.'
+      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.130.0.'
       operationId: getNotebookCoursePdfSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Set the PDF limits of the notebook in the course'
-      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. max_files is also set from /settings: when it is absent the stored value is kept, and when it is null it takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.129.0.'
+      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. max_files is also set from /settings: when it is absent the stored value is kept, and when it is null it takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.130.0.'
       operationId: setNotebookCoursePdfSettings
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -2486,13 +2490,13 @@ paths:
   /admin/notebook/settings/pdf:
     get:
       summary: 'PDF limits of the organization'
-      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.129.0.'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.130.0.'
       operationId: getNotebookInstitutionPdfSettings
       security: [{gatewayUser: []}]
       responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     put:
       summary: 'Replace the PDF limits of the organization'
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.129.0.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.130.0.'
       operationId: putNotebookInstitutionPdfSettings
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}
@@ -2597,7 +2601,7 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
     get:
       summary: 'Get the original file of an own source of the notebook, as it was uploaded'
-      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.129.0 a generated PDF (kind pdf) is served by the same route with the same rules, from what the notebook generated: 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated and 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when it failed to be generated (retry it first). Since 4.128.0'
+      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.130.0 a generated PDF (kind pdf) is served by the same route with the same rules, from what the notebook generated: 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated and 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when it failed to be generated (retry it first). Since 4.128.0'
       operationId: getNotebookSourceFile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2605,7 +2609,7 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
-      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise. Since 4.129.0 a PDF that failed to be generated is generated again and charged again under the rules in force: 409 LLM_NOTEBOOK_PDF_DISABLED when the PDF is off, 409 LLM_NOTEBOOK_PDF_IN_PROGRESS when another one is being generated, 422 VALIDATION_ERROR with field=pages over the current page limit and 429 without interactions left.'
+      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise. Since 4.130.0 a PDF that failed to be generated is generated again and charged again under the rules in force: 409 LLM_NOTEBOOK_PDF_DISABLED when the PDF is off, 409 LLM_NOTEBOOK_PDF_IN_PROGRESS when another one is being generated, 422 VALIDATION_ERROR with field=pages over the current page limit and 429 without interactions left.'
       operationId: retryNotebookSource
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -5427,6 +5431,48 @@ paths:
               schema: {type: array, items: {$ref: '#/components/schemas/RagMaterialVersion'}}
         '400': {description: Falta course_cohort_id o no es un UUID, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/links/check:
+    post:
+      summary: Prueba si el tutor podrá leer un enlace antes de cargarlo como material
+      description: |
+        Lee el enlace con el mismo extractor del indexado y responde al momento si se puede usar, con el
+        mismo motivo y pista que daría el indexado (`indexing_failure_*`). No guarda nada. Que sea legible no
+        garantiza que el indexado lo acepte: después todavía corre el control de calidad del material.
+        Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad
+        delegada, con permiso de escritura sobre `course_cohort_id`. Un enlace que no responde a tiempo,
+        que devuelve error o que apunta a un destino no público no es un error de la API: responde 200
+        con `readable: false` y su motivo (`SOURCE_UNREACHABLE`, `SOURCE_ACCESS_DENIED`).
+      operationId: checkRagLink
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: {type: string, maxLength: 2048, pattern: '^[Hh][Tt][Tt][Pp][Ss]?://\S+$', example: 'https://www.freecodecamp.org/'}
+      responses:
+        '200':
+          description: Resultado de la prueba
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RagLinkCheck'}
+              examples:
+                legible: {value: {readable: true}}
+                spa:
+                  value:
+                    readable: false
+                    failure_reason: INVALID_FILE
+                    failure_sub_reason: SPA_REQUIRES_JAVASCRIPT
+                    hint: La página web es una SPA y no renderiza contenido estático sin ejecutar JavaScript.
+        '400': {description: 'Falta course_cohort_id o la url, o la url no es http/https o supera 2048 caracteres', content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {description: Docente o identidad delegada sin permiso de escritura sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '500': {$ref: '#/components/responses/Problem'}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
@@ -10744,6 +10790,7 @@ components:
         - CALIBRATION_ACTIVATION_CONFLICT
         - CALIBRATION_ACTIVATION_NOT_ACTIVE
         - CALIBRATION_POLICY_NOT_CONFIGURED
+        - CALIBRATION_DRAFT_RUN_MODEL_MISMATCH
         - CALIBRATION_DRAFT_REVISION_CONFLICT
         - CALIBRATION_DEPENDENCY_FAILURE
         - MANUAL_VERIFICATION_REASON_REQUIRED
@@ -10891,6 +10938,20 @@ components:
         uploaded_at: {type: string, format: date-time, deprecated: true, description: 'Alias deprecado de created_at (contrato v1 previo); se mantiene por compatibilidad'}
         file_name: {type: string, deprecated: true, description: 'Alias deprecado de filename (contrato v1 previo); se mantiene por compatibilidad'}
         pending_chunks: {type: integer, deprecated: true, description: 'Alias deprecado de pending_reindex_chunks (contrato v1 previo); se mantiene por compatibilidad'}
+    RagLinkCheck:
+      type: object
+      description: Resultado de probar un enlace. Los campos de falla solo vienen si `readable` es false.
+      required: [readable]
+      properties:
+        readable: {type: boolean}
+        failure_reason:
+          type: string
+          description: Motivo agregado, mismo enum que `indexing_failure_reason`.
+          enum: [OBJECT_NOT_FOUND, OBJECT_ACCESS_DENIED, HASH_MISMATCH, SIZE_LIMIT_EXCEEDED, UNSUPPORTED_MEDIA_TYPE, INVALID_FILE, EMBEDDING_UNAVAILABLE, QUALITY_CHECK_FAILED]
+        failure_sub_reason:
+          type: string
+          description: Sub-código, por ejemplo `SPA_REQUIRES_JAVASCRIPT`, `SOURCE_UNREACHABLE`, `SOURCE_ACCESS_DENIED` o `PAGE_WITHOUT_TEXT`.
+        hint: {type: string, description: Explicación para el docente.}
     RagMaterialVersion:
       type: object
       required: [version, state, active, created_at]
@@ -12815,7 +12876,7 @@ components:
         pdf:
           type: object
           nullable: true
-          description: 'Since 4.129.0: what the PDF modal needs'
+          description: 'Since 4.130.0: what the PDF modal needs'
           required: [enabled, max_pages, technical_max_pages, pages_per_interaction]
           properties:
             enabled: {type: boolean, description: 'Whether the student can create a PDF in the course'}
@@ -12972,7 +13033,7 @@ components:
         id: {type: string, format: uuid, description: 'The document id document_ids takes'}
         name: {type: string}
         origin: {type: string, enum: [course, own]}
-        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.129.0 (a PDF generated from a summary, always generated)'}
+        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.130.0 (a PDF generated from a summary, always generated)'}
         unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
@@ -12981,8 +13042,8 @@ components:
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
         has_original: {type: boolean, description: 'Since 4.128.0: whether the original file of an own source is stored, to get it from .../sources/{sourceId}/file. Always false for links, videos, notes, course sources and files uploaded before 4.128.0.'}
-        page_count: {type: integer, nullable: true, description: 'Since 4.129.0: pages of a generated PDF that is ready; null otherwise'}
-        download_url: {type: string, nullable: true, description: 'Since 4.129.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
+        page_count: {type: integer, nullable: true, description: 'Since 4.130.0: pages of a generated PDF that is ready; null otherwise'}
+        download_url: {type: string, nullable: true, description: 'Since 4.130.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -13116,7 +13177,7 @@ components:
         kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic, summary], description: 'summary since 4.98.0, only in the notebook: a summary of a topic with its citations, that can be saved as a note. Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
         citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
         created_at: {type: string, format: date-time}
-        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.129.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
+        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.130.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
     AgentChatCitation:
       type: object
       required: [document_id, document_name, page_number]

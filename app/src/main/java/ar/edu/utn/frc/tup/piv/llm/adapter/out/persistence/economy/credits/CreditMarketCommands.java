@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort.Order;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -39,6 +40,7 @@ final class CreditMarketCommands {
           + "fingerprint,request_id,traceparent,result) values (?,?,?,?,?,?,?,?,?,jsonb_build_object('order',?::text))",
           id, order.scope().courseCohortId(), order.scope().organizationId(), operation, order.actor().serviceId(), order.key(),
           fingerprint, order.actor().requestId(), order.actor().traceparent(), financialOrder);
+      ResourceChangedSignals.credits(jdbc, order.scope().courseCohortId());
     } else {
       if (!fingerprint.equals(previous.getFirst().getValue())) {
         throw new IdempotencyConflictException("Transport identity cannot change financial terms", null);

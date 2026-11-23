@@ -398,8 +398,9 @@ public enum LlmErrorCode {
   CALIBRATION_ACTIVATION_NOT_ACTIVE(HttpStatus.CONFLICT),
   /** Política de calibración no configurada. */
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
-  /** La revisión del borrador de calibración cambió. */
+  /** El borrador ya tiene una corrida con otro modelo. */
   CALIBRATION_DRAFT_RUN_MODEL_MISMATCH(HttpStatus.CONFLICT),
+  /** La revisión del borrador de calibración cambió. */
   CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
   /** No hay un usuario delegado que firme la operación. */
   CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),

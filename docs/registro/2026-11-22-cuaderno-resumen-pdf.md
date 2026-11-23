@@ -1,6 +1,6 @@
 # Cuaderno: plan del resumen y resumen en PDF (SDD 22)
 
-Fecha: 2026-11-22. Cambio aditivo de contrato (`llm-service.openapi.yaml` 4.129.0). Migración V330.
+Fecha: 2026-11-22. Cambio aditivo de contrato (`llm-service.openapi.yaml` 4.130.0). Migración V330.
 
 - **Decisión anterior.** Un resumen del cuaderno (SDD 19, F10) se pedía y mejoraba en el chat y solo se podía
   guardar como nota con el alfiler. No había forma de acordar su estructura ni de llevarlo a un documento.
@@ -30,7 +30,7 @@ Fecha: 2026-11-22. Cambio aditivo de contrato (`llm-service.openapi.yaml` 4.129.
      uno más alto se ignora, como antes.
   5. Mientras se genera, la fuente queda en `QUEUED` con `next_attempt_at = infinity` en lugar de un estado nuevo.
   6. Con la política del curso cortada, los límites del PDF tampoco se editan (422 `field=answers_with`).
-- **Documentos V2 corregidos.** SDD 22, OpenAPI 4.129.0, este registro.
+- **Documentos V2 corregidos.** SDD 22, OpenAPI 4.130.0, este registro.
 - **Responsable.** Dueña del servicio (aprobó migración, contrato y decisiones el 2026-11-22).
 - **Evidencia de prueba.** `SummaryPlanTest`, `PdfConfigAndBudgetTest`, `SummaryPlanJsonTest`, `SummaryPlanReplyTest`,
   `SummaryPlanServiceTest`, `NotebookPdfSettingsServiceTest`, `NotebookPdfServiceTest`, `NotebookPdfContextTest`,
