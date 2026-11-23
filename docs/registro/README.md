@@ -14,6 +14,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-23 | [byok-solo-catalogo](2026-11-23-byok-solo-catalogo.md) | BYOK sale solo del catálogo: ninguna consulta usa las credenciales de la organización (422 si un `PUT` manda un despliegue que no es del catálogo); Gemini y Anthropic pasan a ser proveedores nativos del catálogo; un modelo se carga una sola vez por proveedor y alcance (409). Migración V330, OpenAPI 4.129.0 (aditivo), ADR-037 |
 | 2026-11-22 | [cuaderno-key-del-alumno-en-el-gateway](2026-11-22-cuaderno-key-del-alumno-en-el-gateway.md) | Fix: el gateway deja salir la key del alumno con el agente solo dentro de su cuaderno; antes el cuaderno con key propia respondía 500 |
 | 2026-11-22 | [cuaderno-key-del-docente-fuera-del-chat](2026-11-22-cuaderno-key-del-docente-fuera-del-chat.md) | Fix: la configuración del cuaderno arma la atribución del curso al preguntar por la key del docente; sin ella respondía siempre con la key de la institución |
 | 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.118.0 |
