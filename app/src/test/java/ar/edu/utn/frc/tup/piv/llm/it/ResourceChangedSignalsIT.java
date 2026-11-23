@@ -91,6 +91,17 @@ class ResourceChangedSignalsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aChangeInsideASupportsBlockWithoutATransactionStillLeavesItsSignal() {
+    UUID course = ownedCourse();
+    TransactionTemplate supports = new TransactionTemplate(transactionManager);
+    supports.setPropagationBehavior(TransactionDefinition.PROPAGATION_SUPPORTS);
+
+    supports.executeWithoutResult(status -> ResourceChangedSignals.credits(jdbc, course));
+
+    assertThat(rows(ResourceChangedSignals.COURSE_AI_CREDITS + ":" + course)).hasSize(1);
+  }
+
+  @Test
   void aSignalTheRelayIsAlreadySendingDoesNotSwallowTheNextChange() {
     UUID course = ownedCourse();
     String key = ResourceChangedSignals.COURSE_AI_CREDITS + ":" + course;

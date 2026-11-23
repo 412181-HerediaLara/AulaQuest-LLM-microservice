@@ -5380,7 +5380,9 @@ paths:
         mismo motivo y pista que daría el indexado (`indexing_failure_*`). No guarda nada. Que sea legible no
         garantiza que el indexado lo acepte: después todavía corre el control de calidad del material.
         Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad
-        delegada, con permiso de escritura sobre `course_cohort_id`.
+        delegada, con permiso de escritura sobre `course_cohort_id`. Un enlace que no responde a tiempo,
+        que devuelve error o que apunta a un destino no público no es un error de la API: responde 200
+        con `readable: false` y su motivo (`SOURCE_UNREACHABLE`, `SOURCE_ACCESS_DENIED`).
       operationId: checkRagLink
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
@@ -5409,7 +5411,9 @@ paths:
                     failure_sub_reason: SPA_REQUIRES_JAVASCRIPT
                     hint: La página web es una SPA y no renderiza contenido estático sin ejecutar JavaScript.
         '400': {description: 'Falta course_cohort_id o la url, o la url no es http/https o supera 2048 caracteres', content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
         '403': {description: Docente o identidad delegada sin permiso de escritura sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '500': {$ref: '#/components/responses/Problem'}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
