@@ -17,8 +17,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructuralNoiseFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -253,28 +257,73 @@ public class RagQueryService {
     return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments);
   }
 
+  /** Como {@link #retrieveCohortContext(UUID, String, int, boolean, Set)}, más
+   * los {@code perDocument} mejores de cada documento permitido cuando hay más
+   * de uno: así ninguna fuente elegida queda afuera por otra que se parece más
+   * a la pregunta completa (SDD 23). La consulta se vectoriza una sola vez.
+   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad a recuperar entre todos los documentos (positiva)
+   * @param perDocument cantidad a recuperar de cada documento; 0 no agrega nada
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos
+   * @return la unión sin repetidos, por similitud */
+  public List<DocumentChunk> retrieveCohortContextBalanced(
+      UUID cohortId, String queryText, int topK, int perDocument, boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
+    Optional<Scope> scope = scope(cohortId, queryText, topK, allowedDocuments);
+    if (scope.isEmpty()) {
+      return List.of();
+    }
+    List<UUID> docs = scope.get().documents();
+    float[] vector = scope.get().vector();
+    Map<UUID, DocumentChunk> union = new LinkedHashMap<>();
+    search(cohortId, docs, vector, topK, excludeInstructionSuspect).forEach(c -> union.putIfAbsent(c.id(), c));
+    if (perDocument > 0 && docs.size() > 1) {
+      for (UUID doc : docs) {
+        search(cohortId, List.of(doc), vector, perDocument, excludeInstructionSuspect)
+            .forEach(c -> union.putIfAbsent(c.id(), c));
+      }
+    }
+    return union.values().stream()
+        .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
+        .toList();
+  }
+
   private List<DocumentChunk> retrieve(
       UUID cohortId,
       String queryText,
       int topK,
       boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
-    // Mismo aislamiento por cohorte y documentos activos que
-    // queryCohortContext.
+    return scope(cohortId, queryText, topK, allowedDocuments)
+        .map(s -> search(cohortId, s.documents(), s.vector(), topK, excludeInstructionSuspect))
+        .orElse(List.of());
+  }
+
+  /** Documentos autorizados y vector de la consulta.
+   * @param documents documentos activos y permitidos de la cohorte
+   * @param vector la consulta vectorizada */
+  private record Scope(List<UUID> documents, float[] vector) { }
+
+  // Mismo aislamiento por cohorte y documentos activos que
+  // queryCohortContext; vacío si no hay nada que buscar.
+  private Optional<Scope> scope(
+      UUID cohortId, String queryText, int topK, Set<UUID> allowedDocuments) {
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
-      return List.of();
+      return Optional.empty();
     }
 
     if (guard != null && !guard.allows(cohortId)) {
       LOG.debug("Cohorte '{}' sin IA habilitada: retornando contexto vacío", cohortId);
-      return List.of();
+      return Optional.empty();
     }
 
     // 1. Filtrar estrictamente documentos activos de la cohorte
     List<RagDocument> activeDocs = documents.findActiveByCourse(cohortId);
     if (activeDocs.isEmpty()) {
       LOG.debug("No hay documentos RAG activos para la cohorte '{}'", cohortId);
-      return List.of();
+      return Optional.empty();
     }
 
     List<UUID> authorizedDocIds = activeDocs.stream()
@@ -283,11 +332,10 @@ public class RagQueryService {
         .toList();
     if (authorizedDocIds.isEmpty()) {
       LOG.debug("Ningún documento permitido para la consulta de la cohorte '{}'", cohortId);
-      return List.of();
+      return Optional.empty();
     }
 
     // 2. Vectorizar la consulta
-    float[] queryVector;
     try {
       // ADR-027: la consulta se vectoriza con el modelo de embeddings del
       // curso.
@@ -295,20 +343,15 @@ public class RagQueryService {
       var attribution = cohortId.equals(current.courseCohortId()) ? current
           : new AiCallAttribution(AiCallDomain.AGENT, cohortId, null);
       EmbeddingResult embeddingResult = AiCallScope.with(attribution, () -> embeddings.embed(queryText, timeout));
-      queryVector = embeddingResult.vector();
+      return Optional.of(new Scope(authorizedDocIds, embeddingResult.vector()));
     } catch (StudentBudgetRejected | EconomicFailure financial) {
       LOG.debug("Admisión económica rechazada en retrieval de cohorte '{}': sin fallback", cohortId);
       throw financial;
     } catch (Exception e) {
       LOG.warn(
           "Falla al generar embedding para consulta de cohorte '{}': {}", cohortId, e.getMessage());
-      return List.of();
+      return Optional.empty();
     }
-
-    // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
-    List<DocumentChunk> chunks =
-        search(cohortId, authorizedDocIds, queryVector, topK, excludeInstructionSuspect);
-    return chunks == null ? List.of() : chunks;
   }
 
   // Búsqueda vectorial, sin los sospechosos si se pidió.
@@ -318,8 +361,9 @@ public class RagQueryService {
       float[] queryVector,
       int topK,
       boolean excludeInstructionSuspect) {
-    return excludeInstructionSuspect
+    List<DocumentChunk> chunks = excludeInstructionSuspect
         ? vectorStore.searchTopKExcludingSuspects(cohortId, documentIds, queryVector, topK)
         : vectorStore.searchTopK(cohortId, documentIds, queryVector, topK);
+    return chunks == null ? List.of() : chunks;
   }
 }

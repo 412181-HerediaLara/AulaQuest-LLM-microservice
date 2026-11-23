@@ -123,8 +123,10 @@ final class AgentPromptBuilder {
           + " sin responder lo que pidió. " + AgentReply.SUMMARY_TAG + " si te pide un resumen de un tema:"
           + " empezá con un título en Markdown (## Título) y seguí con el resumen en Markdown, con"
           + " párrafos cortos o viñetas, solo con lo que dicen las fuentes y de no más de "
-          + NotebookSummaries.REQUESTED_MAX_CHARS + " caracteres; si las fuentes no cubren el tema, usá "
-          + AgentReply.COURSE_TOPIC_TAG + ". Si llega <resumen_anterior> y te pide cambios, devolvé el"
+          + NotebookSummaries.REQUESTED_MAX_CHARS + " caracteres. Si pide varios temas y las fuentes cubren"
+          + " solo algunos, resumí los que cubren, decí en una línea cuál no aparece en las fuentes"
+          + " elegidas y marcá esa sección con uncovered: true en el plan; usá "
+          + AgentReply.COURSE_TOPIC_TAG + " solo si las fuentes no cubren ninguno. Si llega <resumen_anterior> y te pide cambios, devolvé el"
           + " resumen completo con los cambios, también con " + AgentReply.SUMMARY_TAG + "."
           + " Después del texto de un resumen agregá un bloque <plan>…</plan> con un objeto JSON con"
           + " estas claves: title (el título), goal (para qué lo quiere el alumno, o vacío), level"
@@ -326,7 +328,9 @@ final class AgentPromptBuilder {
           ? "Estado del material: no se encontró nada parecido a la pregunta en las fuentes elegidas."
           : "Estado del material: son los fragmentos de las fuentes elegidas más parecidos a la"
               + " pregunta. Si responden lo que pregunta, usalos y empezá con " + AgentReply.MATERIAL_TAG
-              + "; si no alcanzan, empezá con " + AgentReply.COURSE_TOPIC_TAG
+              + "; si responden una parte, respondé esa parte con " + AgentReply.MATERIAL_TAG + " o "
+              + AgentReply.SUMMARY_TAG + " y decí qué parte no cubren"
+              + "; si no alcanzan para nada, empezá con " + AgentReply.COURSE_TOPIC_TAG
               + " y decile que las fuentes elegidas no lo cubren, sin responderlo con lo que sabés.";
     }
     if (material.isEmpty()) {
