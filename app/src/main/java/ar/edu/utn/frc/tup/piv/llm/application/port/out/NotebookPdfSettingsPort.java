@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -30,6 +31,15 @@ public interface NotebookPdfSettingsPort {
   /** @param organizationId organización
    * @return lo de la organización, si guardó su configuración */
   Optional<Platform> platform(UUID organizationId);
+
+  /** Último guardado de la fila, compartida con el resto del cuaderno.
+   * @param updatedAt cuándo
+   * @param updatedBy quién */
+  record Saved(Instant updatedAt, UUID updatedBy) { }
+
+  /** @param organizationId organización
+   * @return quién y cuándo guardó, si la organización tiene configuración */
+  Optional<Saved> platformSaved(UUID organizationId);
 
   /** @param courseCohortId curso
    * @return lo que fijó el docente, o {@link Course#NONE} */

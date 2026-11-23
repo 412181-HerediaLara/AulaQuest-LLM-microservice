@@ -15,12 +15,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.Course;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.Platform;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.Saved;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfSettingsService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.databind.node.IntNode;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +43,10 @@ class NotebookPdfSettingsControllerTest {
   private final OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
   private final NotebookPdfSettingsController controller = new NotebookPdfSettingsController(settings,
       mock(GoldenSetAuthorization.class), courses, organizations);
+
+  {
+    when(settings.limits()).thenReturn(new NotebookPdfSettingsService.Limits(false, 100));
+  }
 
   private static void signIn(String role) {
     var token = UsernamePasswordAuthenticationToken.authenticated(USER.toString(), null, List.of());
@@ -67,8 +74,8 @@ class NotebookPdfSettingsControllerTest {
     var written = controller.updateCourse(COURSE,
         new NotebookPdfSettingsController.CourseChange(false, 6, IntNode.valueOf(8)));
 
-    assertThat(read.answersWith()).isEqualTo("INSTITUTION");
-    assertThat(read.restrictOnly()).isTrue();
+    assertThat(read.access().answersWith()).isEqualTo("INSTITUTION");
+    assertThat(read.access().restrictOnly()).isTrue();
     assertThat(read.effective().pdfMaxPages()).isEqualTo(6);
     assertThat(read.organization().maxFiles()).isEqualTo(10);
     assertThat(written.stored().maxFiles()).isEqualTo(8);
@@ -81,14 +88,55 @@ class NotebookPdfSettingsControllerTest {
     when(settings.platform(ORG)).thenReturn(new Platform(false, 10));
     when(settings.updatePlatform(ORG, new Platform(true, 8), USER)).thenReturn(new Platform(true, 8));
 
-    assertThat(controller.platform().pdfEnabled()).isFalse();
-    assertThat(controller.updatePlatform(new NotebookPdfSettingsController.PlatformView(true, 8)).pdfMaxPages())
+    var saved = new Saved(Instant.parse("2026-11-23T10:00:00Z"), USER);
+    when(settings.platformSaved(ORG)).thenReturn(Optional.of(saved));
+
+    var read = controller.platform();
+    assertThat(read.pdfEnabled()).isFalse();
+    assertThat(read.serviceEnabled()).isFalse();
+    assertThat(read.technicalMaxPages()).isEqualTo(100);
+    assertThat(read.updatedAt()).isEqualTo(saved.updatedAt());
+    assertThat(read.updatedBy()).isEqualTo(USER);
+    assertThat(controller.updatePlatform(new NotebookPdfSettingsController.PlatformChange(true, 8)).pdfMaxPages())
         .isEqualTo(8);
-    assertThatThrownBy(() -> controller.updatePlatform(new NotebookPdfSettingsController.PlatformView(null, 8)))
+    assertThatThrownBy(() -> controller.updatePlatform(new NotebookPdfSettingsController.PlatformChange(null, 8)))
         .isInstanceOf(CodedException.class);
-    assertThatThrownBy(() -> controller.updatePlatform(new NotebookPdfSettingsController.PlatformView(true, null)))
+    assertThatThrownBy(() -> controller.updatePlatform(new NotebookPdfSettingsController.PlatformChange(true, null)))
         .isInstanceOf(CodedException.class);
     verify(settings, never()).updatePlatform(eq(ORG), eq(new Platform(true, 0)), any());
+  }
+
+  // Lo técnico sale plano junto a lo de siempre, y lo de solo lectura que mande
+  // el front en el PUT se ignora.
+  @Test
+  void theViewsCarryTheServiceFlagAndTheTechnicalGuardAsFlatReadOnlyFields() throws Exception {
+    signIn("ADMIN");
+    when(organizations.requireOrganizationId()).thenReturn(ORG);
+    when(settings.platform(ORG)).thenReturn(new Platform(true, 10));
+    when(settings.platformSaved(ORG)).thenReturn(Optional.empty());
+    var json = Jackson2ObjectMapperBuilder.json().build();
+
+    var platform = json.readTree(json.writeValueAsString(controller.platform()));
+    assertThat(platform.get("service_enabled").asBoolean()).isFalse();
+    assertThat(platform.get("technical_max_pages").asInt()).isEqualTo(100);
+    assertThat(platform.get("updated_at").isNull()).isTrue();
+    assertThat(platform.get("updated_by").isNull()).isTrue();
+    var change = json.readValue("{\"pdf_enabled\": true, \"pdf_max_pages\": 8, \"service_enabled\": true,"
+        + " \"technical_max_pages\": 500}", NotebookPdfSettingsController.PlatformChange.class);
+    assertThat(change).isEqualTo(new NotebookPdfSettingsController.PlatformChange(true, 8));
+
+    signIn("PROFESSOR");
+    when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(USER, "req-1", null));
+    when(settings.view(COURSE)).thenReturn(new NotebookPdfSettingsService.CourseView(Course.NONE,
+        new NotebookPdfSettingsService.Rules(true, 10), new Platform(true, 10), 10, 8, CourseKey.TEACHER, true));
+    var course = json.readTree(json.writeValueAsString(controller.course(COURSE)));
+    assertThat(course.get("service_enabled").asBoolean()).isFalse();
+    assertThat(course.get("technical_max_pages").asInt()).isEqualTo(100);
+    assertThat(course.get("answers_with").asText()).isEqualTo("TEACHER");
+    assertThat(course.get("restrict_only").asBoolean()).isFalse();
+    assertThat(course.get("editable").asBoolean()).isTrue();
+    assertThat(course.has("access")).isFalse();
+    assertThat(course.has("service")).isFalse();
   }
 
   // max_files también se fija desde /settings: si no viene se conserva; si viene

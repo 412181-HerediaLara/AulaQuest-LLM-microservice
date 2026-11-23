@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.P
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.PdfConfig;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -46,15 +47,19 @@ public class NotebookPdfSettingsService {
   private final NotebookInstitutionDefaults institutionDefaults;
   /** Lo de una organización que todavía no guardó su configuración: el PDF apagado. */
   private final Platform fallback;
+  /** Bandera del servicio y guarda técnica de hojas. */
+  private final NotebookPdfProperties properties;
 
   /** @param settingsParam límites guardados
    * @param coursesParam con qué key responde el curso y los topes que rigen
    * @param courseLocksParam lock del curso
    * @param institutionsParam lo que fija y guardó la institución
-   * @param defaultMaxPages hojas de una organización sin configuración */
+   * @param defaultMaxPages hojas de una organización sin configuración
+   * @param propertiesParam bandera del servicio y guarda técnica */
   public NotebookPdfSettingsService(NotebookPdfSettingsPort settingsParam, NotebookCourseSettingsService coursesParam,
       NotebookCourseSettingsPort courseLocksParam, NotebookPdfInstitutions institutionsParam,
-      @Value("${llm.agent.notebook.pdf.default-max-pages:10}") int defaultMaxPages) {
+      @Value("${llm.agent.notebook.pdf.default-max-pages:10}") int defaultMaxPages,
+      NotebookPdfProperties propertiesParam) {
     this.settings = settingsParam;
     this.courses = coursesParam;
     this.courseLocks = courseLocksParam;
@@ -62,6 +67,30 @@ public class NotebookPdfSettingsService {
     this.institutionRows = institutionsParam.rows();
     this.institutionDefaults = institutionsParam.defaults();
     this.fallback = new Platform(false, defaultMaxPages);
+    this.properties = propertiesParam;
+  }
+
+  /** Lo técnico, que ni el ADMIN ni el docente cambian.
+   * @param serviceEnabled si el PDF existe en el servicio
+   * @param technicalMaxPages hojas máximas de cualquier PDF */
+  public record Limits(boolean serviceEnabled, int technicalMaxPages) { }
+
+  /** @return la bandera del servicio y la guarda técnica de hojas */
+  public Limits limits() {
+    return new Limits(properties.enabled(), properties.technicalMaxPages());
+  }
+
+  /** Quién apagó el PDF de un curso en el que no rige.
+   * @param courseCohortId curso
+   * @return {@code ORGANIZATION} si lo apagó el ADMIN; si no, {@code COURSE} */
+  public String switchedOffBy(UUID courseCohortId) {
+    return platformForCourse(courseCohortId).pdfEnabled() ? "COURSE" : "ORGANIZATION";
+  }
+
+  /** @param organizationId organización
+   * @return quién y cuándo guardó la fila de la organización, si existe */
+  public Optional<NotebookPdfSettingsPort.Saved> platformSaved(UUID organizationId) {
+    return settings.platformSaved(organizationId);
   }
 
   /** Lo que rige para los alumnos del curso.
@@ -128,6 +157,7 @@ public class NotebookPdfSettingsService {
         settings.course(courseCohortId).maxFiles());
     Platform platform = platformForCourse(courseCohortId);
     requirePositive(change.pdfMaxPages(), PDF_MAX_PAGES);
+    requireTechnical(change.pdfMaxPages());
     if (filesSent) {
       requirePositive(change.maxFiles(), MAX_FILES);
     }
@@ -163,6 +193,7 @@ public class NotebookPdfSettingsService {
       throw unprocessable(PDF_MAX_PAGES, "El valor de pdf_max_pages tiene que ser 1 o más",
           Map.of("min", PdfConfig.MIN_PAGES));
     }
+    requireTechnical(change.pdfMaxPages());
     if (institutionRows.find(organizationId).isEmpty()) {
       institutionRows.save(organizationId, institutionDefaults.fallback(), actor, false);
     }
@@ -197,6 +228,15 @@ public class NotebookPdfSettingsService {
   private static void requirePositive(Integer value, String field) {
     if (value != null && value < 1) {
       throw unprocessable(field, "El valor de " + field + " tiene que ser 1 o más", Map.of("min", 1));
+    }
+  }
+
+  // Ninguna key pasa la guarda técnica: al crear el PDF se recortaría igual.
+  private void requireTechnical(Integer value) {
+    int max = properties.technicalMaxPages();
+    if (value != null && value > max) {
+      throw unprocessable(PDF_MAX_PAGES, "pdf_max_pages no puede pasar de " + max + ", la guarda técnica del servicio",
+          Map.of("min", PdfConfig.MIN_PAGES, "max", max));
     }
   }
 
