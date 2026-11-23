@@ -45,22 +45,23 @@ class FlywayMigrationResolutionTest {
 
   /** Tras la cuarta integración con develop (2026-11-21) las 21 migraciones propias pasaron a V307–V327
    * de forma contigua, sobre la cabeza V306 de develop; V328–V329 son del cuaderno (elegir key y tope
-   * diario con la key propia). Nadie debe crear una versión posterior sin pasar por acá. */
+   * diario con la key propia) y V330 deja el BYOK solo en su catálogo. Nadie debe crear una versión posterior sin pasar por acá. */
   @Test
-  void theMigrationsAreContiguousFromV302ToTheHeadV329() throws IOException {
+  void theMigrationsAreContiguousFromV302ToTheHeadV330() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
-    for (int version = 302; version <= 329; version++) {
+    for (int version = 302; version <= 330; version++) {
       assertThat(resolver.getResources("classpath:db/migration/V" + version + "__*.sql"))
           .as("V" + version).hasSize(1);
     }
-    assertThat(resolver.getResources("classpath:db/migration/V330__*.sql")).isEmpty();
+    assertThat(resolver.getResources("classpath:db/migration/V331__*.sql")).isEmpty();
   }
 
-  /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base y V328–V329 el cuaderno. */
+  /** V326 es la limpieza de tablas y columnas muertas, V327 la guía base y V328–V329 el cuaderno, V330 el BYOK solo catálogo. */
   @Test
-  void v326IsTheCleanupAndTheHeadIsV329() throws IOException {
+  void v326IsTheCleanupAndTheHeadIsV330() throws IOException {
     var resolver = new PathMatchingResourcePatternResolver();
     assertThat(resolver.getResources("classpath:db/migration/V326__retire_dead_tables_and_columns.sql")).hasSize(1);
     assertThat(resolver.getResources("classpath:db/migration/V327__evaluator_base_guide.sql")).hasSize(1);
+    assertThat(resolver.getResources("classpath:db/migration/V330__byok_catalog_only.sql")).hasSize(1);
   }
 }
