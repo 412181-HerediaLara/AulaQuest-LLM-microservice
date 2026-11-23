@@ -1,18 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.129.0
+  version: 4.130.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.129.0 (tool calling verificado para las funciones con herramientas)
+    ## Cambios de la 4.130.0 (tool calling verificado para las funciones con herramientas)
 
     Aditiva. Un modelo que contesta la llamada a una herramienta como texto (por ejemplo el marcado DSML de DeepSeek) en lugar del campo estructurado `tool_calls` dejaba ese texto en el chat del alumno y no ejecutaba nada. Ahora el proveedor `openai-compatible` recupera esas llamadas cuando el pedido ofreció herramientas (DSML, la forma antigua de DeepSeek y `<tool_call>` de Qwen/Hermes; solo con nombres de herramientas ofrecidas), y si el marcado no se puede leer falla con el código interno `TOOL_CALL_MARKUP_UNPARSED` (reintentable: no se ejecutó nada) en vez de mostrarlo. El paso `/assistant/steps` repite una vez la llamada al modelo antes de responder 503. Los pedidos con herramientas envían `tool_choice: "auto"`.
 
     Nuevo `POST /admin/deployments/{deploymentId}/verify-tool-calling` (ADMIN o Back Office, permiso `llm.provider.write`): manda un pedido mínimo con una herramienta trivial y marca el modelo como verificado (`llm.model_deployments.tool_calls_verified_at`, migración V330, nullable) solo si responde con una llamada estructurada válida (una recuperada del marcado cuenta). Responde `200` con `tool_calls_verified` y, si no pasó, `reason` (`NO_TOOL_CALL`, `WRONG_TOOL` o `INVALID_ARGUMENTS`); `404` si el modelo es de otra organización. Una falla del proveedor responde como en `test-model`.
 
     Las funciones que envían herramientas (hoy solo `code_agent`) rechazan con `409 LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED` (`params.function` y `params.deploymentIds`) la asignación nueva de un modelo no verificado: `PUT /model-assignments/code_agent`, `PUT /model-assignments/code_agent/candidates` (principal y respaldos) y la asignación por curso. Las asignaciones que ya existen no cambian; volver a guardar el mismo modelo sí exige verificarlo antes. La key personal del docente no pasa por esta verificación.
+
+    ## Cambios de la 4.129.0 (probar un enlace antes de cargarlo como material)
+
+    Aditiva (issue #557). Nueva `POST /rag/links/check?course_cohort_id=` con `{"url": "https://..."}`: lee el enlace con el mismo extractor del indexado (misma guarda de destinos públicos, mismo límite de tiempo y de tamaño) y responde al momento si el tutor podría usarlo. `readable: true` o `readable: false` con `failure_reason`, `failure_sub_reason` y `hint`, los mismos códigos y textos que después llegarían en `indexing_failure_*` del material; por ejemplo una página armada con JavaScript da `INVALID_FILE` / `SPA_REQUIRES_JAVASCRIPT`. Suma un sub-código propio, `PAGE_WITHOUT_TEXT`, para una página que responde pero sin texto legible. No guarda nada ni cambia la ingesta, ni el contrato con Cursos: el motivo de `MATERIAL_INDEXING_FAILED` sigue siendo el enum cerrado de siempre. Mismo acceso que subir material (`llm.rag.write` y rol docente con escritura sobre la cohorte). 400 si falta la url, supera 2048 caracteres o no es http/https.
 
     ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
 
@@ -5384,6 +5388,48 @@ paths:
               schema: {type: array, items: {$ref: '#/components/schemas/RagMaterialVersion'}}
         '400': {description: Falta course_cohort_id o no es un UUID, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+  /rag/links/check:
+    post:
+      summary: Prueba si el tutor podrá leer un enlace antes de cargarlo como material
+      description: |
+        Lee el enlace con el mismo extractor del indexado y responde al momento si se puede usar, con el
+        mismo motivo y pista que daría el indexado (`indexing_failure_*`). No guarda nada. Que sea legible no
+        garantiza que el indexado lo acepte: después todavía corre el control de calidad del material.
+        Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad
+        delegada, con permiso de escritura sobre `course_cohort_id`. Un enlace que no responde a tiempo,
+        que devuelve error o que apunta a un destino no público no es un error de la API: responde 200
+        con `readable: false` y su motivo (`SOURCE_UNREACHABLE`, `SOURCE_ACCESS_DENIED`).
+      operationId: checkRagLink
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: {type: string, maxLength: 2048, pattern: '^[Hh][Tt][Tt][Pp][Ss]?://\S+$', example: 'https://www.freecodecamp.org/'}
+      responses:
+        '200':
+          description: Resultado de la prueba
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RagLinkCheck'}
+              examples:
+                legible: {value: {readable: true}}
+                spa:
+                  value:
+                    readable: false
+                    failure_reason: INVALID_FILE
+                    failure_sub_reason: SPA_REQUIRES_JAVASCRIPT
+                    hint: La página web es una SPA y no renderiza contenido estático sin ejecutar JavaScript.
+        '400': {description: 'Falta course_cohort_id o la url, o la url no es http/https o supera 2048 caracteres', content: {application/problem+json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {description: Docente o identidad delegada sin permiso de escritura sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '500': {$ref: '#/components/responses/Problem'}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
@@ -10696,6 +10742,7 @@ components:
         - CALIBRATION_ACTIVATION_CONFLICT
         - CALIBRATION_ACTIVATION_NOT_ACTIVE
         - CALIBRATION_POLICY_NOT_CONFIGURED
+        - CALIBRATION_DRAFT_RUN_MODEL_MISMATCH
         - CALIBRATION_DRAFT_REVISION_CONFLICT
         - CALIBRATION_DEPENDENCY_FAILURE
         - MANUAL_VERIFICATION_REASON_REQUIRED
@@ -10843,6 +10890,20 @@ components:
         uploaded_at: {type: string, format: date-time, deprecated: true, description: 'Alias deprecado de created_at (contrato v1 previo); se mantiene por compatibilidad'}
         file_name: {type: string, deprecated: true, description: 'Alias deprecado de filename (contrato v1 previo); se mantiene por compatibilidad'}
         pending_chunks: {type: integer, deprecated: true, description: 'Alias deprecado de pending_reindex_chunks (contrato v1 previo); se mantiene por compatibilidad'}
+    RagLinkCheck:
+      type: object
+      description: Resultado de probar un enlace. Los campos de falla solo vienen si `readable` es false.
+      required: [readable]
+      properties:
+        readable: {type: boolean}
+        failure_reason:
+          type: string
+          description: Motivo agregado, mismo enum que `indexing_failure_reason`.
+          enum: [OBJECT_NOT_FOUND, OBJECT_ACCESS_DENIED, HASH_MISMATCH, SIZE_LIMIT_EXCEEDED, UNSUPPORTED_MEDIA_TYPE, INVALID_FILE, EMBEDDING_UNAVAILABLE, QUALITY_CHECK_FAILED]
+        failure_sub_reason:
+          type: string
+          description: Sub-código, por ejemplo `SPA_REQUIRES_JAVASCRIPT`, `SOURCE_UNREACHABLE`, `SOURCE_ACCESS_DENIED` o `PAGE_WITHOUT_TEXT`.
+        hint: {type: string, description: Explicación para el docente.}
     RagMaterialVersion:
       type: object
       required: [version, state, active, created_at]

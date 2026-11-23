@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException.Reason;
@@ -148,6 +149,7 @@ public final class JdbcFundingRequests implements FundingRequestPort {
               + " values (?,?,?,'TEACHER',?,?,?,?,?,'PENDING','REVIEW_REQUIRED',?)", id, scope.courseCohortId(), scope.organizationId(),
               context.actor(), request.credentialId(), request.credentialRevision(), groupPolicy, request.amountUsd(),
               context.checkpoint().evidenceReference());
+          ResourceChangedSignals.credits(jdbc, scope.courseCohortId());
           return id;
         });
   }
@@ -202,6 +204,7 @@ public final class JdbcFundingRequests implements FundingRequestPort {
           scope.courseCohortId(), scope.organizationId(), operation, context.actor(), context.key(), fingerprint,
           context.checkpoint().requestId(), context.checkpoint().traceparent(), id,
           json(payload), context.checkpoint().evidenceReference());
+      ResourceChangedSignals.credits(jdbc, scope.courseCohortId());
       return id;
     });
   }

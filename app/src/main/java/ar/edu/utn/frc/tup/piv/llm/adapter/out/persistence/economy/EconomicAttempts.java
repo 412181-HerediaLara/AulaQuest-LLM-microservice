@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiCallLogRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
@@ -135,6 +136,7 @@ final class EconomicAttempts {
         + " usage_quality = ?, cost_quality = ?, latency_ms = ?, outcome = ?, observed_at = clock_timestamp() where id = ?",
         usage.inputTokens(), usage.outputTokens(), cost, usage.quality().name(), costQuality,
         refined.latencyMs(), refined.outcome().name(), id);
+    ResourceChangedSignals.aiCall(jdbc, stored.request().operation().attribution().courseCohortId());
     if (operation == null) {
       sql.physicalEvent(id, "PHYSICAL_" + refined.outcome().name());
     } else {
@@ -167,6 +169,7 @@ final class EconomicAttempts {
       throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
     }
     sql.physicalEvent(resolution.attemptId(), "PRICE_RESOLVED");
+    ResourceChangedSignals.aiCall(jdbc, stored.request().operation().attribution().courseCohortId());
   }
 
   private StoredEconomicOperation lockOwner(UUID id) {

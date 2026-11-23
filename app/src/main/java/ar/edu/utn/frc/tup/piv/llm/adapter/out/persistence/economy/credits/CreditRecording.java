@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.math.BigDecimal;
@@ -77,6 +78,7 @@ final class CreditRecording {
     jdbc.update("insert into llm.credit_postings"
         + "(id,command_id,course_cohort_id,lot_id,dimension,delta_usd,reference_type,reference_id,related_posting_id)"
         + " values (?,?,?,?,?,?,?,?,?)", id, command, course, lot, dimension, delta, referenceType, reference, related);
+    ResourceChangedSignals.credits(jdbc, course);
     return id;
   }
 
