@@ -153,6 +153,43 @@ class NotebookPdfWorkerTest {
         .isEqualTo(NotebookPdfWorker.GENERATION_FAILED);
   }
 
+  // Un intento que se cortó con un Error deja el trabajo RUNNING: agotados los
+  // intentos, cada vuelta lo da por fallido y devuelve las interacciones.
+  @Test
+  void eachRoundGivesUpTheJobsThatExhaustedTheirAttemptsWithoutClosing() {
+    var abandoned = job(NotebookPdfWorker.MAX_ATTEMPTS, Lane.COURSE);
+    when(jobs.abandonExhausted(NotebookPdfWorker.GENERATION_FAILED)).thenReturn(List.of(abandoned));
+    when(jobs.claimNext(any())).thenReturn(Optional.empty());
+
+    worker.poll();
+
+    verify(organizations).bindOrganization(abandoned.organizationId());
+    verify(context).release(COURSE, STUDENT, Lane.COURSE, CHARGE);
+    verify(jobs).claimNext(any());
+  }
+
+  @Test
+  void withNothingAbandonedItReleasesNothing() {
+    when(jobs.abandonExhausted(any())).thenReturn(List.of());
+
+    assertThat(worker.releaseAbandoned()).isZero();
+    verify(context, never()).release(any(), any(), any(), any());
+  }
+
+  @Test
+  void theRequestCarriesTheClaimOfThisAttempt() {
+    var job = job(1, Lane.COURSE);
+    when(jobs.claimNext(any())).thenReturn(Optional.of(job));
+    when(writer.write(any())).thenReturn(CONTENT);
+    when(renderer.render(any(), any(), any())).thenReturn(new SummaryPdfRendererPort.Rendered(new byte[1], 3));
+
+    worker.processNext();
+
+    var request = ArgumentCaptor.forClass(NotebookPdfWriter.Request.class);
+    verify(writer).write(request.capture());
+    assertThat(request.getValue().claim()).isEqualTo(job.token());
+  }
+
   @Test
   void anUnexpectedFailureOfTheLoopIsOnlyLogged() {
     when(jobs.claimNext(any())).thenThrow(new IllegalStateException("db"));

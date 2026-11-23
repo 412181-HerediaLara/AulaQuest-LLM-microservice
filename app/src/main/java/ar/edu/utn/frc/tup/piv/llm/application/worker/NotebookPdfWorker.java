@@ -34,7 +34,7 @@ public class NotebookPdfWorker {
   /** Registro de diagnóstico; nunca incluye texto del plan, de las fuentes ni del PDF. */
   private static final Logger LOG = LoggerFactory.getLogger(NotebookPdfWorker.class);
   /** Intentos antes de dejar el PDF fallido. */
-  static final int MAX_ATTEMPTS = 3;
+  static final int MAX_ATTEMPTS = NotebookPdfJobPort.MAX_ATTEMPTS;
   /** Espera antes de cada reintento. */
   private static final List<Duration> BACKOFF = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2));
   /** Plazo del reclamo; se renueva antes de cada llamado al modelo. */
@@ -80,10 +80,27 @@ public class NotebookPdfWorker {
   @Scheduled(fixedDelayString = "${llm.agent.notebook.pdf.worker-delay-ms:5000}")
   public void poll() {
     try {
+      releaseAbandoned();
       processNext();
     } catch (RuntimeException unexpected) {
       LOG.warn("Cuaderno: falló una vuelta del worker de PDF [motivo={}]", unexpected.getClass().getSimpleName());
     }
+  }
+
+  // Un intento que se cortó sin cerrarse (el proceso cayó o tiró un Error) deja
+  // el trabajo RUNNING; agotados los intentos, no se reclama más: queda fallido
+  // y se devuelven las interacciones.
+  /** @return cuántos trabajos se dejaron fallidos */
+  public int releaseAbandoned() {
+    List<Job> abandoned = jobs.abandonExhausted(GENERATION_FAILED);
+    for (Job job : abandoned) {
+      LOG.warn("Cuaderno: un PDF agotó sus intentos sin cerrarse [sourceId={}, intentos={}]",
+          job.sourceId(), job.attempts());
+      try (var ignored = organizations.bindOrganization(job.organizationId())) {
+        context.release(job.courseCohortId(), job.learnerId(), job.lane(), job.charge());
+      }
+    }
+    return abandoned.size();
   }
 
   /** @return si había un PDF para generar */

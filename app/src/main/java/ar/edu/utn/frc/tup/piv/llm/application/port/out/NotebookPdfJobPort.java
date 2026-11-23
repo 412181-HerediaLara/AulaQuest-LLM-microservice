@@ -14,6 +14,9 @@ import java.util.UUID;
 /** Cola de los PDF del cuaderno (V330, SDD 22): un trabajo por PDF, con el plan, la
  * configuración y las fuentes congeladas al pedirlo; se reclama con {@code SKIP LOCKED}. */
 public interface NotebookPdfJobPort {
+  /** Intentos por ronda antes de dejar el PDF fallido; agotados, el
+   * trabajo no se vuelve a reclamar. */
+  int MAX_ATTEMPTS = 3;
 
   /** Las fuentes elegidas al pedirlo.
    * @param courseDocuments documentos del curso
@@ -89,8 +92,14 @@ public interface NotebookPdfJobPort {
   void insert(NewJob job);
 
   /** @param lease plazo del reclamo
-   * @return el próximo trabajo, si hay */
+   * @return el próximo trabajo con intentos disponibles, si hay */
   Optional<Job> claimNext(Duration lease);
+
+  /** Deja fallidos, con sus fuentes, los trabajos cuyo último intento se
+   * cortó sin cerrarse (reclamo vencido con {@link #MAX_ATTEMPTS}).
+   * @param code motivo interno
+   * @return los que se dejaron fallidos, para devolver lo cobrado */
+  List<Job> abandonExhausted(String code);
 
   /** @param id trabajo
    * @param token reclamo

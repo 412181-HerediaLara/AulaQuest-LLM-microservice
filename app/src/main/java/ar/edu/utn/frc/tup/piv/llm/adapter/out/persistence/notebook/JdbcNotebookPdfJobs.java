@@ -96,9 +96,24 @@ public class JdbcNotebookPdfJobs implements NotebookPdfJobPort {
     return jdbc.query("update llm.notebook_pdf_jobs set state = 'RUNNING', claim_token = ?,"
         + " claimed_until = now() + make_interval(secs => ?), attempts = attempts + 1, updated_at = now()"
         + " where id = (select id from llm.notebook_pdf_jobs where (state = 'QUEUED' and next_attempt_at <= now())"
-        + " or (state = 'RUNNING' and claimed_until < now()) order by next_attempt_at, id"
+        + " or (state = 'RUNNING' and claimed_until < now() and attempts < ?) order by next_attempt_at, id"
         + " for update skip locked limit 1) returning " + JOB_COLUMNS,
-        (rs, n) -> job(rs), token, lease.toSeconds()).stream().findFirst();
+        (rs, n) -> job(rs), token, lease.toSeconds(), MAX_ATTEMPTS).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public List<Job> abandonExhausted(String code) {
+    List<Job> abandoned = jdbc.query("update llm.notebook_pdf_jobs set state = 'FAILED', failure_code = ?,"
+        + " claim_token = null, claimed_until = null, updated_at = now() where id in (select id from"
+        + " llm.notebook_pdf_jobs where state = 'RUNNING' and claimed_until < now() and attempts >= ?"
+        + " for update skip locked) returning " + JOB_COLUMNS, (rs, n) -> job(rs), code, MAX_ATTEMPTS);
+    for (Job job : abandoned) {
+      jdbc.update("update llm.notebook_sources set state = 'FAILED', failure_code = ?, next_attempt_at = now(),"
+          + " updated_at = now() where id = ? and state <> 'READY'", code, job.sourceId());
+    }
+    return abandoned;
   }
 
   /** {@inheritDoc} */
