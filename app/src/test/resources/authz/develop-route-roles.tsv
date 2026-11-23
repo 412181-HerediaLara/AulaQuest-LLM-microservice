@@ -290,6 +290,7 @@ MyProviderCredentialController.update	llm.personal-key.write	DOCENTE,GESTOR,PROF
 NotebookCourseSettingsController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
 NotebookCourseSettingsController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 NotebookCourseSettingsController.reset	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
+NotebookKeyController.choose	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.createLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.deleteLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
@@ -305,6 +306,7 @@ NotebookController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookConversationPinController.pin	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookConversationPinController.unpin	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookSourceTextController.text	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookSourceFileController.file	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookNoteController.update	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
