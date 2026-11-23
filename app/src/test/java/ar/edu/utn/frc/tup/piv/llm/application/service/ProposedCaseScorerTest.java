@@ -111,12 +111,26 @@ class ProposedCaseScorerTest {
 
   @Test
   void theCourseEvaluatorWinsOverThePlatformModelLikeTheDraftRun() {
+    // Como la corrida (PR 558): sin objetivo de administración,
+    // el evaluador del curso gana al vigente.
+    when(targets.calibrationTarget()).thenReturn(Optional.empty());
+    when(targets.activeEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(PLATFORM_MODEL)));
     when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
     answer(BOTH);
 
     inCourse();
 
     verify(provider).invoke(eq(COURSE_MODEL), any(), any());
+  }
+
+  @Test
+  void theAdministrationTargetWinsOverTheCourseEvaluatorLikeTheDraftRun() {
+    when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
+    answer(BOTH);
+
+    inCourse();
+
+    verify(provider).invoke(eq(PLATFORM_MODEL), any(), any());
   }
 
   @Test
