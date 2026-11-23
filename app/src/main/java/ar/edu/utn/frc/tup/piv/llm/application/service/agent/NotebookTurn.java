@@ -201,13 +201,12 @@ final class NotebookTurn {
     return prompts(notebook, courseCohortId, student, conversationId, previousSummary, Optional.empty());
   }
 
-  /** @param notebook si responde como el cuaderno del alumno
-   * @param courseCohortId cohorte
-   * @param student alumno autenticado
-   * @param conversationId conversación; {@code null}, la de por defecto
-   * @param previousSummary último resumen, si lo hay
-   * @param previousPlan plan de ese resumen, si lo hay
-   * @return las instrucciones del cuaderno con el perfil, o las del chat */
+  // - notebook: si responde como el cuaderno del alumno
+  // - courseCohortId: cohorte; student: alumno autenticado
+  // - conversationId: conversación; null, la de por defecto
+  // - previousSummary: último resumen, si lo hay
+  // - previousPlan: plan de ese resumen, si lo hay
+  // - devuelve las instrucciones del cuaderno con el perfil, o las del chat
   Prompts prompts(boolean notebook, UUID courseCohortId, CallerIdentity student, UUID conversationId,
       Optional<String> previousSummary, Optional<SummaryPlan> previousPlan) {
     if (!notebook) {

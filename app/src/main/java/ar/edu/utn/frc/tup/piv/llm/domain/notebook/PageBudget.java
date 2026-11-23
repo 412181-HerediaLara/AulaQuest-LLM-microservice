@@ -3,9 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reparto de las hojas de un PDF entre sus secciones (SDD 22, §5.5 y Q9): cuántas palabras
- * escribe cada sección según su profundidad, en cuántos tramos se pide al modelo y cuántas
- * interacciones cuesta. Las hojas son aproximadas: nunca se rellena para llegar. */
+/** Reparto de las hojas de un PDF entre sus secciones (SDD 22, §5.5 y Q9):
+ * cuántas palabras escribe cada sección según su profundidad, en cuántos tramos
+ * se pide al modelo y cuántas interacciones cuesta. Las hojas son aproximadas:
+ * nunca se rellena para llegar. */
 public final class PageBudget {
   /** Hojas que cuestan una interacción (D12). */
   public static final int PAGES_PER_INTERACTION = 2;

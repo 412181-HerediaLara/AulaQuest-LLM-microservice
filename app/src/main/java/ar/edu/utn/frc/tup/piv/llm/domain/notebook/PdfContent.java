@@ -3,11 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
 import java.util.List;
 import java.util.Objects;
 
-/** Lo que va adentro del PDF de un resumen (SDD 22, §5.4): el título, cada sección ya escrita en
- * Markdown, con sus citas {@code [n]}, y las fuentes consultadas en el orden de esos números.
- * @param title título del documento
- * @param sections secciones en el orden del plan
- * @param sources nombres de las fuentes citadas: la fuente {@code [n]} es la posición n − 1 */
+// Lo que va adentro del PDF de un resumen (SDD 22, §5.4): el título, cada
+// sección ya escrita en Markdown, con sus citas [n], y las fuentes consultadas
+// en el orden de esos números.
+// - title: título del documento
+// - sections: secciones en el orden del plan
+// - sources: nombres de las fuentes citadas: la fuente [n] es la posición n − 1
 public record PdfContent(String title, List<Section> sections, List<String> sources) {
 
   /** Una sección escrita.
@@ -18,7 +19,12 @@ public record PdfContent(String title, List<Section> sections, List<String> sour
     /** Exige título y cuerpo. */
     public Section {
       Objects.requireNonNull(title, "title");
-      markdown = markdown == null ? "" : markdown.strip();
+      markdown = body(markdown);
+    }
+
+    // Sin cuerpo queda vacío; si no, sin espacios en los bordes.
+    private static String body(String markdown) {
+      return markdown == null ? "" : markdown.strip();
     }
 
     /** @return la cantidad de palabras del cuerpo */

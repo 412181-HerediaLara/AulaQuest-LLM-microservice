@@ -8,17 +8,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.Course;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort.Platform;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookCourseSettingsService.CourseKey;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.PdfConfig;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Límites del resumen en PDF (SDD 22, D13, D14 y Q11). El ADMIN fija si se puede y cuántas hojas
- * para la organización. El docente los limita en su curso con cualquier key: con la de la
- * institución solo puede restringir (apagarlo, bajar las hojas o bajar el tope de archivos), porque
- * el consumo lo paga la organización; con la suya fija las hojas que quiera, pero nunca prende lo
- * que el ADMIN apagó. Con la política del curso cortada no se cambia nada. */
+/** Límites del resumen en PDF (SDD 22, D13, D14 y Q11). El ADMIN fija si se
+ * puede y cuántas hojas para la organización. El docente los limita en su curso
+ * con cualquier key: con la de la institución solo puede restringir (apagarlo,
+ * bajar las hojas o bajar el tope de archivos), porque el consumo lo paga la
+ * organización; con la suya fija las hojas que quiera, pero nunca prende lo que
+ * el ADMIN apagó. Con la política del curso cortada no se cambia nada. */
 @Service
 public class NotebookPdfSettingsService {
   /** Campo del interruptor en el pedido. */
@@ -48,20 +50,17 @@ public class NotebookPdfSettingsService {
   /** @param settingsParam límites guardados
    * @param coursesParam con qué key responde el curso y los topes que rigen
    * @param courseLocksParam lock del curso
-   * @param institutionsParam lo que fija la institución para el curso
-   * @param institutionRowsParam configuración guardada de la organización
-   * @param institutionDefaultsParam lo que rige sin configuración guardada
-   * @param defaultMaxPages hojas máximas en una organización sin configuración guardada */
+   * @param institutionsParam lo que fija y guardó la institución
+   * @param defaultMaxPages hojas de una organización sin configuración */
   public NotebookPdfSettingsService(NotebookPdfSettingsPort settingsParam, NotebookCourseSettingsService coursesParam,
-      NotebookCourseSettingsPort courseLocksParam, NotebookInstitutionPolicyPort institutionsParam,
-      NotebookInstitutionSettingsPort institutionRowsParam, NotebookInstitutionDefaults institutionDefaultsParam,
+      NotebookCourseSettingsPort courseLocksParam, NotebookPdfInstitutions institutionsParam,
       @Value("${llm.agent.notebook.pdf.default-max-pages:10}") int defaultMaxPages) {
     this.settings = settingsParam;
     this.courses = coursesParam;
     this.courseLocks = courseLocksParam;
-    this.institutions = institutionsParam;
-    this.institutionRows = institutionRowsParam;
-    this.institutionDefaults = institutionDefaultsParam;
+    this.institutions = institutionsParam.policies();
+    this.institutionRows = institutionsParam.rows();
+    this.institutionDefaults = institutionsParam.defaults();
     this.fallback = new Platform(false, defaultMaxPages);
   }
 
@@ -77,14 +76,14 @@ public class NotebookPdfSettingsService {
         courses.courseKeyOf(courseCohortId) != CourseKey.TEACHER);
   }
 
-  /** Lo que ve el docente.
-   * @param stored lo que fijó
-   * @param effective lo que rige
-   * @param organization lo de la organización
-   * @param organizationMaxFiles tope de archivos de la organización
-   * @param maxFiles tope de archivos que rige
-   * @param answersWith TEACHER, INSTITUTION o CUT
-   * @param editable si puede cambiarlo */
+  // Lo que ve el docente.
+  // - stored: lo que fijó
+  // - effective: lo que rige
+  // - organization: lo de la organización
+  // - organizationMaxFiles: tope de archivos de la organización
+  // - maxFiles: tope de archivos que rige
+  // - answersWith: TEACHER, INSTITUTION o CUT
+  // - editable: si puede cambiarlo
   public record CourseView(Course stored, Rules effective, Platform organization, int organizationMaxFiles,
       int maxFiles, CourseKey answersWith, boolean editable) { }
 
@@ -152,16 +151,17 @@ public class NotebookPdfSettingsService {
     return settings.platform(organizationId).orElse(fallback);
   }
 
-  /** Reemplaza lo de la organización. Si todavía no guardó la configuración del cuaderno, se guarda
-   * con lo que rige hoy, así nada más cambia.
+  /** Reemplaza lo de la organización. Si todavía no guardó la configuración del
+   * cuaderno, se guarda con lo que rige hoy, así nada más cambia.
    * @param organizationId organización
    * @param change lo nuevo
    * @param actor ADMIN
    * @return cómo queda */
   @Transactional
   public Platform updatePlatform(UUID organizationId, Platform change, UUID actor) {
-    if (change.pdfMaxPages() < 1) {
-      throw unprocessable(PDF_MAX_PAGES, "El valor de pdf_max_pages tiene que ser 1 o más", Map.of("min", 1));
+    if (change.pdfMaxPages() < PdfConfig.MIN_PAGES) {
+      throw unprocessable(PDF_MAX_PAGES, "El valor de pdf_max_pages tiene que ser 1 o más",
+          Map.of("min", PdfConfig.MIN_PAGES));
     }
     if (institutionRows.find(organizationId).isEmpty()) {
       institutionRows.save(organizationId, institutionDefaults.fallback(), actor, false);

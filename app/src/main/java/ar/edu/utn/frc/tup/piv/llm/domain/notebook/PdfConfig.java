@@ -7,16 +7,16 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Cómo es el documento que pide el alumno al crear un PDF (SDD 22, §5.3): solo opciones del
- * documento, nunca del contenido, que se acuerda en el chat.
- * @param name nombre de la fuente y del archivo
- * @param pages cantidad de hojas aproximada
- * @param pageSize tamaño de página
- * @param fontSize tamaño de letra
- * @param cover si lleva portada
- * @param toc si lleva índice (solo con tres hojas o más)
- * @param sourcesList si lleva la lista de fuentes al final
- * @param labelIds etiquetas del alumno que se le ponen a la fuente */
+// Cómo es el documento que pide el alumno al crear un PDF (SDD 22, §5.3): solo
+// opciones del documento, nunca del contenido, que se acuerda en el chat.
+// - name: nombre de la fuente y del archivo
+// - pages: cantidad de hojas aproximada
+// - pageSize: tamaño de página
+// - fontSize: tamaño de letra
+// - cover: si lleva portada
+// - toc: si lleva índice (solo con tres hojas o más)
+// - sourcesList: si lleva la lista de fuentes al final
+// - labelIds: etiquetas del alumno que se le ponen a la fuente
 public record PdfConfig(String name, int pages, PageSize pageSize, FontSize fontSize, boolean cover, boolean toc,
     boolean sourcesList, List<UUID> labelIds) {
   /** Largo mínimo del nombre. */
@@ -25,6 +25,8 @@ public record PdfConfig(String name, int pages, PageSize pageSize, FontSize font
   public static final int MAX_NAME_CHARS = 120;
   /** Hojas desde las que el índice tiene sentido. */
   public static final int MIN_PAGES_FOR_TOC = 3;
+  /** Hojas mínimas de un PDF. */
+  public static final int MIN_PAGES = 1;
   /** Caracteres que no van en un nombre de archivo. */
   private static final Pattern UNSAFE_FILE_CHARS = Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]");
 
@@ -55,23 +57,23 @@ public record PdfConfig(String name, int pages, PageSize pageSize, FontSize font
     LARGE(13f, 330);
 
     /** Puntos del cuerpo. */
-    private final float points;
+    private final float pointSize;
     /** Palabras que entran en una hoja A4 de texto corrido. */
-    private final int wordsPerPage;
+    private final int pageWords;
 
     FontSize(float pointsParam, int wordsPerPageParam) {
-      this.points = pointsParam;
-      this.wordsPerPage = wordsPerPageParam;
+      this.pointSize = pointsParam;
+      this.pageWords = wordsPerPageParam;
     }
 
     /** @return puntos del cuerpo */
     public float points() {
-      return points;
+      return pointSize;
     }
 
     /** @return palabras que entran en una hoja de texto corrido */
     public int wordsPerPage() {
-      return wordsPerPage;
+      return pageWords;
     }
 
     /** @param value valor del contrato
@@ -88,20 +90,21 @@ public record PdfConfig(String name, int pages, PageSize pageSize, FontSize font
 
   /** Acota el nombre y deja los valores por defecto. */
   public PdfConfig {
-    name = name == null ? "" : name.replaceAll("\\s+", " ").strip();
+    name = cleanName(name);
+    pageSize = Objects.requireNonNullElse(pageSize, PageSize.A4);
+    fontSize = Objects.requireNonNullElse(fontSize, FontSize.NORMAL);
+    toc = tocFits(toc, pages);
+    labelIds = List.copyOf(Objects.requireNonNullElse(labelIds, List.of()));
     if (name.length() < MIN_NAME_CHARS || name.length() > MAX_NAME_CHARS) {
       throw new IllegalArgumentException("name: de " + MIN_NAME_CHARS + " a " + MAX_NAME_CHARS + " caracteres");
     }
-    if (pages < 1) {
+    if (pages < MIN_PAGES) {
       throw new IllegalArgumentException("pages: al menos 1");
     }
-    pageSize = Objects.requireNonNullElse(pageSize, PageSize.A4);
-    fontSize = Objects.requireNonNullElse(fontSize, FontSize.NORMAL);
-    toc = toc && pages >= MIN_PAGES_FOR_TOC;
-    labelIds = List.copyOf(Objects.requireNonNullElse(labelIds, List.of()));
   }
 
-  /** @return el nombre del archivo, sin caracteres que rompan una descarga, con extensión .pdf */
+  /** @return el nombre del archivo, sin caracteres que rompan una descarga, con
+   *     extensión .pdf */
   public String fileName() {
     return fileNameOf(name);
   }
@@ -114,6 +117,16 @@ public record PdfConfig(String name, int pages, PageSize pageSize, FontSize font
       base = base.substring(0, base.length() - ".pdf".length()).strip();
     }
     return (base.isEmpty() ? "resumen" : base) + ".pdf";
+  }
+
+  // Espacios repetidos se juntan en uno.
+  private static String cleanName(String name) {
+    return name == null ? "" : name.replaceAll("\\s+", " ").strip();
+  }
+
+  // El índice solo tiene sentido desde tres hojas.
+  private static boolean tocFits(boolean toc, int pages) {
+    return toc && pages >= MIN_PAGES_FOR_TOC;
   }
 
   private static <E extends Enum<E>> Optional<E> parse(Class<E> type, String value) {

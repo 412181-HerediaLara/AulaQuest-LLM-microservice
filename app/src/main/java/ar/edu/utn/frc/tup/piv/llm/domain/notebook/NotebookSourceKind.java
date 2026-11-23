@@ -10,8 +10,8 @@ public enum NotebookSourceKind {
   VIDEO,
   /** Una nota que el alumno escribió en el editor del cuaderno. */
   NOTE,
-  /** Un resumen en PDF que generó el profesor del cuaderno (SDD 22): se descarga y ocupa un
-   * lugar del tope de archivos. */
+  /** Un resumen en PDF que generó el profesor del cuaderno (SDD 22): se
+   * descarga y ocupa un lugar del tope de archivos. */
   PDF;
 
   /** @return si cuenta para el tope de archivos (archivos subidos y PDFs generados) */

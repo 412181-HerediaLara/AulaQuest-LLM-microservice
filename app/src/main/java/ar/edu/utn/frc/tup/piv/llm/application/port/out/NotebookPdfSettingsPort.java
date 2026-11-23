@@ -3,9 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Límites del resumen en PDF (V330, SDD 22): lo que fija el ADMIN para la organización y lo que
- * fija el docente para el curso. El tope de archivos es la misma columna que usa la configuración
- * del cuaderno. */
+/** Límites del resumen en PDF (V330, SDD 22): lo que fija el ADMIN para la
+ * organización y lo que fija el docente para el curso. El tope de archivos es
+ * la misma columna que usa la configuración del cuaderno. */
 public interface NotebookPdfSettingsPort {
 
   /** Lo de la organización.
@@ -23,7 +23,8 @@ public interface NotebookPdfSettingsPort {
   }
 
   /** @param courseCohortId curso
-   * @return lo de la organización del curso, si la organización guardó su configuración */
+   * @return lo de la organización del curso, si la organización guardó su
+   *     configuración */
   Optional<Platform> platformForCourse(UUID courseCohortId);
 
   /** @param organizationId organización

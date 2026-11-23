@@ -502,7 +502,8 @@ class NotebookControllerTest {
     var pdfs = mock(ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService.class);
     var settings = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard, settings);
-    var withPdfs = new NotebookController(chat, access, status, own, labels, conversations, plans);
+    var withPdfs = new NotebookController(chat, access, status, own, labels, conversations);
+    withPdfs.usePlans(plans);
     withPdfs.usePdfs(pdfs);
     var summary = message(AgentChatPort.AGENT, "## Micro", "summary");
     var question = message(AgentChatPort.STUDENT, "un resumen", null);

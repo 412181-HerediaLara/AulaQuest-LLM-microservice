@@ -241,7 +241,8 @@ public class NotebookCourseSettingsService {
     if (!teacherKey || stored == null) {
       var rules = new Rules(institution.reset(), switches.notebookEnabled(), switches.studentKeyAllowed(),
           switches.studentKeyDailyLimit());
-      // SDD 22 (Q11): con la key de la institución el docente puede bajar el tope de archivos, nunca subirlo.
+      // SDD 22 (Q11): con la key de la institución el docente puede bajar el
+      // tope de archivos, nunca subirlo.
       Integer lowered = stored == null ? null : stored.files().maxFiles();
       if (!teacherKey && lowered != null && lowered < defaults.files().maxFiles()) {
         return new Effective(new NotebookCoursePolicy(defaults.files().withMaxFiles(lowered),

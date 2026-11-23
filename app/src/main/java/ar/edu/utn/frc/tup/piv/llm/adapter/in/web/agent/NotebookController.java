@@ -67,7 +67,7 @@ public class NotebookController {
   /** Conversaciones del alumno en el cuaderno. */
   private final NotebookConversationService conversations;
   /** Planes de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
-  private final SummaryPlanService plans;
+  private SummaryPlanService plans;
   /** PDF de los resúmenes (SDD 22), o {@code null} si no están desplegados. */
   private NotebookPdfService pdfs;
 
@@ -80,26 +80,18 @@ public class NotebookController {
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
       NotebookStatusService statusParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
       NotebookConversationService conversationsParam) {
-    this(chatParam, accessParam, statusParam, ownParam, labelsParam, conversationsParam, null);
-  }
-
-  /** @param chatParam respuestas, fuentes y cuota del agente
-   * @param accessParam quién puede abrir el cuaderno y dónde
-   * @param statusParam límites, interacciones, créditos y key
-   * @param ownParam fuentes propias del alumno
-   * @param labelsParam etiquetas del cuaderno
-   * @param conversationsParam conversaciones del cuaderno
-   * @param plansParam planes de los resúmenes */
-  @org.springframework.beans.factory.annotation.Autowired
-  public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
-      NotebookStatusService statusParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
-      NotebookConversationService conversationsParam, SummaryPlanService plansParam) {
     this.chat = chatParam;
     this.access = accessParam;
     this.status = statusParam;
     this.own = ownParam;
     this.labels = labelsParam;
     this.conversations = conversationsParam;
+  }
+
+  /** Suma el plan a cada resumen del historial (SDD 22).
+   * @param plansParam planes de los resúmenes */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void usePlans(SummaryPlanService plansParam) {
     this.plans = plansParam;
   }
 
@@ -345,18 +337,19 @@ public class NotebookController {
       @jakarta.validation.constraints.Size(max = MAX_LABEL_NAME_CHARS) String name,
       @jakarta.validation.constraints.Size(max = MAX_LABEL_COLOR_CHARS) String color) { }
 
-  /** @param available si el cuaderno responde en el curso
-   * @param quota interacciones que le quedan y por período; null con su key
-   * @param limits límites de las fuentes propias
-   * @param usage interacciones del período y cuándo se restablecen
-   * @param credits créditos del alumno, o null con su key
-   * @param key con qué key responde
-   * @param pdf lo que necesita el modal del PDF (SDD 22), o null si no está desplegado */
+  // - available: si el cuaderno responde en el curso
+  // - quota: interacciones que le quedan y por período; null con su key
+  // - limits: límites de las fuentes propias
+  // - usage: interacciones del período y cuándo se restablecen
+  // - credits: créditos del alumno, o null con su key
+  // - key: con qué key responde
+  // - pdf: lo que necesita el modal del PDF (SDD 22), o null si no está
+  //   desplegado
   public record InfoView(boolean available, @JsonUnwrapped NotebookStatusView.Quota quota, LimitsView limits,
       NotebookStatusView.Usage usage, NotebookStatusView.Credits credits, NotebookStatusView.Key key,
       PdfView pdf) {
-    /** Sin PDF.
-     * @param availableParam si responde
+    // Sin PDF: la vista de antes del SDD 22.
+    /** @param availableParam si responde
      * @param quotaParam preguntas que le quedan
      * @param limitsParam límites
      * @param usageParam interacciones
@@ -430,8 +423,9 @@ public class NotebookController {
       this(identityParam, placementParam, statusParam, Download.NONE);
     }
 
-    /** Un PDF generado (SDD 22): sus hojas y la ruta de descarga, relativa al cuaderno del curso;
-     * {@code null} en las demás fuentes y en un PDF que todavía se genera.
+    /** Un PDF generado (SDD 22): sus hojas y la ruta de descarga, relativa al
+     * cuaderno del curso; {@code null} en las demás fuentes y en un PDF que
+     * todavía se genera.
      * @param pageCount hojas
      * @param downloadUrl ruta de descarga */
     public record Download(@JsonProperty("page_count") Integer pageCount,

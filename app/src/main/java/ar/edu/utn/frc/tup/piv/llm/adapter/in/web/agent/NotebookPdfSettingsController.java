@@ -27,16 +27,20 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Límites del resumen en PDF del cuaderno (SDD 22, D14 y Q11): el docente los fija en su curso
- * con cualquier key (con la de la institución, solo para restringir) y el ADMIN para la
- * organización. Van aparte de {@code /settings} porque se editan con otra regla que el resto de
- * la sección. */
+/** Límites del resumen en PDF del cuaderno (SDD 22, D14 y Q11): el docente los
+ * fija en su curso con cualquier key (con la de la institución, solo para
+ * restringir) y el ADMIN para la organización. Van aparte de {@code /settings}
+ * porque se editan con otra regla que el resto de la sección. */
 @RestController
 public class NotebookPdfSettingsController {
   /** Permiso de lectura de la configuración del curso. */
   private static final String COURSE_READ = "llm.course-agent.read";
   /** Permiso de escritura de la configuración del curso. */
   private static final String COURSE_WRITE = "llm.course-agent.write";
+  /** Campo del interruptor del PDF. */
+  private static final String PDF_ENABLED = "pdf_enabled";
+  /** Campo de las hojas máximas. */
+  private static final String PDF_MAX_PAGES = "pdf_max_pages";
   /** Campo del tope de archivos. */
   private static final String MAX_FILES = "max_files";
 
@@ -72,7 +76,8 @@ public class NotebookPdfSettingsController {
     return CourseView.of(settings.view(courseId));
   }
 
-  /** Reemplaza lo fijado: un campo ausente o en {@code null} toma lo de la organización.
+  /** Reemplaza lo fijado: un campo ausente o en {@code null} toma lo de la
+   * organización.
    * @param courseId curso
    * @param request lo nuevo
    * @return cómo queda */
@@ -120,7 +125,7 @@ public class NotebookPdfSettingsController {
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     if (request.pdfEnabled() == null || request.pdfMaxPages() == null) {
       throw CatalogCodes.unprocessable("pdf_enabled y pdf_max_pages son obligatorios",
-          request.pdfEnabled() == null ? "pdf_enabled" : "pdf_max_pages", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+          request.pdfEnabled() == null ? PDF_ENABLED : PDF_MAX_PAGES, CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     var change = new NotebookPdfSettingsPort.Platform(request.pdfEnabled(), request.pdfMaxPages());
     return PlatformView.of(settings.updatePlatform(organizations.requireOrganizationId(), change, actor));
@@ -131,34 +136,35 @@ public class NotebookPdfSettingsController {
    * @param pdfMaxPages hojas máximas, o {@code null}
    * @param maxFiles {@code null} si no vino (conserva lo guardado),
    *     null de JSON para lo de la organización, o el tope */
-  public record CourseChange(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
-      @JsonProperty("pdf_max_pages") Integer pdfMaxPages, @JsonProperty(MAX_FILES) JsonNode maxFiles) { }
+  public record CourseChange(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages, @JsonProperty(MAX_FILES) JsonNode maxFiles) { }
 
   /** Lo que fijó el docente o lo que rige.
-   * @param pdfEnabled si se puede crear PDF, o {@code null} para lo de la organización
+   * @param pdfEnabled si se puede crear PDF, o {@code null} para lo de la
+   *     organización
    * @param pdfMaxPages hojas máximas, o {@code null}
    * @param maxFiles archivos por alumno, o {@code null} */
-  public record CourseRequest(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
-      @JsonProperty("pdf_max_pages") Integer pdfMaxPages, @JsonProperty("max_files") Integer maxFiles) { }
+  public record CourseRequest(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages, @JsonProperty(MAX_FILES) Integer maxFiles) { }
 
   /** Lo de la organización.
    * @param pdfEnabled si se puede crear PDF
    * @param pdfMaxPages hojas máximas por PDF */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record PlatformView(@JsonProperty("pdf_enabled") Boolean pdfEnabled,
-      @JsonProperty("pdf_max_pages") Integer pdfMaxPages) {
+  public record PlatformView(@JsonProperty(PDF_ENABLED) Boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) Integer pdfMaxPages) {
     static PlatformView of(NotebookPdfSettingsPort.Platform platform) {
       return new PlatformView(platform.pdfEnabled(), platform.pdfMaxPages());
     }
   }
 
-  /** Lo que ve el docente.
-   * @param stored lo que fijó; {@code null} en cada campo que toma lo de la organización
-   * @param effective lo que rige para sus alumnos
-   * @param organization lo de la organización
-   * @param answersWith TEACHER, INSTITUTION o CUT
-   * @param editable si lo puede cambiar
-   * @param restrictOnly si solo puede bajar (responde la key de la institución) */
+  // Lo que ve el docente.
+  // - stored: lo que fijó; null en cada campo que toma lo de la organización
+  // - effective: lo que rige para sus alumnos
+  // - organization: lo de la organización
+  // - answersWith: TEACHER, INSTITUTION o CUT
+  // - editable: si lo puede cambiar
+  // - restrictOnly: si solo puede bajar (responde la key de la institución)
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record CourseView(CourseRequest stored, CourseRequest effective, OrganizationView organization,
       @JsonProperty("answers_with") String answersWith, boolean editable,
@@ -178,6 +184,6 @@ public class NotebookPdfSettingsController {
    * @param pdfEnabled si se puede crear PDF
    * @param pdfMaxPages hojas máximas por PDF
    * @param maxFiles archivos por alumno */
-  public record OrganizationView(@JsonProperty("pdf_enabled") boolean pdfEnabled,
-      @JsonProperty("pdf_max_pages") int pdfMaxPages, @JsonProperty("max_files") int maxFiles) { }
+  public record OrganizationView(@JsonProperty(PDF_ENABLED) boolean pdfEnabled,
+      @JsonProperty(PDF_MAX_PAGES) int pdfMaxPages, @JsonProperty(MAX_FILES) int maxFiles) { }
 }

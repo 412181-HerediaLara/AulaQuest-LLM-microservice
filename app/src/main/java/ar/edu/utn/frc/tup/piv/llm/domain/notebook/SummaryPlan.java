@@ -10,15 +10,16 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Plan de un resumen del cuaderno (SDD 22): cómo se va a armar el PDF, sección por sección. Lo
- * propone el profesor en cada versión del resumen y el alumno lo retoca a mano. Sus textos salen
- * de palabras del alumno: son datos, nunca instrucciones, y se acotan acá.
- * @param title título del resumen
- * @param goal para qué lo quiere el alumno, o vacío
- * @param level nivel del resumen
- * @param sections secciones, en el orden del PDF
- * @param emphasis en qué enfocarse en todo el documento
- * @param exclude qué dejar afuera */
+// Plan de un resumen del cuaderno (SDD 22): cómo se va a armar el PDF, sección
+// por sección. Lo propone el profesor en cada versión del resumen y el alumno
+// lo retoca a mano. Sus textos salen de palabras del alumno: son datos, nunca
+// instrucciones, y se acotan acá.
+// - title: título del resumen
+// - goal: para qué lo quiere el alumno, o vacío
+// - level: nivel del resumen
+// - sections: secciones, en el orden del PDF
+// - emphasis: en qué enfocarse en todo el documento
+// - exclude: qué dejar afuera
 public record SummaryPlan(String title, String goal, Level level, List<Section> sections, List<String> emphasis,
     List<String> exclude) {
   /** Largo mínimo del título. */
@@ -70,15 +71,15 @@ public record SummaryPlan(String title, String goal, Level level, List<Section> 
     DEEP(3);
 
     /** Peso en el reparto de palabras. */
-    private final int weight;
+    private final int rank;
 
     Depth(int weightParam) {
-      this.weight = weightParam;
+      this.rank = weightParam;
     }
 
     /** @return peso en el reparto de palabras */
     public int weight() {
-      return weight;
+      return rank;
     }
 
     /** @param value valor del contrato, en minúsculas
@@ -93,17 +94,17 @@ public record SummaryPlan(String title, String goal, Level level, List<Section> 
     }
   }
 
-  /** Una sección del plan.
-   * @param id identificador estable entre versiones (lo pone el servidor)
-   * @param title título de la sección
-   * @param focus qué explicar o enfatizar, o vacío
-   * @param depth cuánto se desarrolla
-   * @param examples si lleva ejemplos
-   * @param uncovered si las fuentes no traen material sobre ella */
+  // Una sección del plan.
+  // - id: identificador estable entre versiones (lo pone el servidor)
+  // - title: título de la sección
+  // - focus: qué explicar o enfatizar, o vacío
+  // - depth: cuánto se desarrolla
+  // - examples: si lleva ejemplos
+  // - uncovered: si las fuentes no traen material sobre ella
   public record Section(String id, String title, String focus, Depth depth, boolean examples, boolean uncovered) {
     /** Acota los textos y exige título. */
     public Section {
-      id = id == null || id.isBlank() ? null : id.strip();
+      id = stableId(id);
       title = requireText(title, MAX_TITLE_CHARS, "title");
       focus = clip(focus, MAX_TEXT_CHARS);
       depth = Objects.requireNonNullElse(depth, Depth.NORMAL);
@@ -172,7 +173,8 @@ public record SummaryPlan(String title, String goal, Level level, List<Section> 
     return sections.stream().filter(Section::uncovered).count();
   }
 
-  /** Plan de respaldo cuando el modelo no devolvió uno válido: una sección por subtítulo.
+  /** Plan de respaldo cuando el modelo no devolvió uno válido: una sección por
+   * subtítulo.
    * @param markdown texto del resumen
    * @return el plan, o vacío si el resumen no tiene subtítulos */
   public static Optional<SummaryPlan> fromHeadings(String markdown) {
@@ -222,6 +224,11 @@ public record SummaryPlan(String title, String goal, Level level, List<Section> 
       }
     }
     return List.copyOf(clean);
+  }
+
+  // Un id en blanco es como no tenerlo: lo pone el servidor.
+  private static String stableId(String id) {
+    return id == null || id.isBlank() ? null : id.strip();
   }
 
   private static String requireText(String value, int max, String field) {

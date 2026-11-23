@@ -66,15 +66,15 @@ public class NotebookPdfController {
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
   }
 
-  /** Cómo es el documento.
-   * @param name nombre de la fuente y del archivo
-   * @param pages hojas aproximadas
-   * @param pageSize a4 o letter
-   * @param fontSize normal o large
-   * @param cover si lleva portada
-   * @param toc si lleva índice
-   * @param sourcesList si lleva las fuentes al final
-   * @param labelIds etiquetas del alumno */
+  // Cómo es el documento.
+  // - name: nombre de la fuente y del archivo
+  // - pages: hojas aproximadas
+  // - pageSize: a4 o letter
+  // - fontSize: normal o large
+  // - cover: si lleva portada
+  // - toc: si lleva índice
+  // - sourcesList: si lleva las fuentes al final
+  // - labelIds: etiquetas del alumno
   public record PdfRequest(
       @NotNull @Size(min = PdfConfig.MIN_NAME_CHARS, max = PdfConfig.MAX_NAME_CHARS) String name,
       @NotNull @Min(1) Integer pages,
@@ -96,7 +96,7 @@ public class NotebookPdfController {
       } catch (IllegalArgumentException invalid) {
         throw CatalogCodes.unprocessable("El nombre del documento no es válido", "name",
             CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", PdfConfig.MIN_NAME_CHARS, "max",
-                PdfConfig.MAX_NAME_CHARS));
+                PdfConfig.MAX_NAME_CHARS), invalid);
       }
     }
   }

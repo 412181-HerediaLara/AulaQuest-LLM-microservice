@@ -2,12 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.pdf;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** El subconjunto de Markdown que maqueta el PDF de un resumen (SDD 22, D8): subtítulos, párrafos,
- * listas, bloques de código cortos y, dentro del texto, negrita, cursiva y código. Una tabla se
- * maqueta como líneas de texto; lo demás que no entra en el subconjunto queda como texto plano. */
+/** El subconjunto de Markdown que maqueta el PDF de un resumen (SDD 22, D8):
+ * subtítulos, párrafos, listas, bloques de código cortos y, dentro del texto,
+ * negrita, cursiva y código. Una tabla se maqueta como líneas de texto; lo
+ * demás que no entra en el subconjunto queda como texto plano. */
 final class PdfMarkdown {
   /** Subtítulo. */
   private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+)$");
@@ -17,6 +19,13 @@ final class PdfMarkdown {
   private static final Pattern NUMBERED = Pattern.compile("^(\\d{1,3})[.)]\\s+(.+)$");
   /** Negrita, cursiva o código dentro del texto. */
   private static final Pattern INLINE = Pattern.compile("\\*\\*(.+?)\\*\\*|__(.+?)__|`([^`]+)`|\\*(.+?)\\*|_(.+?)_");
+
+  /** Línea que separa secciones (---, ***, ___). */
+  private static final Pattern RULE = Pattern.compile("^[-*_]{3,}$");
+  /** Fila que separa el encabezado de una tabla. */
+  private static final Pattern TABLE_RULE = Pattern.compile("^[|\\s:-]+$");
+  /** Marca de cita al principio de la línea. */
+  private static final Pattern QUOTE = Pattern.compile("^>\\s*");
 
   /** Grupo del código en {@link #INLINE}. */
   private static final int CODE_GROUP = 3;
@@ -71,35 +80,12 @@ final class PdfMarkdown {
       if (line.startsWith("```")) {
         flush(paragraph, blocks);
         code = !code;
-        continue;
-      }
-      if (code) {
+      } else if (code) {
         blocks.add(new Block(Kind.CODE, "", List.of(new Run(raw.replace("\t", "  "), Style.CODE))));
-        continue;
-      }
-      if (line.isEmpty() || line.matches("^[-*_]{3,}$")) {
+      } else if (line.isEmpty() || RULE.matcher(line).matches()) {
         flush(paragraph, blocks);
-        continue;
-      }
-      Matcher heading = HEADING.matcher(line);
-      Matcher bullet = BULLET.matcher(line);
-      Matcher numbered = NUMBERED.matcher(line);
-      if (heading.matches()) {
-        flush(paragraph, blocks);
-        blocks.add(new Block(Kind.HEADING, "", List.of(new Run(strip(heading.group(2)), Style.BOLD))));
-      } else if (bullet.matches()) {
-        flush(paragraph, blocks);
-        blocks.add(new Block(Kind.ITEM, "•", runs(bullet.group(1))));
-      } else if (numbered.matches()) {
-        flush(paragraph, blocks);
-        blocks.add(new Block(Kind.ITEM, numbered.group(1) + ".", runs(numbered.group(2))));
-      } else if (line.startsWith("|")) {
-        flush(paragraph, blocks);
-        if (!line.matches("^[|\\s:-]+$")) {
-          blocks.add(new Block(Kind.PARAGRAPH, "", runs(String.join(" · ", cells(line)))));
-        }
-      } else {
-        paragraph.append(paragraph.isEmpty() ? "" : " ").append(line.replaceFirst("^>\\s*", ""));
+      } else if (!structured(line, paragraph, blocks)) {
+        appendLine(paragraph, line);
       }
     }
     flush(paragraph, blocks);
@@ -116,20 +102,66 @@ final class PdfMarkdown {
       if (matcher.start() > last) {
         runs.add(new Run(text.substring(last, matcher.start()), Style.PLAIN));
       }
-      if (matcher.group(1) != null || matcher.group(2) != null) {
-        runs.add(new Run(matcher.group(1) != null ? matcher.group(1) : matcher.group(2), Style.BOLD));
-      } else if (matcher.group(CODE_GROUP) != null) {
-        runs.add(new Run(matcher.group(CODE_GROUP), Style.CODE));
-      } else {
-        runs.add(new Run(matcher.group(STAR_ITALIC_GROUP) != null ? matcher.group(STAR_ITALIC_GROUP)
-            : matcher.group(UNDERSCORE_ITALIC_GROUP), Style.ITALIC));
-      }
+      runs.add(styled(matcher));
       last = matcher.end();
     }
     if (last < text.length()) {
       runs.add(new Run(text.substring(last), Style.PLAIN));
     }
     return List.copyOf(runs);
+  }
+
+  // Un subtítulo, un ítem o una fila de tabla cierran el párrafo en curso; la
+  // fila que solo separa el encabezado de una tabla no se maqueta.
+  private static boolean structured(String line, StringBuilder paragraph, List<Block> blocks) {
+    Optional<Block> block = headingBlock(line).or(() -> itemBlock(line));
+    boolean table = line.startsWith("|");
+    if (block.isEmpty() && !table) {
+      return false;
+    }
+    flush(paragraph, blocks);
+    block.ifPresent(blocks::add);
+    if (table && !TABLE_RULE.matcher(line).matches()) {
+      blocks.add(new Block(Kind.PARAGRAPH, "", runs(String.join(" · ", cells(line)))));
+    }
+    return true;
+  }
+
+  private static Optional<Block> headingBlock(String line) {
+    Matcher heading = HEADING.matcher(line);
+    return heading.matches()
+        ? Optional.of(new Block(Kind.HEADING, "", List.of(new Run(strip(heading.group(2)), Style.BOLD))))
+        : Optional.empty();
+  }
+
+  private static Optional<Block> itemBlock(String line) {
+    Matcher bullet = BULLET.matcher(line);
+    if (bullet.matches()) {
+      return Optional.of(new Block(Kind.ITEM, "•", runs(bullet.group(1))));
+    }
+    Matcher numbered = NUMBERED.matcher(line);
+    return numbered.matches()
+        ? Optional.of(new Block(Kind.ITEM, numbered.group(1) + ".", runs(numbered.group(2))))
+        : Optional.empty();
+  }
+
+  // Una cita (>) se lee como texto del párrafo.
+  private static void appendLine(StringBuilder paragraph, String line) {
+    if (!paragraph.isEmpty()) {
+      paragraph.append(' ');
+    }
+    paragraph.append(QUOTE.matcher(line).replaceFirst(""));
+  }
+
+  private static Run styled(Matcher matcher) {
+    if (matcher.group(1) != null || matcher.group(2) != null) {
+      return new Run(matcher.group(1) != null ? matcher.group(1) : matcher.group(2), Style.BOLD);
+    }
+    if (matcher.group(CODE_GROUP) != null) {
+      return new Run(matcher.group(CODE_GROUP), Style.CODE);
+    }
+    String star = matcher.group(STAR_ITALIC_GROUP);
+    return new Run(star != null ? star : matcher.group(UNDERSCORE_ITALIC_GROUP), Style.ITALIC);
   }
 
   private static void flush(StringBuilder paragraph, List<Block> blocks) {

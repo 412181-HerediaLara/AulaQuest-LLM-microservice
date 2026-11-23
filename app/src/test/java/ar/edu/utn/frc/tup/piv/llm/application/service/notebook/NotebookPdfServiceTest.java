@@ -57,7 +57,8 @@ class NotebookPdfServiceTest {
   private final NotebookPdfContext context = mock(NotebookPdfContext.class);
   private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
   private final NotebookPdfService service =
-      new NotebookPdfService(plans, settings, jobs, sources, files, context, manager);
+      new NotebookPdfService(plans, settings, new NotebookPdfStores(jobs, sources, files), context,
+          manager);
 
   private static NotebookSource source(NotebookSourceKind kind, NotebookSourceState state, String failure) {
     return new NotebookSource(UUID.randomUUID(), COURSE, STUDENT_ID, kind, "Microservicios", null, state, failure,

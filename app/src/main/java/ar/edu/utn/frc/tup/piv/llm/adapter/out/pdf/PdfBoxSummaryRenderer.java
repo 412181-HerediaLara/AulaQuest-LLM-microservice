@@ -10,15 +10,17 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.springframework.stereotype.Component;
 
-/** Maqueta el PDF de un resumen del cuaderno con PDFBox (SDD 22, D8): portada opcional, índice
- * opcional (desde tres hojas), cada sección con su título y su cuerpo en Markdown acotado, y al
- * final las fuentes consultadas. Sin imágenes ni datos personales en los metadatos. */
+/** Maqueta el PDF de un resumen del cuaderno con PDFBox (SDD 22, D8): portada
+ * opcional, índice opcional (desde tres hojas), cada sección con su título y su
+ * cuerpo en Markdown acotado, y al final las fuentes consultadas. Sin imágenes
+ * ni datos personales en los metadatos. */
 @Component
 public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
   /** Leyenda de la portada. */
@@ -47,8 +49,18 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
   private static final float PARAGRAPH_SPACE = 0.4f;
   /** Cuánto más chico va el código. */
   private static final float CODE_SHRINK = 1.5f;
+  /** Productor de los metadatos. */
+  private static final String PRODUCER = "llm-service";
   /** Formato de la fecha de la portada. */
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+  /** Productor que queda en los metadatos, sin datos personales. */
+  private final String producer;
+
+  /** Fija el productor de los metadatos. */
+  public PdfBoxSummaryRenderer() {
+    this.producer = PRODUCER;
+  }
 
   /** {@inheritDoc} */
   @Override
@@ -56,16 +68,16 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
     try (PDDocument document = new PDDocument()) {
       PDDocumentInformation info = document.getDocumentInformation();
       info.setTitle(content.title());
-      info.setProducer("llm-service");
+      info.setProducer(producer);
       float body = config.fontSize().points();
       List<Entry> entries = new ArrayList<>();
-      PDPage toc;
+      Optional<PDPage> toc;
       int firstNumbered;
       try (PdfLayout layout = new PdfLayout(document, sizeOf(config))) {
         if (config.cover()) {
           cover(layout, content, date, body);
         }
-        toc = config.toc() ? layout.newPage() : null;
+        toc = config.toc() ? Optional.of(layout.newPage()) : Optional.empty();
         layout.newPage();
         firstNumbered = layout.pageNumber();
         if (!config.cover()) {
@@ -81,12 +93,13 @@ public class PdfBoxSummaryRenderer implements SummaryPdfRendererPort {
           sources(layout, content.sources(), body);
         }
       }
-      if (toc != null) {
-        index(document, toc, config, entries, body);
+      if (toc.isPresent()) {
+        index(document, toc.get(), config, entries, body);
       }
-      PdfLayout footers = new PdfLayout(document, sizeOf(config));
-      for (int i = firstNumbered - 1; i < document.getNumberOfPages(); i++) {
-        footers.footer(document.getPage(i), i + 1);
+      try (PdfLayout footers = new PdfLayout(document, sizeOf(config))) {
+        for (int i = firstNumbered - 1; i < document.getNumberOfPages(); i++) {
+          footers.footer(document.getPage(i), i + 1);
+        }
       }
       var out = new ByteArrayOutputStream();
       document.save(out);

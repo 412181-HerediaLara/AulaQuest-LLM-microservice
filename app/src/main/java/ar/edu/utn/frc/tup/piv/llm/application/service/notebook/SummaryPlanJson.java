@@ -10,10 +10,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** El plan de un resumen en JSON (SDD 22): el mismo formato que devuelve el modelo, que se guarda
- * en la base y que viaja en el contrato, con claves en snake_case. La lectura es tolerante: una
- * opción fuera del catálogo toma la de por defecto y un plan inválido no se acepta. */
+/** El plan de un resumen en JSON (SDD 22): el mismo formato que devuelve el
+ * modelo, que se guarda en la base y que viaja en el contrato, con claves en
+ * snake_case. La lectura es tolerante: una opción fuera del catálogo toma la de
+ * por defecto y un plan inválido no se acepta. */
 public final class SummaryPlanJson {
+  /** Campo del título, del plan y de cada sección. */
+  private static final String TITLE = "title";
   /** Lector y escritor compartido; es seguro entre hilos una vez configurado. */
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -33,14 +36,14 @@ public final class SummaryPlanJson {
    * @return el plan como árbol JSON */
   public static ObjectNode node(SummaryPlan plan) {
     ObjectNode root = MAPPER.createObjectNode();
-    root.put("title", plan.title());
+    root.put(TITLE, plan.title());
     root.put("goal", plan.goal());
     root.put("level", plan.level().wire());
     ArrayNode sections = root.putArray("sections");
     for (SummaryPlan.Section section : plan.sections()) {
       ObjectNode item = sections.addObject();
       item.put("id", section.id());
-      item.put("title", section.title());
+      item.put(TITLE, section.title());
       item.put("focus", section.focus());
       item.put("depth", section.depth().wire());
       item.put("examples", section.examples());
@@ -77,7 +80,7 @@ public final class SummaryPlanJson {
       }
     }
     try {
-      return Optional.of(new SummaryPlan(text(root, "title"), text(root, "goal"),
+      return Optional.of(new SummaryPlan(text(root, TITLE), text(root, "goal"),
           SummaryPlan.Level.of(text(root, "level")).orElse(SummaryPlan.Level.INTERMEDIATE), sections,
           strings(root.path("emphasis")), strings(root.path("exclude"))));
     } catch (IllegalArgumentException invalid) {
@@ -87,7 +90,7 @@ public final class SummaryPlanJson {
 
   private static Optional<SummaryPlan.Section> section(JsonNode item) {
     try {
-      return Optional.of(new SummaryPlan.Section(text(item, "id"), text(item, "title"), text(item, "focus"),
+      return Optional.of(new SummaryPlan.Section(text(item, "id"), text(item, TITLE), text(item, "focus"),
           SummaryPlan.Depth.of(text(item, "depth")).orElse(SummaryPlan.Depth.NORMAL),
           item.path("examples").asBoolean(false), item.path("uncovered").asBoolean(false)));
     } catch (IllegalArgumentException invalid) {

@@ -27,15 +27,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
-/** Escribe el contenido del PDF de un resumen (SDD 22, §5.4 y Q9): una sección del plan por vez,
- * con lo que traen las fuentes congeladas y en tramos de hasta hoja y media por llamado. El plan y
- * el texto ya escrito viajan como datos. Cada llamado pasa por el AI Gateway con la key que
- * corresponde (la del alumno si paga él) y, con la del curso, por el cobro de créditos como el
+/** Escribe el contenido del PDF de un resumen (SDD 22, §5.4 y Q9): una sección
+ * del plan por vez, con lo que traen las fuentes congeladas y en tramos de
+ * hasta hoja y media por llamado. El plan y el texto ya escrito viajan como
+ * datos. Cada llamado pasa por el AI Gateway con la key que corresponde (la del
+ * alumno si paga él) y, con la del curso, por el cobro de créditos como el
  * chat. Una sección sin material no se inventa: lo dice. */
 @Service
 public class NotebookPdfWriter {
@@ -65,6 +67,8 @@ public class NotebookPdfWriter {
   private static final int MAX_NEARBY = 3;
   /** Tope de caracteres de cada fragmento. */
   private static final int CHUNK_MAX_CHARS = 1500;
+  /** Lo que suma cada fragmento al bloque además de su texto. */
+  private static final int BLOCK_OVERHEAD_CHARS = 120;
   /** Final del tramo anterior que lee el siguiente. */
   private static final int PREVIOUS_TAIL_CHARS = 600;
   /** Palabras mínimas al condensar. */
@@ -98,15 +102,15 @@ public class NotebookPdfWriter {
     this.guard = new NotebookReplyGuard(limitsParam.metrics());
   }
 
-  /** Lo que se escribe.
-   * @param jobId trabajo, para las claves de cobro
-   * @param claim reclamo de este intento, único aunque el reintento
-   *     manual cuente de cero: cada intento cobra con claves propias
-   * @param student alumno, con la traza del pedido
-   * @param courseCohortId curso
-   * @param conversationId conversación del resumen, para el perfil del profesor
-   * @param frozen plan, configuración y fuentes congeladas
-   * @param heartbeat se llama antes de cada llamado, para renovar el reclamo */
+  // Lo que se escribe.
+  // - jobId: trabajo, para las claves de cobro
+  // - claim: reclamo de este intento, único aunque el reintento manual cuente
+  //   de cero: cada intento cobra con claves propias
+  // - student: alumno, con la traza del pedido
+  // - courseCohortId: curso
+  // - conversationId: conversación del resumen, para el perfil del profesor
+  // - frozen: plan, configuración y fuentes congeladas
+  // - heartbeat: se llama antes de cada llamado, para renovar el reclamo
   public record Request(UUID jobId, UUID claim, CallerIdentity student, UUID courseCohortId, UUID conversationId,
       Frozen frozen, Runnable heartbeat) { }
 
@@ -120,36 +124,47 @@ public class NotebookPdfWriter {
       boolean studentKey) { }
 
   /** @param request lo que se escribe
-   * @return el título, las secciones y las fuentes; si ninguna sección tuvo material, falla */
+   * @return el título, las secciones y las fuentes; si ninguna sección tuvo
+   *     material, falla */
   public PdfContent write(Request request) {
     var frozen = request.frozen();
     var budgets = PageBudget.split(frozen.plan(), frozen.config());
     var sources = new Sources();
     var prompts = prompts(request);
     List<PdfContent.Section> sections = new ArrayList<>();
-    int call = 0;
+    var calls = new AtomicInteger();
     for (int i = 0; i < frozen.plan().sections().size(); i++) {
-      SummaryPlan.Section section = frozen.plan().sections().get(i);
-      PageBudget.SectionBudget budget = budgets.get(i);
-      List<DocumentChunk> material = retrieve(request, section, call);
-      if (material.isEmpty()) {
-        sections.add(new PdfContent.Section(section.title(), UNCOVERED_TEXT, true));
-        continue;
-      }
-      String block = sources.block(material);
-      StringBuilder text = new StringBuilder();
-      for (int part = 1; part <= budget.parts(); part++) {
-        String user = prompts.user(section, block, text.toString(), new Part(part, budget));
-        String written = clean(generate(request, prompts.system(), user, ++call), section.title());
-        text.append(text.isEmpty() ? "" : "\n\n").append(guard.review(written, prompts.system()).orElse(""));
-      }
-      String body = sources.keepKnown(text.toString().strip());
-      sections.add(new PdfContent.Section(section.title(), body.isBlank() ? UNCOVERED_TEXT : body, body.isBlank()));
+      sections.add(section(request, prompts, sources, frozen.plan().sections().get(i), budgets.get(i), calls));
     }
     if (sections.stream().allMatch(PdfContent.Section::uncovered)) {
       throw new NotebookPdfException("PDF_NO_MATERIAL");
     }
     return new PdfContent(frozen.plan().title(), sections, sources.labels());
+  }
+
+  // Una sección: sin material dice que las fuentes no la cubren; si no, se
+  // escribe en tramos con las fuentes numeradas de todo el documento.
+  private PdfContent.Section section(Request request, Prompts prompts, Sources sources,
+      SummaryPlan.Section section, PageBudget.SectionBudget budget, AtomicInteger calls) {
+    List<DocumentChunk> material = retrieve(request, section, calls.get());
+    if (material.isEmpty()) {
+      return new PdfContent.Section(section.title(), UNCOVERED_TEXT, true);
+    }
+    String block = sources.block(material);
+    String body = sources.keepKnown(parts(request, prompts, section, block, budget, calls).strip());
+    return new PdfContent.Section(section.title(), body.isBlank() ? UNCOVERED_TEXT : body, body.isBlank());
+  }
+
+  // Cada tramo sigue desde el final del anterior.
+  private String parts(Request request, Prompts prompts, SummaryPlan.Section section, String block,
+      PageBudget.SectionBudget budget, AtomicInteger calls) {
+    StringBuilder text = new StringBuilder();
+    for (int part = 1; part <= budget.parts(); part++) {
+      String user = prompts.user(section, block, text.toString(), part, budget);
+      String written = clean(generate(request, prompts.system(), user, calls.incrementAndGet()), section.title());
+      text.append(text.isEmpty() ? "" : "\n\n").append(guard.review(written, prompts.system()).orElse(""));
+    }
+    return text.toString();
   }
 
   /** Una sola pasada: acorta la sección más larga para sacar las hojas que sobran.
@@ -253,17 +268,17 @@ public class NotebookPdfWriter {
   /** @param system instrucciones del sistema
    * @param preamble preferencias del alumno y plan, que van antes de cada pedido */
   private record Prompts(String system, String preamble) {
-    String user(SummaryPlan.Section section, String material, String previous, Part part) {
-      var text = new StringBuilder(preamble).append("<seccion>\n")
-          .append("Título: ").append(AgentPromptBuilder.untrusted(section.title())).append('\n');
+    String user(SummaryPlan.Section section, String material, String previous, int part,
+        PageBudget.SectionBudget budget) {
+      var text = new StringBuilder(preamble).append("<seccion>\nTítulo: ")
+          .append(AgentPromptBuilder.untrusted(section.title())).append('\n');
       if (!section.focus().isEmpty()) {
         text.append("Foco: ").append(AgentPromptBuilder.untrusted(section.focus())).append('\n');
       }
       text.append("Profundidad: ").append(section.depth().wire()).append(" | Ejemplos: ")
-          .append(section.examples() ? "sí" : "no").append('\n')
-          .append("Parte ").append(part.number()).append(" de ").append(part.budget().parts())
-          .append(". Escribí unas ").append(part.budget().words() / part.budget().parts()).append(" palabras.\n")
-          .append("</seccion>\n\n");
+          .append(section.examples() ? "sí" : "no").append("\nParte ").append(part).append(" de ")
+          .append(budget.parts()).append(". Escribí unas ").append(budget.words() / budget.parts())
+          .append(" palabras.\n</seccion>\n\n");
       if (!previous.isBlank()) {
         String tail = previous.length() > PREVIOUS_TAIL_CHARS
             ? previous.substring(previous.length() - PREVIOUS_TAIL_CHARS) : previous;
@@ -273,26 +288,22 @@ public class NotebookPdfWriter {
     }
   }
 
-  /** @param number tramo, desde 1
-   * @param budget palabras y tramos de la sección */
-  private record Part(int number, PageBudget.SectionBudget budget) { }
-
-  /** Numeración de las fuentes en todo el documento: la misma fuente y página tiene el mismo
-   * número en todas las secciones. */
+  /** Numeración de las fuentes en todo el documento: la misma fuente y página
+   * tiene el mismo número en todas las secciones. */
   private static final class Sources {
     /** Número de cada fuente y página. */
     private final Map<String, Integer> numbers = new LinkedHashMap<>();
     /** Nombre de cada número, en orden. */
-    private final List<String> labels = new ArrayList<>();
+    private final List<String> names = new ArrayList<>();
 
     String block(List<DocumentChunk> material) {
-      var block = new StringBuilder();
+      var block = new StringBuilder(material.size() * (CHUNK_MAX_CHARS + BLOCK_OVERHEAD_CHARS));
       for (DocumentChunk chunk : material) {
         String name = chunk.documentName() == null ? "Fuente" : chunk.documentName();
         String label = chunk.pageNumber() > 0 ? name + " (p. " + chunk.pageNumber() + ")" : name;
         int number = numbers.computeIfAbsent(chunk.documentId() + ":" + chunk.pageNumber(), unused -> {
-          labels.add(label);
-          return labels.size();
+          names.add(label);
+          return names.size();
         });
         String content = chunk.contentText() == null ? "" : chunk.contentText();
         content = content.length() > CHUNK_MAX_CHARS ? content.substring(0, CHUNK_MAX_CHARS) : content;
@@ -309,7 +320,7 @@ public class NotebookPdfWriter {
       var result = new StringBuilder();
       while (matcher.find()) {
         int number = Integer.parseInt(matcher.group(1));
-        matcher.appendReplacement(result, number >= 1 && number <= labels.size()
+        matcher.appendReplacement(result, number >= 1 && number <= names.size()
             ? Matcher.quoteReplacement(matcher.group()) : "");
       }
       matcher.appendTail(result);
@@ -317,7 +328,7 @@ public class NotebookPdfWriter {
     }
 
     List<String> labels() {
-      return List.copyOf(labels);
+      return List.copyOf(names);
     }
   }
 }

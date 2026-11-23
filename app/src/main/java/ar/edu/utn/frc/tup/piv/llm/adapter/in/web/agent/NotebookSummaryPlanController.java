@@ -5,6 +5,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.SummaryPlanService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.SummaryPlan;
@@ -22,9 +23,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Plan de un resumen del cuaderno (SDD 22, F13): el alumno lo ve en el panel y retoca a mano el
- * del último resumen (reordenar, renombrar, quitar), sin gastar. Lo de contenido se pide en el
- * chat. Solo el alumno activo del curso y solo sus resúmenes. */
+/** Plan de un resumen del cuaderno (SDD 22, F13): el alumno lo ve en el panel y
+ * retoca a mano el del último resumen (reordenar, renombrar, quitar), sin
+ * gastar. Lo de contenido se pide en el chat. Solo el alumno activo del curso y
+ * solo sus resúmenes. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan")
 public class NotebookSummaryPlanController {
@@ -73,14 +75,14 @@ public class NotebookSummaryPlanController {
     return SummaryPlanView.of(plans.update(courseId, student, messageId, input.toPlan(), input.version()));
   }
 
-  /** Plan que manda el alumno.
-   * @param title título
-   * @param goal objetivo, opcional
-   * @param level basic, intermediate o advanced
-   * @param sections secciones, en orden
-   * @param emphasis en qué enfocarse
-   * @param exclude qué dejar afuera
-   * @param version versión que leyó */
+  // Plan que manda el alumno.
+  // - title: título
+  // - goal: objetivo, opcional
+  // - level: basic, intermediate o advanced
+  // - sections: secciones, en orden
+  // - emphasis: en qué enfocarse
+  // - exclude: qué dejar afuera
+  // - version: versión que leyó
   public record PlanInput(
       @NotNull @Size(min = SummaryPlan.MIN_TITLE_CHARS, max = SummaryPlan.MAX_TITLE_CHARS) String title,
       @Size(max = SummaryPlan.MAX_TEXT_CHARS) String goal,
@@ -97,8 +99,7 @@ public class NotebookSummaryPlanController {
       try {
         return new SummaryPlan(title, goal, parsedLevel, parsed, emphasis, exclude);
       } catch (IllegalArgumentException invalid) {
-        throw CatalogCodes.invalid("El plan no es válido", "title", CatalogCodes.VALIDATION_OUT_OF_RANGE,
-            Map.of());
+        throw invalidField("El plan no es válido", "title", invalid);
       }
     }
   }
@@ -122,10 +123,15 @@ public class NotebookSummaryPlanController {
       try {
         return new SummaryPlan.Section(id, title, focus, parsedDepth, Boolean.TRUE.equals(examples), false);
       } catch (IllegalArgumentException invalid) {
-        throw CatalogCodes.invalid("La sección no es válida", "sections.title",
-            CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of());
+        throw invalidField("La sección no es válida", "sections.title", invalid);
       }
     }
+  }
+
+  // Lo mismo que CatalogCodes.invalid, conservando por qué no se pudo armar.
+  private static CodedException invalidField(String detail, String field, IllegalArgumentException cause) {
+    return new CodedException(CatalogCodes.VALIDATION_ERROR, detail, Map.of(),
+        List.of(CatalogCodes.fieldError(field, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of())), cause);
   }
 
   private static RuntimeException outOfCatalog(String field) {

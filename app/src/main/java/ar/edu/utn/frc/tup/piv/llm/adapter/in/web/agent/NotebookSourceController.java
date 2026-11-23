@@ -146,7 +146,8 @@ public class NotebookSourceController {
       @PathVariable UUID sourceId) {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    // Un PDF que falló al generarse vuelve a su cola de PDF (SDD 22); lo demás, a la de lectura.
+    // Un PDF que falló al generarse vuelve a su cola de PDF (SDD 22); lo demás,
+    // a la de lectura.
     var source = pdfs != null && pdfs.retryGeneration(courseId, student, sourceId)
         ? sources.get(courseId, student, sourceId) : sources.retry(courseId, student, sourceId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(view(courseId, student, source, List.of()));

@@ -24,14 +24,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Genera los PDF del cuaderno (SDD 22, F14): reclama un trabajo, escribe las secciones con el
- * modelo, maqueta, y si sobra más de una hoja condensa una vez. El PDF queda para descargar y pasa
- * a la cola de lectura, que lo indexa como un archivo. Un fallo del modelo se reintenta; al
- * agotarse, la fuente queda fallida y las interacciones se devuelven. */
+/** Genera los PDF del cuaderno (SDD 22, F14): reclama un trabajo, escribe las
+ * secciones con el modelo, maqueta, y si sobra más de una hoja condensa una
+ * vez. El PDF queda para descargar y pasa a la cola de lectura, que lo indexa
+ * como un archivo. Un fallo del modelo se reintenta; al agotarse, la fuente
+ * queda fallida y las interacciones se devuelven. */
 @Component
 @ConditionalOnProperty(prefix = "llm.agent.notebook", name = "enabled", havingValue = "true")
 public class NotebookPdfWorker {
-  /** Registro de diagnóstico; nunca incluye texto del plan, de las fuentes ni del PDF. */
+  /** Registro de diagnóstico; nunca incluye texto del plan, de las fuentes ni
+   * del PDF. */
   private static final Logger LOG = LoggerFactory.getLogger(NotebookPdfWorker.class);
   /** Intentos antes de dejar el PDF fallido. */
   static final int MAX_ATTEMPTS = NotebookPdfJobPort.MAX_ATTEMPTS;
@@ -157,7 +159,9 @@ public class NotebookPdfWorker {
   }
 
   /** @param failure lo que falló
-   * @return el motivo que {@link ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure} traduce */
+   * @return el motivo que
+   *     {@link ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure}
+   *     traduce */
   static String codeOf(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof NotebookPdfException pdf) {

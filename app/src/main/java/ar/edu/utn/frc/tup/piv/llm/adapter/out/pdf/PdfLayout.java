@@ -15,9 +15,10 @@ import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
-/** Escribe texto con estilo en las hojas de un PDF: corta las líneas por ancho y pasa a otra hoja
- * cuando no entra. Usa las fuentes estándar (Helvetica y Courier, codificación WinAnsi): un
- * carácter que no tienen se cambia por uno parecido o por un signo de pregunta. */
+/** Escribe texto con estilo en las hojas de un PDF: corta las líneas por ancho
+ * y pasa a otra hoja cuando no entra. Usa las fuentes estándar (Helvetica y
+ * Courier, codificación WinAnsi): un carácter que no tienen se cambia por uno
+ * parecido o por un signo de pregunta. */
 final class PdfLayout implements Closeable {
   /** Margen de la hoja, en puntos. */
   static final float MARGIN = 56f;
@@ -32,6 +33,8 @@ final class PdfLayout implements Closeable {
   /** Reemplazos de caracteres que WinAnsi no tiene. */
   private static final Map<Character, String> FALLBACKS = Map.of('→', "->", '←', "<-", '≤', "<=",
       '≥', ">=", '≠', "!=", '≈', "~", ' ', " ", '−', "-", '✓', "v", '✗', "x");
+  /** Separador entre palabras. */
+  private static final String WORD_GAP = " ";
 
   /** Documento que se escribe. */
   private final PDDocument document;
@@ -43,6 +46,8 @@ final class PdfLayout implements Closeable {
   private final Map<PDFont, Map<Integer, Boolean>> encodable = new HashMap<>();
   /** Hoja en curso. */
   private PDPageContentStream stream;
+  /** Si hay una hoja abierta para escribir. */
+  private boolean streamOpen;
   /** Altura donde va la próxima línea. */
   private float y;
 
@@ -65,6 +70,7 @@ final class PdfLayout implements Closeable {
     PDPage page = new PDPage(size);
     document.addPage(page);
     stream = new PDPageContentStream(document, page);
+    streamOpen = true;
     y = size.getHeight() - MARGIN;
     return page;
   }
@@ -75,6 +81,7 @@ final class PdfLayout implements Closeable {
   void openOn(PDPage page) throws IOException {
     closeStream();
     stream = new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true);
+    streamOpen = true;
     y = size.getHeight() - MARGIN;
   }
 
@@ -88,7 +95,8 @@ final class PdfLayout implements Closeable {
     y -= points;
   }
 
-  /** @param fraction parte de la altura útil desde arriba donde se ubica la próxima línea */
+  /** @param fraction parte de la altura útil desde arriba donde se ubica la
+   *     próxima línea */
   void moveTo(float fraction) {
     y = size.getHeight() - MARGIN - (size.getHeight() - 2 * MARGIN) * fraction;
   }
@@ -192,7 +200,7 @@ final class PdfLayout implements Closeable {
   }
 
   private void ensureRoom(float height) throws IOException {
-    if (stream == null || y - height < MARGIN) {
+    if (!streamOpen || y - height < MARGIN) {
       newPage();
     }
   }
@@ -206,7 +214,7 @@ final class PdfLayout implements Closeable {
       stream.newLineAtOffset(cursor, y - fontSize);
       stream.showText(word.text());
       stream.endText();
-      cursor += width(word, fontSize) + width(new Word(" ", word.style()), fontSize);
+      cursor += width(word, fontSize) + width(WORD_GAP, word.style(), fontSize);
     }
   }
 
@@ -229,10 +237,10 @@ final class PdfLayout implements Closeable {
     float used = 0;
     for (Word word : words) {
       float wordWidth = width(word, fontSize);
-      float spaceWidth = line.isEmpty() ? 0 : width(new Word(" ", word.style()), fontSize);
+      float spaceWidth = line.isEmpty() ? 0 : width(WORD_GAP, word.style(), fontSize);
       if (!line.isEmpty() && used + spaceWidth + wordWidth > width) {
-        lines.add(line);
-        line = new ArrayList<>();
+        lines.add(List.copyOf(line));
+        line.clear();
         used = 0;
         spaceWidth = 0;
       }
@@ -240,24 +248,28 @@ final class PdfLayout implements Closeable {
       used += spaceWidth + wordWidth;
     }
     if (!line.isEmpty()) {
-      lines.add(line);
+      lines.add(List.copyOf(line));
     }
     return lines;
   }
 
   private float width(Word word, float fontSize) {
+    return width(word.text(), word.style(), fontSize);
+  }
+
+  private float width(String text, PdfMarkdown.Style style, float fontSize) {
     try {
-      float actual = word.style() == PdfMarkdown.Style.CODE ? fontSize - 1 : fontSize;
-      return fonts.get(word.style()).getStringWidth(word.text()) / UNITS * actual;
+      float actual = style == PdfMarkdown.Style.CODE ? fontSize - 1 : fontSize;
+      return fonts.get(style).getStringWidth(text) / UNITS * actual;
     } catch (IOException | IllegalArgumentException unmeasurable) {
-      return word.text().length() * fontSize / 2;
+      return text.length() * fontSize / 2;
     }
   }
 
   private void closeStream() throws IOException {
-    if (stream != null) {
+    if (streamOpen) {
       stream.close();
-      stream = null;
+      streamOpen = false;
     }
   }
 

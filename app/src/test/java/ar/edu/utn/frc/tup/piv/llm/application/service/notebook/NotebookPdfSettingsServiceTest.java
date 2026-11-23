@@ -37,7 +37,8 @@ class NotebookPdfSettingsServiceTest {
   private final NotebookInstitutionSettingsPort rows = mock(NotebookInstitutionSettingsPort.class);
   private final NotebookInstitutionDefaults defaults = mock(NotebookInstitutionDefaults.class);
   private final NotebookPdfSettingsService service =
-      new NotebookPdfSettingsService(port, courses, locks, institutions, rows, defaults, 10);
+      new NotebookPdfSettingsService(port, courses, locks, new NotebookPdfInstitutions(institutions, rows, defaults),
+          10);
 
   @BeforeEach
   void organization() {

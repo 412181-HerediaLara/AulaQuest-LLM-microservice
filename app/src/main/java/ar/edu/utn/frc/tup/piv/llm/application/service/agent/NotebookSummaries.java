@@ -45,10 +45,12 @@ final class NotebookSummaries {
     return previousMessage(recent, visible).map(AgentChatPort.Message::content);
   }
 
-  /** @param recent últimos mensajes de la conversación, del más viejo al más nuevo
+  /** @param recent últimos mensajes de la conversación, del más viejo al más
+   *     nuevo
    * @param visible documentos y fuentes propias que el alumno puede ver
-   * @return el mensaje del resumen si la última respuesta del agente fue uno y solo cita material
-   *     visible; su id trae el plan de esa versión (SDD 22) */
+   * @return el mensaje del resumen si la última respuesta del agente fue uno y
+   *     solo cita material visible; su id trae el plan de esa versión (SDD 22)
+   */
   static Optional<AgentChatPort.Message> previousMessage(List<AgentChatPort.Message> recent, Set<UUID> visible) {
     for (int index = recent.size() - 1; index >= 0; index--) {
       AgentChatPort.Message message = recent.get(index);

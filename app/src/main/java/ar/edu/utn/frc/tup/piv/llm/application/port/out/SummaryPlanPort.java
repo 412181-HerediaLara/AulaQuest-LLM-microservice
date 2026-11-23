@@ -7,7 +7,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Planes de los resúmenes del cuaderno (V330, SDD 22): uno por mensaje summary del alumno. */
+/** Planes de los resúmenes del cuaderno (V330, SDD 22): uno por mensaje summary
+ * del alumno. */
 public interface SummaryPlanPort {
 
   /** Un plan guardado.
@@ -42,8 +43,8 @@ public interface SummaryPlanPort {
    * @return los planes que hay, por mensaje */
   Map<UUID, Stored> findAll(UUID courseCohortId, UUID learnerId, Collection<UUID> messageIds);
 
-  /** Reemplaza el plan solo si sigue en la versión que leyó el alumno.
-   * @param courseCohortId cohorte
+  // Reemplaza el plan solo si sigue en la versión que leyó el alumno.
+  /** @param courseCohortId cohorte
    * @param learnerId alumno
    * @param messageId resumen
    * @param plan plan nuevo

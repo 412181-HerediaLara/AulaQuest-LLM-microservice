@@ -24,14 +24,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Resumen en PDF del cuaderno (SDD 22, F14): el alumno pide, desde el último resumen y su plan,
- * un PDF configurado en el modal. El pedido valida, cobra las interacciones (una cada dos hojas,
- * con el límite del curso o el techo de la key propia) y deja la fuente en «Mis fuentes» junto
- * con el trabajo que la llena; el worker genera el documento. Nunca lo dispara el modelo. */
+/** Resumen en PDF del cuaderno (SDD 22, F14): el alumno pide, desde el último
+ * resumen y su plan, un PDF configurado en el modal. El pedido valida, cobra
+ * las interacciones (una cada dos hojas, con el límite del curso o el techo de
+ * la key propia) y deja la fuente en «Mis fuentes» junto con el trabajo que la
+ * llena; el worker genera el documento. Nunca lo dispara el modelo. */
 @Service
 public class NotebookPdfService {
   /** Campo de las hojas en el pedido. */
-  static final String PAGES = "pages";
+  static final String PAGES_FIELD = "pages";
 
   /** Planes de los resúmenes. */
   private final SummaryPlanService plans;
@@ -50,19 +51,16 @@ public class NotebookPdfService {
 
   /** @param plansParam planes de los resúmenes
    * @param pdfSettingsParam límites del PDF del curso
-   * @param jobsParam cola de los PDF
-   * @param sourcesParam fuentes propias
-   * @param filesParam tope de archivos
+   * @param storesParam cola, fuentes propias y tope de archivos
    * @param contextParam key, fuentes elegidas, cobro y etiquetas
    * @param managerParam transacciones del datasource propio */
   public NotebookPdfService(SummaryPlanService plansParam, NotebookPdfSettingsService pdfSettingsParam,
-      NotebookPdfJobPort jobsParam, NotebookSourcePort sourcesParam, NotebookFileGate filesParam,
-      NotebookPdfContext contextParam, PlatformTransactionManager managerParam) {
+      NotebookPdfStores storesParam, NotebookPdfContext contextParam, PlatformTransactionManager managerParam) {
     this.plans = plansParam;
     this.pdfSettings = pdfSettingsParam;
-    this.jobs = jobsParam;
-    this.sources = sourcesParam;
-    this.files = filesParam;
+    this.jobs = storesParam.jobs();
+    this.sources = storesParam.sources();
+    this.files = storesParam.files();
     this.context = contextParam;
     this.transactions = new TransactionTemplate(managerParam);
   }
@@ -215,7 +213,7 @@ public class NotebookPdfService {
     int technical = context.properties().technicalMaxPages();
     int max = courseMax == null ? technical : Math.min(courseMax, technical);
     if (pages > max) {
-      throw CatalogCodes.unprocessable("El PDF puede tener hasta " + max + " hojas", PAGES,
+      throw CatalogCodes.unprocessable("El PDF puede tener hasta " + max + " hojas", PAGES_FIELD,
           CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", max));
     }
   }

@@ -16,14 +16,15 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
-/** Planes de los resúmenes del cuaderno (SDD 22, F13): el profesor los propone en cada versión del
- * resumen y el alumno retoca a mano el del último. Sus textos son datos, nunca instrucciones: los
- * que vienen del modelo se filtran y los que manda el alumno se rechazan si intentan cambiar las
- * reglas, con el mismo criterio que el perfil del profesor. */
+/** Planes de los resúmenes del cuaderno (SDD 22, F13): el profesor los propone
+ * en cada versión del resumen y el alumno retoca a mano el del último. Sus
+ * textos son datos, nunca instrucciones: los que vienen del modelo se filtran y
+ * los que manda el alumno se rechazan si intentan cambiar las reglas, con el
+ * mismo criterio que el perfil del profesor. */
 @Service
 public class SummaryPlanService {
   /** Planes guardados. */
-  private final SummaryPlanPort plans;
+  private final SummaryPlanPort store;
   /** Delimitadores falsos, base64 legible y evasión. */
   private final UntrustedTextScreen screen = new UntrustedTextScreen();
   /** Intentos de sacarle el rol al profesor. */
@@ -31,7 +32,7 @@ public class SummaryPlanService {
 
   /** @param plansParam planes guardados */
   public SummaryPlanService(SummaryPlanPort plansParam) {
-    this.plans = plansParam;
+    this.store = plansParam;
   }
 
   /** Guarda el plan de un resumen nuevo, sin los textos sospechosos.
@@ -42,7 +43,7 @@ public class SummaryPlanService {
    * @return si quedó un plan para guardar */
   public boolean saveProposed(UUID courseCohortId, UUID learnerId, UUID messageId, SummaryPlan plan) {
     Optional<SummaryPlan> clean = sanitize(plan);
-    clean.ifPresent(value -> plans.save(courseCohortId, learnerId, messageId, value));
+    clean.ifPresent(value -> store.save(courseCohortId, learnerId, messageId, value));
     return clean.isPresent();
   }
 
@@ -51,7 +52,7 @@ public class SummaryPlanService {
    * @param messageId resumen
    * @return el plan guardado de ese resumen, si lo hay */
   public Optional<SummaryPlanPort.Stored> find(UUID courseCohortId, UUID learnerId, UUID messageId) {
-    return plans.find(courseCohortId, learnerId, messageId);
+    return store.find(courseCohortId, learnerId, messageId);
   }
 
   /** @param courseCohortId cohorte
@@ -59,7 +60,7 @@ public class SummaryPlanService {
    * @param messageIds mensajes del historial
    * @return los planes que hay, por mensaje */
   public Map<UUID, SummaryPlanPort.Stored> plans(UUID courseCohortId, UUID learnerId, Collection<UUID> messageIds) {
-    return plans.findAll(courseCohortId, learnerId, messageIds);
+    return store.findAll(courseCohortId, learnerId, messageIds);
   }
 
   /** @param courseCohortId cohorte
@@ -69,7 +70,7 @@ public class SummaryPlanService {
   public SummaryPlanPort.Stored get(UUID courseCohortId, CallerIdentity student, UUID messageId) {
     UUID learner = student.delegatedUserId();
     requireSummary(courseCohortId, learner, messageId);
-    return plans.find(courseCohortId, learner, messageId).orElseThrow(SummaryPlanService::notFound);
+    return store.find(courseCohortId, learner, messageId).orElseThrow(SummaryPlanService::notFound);
   }
 
   /** @param courseCohortId cohorte
@@ -80,8 +81,9 @@ public class SummaryPlanService {
     return requireSummary(courseCohortId, student.delegatedUserId(), messageId);
   }
 
-  /** Retoque a mano: reordenar, renombrar o quitar secciones, sin modelo y sin gastar.
-   * @param courseCohortId cohorte
+  // Retoque a mano: reordenar, renombrar o quitar secciones, sin modelo y
+  // sin gastar.
+  /** @param courseCohortId cohorte
    * @param student alumno autenticado
    * @param messageId resumen, el último de su conversación
    * @param plan plan nuevo
@@ -99,11 +101,11 @@ public class SummaryPlanService {
       throw new CodedException(CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED,
           "El plan tiene texto que no se puede usar. Escribilo de otra forma.");
     }
-    SummaryPlanPort.Stored current = plans.find(courseCohortId, learner, messageId)
+    SummaryPlanPort.Stored current = store.find(courseCohortId, learner, messageId)
         .orElseThrow(SummaryPlanService::notFound);
     // Lo que marca el servidor (sin material) se conserva por sección.
     SummaryPlan stable = keepServerMarks(plan.withStableIds(Optional.of(current.plan())), current.plan());
-    return plans.update(courseCohortId, learner, messageId, stable, version)
+    return store.update(courseCohortId, learner, messageId, stable, version)
         .orElseThrow(() -> new CodedException(CatalogCodes.LLM_NOTEBOOK_PLAN_VERSION_CONFLICT,
             "El plan cambió mientras lo editabas. Volvé a cargarlo."));
   }
@@ -111,7 +113,7 @@ public class SummaryPlanService {
   /** @param courseCohortId cohorte que se archiva
    * @return cuántos planes se borraron */
   public int deleteCohort(UUID courseCohortId) {
-    return plans.deleteByCohort(courseCohortId);
+    return store.deleteByCohort(courseCohortId);
   }
 
   // Un texto sospechoso del modelo se descarta; si era el título o todas las
@@ -159,7 +161,7 @@ public class SummaryPlanService {
   }
 
   private SummaryPlanPort.SummaryRef requireSummary(UUID courseCohortId, UUID learner, UUID messageId) {
-    return plans.summary(courseCohortId, learner, messageId).orElseThrow(SummaryPlanService::notFound);
+    return store.summary(courseCohortId, learner, messageId).orElseThrow(SummaryPlanService::notFound);
   }
 
   private static CodedException notFound() {

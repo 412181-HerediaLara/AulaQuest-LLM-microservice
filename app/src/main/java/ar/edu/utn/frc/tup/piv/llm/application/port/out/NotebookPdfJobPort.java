@@ -11,8 +11,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Cola de los PDF del cuaderno (V330, SDD 22): un trabajo por PDF, con el plan, la
- * configuración y las fuentes congeladas al pedirlo; se reclama con {@code SKIP LOCKED}. */
+/** Cola de los PDF del cuaderno (V330, SDD 22): un trabajo por PDF, con el
+ * plan, la configuración y las fuentes congeladas al pedirlo; se reclama con
+ * {@code SKIP LOCKED}. */
 public interface NotebookPdfJobPort {
   /** Intentos por ronda antes de dejar el PDF fallido; agotados, el
    * trabajo no se vuelve a reclamar. */
@@ -43,30 +44,30 @@ public interface NotebookPdfJobPort {
    * @param selection fuentes elegidas */
   record Frozen(UUID messageId, UUID conversationId, SummaryPlan plan, PdfConfig config, Selection selection) { }
 
-  /** Un trabajo nuevo.
-   * @param sourceId fuente PDF que se llena
-   * @param courseCohortId curso
-   * @param learnerId alumno
-   * @param frozen lo congelado del pedido
-   * @param lane con qué key se genera
-   * @param charge interacciones cobradas, o {@code null}
-   * @param key Idempotency-Key del pedido
-   * @param trace X-Request-Id y traceparent del pedido */
+  // Un trabajo nuevo.
+  // - sourceId: fuente PDF que se llena
+  // - courseCohortId: curso
+  // - learnerId: alumno
+  // - frozen: lo congelado del pedido
+  // - lane: con qué key se genera
+  // - charge: interacciones cobradas, o null
+  // - key: Idempotency-Key del pedido
+  // - trace: X-Request-Id y traceparent del pedido
   record NewJob(UUID sourceId, UUID courseCohortId, UUID learnerId, Frozen frozen, Lane lane, Charge charge,
       UUID key, NotebookSourcePort.Trace trace) { }
 
-  /** Un trabajo reclamado.
-   * @param id trabajo
-   * @param sourceId fuente PDF
-   * @param organizationId organización
-   * @param courseCohortId curso
-   * @param learnerId alumno
-   * @param frozen lo congelado del pedido
-   * @param lane con qué key se genera
-   * @param charge interacciones cobradas, o {@code null}
-   * @param token reclamo
-   * @param attempts intentos, contando este
-   * @param trace X-Request-Id y traceparent del pedido */
+  // Un trabajo reclamado.
+  // - id: trabajo
+  // - sourceId: fuente PDF
+  // - organizationId: organización
+  // - courseCohortId: curso
+  // - learnerId: alumno
+  // - frozen: lo congelado del pedido
+  // - lane: con qué key se genera
+  // - charge: interacciones cobradas, o null
+  // - token: reclamo
+  // - attempts: intentos, contando este
+  // - trace: X-Request-Id y traceparent del pedido
   record Job(UUID id, UUID sourceId, UUID organizationId, UUID courseCohortId, UUID learnerId, Frozen frozen,
       Lane lane, Charge charge, UUID token, int attempts, NotebookSourcePort.Trace trace) { }
 
@@ -87,7 +88,8 @@ public interface NotebookPdfJobPort {
    * @return si ya hay un PDF en preparación */
   boolean hasActive(UUID courseCohortId, UUID learnerId);
 
-  /** Encola el trabajo y deja la fuente fuera de la cola de lectura hasta que el PDF esté.
+  /** Encola el trabajo y deja la fuente fuera de la cola de lectura hasta que
+   * el PDF esté.
    * @param job trabajo nuevo */
   void insert(NewJob job);
 
@@ -142,7 +144,8 @@ public interface NotebookPdfJobPort {
   /** @param sourceId fuente PDF
    * @param courseCohortId curso
    * @param learnerId alumno
-   * @return el trabajo fallido de esa fuente, si es un PDF del alumno que falló al generarse */
+   * @return el trabajo fallido de esa fuente, si es un PDF del alumno que falló
+   *     al generarse */
   Optional<Failed> failed(UUID sourceId, UUID courseCohortId, UUID learnerId);
 
   /** @param sourceId fuente PDF

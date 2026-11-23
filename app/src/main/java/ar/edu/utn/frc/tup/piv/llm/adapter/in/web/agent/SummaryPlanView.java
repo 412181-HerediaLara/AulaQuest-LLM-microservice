@@ -7,16 +7,16 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/** El plan de un resumen del cuaderno en el contrato (SDD 22, F13).
- * @param messageId resumen al que pertenece
- * @param title título del resumen
- * @param goal para qué lo quiere el alumno
- * @param level basic, intermediate o advanced
- * @param sections secciones, en el orden del PDF
- * @param emphasis en qué enfocarse
- * @param exclude qué dejar afuera
- * @param version versión, para retocarlo sin pisar otro cambio
- * @param updatedAt cuándo cambió por última vez */
+// El plan de un resumen del cuaderno en el contrato (SDD 22, F13).
+// - messageId: resumen al que pertenece
+// - title: título del resumen
+// - goal: para qué lo quiere el alumno
+// - level: basic, intermediate o advanced
+// - sections: secciones, en el orden del PDF
+// - emphasis: en qué enfocarse
+// - exclude: qué dejar afuera
+// - version: versión, para retocarlo sin pisar otro cambio
+// - updatedAt: cuándo cambió por última vez
 public record SummaryPlanView(@JsonProperty("message_id") UUID messageId, String title, String goal, String level,
     List<SectionView> sections, List<String> emphasis, List<String> exclude, int version,
     @JsonProperty("updated_at") OffsetDateTime updatedAt) {

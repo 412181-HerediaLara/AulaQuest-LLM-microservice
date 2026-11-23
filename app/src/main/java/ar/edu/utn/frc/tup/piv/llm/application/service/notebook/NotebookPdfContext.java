@@ -13,8 +13,9 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Lo que el pedido de un PDF toma del resto del cuaderno (SDD 22): con qué key se genera, qué
- * fuentes eligió la conversación, el cobro de las interacciones y las etiquetas de la fuente. */
+/** Lo que el pedido de un PDF toma del resto del cuaderno (SDD 22): con qué key
+ * se genera, qué fuentes eligió la conversación, el cobro de las interacciones
+ * y las etiquetas de la fuente. */
 @Component
 public class NotebookPdfContext {
   /** Fuentes elegidas por conversación. */
@@ -28,7 +29,7 @@ public class NotebookPdfContext {
   /** Etiquetas del alumno. */
   private final NotebookLabelService labels;
   /** Configuración técnica del PDF. */
-  private final NotebookPdfProperties properties;
+  private final NotebookPdfProperties pdfProperties;
 
   /** @param selectionsParam fuentes elegidas por conversación
    * @param materialsParam material disponible del alumno
@@ -44,12 +45,12 @@ public class NotebookPdfContext {
     this.runtime = runtimeParam;
     this.allowance = allowanceParam;
     this.labels = labelsParam;
-    this.properties = propertiesParam;
+    this.pdfProperties = propertiesParam;
   }
 
   /** @return configuración técnica del PDF */
   public NotebookPdfProperties properties() {
-    return properties;
+    return pdfProperties;
   }
 
   /** @param courseCohortId curso
@@ -74,7 +75,7 @@ public class NotebookPdfContext {
         throw none;
       }
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PLAN_EMPTY,
-          "Elegí al menos una fuente en la conversación para armar el PDF");
+          "Elegí al menos una fuente en la conversación para armar el PDF", none);
     }
   }
 
