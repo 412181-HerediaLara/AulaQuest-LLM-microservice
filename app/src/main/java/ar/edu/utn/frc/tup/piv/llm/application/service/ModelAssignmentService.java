@@ -47,6 +47,9 @@ public class ModelAssignmentService {
   /** Aviso a los cursos calibrados cuando cambia el segundo evaluador o el
    * árbitro; nulo si no está cableado. */
   private EvaluationTeamChangeNotifier teamChanges;
+  /** Exige tool calling verificado a las funciones que envían herramientas; nulo
+   * si no está cableado. */
+  private ToolCallingGuard toolGuard;
 
   /** @param configsParam repositorio de asignaciones
    * @param candidatesParam repositorio de candidatos
@@ -67,6 +70,19 @@ public class ModelAssignmentService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setTeamChanges(EvaluationTeamChangeNotifier teamChangesParam) {
     this.teamChanges = teamChangesParam;
+  }
+
+  /** @param toolGuardParam verificación de tool calling de las funciones
+   *     con herramientas */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setToolCallingGuard(ToolCallingGuard toolGuardParam) {
+    this.toolGuard = toolGuardParam;
+  }
+
+  private void requireToolCalling(ModelFunction function, List<UUID> ids) {
+    if (toolGuard != null) {
+      toolGuard.require(function, ids);
+    }
   }
 
   /** Resultado de una asignación global.
@@ -105,6 +121,7 @@ public class ModelAssignmentService {
       rejectCourseModels(deployments);
       checkKinds(function, deployments);
       checkClassifiers(function, List.of(principalId));
+      requireToolCalling(function, List.of(principalId));
       Optional<UUID> previous = configs.findDeploymentId(function);
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
@@ -178,6 +195,7 @@ public class ModelAssignmentService {
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
       checkKinds(function, validateDeployments(ids));
       checkClassifiers(function, ids);
+      requireToolCalling(function, ids);
       Optional<UUID> previous = configs.findDeploymentId(function);
       configs.upsertPreservingEnabled(function, principalId, actor);
       keepCoursesOnPreviousEvaluator(function, previous, principalId, actor);

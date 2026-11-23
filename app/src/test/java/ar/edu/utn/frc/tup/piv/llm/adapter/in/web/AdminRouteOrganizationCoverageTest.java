@@ -50,6 +50,7 @@ class AdminRouteOrganizationCoverageTest {
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
+      entry("DeploymentToolCallingController", "AdminProviderOrganizationIsolationIT"),
       entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"),
       entry("RubricTemplateController", "InstitutionalOrganizationIsolationIT"),
       entry("RubricTemplateDetailedPromptController", "InstitutionalOrganizationIsolationIT"),

@@ -175,11 +175,14 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 481: descubrimiento real con la tercera integración con develop: nuestras 479 rutas de la segunda integración
   // (que ya incluían las 8 del catálogo BYOK sin credencial de ADR-036) más GET y PUT /admin/notebook/settings
   // que suma develop (4.114.0).
-  // 491: descubrimiento real con el resumen en PDF del cuaderno (SDD 22, 4.127.0): develop daba 483 y se suman
-  // 8 rutas (GET/PUT .../messages/{id}/summary-plan, POST .../summary-pdf, GET .../sources/{id}/file, GET/PUT
-  // .../settings/pdf y GET/PUT /admin/notebook/settings/pdf). Revisadas: llevan @RequirePermission, figuran en
-  // develop-route-roles.tsv y el contrato documenta su 503.
-  private static final int INVENTARIO_ESPERADO = 491;
+  // 494: lo que da develop (487, ver abajo) más las 7 rutas del resumen en PDF del cuaderno (SDD 22, 4.131.0):
+  // GET/PUT .../messages/{id}/summary-plan, POST .../summary-pdf, GET/PUT .../settings/pdf y GET/PUT
+  // /admin/notebook/settings/pdf. La descarga del PDF usa GET .../sources/{id}/file, que ya estaba. Revisadas:
+  // llevan @RequirePermission, figuran en develop-route-roles.tsv y el contrato documenta su 503.
+  // develop: 481 más POST /admin/deployments/{id}/verify-tool-calling (verificación de tool calling del modelo,
+  // ADMIN o Back Office con llm.provider.write, documentada en el contrato) más las 5 rutas que develop
+  // ya traía por encima del 481 anterior.
+  private static final int INVENTARIO_ESPERADO = 494;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

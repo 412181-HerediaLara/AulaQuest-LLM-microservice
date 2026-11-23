@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Planes de los resúmenes del cuaderno (V330, SDD 22): uno por mensaje summary
+/** Planes de los resúmenes del cuaderno (V331, SDD 22): uno por mensaje summary
  * del alumno. */
 public interface SummaryPlanPort {
 

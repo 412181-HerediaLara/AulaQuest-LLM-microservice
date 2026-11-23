@@ -27,7 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cola de los PDF del cuaderno (V330): {@code SKIP LOCKED}. Mientras se
+/** Cola de los PDF del cuaderno (V331): {@code SKIP LOCKED}. Mientras se
  * genera, la fuente queda en {@code QUEUED} con
  * {@code next_attempt_at = infinity} para que la cola de lectura no la tome; al
  * terminar, el PDF se guarda para descargarlo y se deja como subida para que

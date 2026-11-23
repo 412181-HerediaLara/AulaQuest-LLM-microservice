@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Plan de los resúmenes y resumen en PDF del cuaderno (V330, SDD 22) con Postgres real. */
+/** Plan de los resúmenes y resumen en PDF del cuaderno (V331, SDD 22) con Postgres real. */
 @DisplayName("Plan del resumen y resumen en PDF del cuaderno")
 class NotebookSummaryPdfIT extends AbstractIntegrationIT {
   private static final OffsetDateTime T0 = OffsetDateTime.of(2026, 11, 22, 12, 0, 0, 0, ZoneOffset.UTC);

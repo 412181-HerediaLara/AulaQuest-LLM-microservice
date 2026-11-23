@@ -8,7 +8,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Límites del resumen en PDF en las configuraciones del cuaderno (V330). */
+/** Límites del resumen en PDF en las configuraciones del cuaderno (V331). */
 @Repository
 public class JdbcNotebookPdfSettings implements NotebookPdfSettingsPort {
   /** Acceso JDBC a la base propia del servicio. */

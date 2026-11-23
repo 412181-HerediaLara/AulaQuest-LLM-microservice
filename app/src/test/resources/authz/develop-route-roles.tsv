@@ -339,6 +339,7 @@ ProviderCredentialAdminController.rotate	llm.provider.write	ADMIN
 ProviderCredentialAdminController.status	llm.provider.read	ADMIN
 ProviderCredentialAdminController.testExisting	llm.provider.write	ADMIN
 ProviderCredentialAdminController.testNew	llm.provider.write	ADMIN
+DeploymentToolCallingController.verify	llm.provider.write	ADMIN
 ProviderCredentialAdminController.update	llm.provider.write	ADMIN
 ProviderCredentialController.activate	llm.catalog.write	ADMIN
 ProviderCredentialController.active	llm.catalog.read	ADMIN

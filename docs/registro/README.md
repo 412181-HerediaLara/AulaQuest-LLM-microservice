@@ -14,7 +14,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
-| 2026-11-22 | [cuaderno-resumen-pdf](2026-11-22-cuaderno-resumen-pdf.md) | Cada resumen del cuaderno trae su plan, que el alumno retoca a mano; el alumno crea un PDF desde el último resumen, que queda en «Mis fuentes» para descargar (una interacción cada dos hojas, un lugar del tope de archivos) y el docente y el ADMIN lo limitan. Migración V330, OpenAPI 4.130.0 |
+| 2026-11-22 | [cuaderno-resumen-pdf](2026-11-22-cuaderno-resumen-pdf.md) | Cada resumen del cuaderno trae su plan, que el alumno retoca a mano; el alumno crea un PDF desde el último resumen, que queda en «Mis fuentes» para descargar (una interacción cada dos hojas, un lugar del tope de archivos) y el docente y el ADMIN lo limitan. Migración V331, OpenAPI 4.131.0 |
 | 2026-11-22 | [cuaderno-key-del-alumno-en-el-gateway](2026-11-22-cuaderno-key-del-alumno-en-el-gateway.md) | Fix: el gateway deja salir la key del alumno con el agente solo dentro de su cuaderno; antes el cuaderno con key propia respondía 500 |
 | 2026-11-22 | [cuaderno-key-del-docente-fuera-del-chat](2026-11-22-cuaderno-key-del-docente-fuera-del-chat.md) | Fix: la configuración del cuaderno arma la atribución del curso al preguntar por la key del docente; sin ella respondía siempre con la key de la institución |
 | 2026-11-21 | [cuaderno-reinicio-mensual-hasta-31](2026-11-21-cuaderno-reinicio-mensual-hasta-31.md) | El reinicio mensual del cuaderno se elige del 1 al 31; en un mes más corto cae en su último día. Migración V306, OpenAPI 4.118.0 |

@@ -536,6 +536,8 @@ public enum LlmErrorCode {
   LLM_MODEL_NOT_ALLOWED_FOR_GRADING(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función usa herramientas y el modelo no pasó la verificación de tool calling. */
+  LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED(HttpStatus.CONFLICT),
   /** Una función del curso intenta usar la key personal de un docente. */
   LLM_PERSONAL_KEY_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El proveedor del modelo no está instalado. */

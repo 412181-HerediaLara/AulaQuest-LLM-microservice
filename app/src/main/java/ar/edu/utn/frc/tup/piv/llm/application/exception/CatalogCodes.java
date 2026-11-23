@@ -321,6 +321,8 @@ public final class CatalogCodes {
   public static final String LLM_MODEL_NOT_ALLOWED_FOR_GRADING = "LLM_MODEL_NOT_ALLOWED_FOR_GRADING";
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   public static final String LLM_DEPLOYMENT_KIND_MISMATCH = "LLM_DEPLOYMENT_KIND_MISMATCH";
+  /** La función usa herramientas y el modelo no pasó la verificación de tool calling. */
+  public static final String LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED = "LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED";
   /** El proveedor del modelo no está instalado. */
   public static final String LLM_PROVIDER_NOT_INSTALLED = "LLM_PROVIDER_NOT_INSTALLED";
   /** La función no se puede personalizar por curso. */

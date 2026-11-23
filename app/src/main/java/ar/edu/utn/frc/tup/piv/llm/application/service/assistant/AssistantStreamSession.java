@@ -46,8 +46,14 @@ final class AssistantStreamSession {
     return new AssistantStreaming(this::begin);
   }
 
+  /** @return whether a new provider attempt may start: false once an earlier one
+   * emitted or held text, or sent a tool call, to the client */
+  synchronized boolean canRetry() {
+    return guard == null || !(guard.hasEmitted() || guard.hasPending() || !sent.isEmpty());
+  }
+
   private synchronized AssistantStreaming.Attempt begin() {
-    if (guard != null && (guard.hasEmitted() || guard.hasPending() || !sent.isEmpty())) {
+    if (!canRetry()) {
       throw new IllegalStateException("The stream already sent data: no second attempt");
     }
     AssistantStreamGuard attemptGuard = guards.get();
