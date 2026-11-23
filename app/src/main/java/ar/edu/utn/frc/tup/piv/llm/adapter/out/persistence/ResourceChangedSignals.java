@@ -12,18 +12,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Señal {@code RESOURCE_CHANGED} hacia {@code llm.events} (issue #555): avisa
- * que una tabla de consumo o de créditos de IA cambió, sin datos de negocio,
- * para que notificaciones la reenvíe por su SSE y el front vuelva a pedirla.
- *
- * <p>Se escribe en {@code llm.event_outbox} dentro de la transacción que hizo
- * el cambio, justo antes del commit: si la transacción se revierte, no queda
- * señal. Una transacción produce una sola fila por (recurso, alcance) aunque
- * marque muchas veces, y no se agrega otra mientras haya una igual pendiente
- * de publicar: una ráfaga de llamadas a la IA se avisa una vez.
- *
- * <p>Es estático a propósito: lo llaman los adaptadores JDBC que ya escriben
- * esas tablas con su propio {@link JdbcTemplate}, sin cambiar cómo se arman. */
+// Se escribe en llm.event_outbox dentro de la transacción del cambio, justo
+// antes del commit: si se revierte, no queda señal. Una transacción deja una
+// fila por (recurso, alcance) y no se agrega otra mientras haya una igual sin
+// publicar: una ráfaga de llamadas a la IA se avisa una vez. Es estático porque
+// lo llaman los adaptadores JDBC que ya escriben esas tablas con su JdbcTemplate.
+/** Señal {@code RESOURCE_CHANGED} hacia {@code llm.events} (issue #555): una
+ * tabla de consumo o de créditos de IA cambió. No lleva datos de negocio;
+ * notificaciones la reenvía por su SSE y el front vuelve a pedir la tabla. */
 public final class ResourceChangedSignals {
   /** Tipo del evento en el sobre. */
   public static final String EVENT_TYPE = "RESOURCE_CHANGED";
@@ -40,9 +36,9 @@ public final class ResourceChangedSignals {
   /** Productor del sobre, como los demás eventos de {@code llm.events}. */
   private static final String PRODUCER = "llm-service";
 
-  // Inserta la señal salvo que ya haya una igual sin publicar. La organización
-  // de un curso sale de llm.course_organizations; un curso sin dueño no emite
-  // (notificaciones no podría resolver a quién mandarla).
+  /** Inserta la señal de curso salvo que ya haya una igual sin publicar. La
+   * organización sale de {@code llm.course_organizations}; un curso sin dueño
+   * no emite (notificaciones no podría resolver a quién mandarla). */
   private static final String COURSE_SQL = """
       insert into llm.event_outbox
         (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent,
@@ -56,7 +52,7 @@ public final class ResourceChangedSignals {
           and p.attempts < ? and p.event_type = ? and p.message_key = ?)
       """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL);
 
-  // De plataforma: sin organización y con scope vacío.
+  /** Inserta la señal de plataforma: sin organización y con scope vacío. */
   private static final String PLATFORM_SQL = """
       insert into llm.event_outbox
         (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
@@ -156,18 +152,18 @@ public final class ResourceChangedSignals {
     /** Acceso a la base de la transacción. */
     private final JdbcTemplate jdbc;
     /** Sin repetidos y en orden de llegada. */
-    private final Set<Signal> signals = new LinkedHashSet<>();
+    private final Set<Signal> marked = new LinkedHashSet<>();
 
     Pending(JdbcTemplate jdbcParam) {
       this.jdbc = jdbcParam;
     }
 
     void add(Signal signal) {
-      signals.add(signal);
+      marked.add(signal);
     }
 
     Set<Signal> signals() {
-      return signals;
+      return marked;
     }
 
     /** {@inheritDoc} */
@@ -176,7 +172,7 @@ public final class ResourceChangedSignals {
       if (readOnly) {
         return;
       }
-      for (Signal signal : signals) {
+      for (Signal signal : marked) {
         write(jdbc, signal);
       }
     }

@@ -4,13 +4,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagLinkCheckService;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Resultado de probar un enlace (issue #557). Los motivos usan los mismos
- * códigos y pistas que {@code indexing_failure_*} del material, salvo
- * {@code PAGE_WITHOUT_TEXT}, propio de esta prueba.
+// Los motivos usan los mismos códigos y pistas que indexing_failure_* del
+// material, salvo PAGE_WITHOUT_TEXT, propio de esta prueba.
+/** Resultado de probar un enlace (issue #557); la falla solo si no es legible.
  * @param readable {@code true} si el tutor podría leer el enlace
- * @param failureReason motivo agregado, solo si no es legible
- * @param failureSubReason sub-código, solo si no es legible
- * @param hint explicación para el docente, solo si no es legible */
+ * @param failureReason motivo agregado
+ * @param failureSubReason sub-código
+ * @param hint explicación para el docente */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RagLinkCheckResponse(
     boolean readable,
