@@ -210,7 +210,7 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     // Si la devolución falla, la transacción se revierte: sigue agotado y nada cambió.
     assertThatThrownBy(() -> jobs.fail(abandoned, "PDF_GENERATION_FAILED", () -> {
       throw new IllegalStateException("devolución");
-    })).isInstanceOf(IllegalStateException.class);
+    })).isInstanceOf(RuntimeException.class).hasMessageContaining("devolución");
     assertThat(jobs.hasActive(course, student)).isTrue();
     assertThat(sources.find(source, course, student).orElseThrow().state()).isNotEqualTo(NotebookSourceState.FAILED);
 
