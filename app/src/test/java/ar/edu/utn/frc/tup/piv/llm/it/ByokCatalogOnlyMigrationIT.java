@@ -109,11 +109,9 @@ class ByokCatalogOnlyMigrationIT {
         + " where provider = 'gemini'")).containsEntry("label", "Google Gemini")
         .containsEntry("base_url", "https://generativelanguage.googleapis.com").containsEntry("known_id", "gemini")
         .containsEntry("created_by", new UUID(0, 0));
-    assertThat(jdbc.queryForMap("select label, base_url, known_id, course_cohort_id from llm.byok_provider"
-        + " where course_cohort_id is not null")).containsEntry("label", "Groq")
-        .containsEntry("base_url", GROQ_URL).containsEntry("known_id", "groq")
-        .containsEntry("course_cohort_id", COURSE_B);
-    assertThat(count("select count(*) from llm.byok_provider")).isEqualTo(3);
+    // D4: la organización ya tiene GPT_OSS en Groq, así que la credencial del curso B no crea un proveedor de curso.
+    assertThat(count("select count(*) from llm.byok_provider where course_cohort_id is not null")).isZero();
+    assertThat(count("select count(*) from llm.byok_provider")).isEqualTo(2);
 
     assertThat(catalogDeployments(groqProvider, GPT_OSS)).containsExactly(existing);
     UUID llama = single(catalogDeployments(groqProvider, LLAMA));
@@ -136,11 +134,14 @@ class ByokCatalogOnlyMigrationIT {
     assertThat(jdbc.queryForList("select position || ':' || deployment_id from llm.course_student_key_model"
         + " where course_cohort_id = ? order by position", String.class, COURSE_A))
         .containsExactly("0:" + existing, "1:" + llama);
-    UUID courseCatalog = jdbc.queryForObject("select deployment_id from llm.course_student_key_model"
-        + " where course_cohort_id = ?", UUID.class, COURSE_B);
-    assertThat(jdbc.queryForObject("select byok_course_cohort_id from llm.model_deployments where id = ?",
-        UUID.class, courseCatalog)).isEqualTo(COURSE_B);
+    assertThat(jdbc.queryForObject("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ?", UUID.class, COURSE_B)).isEqualTo(existing);
     assertThat(count("select count(*) from llm.course_student_key_model")).isEqualTo(3);
+    assertThat(jdbc.queryForMap("select credential_id, deployment_id, model_id, pinned_course_cohort_id,"
+        + " had_admin_mark, reason from llm.byok_catalog_only_skipped")).containsEntry("credential_id", longHost)
+        .containsEntry("deployment_id", dLong).containsEntry("model_id", "big-model")
+        .containsEntry("pinned_course_cohort_id", null).containsEntry("had_admin_mark", true)
+        .containsEntry("reason", "UNREADABLE_PROVIDER_ID");
 
     assertThat(count("select count(*) from llm.byok_enabled_model where deployment_id in"
         + " (select id from llm.model_deployments where credential_id is not null)")).isZero();
@@ -153,6 +154,126 @@ class ByokCatalogOnlyMigrationIT {
         .isEqualTo(credentialDeploymentsBefore).isEqualTo(8);
     assertThat(List.of(d1, d2, d3, d4, d5, dCourse, dGemini, dLong)).allSatisfy(id ->
         assertThat(count("select count(*) from llm.model_deployments where id = ?", id)).isEqualTo(1));
+  }
+
+  @Test
+  void aCourseCredentialWithAModelTheOrganizationDoesNotHaveBecomesACourseProvider() {
+    flyway("332").migrate();
+    UUID courseCredential = credential("COURSE", COURSE_B, GROQ_URL, "course");
+    UUID dCourse = deployment(courseCredential, "openai-compatible", LLAMA);
+    policy(COURSE_B, TEACHER);
+    pin(COURSE_B, dCourse, 0);
+
+    flyway(null).migrate();
+
+    assertThat(jdbc.queryForMap("select label, base_url, known_id, course_cohort_id, created_by from llm.byok_provider"
+        + " where course_cohort_id is not null")).containsEntry("label", "Groq")
+        .containsEntry("base_url", GROQ_URL).containsEntry("known_id", "groq")
+        .containsEntry("course_cohort_id", COURSE_B).containsEntry("created_by", TEACHER);
+    UUID pinned = jdbc.queryForObject("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ?", UUID.class, COURSE_B);
+    assertThat(jdbc.queryForObject("select byok_course_cohort_id from llm.model_deployments where id = ?",
+        UUID.class, pinned)).isEqualTo(COURSE_B);
+  }
+
+  @Test
+  void aModelOfAGlobalAndACourseCredentialEndsAsASingleOrganizationModel() {
+    flyway("332").migrate();
+    UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
+    UUID ofCourse = deployment(credential("COURSE", COURSE_B, GROQ_URL, "course"), "openai-compatible", LLAMA);
+    mark(global, null, false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
+    policy(COURSE_A, ADMIN);
+    policy(COURSE_B, TEACHER);
+    pin(COURSE_A, global, 0);
+    pin(COURSE_B, ofCourse, 0);
+
+    flyway(null).migrate();
+
+    assertThat(count("select count(*) from llm.byok_provider where course_cohort_id is not null")).isZero();
+    UUID target = single(jdbc.queryForList("select id from llm.model_deployments where model_id = ?"
+        + " and credential_id is null", UUID.class, LLAMA));
+    assertThat(jdbc.queryForObject("select byok_course_cohort_id from llm.model_deployments where id = ?",
+        UUID.class, target)).isNull();
+    assertThat(jdbc.queryForList("select deployment_id from llm.course_student_key_model order by course_cohort_id",
+        UUID.class)).containsExactly(target, target);
+  }
+
+  @Test
+  void aProviderSomeoneTookOutOfTheCatalogIsNotCreatedAgainAndTheSkipIsRecorded() {
+    flyway("332").migrate();
+    jdbc.update("insert into llm.byok_provider (organization_id, provider, label, base_url, known_id, created_by,"
+        + " created_at, removed_at) values (?, 'api-groq-com', 'Groq', ?, 'groq', ?, now(), now())", ORG, GROQ_URL,
+        ADMIN);
+    UUID credential = credential("GLOBAL", null, GROQ_URL, "g1");
+    UUID marked = deployment(credential, "openai-compatible", LLAMA);
+    mark(marked, null, false, null, "MODELS", "2026-01-01T00:00:00Z", ADMIN);
+    policy(COURSE_A, ADMIN);
+    pin(COURSE_A, marked, 0);
+
+    flyway(null).migrate();
+
+    assertThat(count("select count(*) from llm.byok_provider where removed_at is null")).isZero();
+    assertThat(count("select count(*) from llm.model_deployments where byok_provider_id is not null")).isZero();
+    assertThat(count("select count(*) from llm.course_student_key_model")).isZero();
+    assertThat(jdbc.queryForMap("select deployment_id, pinned_course_cohort_id, had_admin_mark, reason"
+        + " from llm.byok_catalog_only_skipped")).containsEntry("deployment_id", marked)
+        .containsEntry("pinned_course_cohort_id", COURSE_A).containsEntry("had_admin_mark", true)
+        .containsEntry("reason", "PROVIDER_REMOVED");
+  }
+
+  @Test
+  void pinPositionsAreRenumberedPerCourseFromZeroKeepingTheOrderAcrossProviders() {
+    flyway("332").migrate();
+    UUID openaiProvider = UUID.randomUUID();
+    jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
+        + " created_at) values (?, ?, 'openai', 'OpenAI', 'https://api.openai.com/v1', 'openai', ?, now())",
+        openaiProvider, ORG, ADMIN);
+    UUID openai = catalogDeployment(openaiProvider, "gpt-5");
+    UUID lost = deployment(credential("GLOBAL", null,
+        "https://api.a-very-long-host-name-for-the-provider.example.com/v1", "long"), "openai-compatible", "big");
+    UUID llama = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);
+    UUID gpt = deployment(credential("GLOBAL", null, GROQ_URL, "g2"), "openai-compatible", GPT_OSS);
+    policy(COURSE_A, ADMIN);
+    pin(COURSE_A, lost, 0);
+    pin(COURSE_A, llama, 1);
+    pin(COURSE_A, openai, 2, "openai");
+    pin(COURSE_A, gpt, 3);
+
+    flyway(null).migrate();
+
+    UUID groq = jdbc.queryForObject("select id from llm.byok_provider where provider = 'api-groq-com'", UUID.class);
+    assertThat(jdbc.queryForList("select position || ':' || deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ? order by position", String.class, COURSE_A)).containsExactly(
+        "0:" + single(catalogDeployments(groq, LLAMA)), "1:" + openai, "2:" + single(catalogDeployments(groq, GPT_OSS)));
+  }
+
+  @Test
+  void aCourseCopyOfAnOrganizationCatalogModelLeavesTheCatalogAndItsPinMovesToTheOrganizationOne() {
+    flyway("332").migrate();
+    UUID ofOrganization = UUID.randomUUID();
+    UUID ofCourse = UUID.randomUUID();
+    jdbc.update("insert into llm.byok_provider (id, organization_id, provider, label, base_url, known_id, created_by,"
+        + " created_at) values (?, ?, 'api-groq-com', 'Groq', ?, 'groq', ?, now())", ofOrganization, ORG, GROQ_URL,
+        ADMIN);
+    jdbc.update("insert into llm.byok_provider (id, organization_id, course_cohort_id, provider, label, base_url,"
+        + " known_id, created_by, created_at) values (?, ?, ?, 'api-groq-com', 'Groq', ?, 'groq', ?, now())",
+        ofCourse, ORG, COURSE_B, GROQ_URL, TEACHER);
+    UUID own = catalogDeployment(ofOrganization, LLAMA);
+    UUID copy = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, provider_key, model_id, model_version, state, capabilities,"
+        + " organization_id, byok_provider_id, byok_course_cohort_id) values (?, 'openai-compatible', ?, ?, 'ENABLED',"
+        + " '{\"kind\":\"chat\"}'::jsonb, ?, ?, ?)", copy, LLAMA, LLAMA, ORG, ofCourse, COURSE_B);
+    mark(copy, null, true, TEACHER, "MODELS", "2026-01-01T00:00:00Z", TEACHER);
+    policy(COURSE_B, TEACHER);
+    pin(COURSE_B, copy, 0);
+
+    flyway(null).migrate();
+
+    assertThat(jdbc.queryForObject("select state from llm.model_deployments where id = ?", String.class, copy))
+        .isEqualTo("DISABLED");
+    assertThat(count("select count(*) from llm.byok_enabled_model where deployment_id = ?", copy)).isZero();
+    assertThat(jdbc.queryForList("select position || ':' || deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ?", String.class, COURSE_B)).containsExactly("0:" + own);
   }
 
   private static UUID single(List<UUID> ids) {
@@ -210,9 +331,13 @@ class ByokCatalogOnlyMigrationIT {
   }
 
   private static void pin(UUID course, UUID deployment, int position) {
+    pin(course, deployment, position, "api-groq-com");
+  }
+
+  private static void pin(UUID course, UUID deployment, int position, String provider) {
     jdbc.update("insert into llm.course_student_key_model (organization_id, course_cohort_id, provider, model_id,"
-        + " deployment_id, position, function) values (?, ?, 'api-groq-com', 'm', ?, ?, 'code_agent')",
-        ORG, course, deployment, position);
+        + " deployment_id, position, function) values (?, ?, ?, 'm', ?, ?, 'code_agent')",
+        ORG, course, provider, deployment, position);
   }
 
   private static Flyway flyway(String target) {

@@ -27,11 +27,21 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
   de ADR-036); el turno sale por el adaptador nativo y el host fijo.
 - **D3 — Migración V333.** Relaja `model_deployments_byok_catalog_chk` a los tres adaptadores y lleva al catálogo,
   una sola vez por (organización, alcance, proveedor, modelo), lo que ya estaba marcado o fijado, fusionando marcas y
-  repuntando fijados. No toca credenciales ni su historial.
+  repuntando fijados. Un modelo que la organización ya tiene en ese proveedor (por una credencial GLOBAL o en su
+  catálogo) no se copia a un curso: el de la credencial del curso va a la organización, y las copias de curso que ya
+  había en el catálogo quedan `DISABLED` con sus fijados en el de la organización. Un proveedor que alguien sacó del
+  catálogo (solo hay filas con `removed_at`) no se vuelve a crear. Lo que no se muda queda en
+  `llm.byok_catalog_only_skipped`. Las posiciones de los fijados se renumeran 0..n-1 por curso, como las escribe la
+  política. No toca credenciales ni su historial.
 - **D4 — Una entrada por modelo.** Un `model_id` aparece una vez por proveedor y alcance: uno por (organización,
-  proveedor) y uno por (curso, proveedor), sin repetir el que la organización ya tiene. El alta repetida es 409
-  `CONFLICT` con el lugar donde ya está cargado.
-- **D5 — Contrato.** OpenAPI 4.132.0 → 4.133.0, aditivo.
+  proveedor) y uno por (curso, proveedor), sin repetir el que la organización ya tiene. El proveedor se compara por su
+  id público, no por su fila: un "groq" del curso y uno de la organización son el mismo proveedor. El alta repetida es
+  409 `CONFLICT` con `params.scope` (`ORGANIZATION` o `COURSE`). La organización manda sobre el curso, como en el alta
+  de proveedores: si el ADMIN carga un modelo que algún curso ya tenía, los fijados de esos cursos pasan al de la
+  organización y la copia del curso sale del catálogo.
+- **D5 — Contrato.** OpenAPI 4.132.0 → 4.133.0. Aditivo en el esquema, pero cambia el comportamiento (los `GET` dejan
+  de devolver modelos de credenciales y los `PUT` los rechazan): se despliega junto con el front
+  (2026-P4-FE/2026-PIV-TPI-FE#3171).
 - **Sin cambios.** `admitted-providers` (sigue limitando lo que ya limitaba), credenciales de la organización,
   Codex device login, `/model-assignments`, `/function-policies` y el Cuaderno.
 
@@ -40,5 +50,7 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
 - Cada modelo BYOK tiene una sola habilitación y una sola fila; quien quiera Groq con un modelo lo carga en el
   proveedor Groq del catálogo.
 - Los modelos de credenciales dejan de ser BYOK; los grupos que la migración no puede mudar (id de proveedor de más de
-  32 caracteres o URL ilegible) pierden su marca y quedan en un `NOTICE`.
+  32 caracteres, URL ilegible o proveedor dado de baja) pierden su marca y sus fijados. Quedan en
+  `llm.byok_catalog_only_skipped` (y en un `NOTICE`) con el curso que los tenía fijados, para revisarlos después del
+  deploy (consulta en `docs/registro/2026-11-23-byok-solo-catalogo.md`).
 - Gemini y Anthropic del catálogo solo se prueban con un stub; la primera llamada real la valida una persona.

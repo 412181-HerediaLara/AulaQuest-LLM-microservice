@@ -3,9 +3,12 @@
 -- fijado por un curso) se muda al catálogo; el resto de las marcas y fijados queda inerte y se borra.
 --
 -- Atajo documentado: el id de proveedor replica ByokProviderId.of salvo el hash de los hosts largos.
--- Un slug de más de 32 caracteres (o una URL ilegible / no https) no se muda: se borra su marca o
--- fijado y se emite un NOTICE con organización, credencial y modelo para que una persona lo cargue
--- a mano en el catálogo.
+-- No se muda (se borra su marca o fijado) un slug de más de 32 caracteres, una URL ilegible / no
+-- https, ni un proveedor que el ADMIN o el curso sacó del catálogo (solo hay filas con removed_at).
+-- Cada caso queda en llm.byok_catalog_only_skipped (y en un NOTICE) para que una persona lo cargue a
+-- mano en el catálogo si corresponde.
+-- D4: un modelo que la organización ya tiene (de una credencial GLOBAL o en su catálogo) no se copia a
+-- un curso; los fijados del curso pasan al de la organización.
 -- No toca provider_credentials, los deployments de credencial ni assistant_turn_credential.
 
 -- 1. Gemini y Anthropic nativos pueden vivir en el catálogo.
@@ -62,16 +65,65 @@ SELECT dep_id, cred_id, org, course, provider_key, model_id, slug, host,
        (provider_key <> 'openai-compatible'
         OR (m IS NOT NULL AND url ~* '^https://' AND length(url) <= 500
             AND slug ~ '^[a-z0-9-]{1,32}$' AND slug NOT IN ('gemini', 'anthropic', 'chatgpt-codex')
-            AND (slug <> 'openai' OR host = 'api.openai.com'))) AS valid
+            AND (slug <> 'openai' OR host = 'api.openai.com'))) AS valid,
+       CAST(NULL AS VARCHAR(40)) AS skip_reason
   FROM slugged;
 
--- Lo que no se puede mudar queda a la vista de quien opere la base.
+UPDATE byok_mig_src SET skip_reason = 'UNREADABLE_PROVIDER_ID' WHERE NOT valid;
+
+-- D4: si la organización ya tiene el modelo en ese proveedor (por una credencial GLOBAL en uso o en su
+-- catálogo), el de una credencial de curso va a la organización en vez de crear una copia del curso.
+UPDATE byok_mig_src s SET course = NULL
+ WHERE s.valid AND s.course IS NOT NULL
+   AND (EXISTS (SELECT 1 FROM byok_mig_src g
+                 WHERE g.valid AND g.org = s.org AND g.course IS NULL AND g.slug = s.slug AND g.model_id = s.model_id)
+        OR EXISTS (SELECT 1 FROM llm.model_deployments d
+                     JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL
+                    WHERE d.organization_id = s.org AND d.byok_course_cohort_id IS NULL AND b.course_cohort_id IS NULL
+                      AND b.provider = s.slug AND d.model_id = s.model_id AND d.state = 'ENABLED'
+                      AND d.credential_id IS NULL));
+
+-- Un proveedor que alguien sacó del catálogo no se vuelve a crear: solo hay filas dadas de baja.
+UPDATE byok_mig_src s SET valid = false, skip_reason = 'PROVIDER_REMOVED'
+ WHERE s.valid
+   AND NOT EXISTS (SELECT 1 FROM llm.byok_provider b
+                    WHERE b.organization_id = s.org AND b.course_cohort_id IS NOT DISTINCT FROM s.course
+                      AND b.provider = s.slug AND b.removed_at IS NULL)
+   AND EXISTS (SELECT 1 FROM llm.byok_provider b
+                WHERE b.organization_id = s.org AND b.course_cohort_id IS NOT DISTINCT FROM s.course
+                  AND b.provider = s.slug AND b.removed_at IS NOT NULL);
+
+-- Lo que no se muda queda registrado: una fila por deployment y por curso que lo tenía fijado.
+CREATE TABLE llm.byok_catalog_only_skipped (
+  organization_id UUID NOT NULL,
+  credential_id UUID NOT NULL,
+  deployment_id UUID NOT NULL,
+  provider TEXT,
+  model_id TEXT NOT NULL,
+  pinned_course_cohort_id UUID,
+  had_admin_mark BOOLEAN NOT NULL,
+  reason VARCHAR(40) NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now());
+
+COMMENT ON TABLE llm.byok_catalog_only_skipped IS
+  'V333 (ADR-037): marcas y fijados de modelos de credenciales que no se mudaron al catálogo BYOK.';
+
+INSERT INTO llm.byok_catalog_only_skipped (organization_id, credential_id, deployment_id, provider, model_id,
+                                           pinned_course_cohort_id, had_admin_mark, reason)
+SELECT DISTINCT s.org, s.cred_id, s.dep_id, s.slug, s.model_id, p.course_cohort_id,
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model m WHERE m.deployment_id = s.dep_id), s.skip_reason
+  FROM byok_mig_src s
+  LEFT JOIN llm.course_student_key_model p ON p.deployment_id = s.dep_id
+ WHERE NOT s.valid;
+
+-- Y a la vista de quien opere la base.
 DO $$
 DECLARE r RECORD;
 BEGIN
-  FOR r IN SELECT org, cred_id, model_id FROM byok_mig_src WHERE NOT valid ORDER BY org, cred_id, model_id LOOP
-    RAISE NOTICE 'byok catalog-only: not migrated (unreadable or oversized provider id): organization=%, credential=%, model=%',
-      r.org, r.cred_id, r.model_id;
+  FOR r IN SELECT org, cred_id, model_id, skip_reason FROM byok_mig_src WHERE NOT valid
+            ORDER BY org, cred_id, model_id LOOP
+    RAISE NOTICE 'byok catalog-only: not migrated (%): organization=%, credential=%, model=%',
+      r.skip_reason, r.org, r.cred_id, r.model_id;
   END LOOP;
 END $$;
 
@@ -159,22 +211,50 @@ SELECT org, deployment_id, false, true, updated_by, updated_at, retention_class,
   FROM byok_mig_marks;
 
 -- 6. Fijados de curso: repuntar, colapsar duplicados (menor position) y renumerar sin huecos.
+-- La posición es del curso entero (CourseStudentKeyPolicyRepository.save numera 0..n-1 entre todos los
+-- proveedores y funciones, y find ordena por ella): se renumera por curso, no por proveedor.
 CREATE TEMP TABLE byok_mig_touched ON COMMIT DROP AS
-SELECT DISTINCT p.organization_id, p.course_cohort_id, p.provider, p.function
+SELECT DISTINCT p.organization_id, p.course_cohort_id
   FROM llm.course_student_key_model p
   JOIN llm.model_deployments d ON d.id = p.deployment_id
  WHERE d.credential_id IS NOT NULL;
+
+-- 6b. D4 también para lo que ya estaba en el catálogo (ADR-036): una copia de curso de un modelo que la
+-- organización tiene en el mismo proveedor (mismo id público) sale del catálogo y sus fijados pasan al de
+-- la organización. La copia queda DISABLED, como hace removeCatalogModel cuando está referenciada.
+CREATE TEMP TABLE byok_mig_course_copies ON COMMIT DROP AS
+SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep
+  FROM llm.model_deployments c
+  JOIN llm.byok_provider cb ON cb.id = c.byok_provider_id AND cb.removed_at IS NULL
+  JOIN llm.byok_provider ob ON ob.organization_id = c.organization_id AND ob.course_cohort_id IS NULL
+                           AND ob.provider = cb.provider AND ob.removed_at IS NULL
+  JOIN llm.model_deployments o ON o.byok_provider_id = ob.id AND o.byok_course_cohort_id IS NULL
+                              AND o.model_id = c.model_id AND o.state = 'ENABLED' AND o.credential_id IS NULL
+ WHERE c.byok_course_cohort_id IS NOT NULL AND c.state = 'ENABLED' AND c.credential_id IS NULL
+ ORDER BY c.id, o.id;
+
+INSERT INTO byok_mig_touched (organization_id, course_cohort_id)
+SELECT DISTINCT p.organization_id, p.course_cohort_id
+  FROM llm.course_student_key_model p
+  JOIN byok_mig_course_copies cc ON cc.copy_dep = p.deployment_id
+EXCEPT SELECT organization_id, course_cohort_id FROM byok_mig_touched;
+
+-- Primero se agregan al mapa, así los fijados de las copias se repuntan y colapsan con los demás.
+CREATE TEMP TABLE byok_mig_pin_map ON COMMIT DROP AS
+SELECT old_dep, new_dep FROM byok_mig_map
+UNION ALL
+SELECT copy_dep, org_dep FROM byok_mig_course_copies;
 
 CREATE TEMP TABLE byok_mig_pin_candidates ON COMMIT DROP AS
 SELECT p.organization_id, p.course_cohort_id, p.provider, p.function, p.model_id,
        p.deployment_id AS orig_dep, mp.new_dep, p.position
   FROM llm.course_student_key_model p
-  JOIN byok_mig_map mp ON mp.old_dep = p.deployment_id
+  JOIN byok_mig_pin_map mp ON mp.old_dep = p.deployment_id
 UNION ALL
 SELECT p.organization_id, p.course_cohort_id, p.provider, p.function, p.model_id,
        p.deployment_id, p.deployment_id, p.position
   FROM llm.course_student_key_model p
- WHERE EXISTS (SELECT 1 FROM llm.course_student_key_model q JOIN byok_mig_map mp ON mp.old_dep = q.deployment_id
+ WHERE EXISTS (SELECT 1 FROM llm.course_student_key_model q JOIN byok_mig_pin_map mp ON mp.old_dep = q.deployment_id
                 WHERE q.organization_id = p.organization_id AND q.course_cohort_id = p.course_cohort_id
                   AND q.provider = p.provider AND q.function = p.function AND mp.new_dep = p.deployment_id);
 
@@ -196,14 +276,19 @@ DELETE FROM llm.course_student_key_model
 DELETE FROM llm.byok_enabled_model
  WHERE deployment_id IN (SELECT id FROM llm.model_deployments WHERE credential_id IS NOT NULL);
 
--- Renumeración en dos fases: el índice único de position no admite el cruce en un solo UPDATE.
+-- Las copias de curso de 6b salen del catálogo; sus marcas ya no rigen.
+DELETE FROM llm.byok_enabled_model WHERE deployment_id IN (SELECT copy_dep FROM byok_mig_course_copies);
+UPDATE llm.model_deployments SET state = 'DISABLED'
+ WHERE id IN (SELECT copy_dep FROM byok_mig_course_copies);
+
+-- Renumeración en dos fases (el índice único de position no admite el cruce en un solo UPDATE),
+-- 0..n-1 por curso y en el orden que ya tenían, como la escribe la política.
 CREATE TEMP TABLE byok_mig_renumber ON COMMIT DROP AS
 SELECT p.organization_id, p.course_cohort_id, p.provider, p.function, p.deployment_id,
-       min(p.position) OVER w + row_number() OVER (w ORDER BY p.position) - 1 AS new_position
+       row_number() OVER (PARTITION BY p.organization_id, p.course_cohort_id
+                          ORDER BY p.position, p.provider, p.function, p.deployment_id) - 1 AS new_position
   FROM llm.course_student_key_model p
-  JOIN byok_mig_touched t ON t.organization_id = p.organization_id AND t.course_cohort_id = p.course_cohort_id
-                         AND t.provider = p.provider AND t.function = p.function
-WINDOW w AS (PARTITION BY p.organization_id, p.course_cohort_id, p.provider, p.function);
+  JOIN byok_mig_touched t ON t.organization_id = p.organization_id AND t.course_cohort_id = p.course_cohort_id;
 
 UPDATE llm.course_student_key_model p SET position = p.position + 10000
   FROM byok_mig_renumber r
