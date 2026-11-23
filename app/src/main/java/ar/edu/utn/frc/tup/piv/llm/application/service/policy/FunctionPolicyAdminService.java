@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingFallback;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PolicyHistoryAction;
 import java.math.BigDecimal;
@@ -163,7 +164,7 @@ public class FunctionPolicyAdminService {
   }
 
   // Cambia modo y respaldo: ORGANIZATION rige en el acto; los demás quedan
-  // pendientes con su fecha. Respaldo y retención se guardan en el acto.
+  // pendientes con su fecha y su respaldo. La retención se guarda en el acto.
   /** @param organizationId organización del pedido
    * @param function función a cambiar
    * @param change pedido
@@ -304,15 +305,13 @@ public class FunctionPolicyAdminService {
       historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
           replaced.effectiveAt(), actor, supersededReason(change.reason())));
     }
+    PendingFallback fallback = pendingFallback(change);
     FunctionAvailabilityPolicy scheduled = policies.schedulePending(organizationId, current.function(),
-        new PendingModeChange(mode, effective, actor, now), saved.version());
-    historyLog.append(entry(scheduled, PolicyHistoryAction.SCHEDULED, current.mode(), mode, effective, actor,
-        change.reason()));
+        new PendingModeChange(mode, effective, actor, now, fallback), saved.version());
+    historyLog.append(scheduledEntry(scheduled, fallback, new HistoryNote(current.mode(), mode, effective, actor,
+        change.reason())));
     if (notices != null && mode != null) {
       notices.modeChangeScheduled(organizationId, current.function(), mode, effective, actor);
-    }
-    if (change.fallbackToOrganization() && !current.fallbackToOrganization()) {
-      wakeHeld();
     }
     return view(organizationId, scheduled, false);
   }
@@ -344,12 +343,31 @@ public class FunctionPolicyAdminService {
   private static FunctionAvailabilityPolicy target(FunctionAvailabilityPolicy current, Change change, UUID actor,
       boolean immediate) {
     int hold = change.aiHoldHours() == null ? current.aiHoldHours() : change.aiHoldHours();
-    // Si no rige ya (TEACHER_KEY_ONLY u OFF con fecha futura) queda como pendiente.
-    FunctionMode stored = change.mode() != null && immediate ? change.mode() : current.mode();
+    if (!immediate) {
+      // TEACHER_KEY_ONLY u OFF con fecha futura: modo y respaldo quedan
+      // pendientes; lo vigente no cambia salvo la retención.
+      pendingFallback(change);
+      return new FunctionAvailabilityPolicy(current.organizationId(), current.function(), current.mode(),
+          current.fallbackToOrganization(), current.fallbackCapUsd(), current.fallbackCapPeriod(), hold, null,
+          current.version(), actor, null);
+    }
+    FunctionMode stored = change.mode() == null ? current.mode() : change.mode();
     try {
       return new FunctionAvailabilityPolicy(current.organizationId(), current.function(), stored,
           change.fallbackToOrganization(), change.fallbackCapUsd(), change.fallbackCapPeriod(), hold, null,
           current.version(), actor, null);
+    } catch (IllegalArgumentException invalid) {
+      throw invalid(invalid.getMessage(), Map.of(), invalid);
+    }
+  }
+
+  /** El respaldo pedido, para que rija junto con el modo programado.
+   * @param change pedido
+   * @return el respaldo pedido, validado */
+  static PendingFallback pendingFallback(Change change) {
+    try {
+      return new PendingFallback(change.fallbackToOrganization(), change.fallbackCapUsd(),
+          change.fallbackCapPeriod());
     } catch (IllegalArgumentException invalid) {
       throw invalid(invalid.getMessage(), Map.of(), invalid);
     }
@@ -417,6 +435,22 @@ public class FunctionPolicyAdminService {
     return new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(), action, previous, next,
         policy.fallbackToOrganization(), policy.fallbackCapUsd(), policy.fallbackCapPeriod(), policy.aiHoldHours(),
         effectiveAt, actor, reason.strip(), null, null);
+  }
+
+  // Datos de una entrada del historial que no salen de la política: modo
+  // anterior y nuevo, desde cuándo rige, quién lo pidió y el motivo.
+  record HistoryNote(FunctionMode previous, FunctionMode next, Instant effectiveAt, UUID actor, String reason) { }
+
+  /** SCHEDULED anota el respaldo programado, no el vigente.
+   * @param policy política guardada
+   * @param fallback respaldo programado
+   * @param note modos, fecha, quién y motivo
+   * @return la entrada */
+  static FunctionPolicyHistoryEntry scheduledEntry(FunctionAvailabilityPolicy policy, PendingFallback fallback,
+      HistoryNote note) {
+    return new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(), PolicyHistoryAction.SCHEDULED,
+        note.previous(), note.next(), fallback.toOrganization(), fallback.capUsd(), fallback.capPeriod(),
+        policy.aiHoldHours(), note.effectiveAt(), note.actor(), note.reason().strip(), null, null);
   }
 
   private void requireServableFallback(UUID organizationId, ModelFunction function, Change change) {

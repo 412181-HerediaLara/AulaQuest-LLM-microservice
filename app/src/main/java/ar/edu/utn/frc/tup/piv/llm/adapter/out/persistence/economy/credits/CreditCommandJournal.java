@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort.Context;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -68,7 +67,6 @@ final class CreditCommandJournal {
           + "jsonb_build_object('id',?::text,'payload',?::jsonb,'evidence',?::text))", id, scope.courseCohortId(),
           scope.organizationId(), operation, caller, context.actor(), context.key(), fingerprint, context.checkpoint().requestId(),
           context.checkpoint().traceparent(), id, json(payload), context.checkpoint().evidenceReference());
-      ResourceChangedSignals.credits(jdbc, scope.courseCohortId());
       write.accept(id);
       return id;
     });

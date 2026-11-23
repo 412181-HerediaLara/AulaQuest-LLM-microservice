@@ -96,11 +96,12 @@ class FunctionPolicyAdminServiceNoticeTest {
   }
 
   @Test
-  void enablingTheFallbackWakesWhatWasHeldEvenWhenTheModeIsOnlyScheduled() {
-    // El generador parte sin respaldo: habilitarlo es lo que despierta.
+  void aScheduledFallbackDoesNotWakeWhatWasHeldBeforeItsDate() {
+    // El generador parte sin respaldo: el programado rige recién en su fecha,
+    // y es el worker el que despierta lo retenido al aplicarlo.
     service.change(ORG, ModelFunction.GENERATOR, change(FunctionMode.TEACHER_KEY_ONLY, null, true), ADMIN, null);
 
-    verify(wakeup).review();
+    verify(wakeup, never()).review();
   }
 
   @Test

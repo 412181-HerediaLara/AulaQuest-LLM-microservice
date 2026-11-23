@@ -124,16 +124,69 @@ class FunctionPolicyAdminServiceTest {
   }
 
   @Test
-  void fallbackAndRetentionAreSavedNowEvenWhenTheModeIsPending() {
+  void aScheduledChangeKeepsTheFallbackInForceAndSchedulesTheRequestedOne() {
     var body = new Change(FunctionMode.TEACHER_KEY_ONLY, null, true, new BigDecimal("12.5"), FallbackCapPeriod.MONTH,
         24, false, "tope");
 
     var view = service.change(ORG, ModelFunction.TUTOR, body, ADMIN, null);
 
-    assertThat(view.policy().fallbackCapUsd()).isEqualByComparingTo("12.5");
-    assertThat(view.policy().fallbackCapPeriod()).isEqualTo(FallbackCapPeriod.MONTH);
-    assertThat(view.policy().aiHoldHours()).isEqualTo(24);
+    assertThat(view.policy().fallbackToOrganization()).as("rige el respaldo de antes").isTrue();
+    assertThat(view.policy().fallbackCapUsd()).as("sin tope hasta la fecha").isNull();
+    assertThat(view.policy().pending().fallback().toOrganization()).isTrue();
+    assertThat(view.policy().pending().fallback().capUsd()).isEqualByComparingTo("12.5");
+    assertThat(view.policy().pending().fallback().capPeriod()).isEqualTo(FallbackCapPeriod.MONTH);
+    assertThat(view.policy().aiHoldHours()).as("la retención se guarda en el acto").isEqualTo(24);
     assertThat(view.policy().version()).as("save + schedule").isEqualTo(2);
+  }
+
+  @Test
+  void theScheduledEntryLogsTheRequestedFallbackAndCancellingDiscardsIt() {
+    var body = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null, null, null, false, "sin respaldo");
+    service.change(ORG, ModelFunction.TUTOR, body, ADMIN, null);
+
+    var scheduled = history.entries.getLast();
+    assertThat(scheduled.action()).isEqualTo(PolicyHistoryAction.SCHEDULED);
+    assertThat(scheduled.fallbackToOrganization()).as("el respaldo pedido, no el vigente").isFalse();
+
+    var view = service.cancelPending(ORG, ModelFunction.TUTOR, ADMIN, "no");
+
+    assertThat(view.policy().pending()).isNull();
+    assertThat(view.policy().fallbackToOrganization()).as("el respaldo vigente no cambió").isTrue();
+  }
+
+  @Test
+  void aNewScheduledChangeReplacesTheScheduledFallback() {
+    service.change(ORG, ModelFunction.TUTOR, new Change(FunctionMode.TEACHER_KEY_ONLY, null, true,
+        new BigDecimal("4"), FallbackCapPeriod.WEEK, null, false, "uno"), ADMIN, null);
+
+    var view = service.change(ORG, ModelFunction.TUTOR, new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null,
+        null, null, false, "dos"), ADMIN, null);
+
+    assertThat(view.policy().pending().fallback().toOrganization()).isFalse();
+    assertThat(view.policy().pending().fallback().capUsd()).isNull();
+    assertThat(view.policy().fallbackToOrganization()).as("rige el de antes").isTrue();
+  }
+
+  @Test
+  void anInvalidScheduledCapIsRejectedAndNothingIsSaved() {
+    var capWithoutFallback = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, new BigDecimal("4"),
+        FallbackCapPeriod.WEEK, null, false, "mal");
+
+    assertCode(org.assertj.core.api.Assertions.catchThrowable(
+        () -> service.change(ORG, ModelFunction.TUTOR, capWithoutFallback, ADMIN, null)),
+        CatalogCodes.LLM_FUNCTION_POLICY_INVALID);
+    assertThat(policies.find(ORG, ModelFunction.TUTOR)).isEmpty();
+    assertThat(history.entries).isEmpty();
+  }
+
+  @Test
+  void anImmediateChangeStillSavesTheFallbackNow() {
+    var view = service.change(ORG, ModelFunction.TUTOR, new Change(FunctionMode.TEACHER_KEY_ONLY, NOW, false, null,
+        null, null, false, "ya"), ADMIN, null);
+
+    assertThat(view.policy().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(view.policy().fallbackToOrganization()).isFalse();
+    assertThat(view.policy().pending()).isNull();
   }
 
   @Test
@@ -471,7 +524,9 @@ class FunctionPolicyAdminServiceTest {
       var existing = rows.get(function);
       expect(existing != null && existing.version() == expectedVersion && existing.pending() != null, function,
           expectedVersion);
-      return store(organizationId, function, existing.pending().mode(), existing, null, expectedVersion + 1);
+      // Como el UPDATE: el modo y, si lo trae, el respaldo programado pasan a regir.
+      var promoted = existing.inForceAt(existing.pending().effectiveAt());
+      return store(organizationId, function, promoted.mode(), promoted, null, expectedVersion + 1);
     }
 
     private FunctionAvailabilityPolicy store(UUID org, ModelFunction function, FunctionMode mode,
@@ -620,7 +675,7 @@ class FunctionPolicyAdminServiceTest {
     Change noFallback = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null, null, null, false, "motivo");
     var view = service.change(ORG, ModelFunction.EVALUATOR, noFallback, ADMIN, null);
 
-    assertThat(view.policy().fallbackToOrganization()).isFalse();
+    assertThat(view.policy().pending().fallback().toOrganization()).isFalse();
     assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
   }
 

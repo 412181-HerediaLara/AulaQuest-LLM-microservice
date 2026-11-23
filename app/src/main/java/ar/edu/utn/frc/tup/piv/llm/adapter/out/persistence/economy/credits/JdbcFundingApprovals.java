@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingApprovalPort;
@@ -72,7 +71,6 @@ public final class JdbcFundingApprovals implements FundingApprovalPort {
               context.checkpoint().evidenceReference(), decision.sourceId(), decision.sourceVersion()) != ONE_ROW) {
             throw new IllegalStateException("Pending contribution changed");
           }
-          ResourceChangedSignals.credits(jdbc, context.checkpoint().scope().courseCohortId());
           if (decision.approve()) {
             fund(decision, command, source);
           }
