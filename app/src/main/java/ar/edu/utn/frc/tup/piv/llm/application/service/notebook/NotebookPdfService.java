@@ -114,12 +114,12 @@ public class NotebookPdfService {
     var selection = context.selection(courseCohortId, student, ref.conversationId());
     var trace = new NotebookSourcePort.Trace(student.requestId(), student.traceparent());
     var frozen = new NotebookPdfJobPort.Frozen(messageId, ref.conversationId(), plan, config, selection);
-    Created created = transactions.execute(status -> {
+    UUID created = transactions.execute(status -> {
       sources.lockOwner(courseCohortId, learner);
       // Con el lock tomado: un pedido simultáneo con la misma clave ya pudo crearlo.
       var replayed = jobs.sourceByKey(courseCohortId, learner, key);
       if (replayed.isPresent()) {
-        return new Created(replayed.get(), false);
+        return replayed.get();
       }
       if (jobs.hasActive(courseCohortId, learner)) {
         throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_IN_PROGRESS,
@@ -132,18 +132,13 @@ public class NotebookPdfService {
           new NotebookSourcePort.Content(hash(courseCohortId, learner, key), null, null), trace));
       jobs.insert(new NotebookPdfJobPort.NewJob(source.id(), courseCohortId, learner, frozen, lane, charge, key,
           trace));
-      return new Created(source.id(), true);
+      // Las etiquetas van en la misma transacción: si fallan, no queda un PDF
+      // cobrado y encolado detrás de un error.
+      context.label(courseCohortId, student, source.id(), config.labelIds());
+      return source.id();
     });
-    if (created.isNew()) {
-      context.label(courseCohortId, student, created.sourceId(), config.labelIds());
-    }
-    return find(courseCohortId, learner, created.sourceId());
+    return find(courseCohortId, learner, created);
   }
-
-  /** Lo que dejó el alta.
-   * @param sourceId fuente PDF
-   * @param isNew si la creó este pedido o ya existía con la misma clave */
-  private record Created(UUID sourceId, boolean isNew) { }
 
   // Un PDF que falló al generarse vuelve a su cola y se cobra de nuevo (Q13):
   // al fallar se devolvieron las interacciones. Uno que falló al leerse sigue

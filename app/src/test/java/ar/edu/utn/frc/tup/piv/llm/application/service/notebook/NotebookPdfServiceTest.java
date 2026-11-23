@@ -109,6 +109,21 @@ class NotebookPdfServiceTest {
     verify(context).label(COURSE, STUDENT, created.id(), List.of(LABEL));
   }
 
+  // Las etiquetas van dentro del alta: si fallan, se revierte todo (fuente,
+  // trabajo y cobro) en vez de dejar un PDF cobrado detrás de un error.
+  @Test
+  void aFailureLabellingThePdfRollsTheWholeRequestBack() {
+    var created = source(NotebookSourceKind.PDF, NotebookSourceState.QUEUED, null);
+    when(sources.insert(any())).thenReturn(created);
+    org.mockito.Mockito.doThrow(new IllegalStateException("db")).when(context)
+        .label(COURSE, STUDENT, created.id(), List.of(LABEL));
+
+    assertThatThrownBy(() -> service.request(COURSE, STUDENT, MESSAGE, config(2), KEY))
+        .isInstanceOf(IllegalStateException.class);
+    verify(manager).rollback(any());
+    verify(manager, never()).commit(any());
+  }
+
   @Test
   void theSameKeyReturnsTheSamePdf() {
     var created = source(NotebookSourceKind.PDF, NotebookSourceState.QUEUED, null);
