@@ -360,6 +360,49 @@ class ByokCatalogOnlyMigrationIT {
   }
 
   @Test
+  void twoCourseCredentialsOfTheSameModelKeepTheAccessOneOfThemGave() {
+    // El curso tiene el modelo por dos credenciales: una deja usar el Agente de código y la otra no. La
+    // organización lo tiene sin habilitar para eso. 2c lo deja en el curso; la fusión tiene que conservar
+    // la marca que lo hacía utilizable, y 6b no puede mandar el fijado a la organización.
+    flyway("332").migrate();
+    String sameInstant = "2026-01-01T00:00:00Z";
+    UUID global = credential("GLOBAL", null, GROQ_URL, "g");
+    UUID courseOne = credential("COURSE", COURSE_B, GROQ_URL, "c1");
+    UUID courseTwo = credential("COURSE", COURSE_B, GROQ_URL, "c2");
+    policy(COURSE_B, TEACHER);
+    int models = 8;
+    for (int i = 0; i < models; i++) {
+      String model = "two-course-" + i;
+      UUID org = deployment(global, "openai-compatible", model);
+      mark(org, "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS", sameInstant, ADMIN);
+      UUID one = deployment(courseOne, "openai-compatible", model);
+      UUID two = deployment(courseTwo, "openai-compatible", model);
+      boolean firstUsable = i % 2 == 0;
+      mark(one, firstUsable ? "NOT_VISIBLE_TO_OWNER" : "OWNER_VISIBLE_POSSIBLE", false, null, "MODELS",
+          sameInstant, TEACHER);
+      mark(two, firstUsable ? "OWNER_VISIBLE_POSSIBLE" : "NOT_VISIBLE_TO_OWNER", false, null, "MODELS",
+          sameInstant, TEACHER);
+      pin(COURSE_B, one, 2 * i);
+      pin(COURSE_B, two, 2 * i + 1);
+    }
+
+    flyway(null).migrate();
+
+    List<UUID> pinned = jdbc.queryForList("select deployment_id from llm.course_student_key_model"
+        + " where course_cohort_id = ? order by position", UUID.class, COURSE_B);
+    assertThat(pinned).hasSize(models);
+    assertThat(pinned).allSatisfy(deployment -> {
+      assertThat(eligibleForCodeAgent(deployment)).as("fijado %s utilizable", deployment).isTrue();
+      assertThat(jdbc.queryForObject("select byok_course_cohort_id from llm.model_deployments where id = ?",
+          UUID.class, deployment)).isEqualTo(COURSE_B);
+    });
+    // La marca del curso no pasó a la organización: sus modelos siguen sin poder usarse para el Agente.
+    assertThat(jdbc.queryForList("select id from llm.model_deployments where credential_id is null"
+        + " and byok_course_cohort_id is null and model_id like 'two-course-%'", UUID.class))
+        .hasSize(models).allSatisfy(deployment -> assertThat(eligibleForCodeAgent(deployment)).isFalse());
+  }
+
+  @Test
   void aCourseCredentialModelStaysWhenTheGlobalOneWouldNotBeEligible() {
     flyway("332").migrate();
     UUID global = deployment(credential("GLOBAL", null, GROQ_URL, "g1"), "openai-compatible", LLAMA);

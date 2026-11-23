@@ -139,8 +139,8 @@ UPDATE byok_mig_src s SET valid = false, skip_reason = 'BASE_URL_CONFLICT'
 -- queda en el curso (como antes) y se registra para que el ADMIN decida.
 -- La elegibilidad se calcula sobre las MISMAS marcas que fusiona el paso 5 y con la MISMA selección:
 -- las de las credenciales GLOBAL que se mudan más la del deployment del catálogo que el paso 4 reutiliza
--- (el vigente y no archivado de menor id), aceptado si alguna lo aceptó y con la primera retención
--- declarada por (updated_at, deployment_id). El desempate por deployment_id importa: un mismo guardado
+-- (el vigente y no archivado de menor id), aceptado si alguna lo aceptó y con la retención declarada que
+-- elige el paso 5: primero una que admita el uso, después por (updated_at, deployment_id). El desempate por deployment_id importa: un mismo guardado
 -- deja el mismo updated_at en todas sus marcas, y con dos órdenes distintos 2c podía decidir con una
 -- retención y el paso 5 guardar otra. Sin retención declarada no se cuenta como elegible (conservador:
 -- el curso conserva su copia).
@@ -172,7 +172,9 @@ WITH org_catalog AS (
 SELECT m.org, m.slug, m.model_id,
        count(k.org) > 0
          AND pg_temp.byok_mig_assisted(bool_or(k.accepted),
-               (array_agg(k.retention_class ORDER BY k.updated_at, k.deployment_id)
+               (array_agg(k.retention_class
+                          ORDER BY pg_temp.byok_mig_assisted(false, k.retention_class) DESC, k.updated_at,
+                                   k.deployment_id)
                   FILTER (WHERE k.retention_class IS NOT NULL AND k.retention_class <> 'UNKNOWN'))[1])
          AS eligible
   FROM models m
@@ -296,7 +298,9 @@ SELECT s.dep_id AS old_dep, t.dep_id AS new_dep, t.org, t.course,
 -- de un modelo de curso que pasó a la organización no se copia: lo habilitaría en todos los cursos
 -- (2c solo lo pasa cuando el de la organización ya es elegible o el del curso no lo era). Toda elección
 -- desempata por deployment_id, igual que 2c: con marcas del mismo updated_at el resultado no depende del
--- orden en que las lea la base.
+-- orden en que las lea la base. La retención prefiere una que admita el Agente de código sin aceptación:
+-- si alguna de las marcas fusionadas dejaba usar el modelo, la fusionada también (un curso con dos
+-- credenciales del mismo modelo no pierde el acceso que le daba una de ellas). 2c elige igual.
 CREATE TEMP TABLE byok_mig_marks ON COMMIT DROP AS
 SELECT x.org, x.new_dep AS deployment_id,
        bool_or(x.accepted_for_assisted_levels) AS accepted,
@@ -306,7 +310,9 @@ SELECT x.org, x.new_dep AS deployment_id,
        coalesce((array_agg(x.probe_mode ORDER BY x.accepted_at, x.deployment_id)
                    FILTER (WHERE x.accepted_for_assisted_levels))[1],
                 'MODELS') AS probe_mode,
-       coalesce((array_agg(x.retention_class ORDER BY x.updated_at, x.deployment_id)
+       coalesce((array_agg(x.retention_class
+                           ORDER BY pg_temp.byok_mig_assisted(false, x.retention_class) DESC, x.updated_at,
+                                    x.deployment_id)
                    FILTER (WHERE x.retention_class IS NOT NULL AND x.retention_class <> 'UNKNOWN'))[1],
                 (array_agg(x.retention_class) FILTER (WHERE x.retention_class = 'UNKNOWN'))[1]) AS retention_class,
        (array_agg(x.updated_by ORDER BY x.updated_at DESC, x.deployment_id))[1] AS updated_by,
@@ -363,6 +369,9 @@ SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep, c.organization_id A
   JOIN llm.model_deployments o ON o.byok_provider_id = ob.id AND o.byok_course_cohort_id IS NULL
                               AND o.model_id = c.model_id AND o.state = 'ENABLED' AND o.credential_id IS NULL
  WHERE c.byok_course_cohort_id IS NOT NULL AND c.state = 'ENABLED' AND c.credential_id IS NULL
+   -- Un destino de esta migración ya lo decidió 2c (por grupo y con la marca que guarda el paso 5): si
+   -- quedó en el curso es para conservar el acceso, y 6b no lo revisa.
+   AND c.id NOT IN (SELECT new_dep FROM byok_mig_map)
  ORDER BY c.id, org_eligible DESC, o.id;
 
 CREATE TEMP TABLE byok_mig_course_copies ON COMMIT DROP AS
