@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Política del curso para la key del alumno: cuándo el asistente la usa, qué
  * modelos del sistema se fijan por proveedor y cuántos alumnos ya la cargaron.
@@ -122,13 +123,15 @@ public class CourseStudentKeyPolicyService {
     return effective(organizations.requireOrganizationId(), course);
   }
 
-  /** Reemplaza la política del curso. Todo se valida antes de guardar.
+  /** Reemplaza la política; valida y guarda con el lock del catálogo tomado.
    * @param course curso (cohorte)
    * @param change modo, evaluación pedida y modelos a fijar
    * @param actor docente o administrador que la cambia
    * @return la política guardada */
+  @Transactional
   public PolicyView replace(UUID course, Change change, UUID actor) {
     UUID organization = organizations.requireOrganizationId();
+    policies.lockCatalog(organization);
     List<String> admittedIds = catalog.admittedIds(organization, List.of(course));
     List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
     List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);

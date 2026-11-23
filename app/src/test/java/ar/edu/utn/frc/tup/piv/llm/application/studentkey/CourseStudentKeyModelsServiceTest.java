@@ -83,6 +83,17 @@ class CourseStudentKeyModelsServiceTest {
   }
 
   @Test
+  void theCatalogLockIsTakenBeforeReadingWhatCanBePinnedAndHeldUntilSaving() {
+    service.replace(COURSE, new Change("STUDENT_ONLY", null, List.of(
+        new ModelChoice(OPENAI, CODE_AGENT, first))), ACTOR);
+
+    var order = org.mockito.Mockito.inOrder(policies);
+    order.verify(policies).lockCatalog(ORGANIZATION);
+    order.verify(policies).availableModels(any(), any(), any());
+    order.verify(policies).save(any());
+  }
+
+  @Test
   void theSameDeploymentTwiceIsUnprocessable() {
     assertThatThrownBy(() -> service.replace(COURSE, new Change("STUDENT_ONLY", null, List.of(
         new ModelChoice(OPENAI, CODE_AGENT, first),

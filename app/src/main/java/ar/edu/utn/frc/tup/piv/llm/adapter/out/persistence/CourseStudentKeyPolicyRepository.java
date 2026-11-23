@@ -110,6 +110,12 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
 
   /** {@inheritDoc} */
   @Override
+  public void lockCatalog(UUID organizationId) {
+    ByokCatalogLock.lock(jdbc, organizationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean delete(UUID organizationId, UUID courseId) {
     return jdbc.update("delete from llm.course_student_key_policy where organization_id=? and course_cohort_id=?",
         organizationId, courseId) > 0;

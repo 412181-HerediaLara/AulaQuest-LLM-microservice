@@ -10,10 +10,15 @@ Fecha: 2026-11-23. Migración V333 (`llm-service.openapi.yaml` 4.133.0). Aditivo
 
 ## Operación: lo que V333 no mudó
 
-Lo que la migración no pudo llevar al catálogo (id de proveedor ilegible o proveedor dado de baja) perdió su marca y sus fijados y quedó en `llm.byok_catalog_only_skipped`, una fila por deployment y por curso que lo tenía fijado. Conviene correr V333 primero sobre una copia de producción y, después del deploy, revisar:
+`llm.byok_catalog_only_skipped` tiene una fila por deployment y por curso que lo tenía fijado, con su motivo:
+
+- `UNREADABLE_PROVIDER_ID`, `PROVIDER_REMOVED` (evaluado en el alcance original) y `BASE_URL_CONFLICT` (otra URL base para un id de proveedor que ya tiene una): no se mudó, perdió su marca y sus fijados.
+- `KEPT_IN_COURSE`: quedó en el curso junto a un modelo igual de la organización que no está habilitado, porque pasarlo le habría quitado el acceso al curso y copiar la marca lo habría habilitado en todos los cursos. Conserva su acceso; el ADMIN decide si habilita el de la organización (y entonces el docente puede fijarlo). `credential_id` es nulo si ya era una copia del catálogo.
+
+Conviene correr V333 primero sobre una copia de producción y, después del deploy, revisar:
 
 ```sql
--- Todo lo que no se mudó, por motivo.
+-- Todo lo registrado, por motivo.
 SELECT reason, organization_id, provider, model_id, pinned_course_cohort_id, had_admin_mark
   FROM llm.byok_catalog_only_skipped
  ORDER BY reason, organization_id, provider, model_id;
@@ -22,8 +27,17 @@ SELECT reason, organization_id, provider, model_id, pinned_course_cohort_id, had
 -- hasta que alguien cargue el modelo en el catálogo y el docente lo vuelva a fijar.
 SELECT DISTINCT s.organization_id, s.pinned_course_cohort_id
   FROM llm.byok_catalog_only_skipped s
- WHERE s.pinned_course_cohort_id IS NOT NULL
+ WHERE s.reason <> 'KEPT_IN_COURSE' AND s.pinned_course_cohort_id IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM llm.course_student_key_model p
                     WHERE p.organization_id = s.organization_id
                       AND p.course_cohort_id = s.pinned_course_cohort_id);
+
+-- Fijados que quedaron y la cadena del alumno descarta: el modelo no está vigente o no está habilitado
+-- para el Agente de código. Después de V333 no debería haber ninguno que venga de la migración.
+SELECT p.organization_id, p.course_cohort_id, p.provider, p.model_id, d.state,
+       coalesce(e.code_agent_enabled, false) AS enabled
+  FROM llm.course_student_key_model p
+  JOIN llm.model_deployments d ON d.id = p.deployment_id
+  LEFT JOIN llm.byok_enabled_model e ON e.deployment_id = d.id AND e.organization_id = p.organization_id
+ WHERE p.function = 'code_agent' AND (d.state <> 'ENABLED' OR NOT coalesce(e.code_agent_enabled, false));
 ```

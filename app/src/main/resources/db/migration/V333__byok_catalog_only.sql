@@ -4,11 +4,14 @@
 --
 -- Atajo documentado: el id de proveedor replica ByokProviderId.of salvo el hash de los hosts largos.
 -- No se muda (se borra su marca o fijado) un slug de más de 32 caracteres, una URL ilegible / no
--- https, ni un proveedor que el ADMIN o el curso sacó del catálogo (solo hay filas con removed_at).
+-- https, un proveedor que el ADMIN o el curso sacó del catálogo (solo hay filas con removed_at,
+-- evaluado en su alcance original) ni una URL base distinta de la que ya tiene ese id de proveedor.
 -- Cada caso queda en llm.byok_catalog_only_skipped (y en un NOTICE) para que una persona lo cargue a
 -- mano en el catálogo si corresponde.
--- D4: un modelo que la organización ya tiene (de una credencial GLOBAL o en su catálogo) no se copia a
--- un curso; los fijados del curso pasan al de la organización.
+-- D4: un modelo que la organización ya tiene (de una credencial GLOBAL que se muda o en su catálogo
+-- vigente) no se copia a un curso: los fijados del curso pasan al de la organización, sin copiar la
+-- marca del curso. Si eso le quitara el acceso al curso (el de la organización no está habilitado y el
+-- del curso sí), queda en el curso y se registra como KEPT_IN_COURSE.
 -- No toca provider_credentials, los deployments de credencial ni assistant_turn_credential.
 
 -- 1. Gemini y Anthropic nativos pueden vivir en el catálogo.
@@ -24,6 +27,16 @@ CREATE TEMP TABLE byok_mig_known (id, base_url) ON COMMIT DROP AS VALUES
   ('deepseek', 'https://api.deepseek.com/v1'), ('mistral', 'https://api.mistral.ai/v1'),
   ('together', 'https://api.together.xyz/v1'), ('xai', 'https://api.x.ai/v1'),
   ('gemini', 'https://generativelanguage.googleapis.com'), ('anthropic', 'https://api.anthropic.com');
+
+-- URL base como la deja el alta (ByokProviderRules.requireUrl): sin barras finales y, además, con
+-- el esquema y el host en minúscula y sin el :443 por defecto. byok_provider_url_chk distingue
+-- mayúsculas, así que un HTTPS:// sin normalizar abortaría el INSERT.
+CREATE FUNCTION pg_temp.byok_mig_norm_url(raw TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $f$
+  SELECT CASE WHEN m IS NULL THEN NULL
+              ELSE 'https://' || lower(m[1]) || coalesce(':' || nullif(m[2], '443'), '')
+                   || regexp_replace(coalesce(m[3], ''), '/+$', '') END
+    FROM (SELECT regexp_match(btrim(raw), '^https://([^/:?#@]+)(?::([0-9]{1,5}))?([/?#].*)?$', 'i') AS m) parts
+$f$;
 
 -- 2. Deployments de credencial en uso (marca o fijado), con el id de proveedor derivado.
 CREATE TEMP TABLE byok_mig_src ON COMMIT DROP AS
@@ -52,10 +65,12 @@ WITH raw AS (
                                   '^-+|-+$', '', 'g') END AS slug
     FROM hosted
 )
-SELECT dep_id, cred_id, org, course, provider_key, model_id, slug, host,
+SELECT dep_id, cred_id, org, course, course AS orig_course, provider_key, model_id, slug, host,
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model e WHERE e.deployment_id = dep_id) AS marked,
+       false AS kept_in_course,
        CASE provider_key WHEN 'gemini' THEN 'https://generativelanguage.googleapis.com'
                          WHEN 'anthropic' THEN 'https://api.anthropic.com'
-                         ELSE regexp_replace(url, '/+$', '') END AS base_url,
+                         ELSE pg_temp.byok_mig_norm_url(url) END AS base_url,
        CASE provider_key WHEN 'gemini' THEN 'Google Gemini'
                          WHEN 'anthropic' THEN 'Anthropic'
                          ELSE CASE host WHEN 'api.openai.com' THEN 'OpenAI' WHEN 'api.groq.com' THEN 'Groq'
@@ -71,19 +86,9 @@ SELECT dep_id, cred_id, org, course, provider_key, model_id, slug, host,
 
 UPDATE byok_mig_src SET skip_reason = 'UNREADABLE_PROVIDER_ID' WHERE NOT valid;
 
--- D4: si la organización ya tiene el modelo en ese proveedor (por una credencial GLOBAL en uso o en su
--- catálogo), el de una credencial de curso va a la organización en vez de crear una copia del curso.
-UPDATE byok_mig_src s SET course = NULL
- WHERE s.valid AND s.course IS NOT NULL
-   AND (EXISTS (SELECT 1 FROM byok_mig_src g
-                 WHERE g.valid AND g.org = s.org AND g.course IS NULL AND g.slug = s.slug AND g.model_id = s.model_id)
-        OR EXISTS (SELECT 1 FROM llm.model_deployments d
-                     JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL
-                    WHERE d.organization_id = s.org AND d.byok_course_cohort_id IS NULL AND b.course_cohort_id IS NULL
-                      AND b.provider = s.slug AND d.model_id = s.model_id AND d.state = 'ENABLED'
-                      AND d.credential_id IS NULL));
-
--- Un proveedor que alguien sacó del catálogo no se vuelve a crear: solo hay filas dadas de baja.
+-- 2a. Un proveedor que alguien sacó del catálogo no se vuelve a crear: solo hay filas dadas de baja.
+-- Se evalúa en el alcance original, antes de cualquier promoción: la baja del proveedor de la
+-- organización no arrastra al de un curso.
 UPDATE byok_mig_src s SET valid = false, skip_reason = 'PROVIDER_REMOVED'
  WHERE s.valid
    AND NOT EXISTS (SELECT 1 FROM llm.byok_provider b
@@ -93,10 +98,59 @@ UPDATE byok_mig_src s SET valid = false, skip_reason = 'PROVIDER_REMOVED'
                 WHERE b.organization_id = s.org AND b.course_cohort_id IS NOT DISTINCT FROM s.course
                   AND b.provider = s.slug AND b.removed_at IS NOT NULL);
 
--- Lo que no se muda queda registrado: una fila por deployment y por curso que lo tenía fijado.
+-- 2b. Una URL base por id de proveedor en toda la organización, como exige el alta (B9): la de un
+-- proveedor vigente con ese id o, si no hay, la más usada por las credenciales. Una credencial con
+-- otra URL base no se muda: su fijado apuntaría a otro endpoint.
+CREATE TEMP TABLE byok_mig_url ON COMMIT DROP AS
+SELECT s.org, s.slug,
+       coalesce((SELECT min(pg_temp.byok_mig_norm_url(b.base_url)) FROM llm.byok_provider b
+                  WHERE b.organization_id = s.org AND b.provider = s.slug AND b.removed_at IS NULL),
+                mode() WITHIN GROUP (ORDER BY s.base_url)) AS base_url
+  FROM byok_mig_src s
+ WHERE s.valid AND s.provider_key = 'openai-compatible'
+ GROUP BY s.org, s.slug;
+
+UPDATE byok_mig_src s SET valid = false, skip_reason = 'BASE_URL_CONFLICT'
+  FROM byok_mig_url u
+ WHERE s.valid AND s.provider_key = 'openai-compatible' AND u.org = s.org AND u.slug = s.slug
+   AND s.base_url IS DISTINCT FROM u.base_url;
+
+-- 2c. D4: un modelo que la organización tiene en ese proveedor (una credencial GLOBAL que se muda o su
+-- catálogo vigente) no se copia a un curso. El de la credencial del curso pasa al de la organización
+-- solo si así conserva el acceso: el de la organización está habilitado, o el del curso no lo estaba.
+-- Copiar la marca del curso a la organización lo habilitaría en todos los cursos, así que si no se
+-- puede, queda en el curso (como antes) y se registra para que el ADMIN decida.
+CREATE TEMP TABLE byok_mig_org_model ON COMMIT DROP AS
+SELECT g.org, g.slug, g.model_id, bool_or(g.marked) AS enabled
+  FROM byok_mig_src g
+ WHERE g.valid AND g.orig_course IS NULL
+ GROUP BY g.org, g.slug, g.model_id
+UNION ALL
+SELECT d.organization_id, b.provider, d.model_id, bool_or(coalesce(e.code_agent_enabled, false))
+  FROM llm.model_deployments d
+  JOIN llm.byok_provider b ON b.id = d.byok_provider_id AND b.removed_at IS NULL AND b.course_cohort_id IS NULL
+  LEFT JOIN llm.byok_enabled_model e ON e.deployment_id = d.id
+ WHERE d.byok_course_cohort_id IS NULL AND d.state = 'ENABLED' AND d.credential_id IS NULL
+ GROUP BY d.organization_id, b.provider, d.model_id;
+
+UPDATE byok_mig_src s SET course = NULL
+ WHERE s.valid AND s.course IS NOT NULL
+   AND EXISTS (SELECT 1 FROM byok_mig_org_model o
+                WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id)
+   AND (NOT s.marked
+        OR EXISTS (SELECT 1 FROM byok_mig_org_model o
+                    WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id AND o.enabled));
+
+UPDATE byok_mig_src s SET kept_in_course = true
+ WHERE s.valid AND s.course IS NOT NULL
+   AND EXISTS (SELECT 1 FROM byok_mig_org_model o
+                WHERE o.org = s.org AND o.slug = s.slug AND o.model_id = s.model_id);
+
+-- Lo que no se muda, o queda en el curso junto a un modelo igual de la organización, queda registrado:
+-- una fila por deployment y por curso que lo tenía fijado.
 CREATE TABLE llm.byok_catalog_only_skipped (
   organization_id UUID NOT NULL,
-  credential_id UUID NOT NULL,
+  credential_id UUID,
   deployment_id UUID NOT NULL,
   provider TEXT,
   model_id TEXT NOT NULL,
@@ -106,24 +160,27 @@ CREATE TABLE llm.byok_catalog_only_skipped (
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
 COMMENT ON TABLE llm.byok_catalog_only_skipped IS
-  'V333 (ADR-037): marcas y fijados de modelos de credenciales que no se mudaron al catálogo BYOK.';
+  'V333 (ADR-037): lo que no se mudó al catálogo BYOK (UNREADABLE_PROVIDER_ID, PROVIDER_REMOVED, '
+  'BASE_URL_CONFLICT: se perdió su marca y su fijado) y lo que quedó en el curso junto a un modelo igual '
+  'de la organización sin habilitar (KEPT_IN_COURSE: conserva su acceso; credential_id nulo si ya era '
+  'del catálogo). Lo revisa el ADMIN.';
 
 INSERT INTO llm.byok_catalog_only_skipped (organization_id, credential_id, deployment_id, provider, model_id,
                                            pinned_course_cohort_id, had_admin_mark, reason)
-SELECT DISTINCT s.org, s.cred_id, s.dep_id, s.slug, s.model_id, p.course_cohort_id,
-       EXISTS (SELECT 1 FROM llm.byok_enabled_model m WHERE m.deployment_id = s.dep_id), s.skip_reason
+SELECT DISTINCT s.org, s.cred_id, s.dep_id, s.slug, s.model_id, p.course_cohort_id, s.marked,
+       coalesce(s.skip_reason, 'KEPT_IN_COURSE')
   FROM byok_mig_src s
   LEFT JOIN llm.course_student_key_model p ON p.deployment_id = s.dep_id
- WHERE NOT s.valid;
+ WHERE NOT s.valid OR s.kept_in_course;
 
 -- Y a la vista de quien opere la base.
 DO $$
 DECLARE r RECORD;
 BEGIN
-  FOR r IN SELECT org, cred_id, model_id, skip_reason FROM byok_mig_src WHERE NOT valid
-            ORDER BY org, cred_id, model_id LOOP
-    RAISE NOTICE 'byok catalog-only: not migrated (%): organization=%, credential=%, model=%',
-      r.skip_reason, r.org, r.cred_id, r.model_id;
+  FOR r IN SELECT org, cred_id, model_id, coalesce(skip_reason, 'KEPT_IN_COURSE') AS reason FROM byok_mig_src
+            WHERE NOT valid OR kept_in_course ORDER BY org, cred_id, model_id LOOP
+    RAISE NOTICE 'byok catalog-only: % : organization=%, credential=%, model=%',
+      r.reason, r.org, r.cred_id, r.model_id;
   END LOOP;
 END $$;
 
@@ -156,7 +213,8 @@ UPDATE byok_mig_prov p SET id = b.id
  WHERE b.organization_id = p.org AND b.course_cohort_id IS NOT DISTINCT FROM p.course
    AND b.provider = p.slug AND b.removed_at IS NULL;
 
--- 4. Un deployment por (proveedor, modelo): se reusa el de catálogo si ya existe.
+-- 4. Un deployment por (proveedor, modelo): se reusa el de catálogo si ya existe y sigue vigente (uno
+-- DISABLED lo descarta la cadena del alumno, así que se crea otro).
 CREATE TEMP TABLE byok_mig_target ON COMMIT DROP AS
 SELECT g.org, g.course, g.slug, g.model_id, g.prov_id,
        coalesce(e.id, gen_random_uuid()) AS dep_id, e.id IS NULL AS is_new
@@ -167,6 +225,7 @@ SELECT g.org, g.course, g.slug, g.model_id, g.prov_id,
   LEFT JOIN LATERAL (SELECT d.id FROM llm.model_deployments d
                       WHERE d.byok_provider_id = g.prov_id AND d.credential_id IS NULL AND d.model_id = g.model_id
                         AND d.byok_course_cohort_id IS NOT DISTINCT FROM g.course
+                        AND d.state = 'ENABLED' AND d.candidate_archived_at IS NULL
                       ORDER BY d.id LIMIT 1) e ON true;
 
 INSERT INTO llm.model_deployments (id, provider_key, model_id, model_version, state, capabilities,
@@ -176,13 +235,16 @@ SELECT t.dep_id, CASE WHEN t.slug IN ('gemini', 'anthropic') THEN t.slug ELSE 'o
   FROM byok_mig_target t WHERE t.is_new;
 
 CREATE TEMP TABLE byok_mig_map ON COMMIT DROP AS
-SELECT s.dep_id AS old_dep, t.dep_id AS new_dep, t.org, t.course
+SELECT s.dep_id AS old_dep, t.dep_id AS new_dep, t.org, t.course,
+       (s.orig_course IS NOT NULL AND s.course IS NULL) AS promoted
   FROM byok_mig_src s
   JOIN byok_mig_target t ON t.org = s.org AND t.course IS NOT DISTINCT FROM s.course
                         AND t.slug = s.slug AND t.model_id = s.model_id
  WHERE s.valid;
 
--- 5. Una sola habilitación por modelo (V270: solo code_agent; V295: aceptación y retención).
+-- 5. Una sola habilitación por modelo (V270: solo code_agent; V295: aceptación y retención). La marca
+-- de un modelo de curso que pasó a la organización no se copia: lo habilitaría en todos los cursos
+-- (2c solo lo pasa cuando el de la organización ya está habilitado o el del curso no lo estaba).
 CREATE TEMP TABLE byok_mig_marks ON COMMIT DROP AS
 SELECT x.org, x.new_dep AS deployment_id,
        bool_or(x.accepted_for_assisted_levels) AS accepted,
@@ -197,6 +259,7 @@ SELECT x.org, x.new_dep AS deployment_id,
        max(x.updated_at) AS updated_at
   FROM (SELECT mp.org, mp.new_dep, m.* FROM byok_mig_map mp
           JOIN llm.byok_enabled_model m ON m.deployment_id = mp.old_dep
+         WHERE NOT mp.promoted
         UNION ALL
         SELECT t.org, t.dep_id, m.* FROM byok_mig_target t
           JOIN llm.byok_enabled_model m ON m.deployment_id = t.dep_id) x
@@ -221,9 +284,15 @@ SELECT DISTINCT p.organization_id, p.course_cohort_id
 
 -- 6b. D4 también para lo que ya estaba en el catálogo (ADR-036): una copia de curso de un modelo que la
 -- organización tiene en el mismo proveedor (mismo id público) sale del catálogo y sus fijados pasan al de
--- la organización. La copia queda DISABLED, como hace removeCatalogModel cuando está referenciada.
-CREATE TEMP TABLE byok_mig_course_copies ON COMMIT DROP AS
-SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep
+-- la organización, si así conserva el acceso (el de la organización está habilitado o la copia no lo
+-- estaba). La copia queda DISABLED, como hace removeCatalogModel cuando está referenciada. Si no, queda
+-- como está y se registra (KEPT_IN_COURSE) para que el ADMIN decida.
+CREATE TEMP TABLE byok_mig_course_dups ON COMMIT DROP AS
+SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep, c.organization_id AS org, cb.provider,
+       c.model_id, c.byok_course_cohort_id AS course,
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model m WHERE m.deployment_id = c.id) AS copy_marked,
+       EXISTS (SELECT 1 FROM llm.byok_enabled_model m
+                WHERE m.deployment_id = o.id AND m.code_agent_enabled) AS org_enabled
   FROM llm.model_deployments c
   JOIN llm.byok_provider cb ON cb.id = c.byok_provider_id AND cb.removed_at IS NULL
   JOIN llm.byok_provider ob ON ob.organization_id = c.organization_id AND ob.course_cohort_id IS NULL
@@ -231,7 +300,20 @@ SELECT DISTINCT ON (c.id) c.id AS copy_dep, o.id AS org_dep
   JOIN llm.model_deployments o ON o.byok_provider_id = ob.id AND o.byok_course_cohort_id IS NULL
                               AND o.model_id = c.model_id AND o.state = 'ENABLED' AND o.credential_id IS NULL
  WHERE c.byok_course_cohort_id IS NOT NULL AND c.state = 'ENABLED' AND c.credential_id IS NULL
- ORDER BY c.id, o.id;
+ ORDER BY c.id, org_enabled DESC, o.id;
+
+CREATE TEMP TABLE byok_mig_course_copies ON COMMIT DROP AS
+SELECT copy_dep, org_dep FROM byok_mig_course_dups WHERE org_enabled OR NOT copy_marked;
+
+INSERT INTO llm.byok_catalog_only_skipped (organization_id, credential_id, deployment_id, provider, model_id,
+                                           pinned_course_cohort_id, had_admin_mark, reason)
+SELECT DISTINCT d.org, NULL::uuid, d.copy_dep, d.provider, d.model_id, p.course_cohort_id, d.copy_marked,
+       'KEPT_IN_COURSE'
+  FROM byok_mig_course_dups d
+  LEFT JOIN llm.course_student_key_model p ON p.deployment_id = d.copy_dep
+ WHERE NOT (d.org_enabled OR NOT d.copy_marked)
+   -- Las que salen de una credencial que quedó en el curso ya están registradas desde 2c.
+   AND d.copy_dep NOT IN (SELECT new_dep FROM byok_mig_map);
 
 INSERT INTO byok_mig_touched (organization_id, course_cohort_id)
 SELECT DISTINCT p.organization_id, p.course_cohort_id
