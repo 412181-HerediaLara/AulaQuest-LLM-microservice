@@ -111,8 +111,13 @@ public class NotebookPdfService {
     var selection = context.selection(courseCohortId, student, ref.conversationId());
     var trace = new NotebookSourcePort.Trace(student.requestId(), student.traceparent());
     var frozen = new NotebookPdfJobPort.Frozen(messageId, ref.conversationId(), plan, config, selection);
-    NotebookSource saved = transactions.execute(status -> {
+    Created created = transactions.execute(status -> {
       sources.lockOwner(courseCohortId, learner);
+      // Con el lock tomado: un pedido simultáneo con la misma clave ya pudo crearlo.
+      var replayed = jobs.sourceByKey(courseCohortId, learner, key);
+      if (replayed.isPresent()) {
+        return new Created(replayed.get(), false);
+      }
       if (jobs.hasActive(courseCohortId, learner)) {
         throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_IN_PROGRESS,
             "Ya hay un PDF en preparación: esperá a que termine");
@@ -124,11 +129,18 @@ public class NotebookPdfService {
           new NotebookSourcePort.Content(hash(courseCohortId, learner, key), null, null), trace));
       jobs.insert(new NotebookPdfJobPort.NewJob(source.id(), courseCohortId, learner, frozen, lane, charge, key,
           trace));
-      return source;
+      return new Created(source.id(), true);
     });
-    context.label(courseCohortId, student, saved.id(), config.labelIds());
-    return find(courseCohortId, learner, saved.id());
+    if (created.isNew()) {
+      context.label(courseCohortId, student, created.sourceId(), config.labelIds());
+    }
+    return find(courseCohortId, learner, created.sourceId());
   }
+
+  /** Lo que dejó el alta.
+   * @param sourceId fuente PDF
+   * @param isNew si la creó este pedido o ya existía con la misma clave */
+  private record Created(UUID sourceId, boolean isNew) { }
 
   // Un PDF que falló al generarse vuelve a su cola y se cobra de nuevo (Q13):
   // al fallar se devolvieron las interacciones. Uno que falló al leerse sigue
