@@ -59,6 +59,7 @@ class JdbcNotebookInstitutionSettingsTest {
     when(rs.getInt("ceiling_max_files")).thenReturn(20);
     when(rs.getLong("ceiling_file_bytes")).thenReturn(24 * MB);
     when(rs.getInt("ceiling_links_and_notes")).thenReturn(30);
+    when(rs.getInt("student_key_daily_limit")).thenReturn(200);
     when(rs.getObject("updated_by", UUID.class)).thenReturn(ADMIN);
     when(rs.getObject("updated_at", OffsetDateTime.class)).thenReturn(AT);
     return rs;
@@ -77,6 +78,7 @@ class JdbcNotebookInstitutionSettingsTest {
     var policy = stored.policy();
     assertThat(policy.switches().notebookEnabled()).isFalse();
     assertThat(policy.switches().studentKeyAllowed()).isTrue();
+    assertThat(policy.switches().studentKeyDailyLimit()).isEqualTo(200);
     assertThat(policy.reset()).isEqualTo(new NotebookResetTime(0, 23, 45));
     assertThat(policy.defaults().interactions().limit()).isEqualTo(500);
     assertThat(policy.defaults().files().maxFileMb()).isEqualTo(10);
@@ -116,11 +118,11 @@ class JdbcNotebookInstitutionSettingsTest {
         List.of(((RowMapper<Stored>) call.getArgument(1)).mapRow(row(), 0)));
     var policy = settings.forCourse(COURSE);
 
-    var saved = settings.save(ORG, policy, ADMIN);
+    var saved = settings.save(ORG, policy, ADMIN, false);
 
     verify(jdbc).query(contains("on conflict (organization_id) do update"), any(RowMapper.class), eq(ORG),
         eq(false), eq(true), eq("MONTHLY"), eq(0), eq(23), eq(45), eq(500), eq(5), eq(10 * MB), eq(8), eq(100),
-        eq(400), eq(1500), eq(20), eq(24 * MB), eq(30), eq(ADMIN));
+        eq(400), eq(1500), eq(20), eq(24 * MB), eq(30), eq(200), eq(ADMIN), eq(false));
     assertThat(saved.policy()).isEqualTo(policy);
   }
 

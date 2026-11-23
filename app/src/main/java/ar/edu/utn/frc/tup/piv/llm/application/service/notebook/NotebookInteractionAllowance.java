@@ -17,8 +17,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /** Límite de interacciones del cuaderno que fija el docente, contado en la base
- * por curso, alumno y período, y el techo antiabuso de quien responde con su
- * propia key, que no cobra pero sigue gastando embedding y moderación. */
+ * por curso, alumno y período, y el tope diario antiabuso de quien responde con
+ * su propia key (lo fijan el ADMIN y el docente), que no cobra pero sigue
+ * gastando embedding y moderación. */
 @Service
 public class NotebookInteractionAllowance implements AgentChatAllowance {
   /** Regla de cada curso. */
@@ -27,31 +28,29 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
   private final InteractionUsagePort counter;
   /** Reloj del período. */
   private final Clock clock;
-  /** Zona en la que empieza cada período, y techo diario con la key propia. */
-  private final Window window;
+  /** Zona en la que empieza cada período. */
+  private final ZoneId zone;
 
   /** @param settingsParam regla de cada curso
    * @param usageParam interacciones usadas
    * @param clockParam reloj del período
-   * @param zoneParam zona en la que empieza cada período
-   * @param ownKeyDailyParam techo diario antiabuso con la key propia */
+   * @param zoneParam zona en la que empieza cada período */
   @Autowired
   public NotebookInteractionAllowance(NotebookCourseSettingsService settingsParam, InteractionUsagePort usageParam,
-      Clock clockParam, @Value("${llm.agent.notebook.reset-zone:America/Argentina/Cordoba}") String zoneParam,
-      @Value("${llm.agent.notebook.student-key-daily-ceiling:300}") int ownKeyDailyParam) {
-    this(settingsParam, usageParam, clockParam, new Window(ZoneId.of(zoneParam), ownKeyDailyParam));
+      Clock clockParam, @Value("${llm.agent.notebook.reset-zone:America/Argentina/Cordoba}") String zoneParam) {
+    this(settingsParam, usageParam, clockParam, ZoneId.of(zoneParam));
   }
 
   /** @param settingsParam regla de cada curso
    * @param usageParam interacciones usadas
    * @param clockParam reloj del período
-   * @param windowParam zona del período y techo con la key propia */
+   * @param zoneParam zona en la que empieza cada período */
   public NotebookInteractionAllowance(NotebookCourseSettingsService settingsParam, InteractionUsagePort usageParam,
-      Clock clockParam, Window windowParam) {
+      Clock clockParam, ZoneId zoneParam) {
     this.settings = settingsParam;
     this.counter = usageParam;
     this.clock = clockParam;
-    this.window = windowParam;
+    this.zone = zoneParam;
   }
 
   /** {@inheritDoc} */
@@ -92,15 +91,16 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
         current.nextReset().toOffsetDateTime(), lane);
   }
 
-  // La ventana que contiene a ahora: con la key propia, el techo diario a las
-  // 00:00; con la del curso, el límite y el día y la hora que rigen en el curso.
+  // La ventana que contiene a ahora: con la key propia, el tope diario que rige
+  // en el curso a las 00:00; con la del curso, el límite y el día y la hora que
+  // rigen en el curso.
   private Current windowOf(UUID courseCohortId, Lane lane) {
-    ZonedDateTime now = ZonedDateTime.now(clock.withZone(window.zone()));
-    if (lane == Lane.STUDENT_KEY) {
-      return new Current(new NotebookInteractionRule(window.ownKeyDaily(), InteractionPeriod.DAILY),
-          NotebookResetTime.MIDNIGHT, now);
-    }
+    ZonedDateTime now = ZonedDateTime.now(clock.withZone(zone));
     var effective = settings.effective(courseCohortId);
+    if (lane == Lane.STUDENT_KEY) {
+      return new Current(new NotebookInteractionRule(effective.rules().studentKeyDailyLimit(),
+          InteractionPeriod.DAILY), NotebookResetTime.MIDNIGHT, now);
+    }
     return new Current(effective.policy().interactions(), effective.rules().reset(), now);
   }
 
@@ -124,8 +124,4 @@ public class NotebookInteractionAllowance implements AgentChatAllowance {
       return reset.nextReset(rule.period(), now);
     }
   }
-
-  /** @param zone zona en la que empieza cada período
-   * @param ownKeyDaily techo diario antiabuso con la key propia */
-  public record Window(ZoneId zone, int ownKeyDaily) { }
 }

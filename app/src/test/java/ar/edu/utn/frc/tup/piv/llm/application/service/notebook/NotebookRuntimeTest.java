@@ -101,4 +101,37 @@ class NotebookRuntimeTest {
     org.mockito.Mockito.verify(turns).checkpoint(COURSE, STUDENT, key);
     assertThat(runtime.completeTurn(COURSE, STUDENT, key)).isFalse();
   }
+
+  @Test
+  void withoutAResolverTheNotebookAnswersWithTheCourseKey() {
+    assertThat(runtime.studentKey(COURSE, ACTOR)).isNull();
+  }
+
+  @Test
+  void anUsableChosenKeyIsTheOneThatAnswers() {
+    var resolver = mock(NotebookKeyResolver.class);
+    var use = new ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentKeyUse(
+        new ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.StudentCall(UUID.randomUUID(),
+            UUID.randomUUID()), "openai");
+    when(resolver.resolve(COURSE, ACTOR)).thenReturn(NotebookKeyChoice.student(use, List.of("openai")));
+    runtime.useKeyResolver(resolver);
+
+    assertThat(runtime.studentKey(COURSE, ACTOR)).isSameAs(use);
+  }
+
+  @Test
+  void aChosenKeyThatIsFailingIsA424AndNeverTheCourseKey() {
+    var resolver = mock(NotebookKeyResolver.class);
+    when(resolver.resolve(COURSE, ACTOR)).thenReturn(new NotebookKeyChoice(null, NotebookKeyChoice.KEY_FAILING,
+        List.of("openai"), true, ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookKeySource.STUDENT,
+        "quota_exhausted"));
+    runtime.useKeyResolver(resolver);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> runtime.studentKey(COURSE, ACTOR))
+        .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo("LLM_STUDENT_KEY_FAILED");
+          assertThat(e.params()).containsEntry("provider", "openai").containsEntry("reason", "quota_exhausted");
+          assertThat(e.getMessage()).contains("elegí la key del curso");
+        });
+  }
 }

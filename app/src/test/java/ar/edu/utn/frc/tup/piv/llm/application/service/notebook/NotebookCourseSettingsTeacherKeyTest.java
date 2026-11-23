@@ -141,7 +141,7 @@ class NotebookCourseSettingsTeacherKeyTest {
     when(usage.consume(any(), anyInt())).thenReturn(true);
     var allowance = new NotebookInteractionAllowance(service, usage,
         Clock.fixed(Instant.parse("2026-11-19T15:00:00Z"), ZoneOffset.UTC),
-        new NotebookInteractionAllowance.Window(ZoneId.of("America/Argentina/Cordoba"), 300));
+        ZoneId.of("America/Argentina/Cordoba"));
 
     // El chequeo previo corre fuera de la llamada; el cobro, dentro del chat.
     allowance.ensureAvailable(COURSE, STUDENT, Lane.COURSE);

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookKeyChoice
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookStatusService;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -57,17 +58,23 @@ interface NotebookStatusView {
     }
   }
 
-  /** @param source student o course
-   * @param hasKey si el alumno tiene alguna key activa
-   * @param applicable si su key sirve en el curso
+  /** @param source student o course: con cuál responde
+   * @param hasKey si el alumno tiene alguna key cargada
+   * @param applicable si su key, activa y del proveedor del curso, podría responder
    * @param reason por qué no responde con su key, o null
-   * @param courseProviders proveedores del modelo del curso */
+   * @param courseProviders proveedores del modelo del curso
+   * @param chosen lo que eligió el alumno y el tope con su key */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   record Key(String source, @JsonProperty("has_key") boolean hasKey, boolean applicable, String reason,
-      @JsonProperty("course_providers") List<String> courseProviders) {
-    static Key of(NotebookKeyChoice choice) {
-      return new Key(choice.source(), choice.hasKey(), choice.use() != null, choice.reason(),
-          choice.courseProviders());
+      @JsonProperty("course_providers") List<String> courseProviders, @JsonUnwrapped Chosen chosen) {
+    static Key of(NotebookKeyChoice choice, Integer studentDailyLimit) {
+      return new Key(choice.source(), choice.hasKey(), choice.applicable(), choice.reason(),
+          choice.courseProviders(), new Chosen(choice.choice().wireName(), studentDailyLimit));
     }
   }
+
+  /** @param choice student o course: lo que eligió el alumno
+   * @param studentDailyLimit tope diario que rige en el curso con su key */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  record Chosen(String choice, @JsonProperty("student_daily_limit") Integer studentDailyLimit) { }
 }

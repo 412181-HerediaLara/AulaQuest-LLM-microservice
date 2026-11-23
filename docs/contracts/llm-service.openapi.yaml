@@ -1,10 +1,24 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.126.0
+  version: 4.128.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.128.0 (cuaderno: original de las fuentes propias para la vista previa)
+
+    Aditiva. El cuaderno conserva el archivo original de toda fuente propia que el alumno sube, tal cual y dentro del tope de tamaño que ya rige en el curso; antes se borraba al terminar de leerlo. Queda mientras exista la fuente y se borra con ella (y con el curso). Una fuente que falla de forma definitiva lo pierde, como hasta ahora. Las subidas anteriores no lo tienen.
+
+    `NotebookSource` suma `has_original` (si el original está guardado; siempre false en links, videos, notas y fuentes del curso). Nueva `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file`: solo el dueño; devuelve los bytes con su tipo, `Content-Disposition: inline` solo para un PDF válido (`application/pdf` con la firma `%PDF`) y `attachment` para el resto, con `filename*`, `X-Content-Type-Options: nosniff` y `Cache-Control: private, no-store`. Sin original guardado, o de otro alumno o curso, 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND`. Sin migración: reutiliza `notebook_source_uploads` (V271).
+
+    ## Cambios de la 4.127.0 (cuaderno: el alumno elige la key y el tope diario con key propia es configurable)
+
+    Aditiva. Nueva `PUT /courses/{courseId}/agent/notebook/key` con `{"source": "course" | "student"}`: el alumno activo del curso elige con qué key le responde el cuaderno. `course` se acepta siempre; `student` responde 422 `VALIDATION_ERROR` (`errors[0].field = source`, `params.reason`: `SWITCH_OFF`, `NO_KEY`, `NO_COURSE_MODEL`, `PROVIDER_MISMATCH` o `KEY_FAILING`) si hoy no podría responder con su key. Es idempotente y devuelve el mismo `NotebookKey` del estado. Sin elección guardada rige `student` (lo de hasta ahora).
+
+    `NotebookKey` suma `choice` (`student` o `course`: lo que eligió; sin key o con el interruptor apagado, `course`), `student_daily_limit` (el tope diario con la key propia que rige en el curso, aunque hoy responda la del curso; `usage.limit` sigue siendo el del carril vigente) y dos valores de `reason`: `CHOSEN_COURSE` (eligió la del curso) y `KEY_FAILING` (eligió la suya y está fallando o suspendida). `has_key` pasa a decir si tiene alguna key cargada, activa o no, y `applicable` si su key, activa y del proveedor del curso, podría responder. CAMBIA el comportamiento con la key elegida que falla: el cuaderno ya no cae solo a la key del curso; el chat responde 424 `LLM_STUDENT_KEY_FAILED` (`params.reason`: `invalid_key`, `rate_limited` o `quota_exhausted`) hasta que el alumno la arregle o elija la del curso. Con `KEY_FAILING` el estado informa el carril de la key propia (`usage.lane = STUDENT_KEY`) y `credits` en null. Una key de otro proveedor o un curso sin modelo siguen respondiendo con la del curso (`PROVIDER_MISMATCH`, `NO_COURSE_MODEL`).
+
+    Tope diario antiabuso con la key propia configurable (antes fijo en `llm.agent.notebook.student-key-daily-ceiling`, 300, que queda como valor del servicio sin nada guardado). ADMIN: `questions.student_key_daily_limit` en `GET`/`PUT /admin/notebook/settings` (1 a 1000; optativo en el `PUT`: si no viene se conserva el que rige). Docente con su key: `student_key_daily_limit` en `GET`/`PUT /courses/{courseId}/agent/notebook/settings` (y en `effective` y `defaults`), entre 1 y el de la organización; `null` toma el de la organización y un valor del curso nunca rige por encima del de la organización. Migraciones V328 (`notebook_key_preference`, tabla nueva) y V329 (columna `student_key_daily_limit`: NOT NULL DEFAULT 300 en la organización, nullable en el curso).
 
     ## Cambios de la 4.126.0 (el docente revisa las evaluaciones con su sesión)
 
@@ -2375,6 +2389,15 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/key:
+    put:
+      summary: 'Choose which key answers the notebook of the student in the course'
+      description: 'Only the active student of the course, for themselves, where the notebook is available (409 LLM_AGENT_CHAT_UNAVAILABLE otherwise). course is always accepted; student is a 422 VALIDATION_ERROR (errors[0].field = source, errors[0].params.reason: SWITCH_OFF, NO_KEY, NO_COURSE_MODEL, PROVIDER_MISMATCH or KEY_FAILING) when the student key could not answer now. Idempotent: choosing the same again changes nothing. Without a stored choice the student key answers when it applies. Since 4.127.0'
+      operationId: chooseNotebookKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKeyChoiceInput'}}}}
+      responses: {'200': {description: The key that answers from now on, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/settings:
     get:
       summary: 'File tops of the student notebook in the course'
@@ -2507,11 +2530,19 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/text:
     get:
       summary: 'Read the text extracted from an own source of the notebook'
-      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original: the file is not kept after reading, and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
+      description: 'Only the owner. Text read from an own source, page by page, as the agent uses it, without repeating the overlap between fragments. It is not the original (since 4.128.0 an uploaded file keeps it: see .../file and has_original), and code blocks and very short fragments are left out. Show it as plain text, never as HTML. Before the source is ready, or when it failed, pages is empty. A source of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.109.0'
       operationId: getNotebookSourceText
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The text read from the source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSourceText'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
+    get:
+      summary: 'Get the original file of an own source of the notebook, as it was uploaded'
+      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.128.0'
+      operationId: getNotebookSourceFile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: 'The original file: a valid PDF inline as application/pdf; anything else as an attachment with the type it was uploaded with (for example application/vnd.openxmlformats-officedocument.wordprocessingml.document, text/plain or text/markdown), or application/octet-stream when that type cannot be read', headers: {Content-Disposition: {description: 'inline for a valid PDF, attachment otherwise, with filename*', schema: {type: string}}, X-Content-Type-Options: {schema: {type: string, enum: [nosniff]}}, Cache-Control: {schema: {type: string, example: 'no-store, private'}}}, content: {application/pdf: {schema: {type: string, format: binary}}, '*/*': {schema: {type: string, format: binary}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
@@ -8865,6 +8896,7 @@ components:
         reset_day: {type: integer, nullable: true, minimum: 0, maximum: 31, description: 'null con DAILY; 1 a 7 (lunes = 1) con WEEKLY; 1 a 31 o 0 = último día con MONTHLY (desde 4.118.0; en un mes más corto cae en su último día).'}
         reset_hour: {type: integer, minimum: 0, maximum: 23, description: Hora del reinicio, hora de Córdoba.}
         reset_minute: {type: integer, minimum: 0, maximum: 59}
+        student_key_daily_limit: {type: integer, minimum: 1, maximum: 1000, description: 'Tope diario antiabuso de interacciones con la key propia del alumno. Optativo en el PUT (si no viene se conserva el que rige); siempre en el GET. Desde 4.127.0.'}
     NotebookInstitutionFiles:
       type: object
       additionalProperties: false
@@ -12722,13 +12754,20 @@ components:
     NotebookKey:
       type: object
       description: 'Which key answers the notebook. Since 4.107.0'
-      required: [source, has_key, applicable, reason, course_providers]
+      required: [source, has_key, applicable, reason, course_providers, choice, student_daily_limit]
       properties:
-        source: {type: string, enum: [student, course]}
-        has_key: {type: boolean, description: 'Whether the student has an active key'}
-        applicable: {type: boolean, description: 'Whether the student key answers in this course'}
-        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, null]}
+        source: {type: string, enum: [student, course], description: 'Key that answers now; with KEY_FAILING it is course but nothing answers (424)'}
+        has_key: {type: boolean, description: 'Whether the student has any key loaded, active or not, also with SWITCH_OFF (since 4.127.0; before, only an active one, and always false with SWITCH_OFF)'}
+        applicable: {type: boolean, description: 'Whether the student key, active and of the course provider, could answer in this course'}
+        reason: {type: string, nullable: true, enum: [SWITCH_OFF, NO_KEY, PROVIDER_MISMATCH, NO_COURSE_MODEL, CHOSEN_COURSE, KEY_FAILING, null], description: 'Why the student key does not answer. CHOSEN_COURSE and KEY_FAILING since 4.127.0: with KEY_FAILING the chat answers 424 LLM_STUDENT_KEY_FAILED and never falls back to the course key'}
         course_providers: {type: array, items: {type: string}, description: 'Providers of the model the course uses for the notebook'}
+        choice: {type: string, enum: [student, course], description: 'What the student chose (PUT .../agent/notebook/key); without a key or with the switch off, course. Since 4.127.0'}
+        student_daily_limit: {type: integer, nullable: true, description: 'Daily interactions the student would have with their own key in this course (the organization one, or the course one with the teacher key, never above it), whatever key answers now; usage.limit is the one of the lane that rules. Since 4.127.0'}
+    NotebookKeyChoiceInput:
+      type: object
+      required: [source]
+      properties:
+        source: {type: string, enum: [course, student], description: 'Key that should answer; case-insensitive. Since 4.127.0'}
     NotebookLimits:
       type: object
       required: [max_own_sources, max_file_bytes, accepted_types]
@@ -12760,6 +12799,7 @@ components:
         generated: {type: boolean, description: 'Since 4.98.0: a note saved from a summary of the agent. Always false for course sources.'}
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
+        has_original: {type: boolean, description: 'Since 4.128.0: whether the original file of an own source is stored, to get it from .../sources/{sourceId}/file. Always false for links, videos, notes, course sources and files uploaded before 4.128.0.'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -12920,6 +12960,7 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only (since 4.114.0). Whether the student may answer with their own key'}
+        student_key_daily_limit: {type: integer, description: 'Course settings only (since 4.127.0). Daily interactions with the own key: the course one with the teacher key, never above the organization one'}
     NotebookDefaults:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_period, interaction_limits]
@@ -12935,6 +12976,7 @@ components:
         reset_minute: {type: integer, minimum: 0, maximum: 59, description: 'Course settings only, what the institution sets (since 4.114.0). Minute of the reset'}
         notebook_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the notebook is available'}
         student_key_enabled: {type: boolean, description: 'Course settings only, what the institution sets (since 4.114.0); student_key_enabled is whether the institution allows it. Whether the student may answer with their own key'}
+        student_key_daily_limit: {type: integer, description: 'Course settings only, what the institution sets (since 4.127.0). Daily interactions with the own key; also the most the teacher can set'}
     NotebookCeilings:
       type: object
       required: [max_file_mb, max_files, interaction_limit, interaction_limits, max_links_and_notes]
@@ -12957,6 +12999,7 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'Minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'false turns the notebook off in the course; it never turns it on when the institution keeps it off. null = the institution. Since 4.114.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'false turns off the student key in the course; true is a 422 when the institution does not allow it. null = the institution. Since 4.114.0'}
+        student_key_daily_limit: {type: integer, nullable: true, minimum: 1, maximum: 1000, description: 'Daily interactions with the own key (only with the teacher key), between 1 and the organization one (defaults.student_key_daily_limit): above it is a 422; null = the organization. Since 4.127.0'}
     NotebookCourseSettings:
       type: object
       required: [max_file_mb, max_files, max_links_and_notes, interaction_limit, interaction_period, effective, defaults, ceilings, updated_at, updated_by, reset_day, reset_hour, reset_minute, notebook_enabled, student_key_enabled, answers_with, editable, upload_limit_mb]
@@ -12976,6 +13019,7 @@ components:
         reset_minute: {type: integer, nullable: true, minimum: 0, maximum: 59, description: 'What the teacher set: minute of the reset; null = the institution. Since 4.114.0'}
         notebook_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
         student_key_enabled: {type: boolean, nullable: true, description: 'What the teacher set; null = the institution. Since 4.114.0'}
+        student_key_daily_limit: {type: integer, nullable: true, description: 'What the teacher set: daily interactions with the own key; null = the organization. Since 4.127.0'}
         answers_with: {type: string, enum: [INSTITUTION, TEACHER], description: 'Key the course agent answers with (the personal key of use agent). Since 4.114.0'}
         editable: {type: boolean, description: 'Whether the teacher can change it: only with the teacher key. With the institution key everything the ADMIN sets rules and every PUT is a 422. Since 4.114.0'}
         upload_limit_mb: {type: integer, description: 'Technical limit per file (multipart), the only one with the teacher key. Since 4.114.0'}

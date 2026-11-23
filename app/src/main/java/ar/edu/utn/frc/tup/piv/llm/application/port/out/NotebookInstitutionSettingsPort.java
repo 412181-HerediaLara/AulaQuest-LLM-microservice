@@ -16,8 +16,9 @@ public interface NotebookInstitutionSettingsPort {
   /** @param organizationId organización
    * @param policy lo nuevo, completo
    * @param actor ADMIN que lo cambia
+   * @param keepOwnKeyDaily si conserva el tope con key propia de la fila
    * @return lo guardado */
-  Stored save(UUID organizationId, NotebookInstitutionPolicy policy, UUID actor);
+  Stored save(UUID organizationId, NotebookInstitutionPolicy policy, UUID actor, boolean keepOwnKeyDaily);
 
   /** @param organizationId organización
    * @return cursos de la organización con valores propios del docente */

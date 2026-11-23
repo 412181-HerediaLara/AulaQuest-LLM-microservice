@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** El alumno ve el texto leído de una fuente propia del cuaderno. No es el
- * original: un archivo no se guarda después de leerlo. Solo el dueño. */
+ * original: ese lo sirve {@link NotebookSourceFileController}. Solo el dueño. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/sources")
 public class NotebookSourceTextController {

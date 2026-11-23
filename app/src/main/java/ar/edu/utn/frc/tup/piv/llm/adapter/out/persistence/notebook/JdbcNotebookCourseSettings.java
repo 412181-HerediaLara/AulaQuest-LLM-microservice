@@ -16,13 +16,14 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Lo que fija el docente del cuaderno por curso en PostgreSQL (V293, V304). */
+/** Lo que fija el docente del cuaderno por curso en PostgreSQL (V293, V304, V329). */
 @Repository
 public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
   /** Columnas que se leen. */
   private static final String COLUMNS =
       "max_file_bytes, max_files, max_links_and_notes, interaction_limit, interaction_period, reset_day,"
-      + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, updated_by, updated_at";
+      + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, student_key_daily_limit, updated_by,"
+      + " updated_at";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -60,20 +61,22 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
     // responde 404 como cualquier recurso de otra organización.
     return jdbc.query("insert into llm.notebook_course_settings (course_cohort_id, organization_id,"
         + " max_file_bytes, max_files, max_links_and_notes, interaction_limit, interaction_period, reset_day,"
-        + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, updated_by, updated_at)"
-        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) on conflict (course_cohort_id) do update set"
+        + " reset_hour, reset_minute, notebook_enabled, student_key_enabled, student_key_daily_limit, updated_by,"
+        + " updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())"
+        + " on conflict (course_cohort_id) do update set"
         + " max_file_bytes = excluded.max_file_bytes, max_files = excluded.max_files,"
         + " max_links_and_notes = excluded.max_links_and_notes,"
         + " interaction_limit = excluded.interaction_limit, interaction_period = excluded.interaction_period,"
         + " reset_day = excluded.reset_day, reset_hour = excluded.reset_hour, reset_minute = excluded.reset_minute,"
         + " notebook_enabled = excluded.notebook_enabled, student_key_enabled = excluded.student_key_enabled,"
+        + " student_key_daily_limit = excluded.student_key_daily_limit,"
         + " updated_by = excluded.updated_by, updated_at = excluded.updated_at"
         + " where llm.notebook_course_settings.organization_id = excluded.organization_id"
         + " returning " + COLUMNS, (rs, n) -> map(rs), courseCohortId, organizations.organizationForWrite(),
         files.maxFileBytes(), files.maxFiles(), files.maxLinksAndNotes(), interactions.limit(),
         interactions.period() == null ? null : interactions.period().name(), extras.resetDay(),
         extras.resetHour(), extras.resetMinute(), extras.notebookEnabled(), extras.studentKeyEnabled(),
-        updatedBy).stream().findFirst()
+        extras.studentKeyDailyLimit(), updatedBy).stream().findFirst()
         .orElseThrow(OrganizationScopeUnavailableException::new);
   }
 
@@ -92,7 +95,8 @@ public class JdbcNotebookCourseSettings implements NotebookCourseSettingsPort {
         period == null ? null : InteractionPeriod.valueOf(period));
     var extras = new NotebookCourseExtras(rs.getObject("reset_day", Integer.class),
         rs.getObject("reset_hour", Integer.class), rs.getObject("reset_minute", Integer.class),
-        rs.getObject("notebook_enabled", Boolean.class), rs.getObject("student_key_enabled", Boolean.class));
+        rs.getObject("notebook_enabled", Boolean.class), rs.getObject("student_key_enabled", Boolean.class),
+        rs.getObject("student_key_daily_limit", Integer.class));
     return new Stored(new Overrides(files, interactions, extras), rs.getObject("updated_by", UUID.class),
         rs.getObject("updated_at", OffsetDateTime.class));
   }

@@ -525,6 +525,21 @@ class AgentChatNotebookGuardsTest {
   }
 
   @Test
+  void aChosenStudentKeyThatIsFailingIsA424BeforeAnyModelAndNeverFallsBackToTheCourseKey() {
+    when(runtime.studentKey(COURSE, ACTOR))
+        .thenThrow(StudentKeyFailures.failed("openai", StudentKeyFailures.INVALID_KEY, null));
+
+    assertThatThrownBy(() -> askNotebook(QUESTION, null)).isInstanceOfSatisfying(CodedException.class, e -> {
+      assertThat(e.code()).isEqualTo("LLM_STUDENT_KEY_FAILED");
+      assertThat(e.params()).containsEntry("provider", "openai").containsEntry("reason", "invalid_key");
+    });
+    assertThat(service.remainingQuestions(COURSE, STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    assertThat(ownKeyUsed()).isZero();
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeAgentWithStudentKey(any(), any(), any());
+  }
+
+  @Test
   void aTimeoutWithTheStudentKeyIsNotBlamedOnTheKeyAndGivesTheTurnBack() {
     when(runtime.studentKey(COURSE, ACTOR)).thenReturn(STUDENT_KEY);
     when(models.invokeAgentWithStudentKey(any(), any(), any())).thenThrow(new ModelTimeoutException("lento"));

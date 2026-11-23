@@ -118,7 +118,7 @@ class NotebookInstitutionSettingsControllerTest {
   @Test
   void putReplacesEverything() throws Exception {
     var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
-    when(port.save(eq(ORG), captor.capture(), eq(ADMIN))).thenAnswer(call ->
+    when(port.save(eq(ORG), captor.capture(), eq(ADMIN), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call ->
         new Stored(call.getArgument(1), ADMIN, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
 
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -140,7 +140,7 @@ class NotebookInstitutionSettingsControllerTest {
 
   @Test
   void aMonthlyResetOnTheLastDayAndADailyResetWithoutDay() throws Exception {
-    when(port.save(eq(ORG), any(), eq(ADMIN))).thenAnswer(call -> new Stored(call.getArgument(1), ADMIN, null));
+    when(port.save(eq(ORG), any(), eq(ADMIN), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call -> new Stored(call.getArgument(1), ADMIN, null));
 
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY
             .replace("\"WEEKLY\",\"limit\":200,\"reset_day\":1", "\"MONTHLY\",\"limit\":800,\"reset_day\":0")))
@@ -165,7 +165,7 @@ class NotebookInstitutionSettingsControllerTest {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON)
             .content(BODY.replace("\"max_files\":10", "\"max_files\":10,\"extra\":1")))
         .andExpect(status().isBadRequest());
-    verify(port, never()).save(any(), any(), any());
+    verify(port, never()).save(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
   }
 
   @ParameterizedTest
@@ -189,7 +189,7 @@ class NotebookInstitutionSettingsControllerTest {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY.replace(original, replacement)))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value(field));
-    verify(port, never()).save(any(), any(), any());
+    verify(port, never()).save(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
   }
 
   @Test
@@ -199,7 +199,7 @@ class NotebookInstitutionSettingsControllerTest {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("questions.reset_day"))
         .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_REQUIRED"));
-    verify(port, never()).save(any(), any(), any());
+    verify(port, never()).save(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
   }
 
   @Test
@@ -215,5 +215,31 @@ class NotebookInstitutionSettingsControllerTest {
     mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content("[]"))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("body"));
+  }
+
+  @Test
+  void theOwnKeyDailyCeilingIsOptionalInsideQuestions() throws Exception {
+    when(port.find(ORG)).thenReturn(Optional.empty());
+    mvc.perform(get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(300))
+        .andExpect(jsonPath("$.service_defaults.questions.student_key_daily_limit").value(300));
+
+    var captor = ArgumentCaptor.forClass(NotebookInstitutionPolicy.class);
+    when(port.save(eq(ORG), captor.capture(), eq(ADMIN), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(call ->
+        new Stored(call.getArgument(1), ADMIN, OffsetDateTime.parse("2026-11-20T12:00:00Z")));
+    // Sin el campo (un cliente viejo) se conserva el que rige.
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(300));
+    String withCeiling = BODY.replace("\"reset_minute\":30}", "\"reset_minute\":30,\"student_key_daily_limit\":1000}");
+    mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(withCeiling)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions.student_key_daily_limit").value(1000));
+    assertThat(captor.getValue().switches().studentKeyDailyLimit()).isEqualTo(1000);
+
+    for (String wrong : new String[] {"1001", "0", "null", "\"diez\""}) {
+      String body = BODY.replace("\"reset_minute\":30}", "\"reset_minute\":30,\"student_key_daily_limit\":" + wrong + "}");
+      mvc.perform(put(BASE).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.errors[0].field").value("questions.student_key_daily_limit"));
+    }
   }
 }

@@ -4,11 +4,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.notebook;
  * @param resetHour hora, 0 a 23
  * @param resetMinute minuto, 0 a 59
  * @param notebookEnabled disponibilidad
- * @param studentKeyEnabled uso de key propia */
+ * @param studentKeyEnabled uso de key propia
+ * @param studentKeyDailyLimit tope con key propia; null, el institucional */
 public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer resetMinute,
-    Boolean notebookEnabled, Boolean studentKeyEnabled) {
+    Boolean notebookEnabled, Boolean studentKeyEnabled, Integer studentKeyDailyLimit) {
   /** Sin nada fijado. */
-  public static final NotebookCourseExtras NONE = new NotebookCourseExtras(null, null, null, null, null);
+  public static final NotebookCourseExtras NONE = new NotebookCourseExtras(null, null, null, null, null, null);
   /** Última hora del día. */
   private static final int MAX_HOUR = 23;
   /** Último minuto de la hora. */
@@ -20,6 +21,26 @@ public record NotebookCourseExtras(Integer resetDay, Integer resetHour, Integer 
         || resetMinute != null && (resetMinute < 0 || resetMinute > MAX_MINUTE)) {
       throw new IllegalArgumentException("Hora de reinicio fuera de rango");
     }
+    if (studentKeyDailyLimit != null && studentKeyDailyLimit <= 0) {
+      throw new IllegalArgumentException("El tope diario con la key propia es positivo");
+    }
+  }
+
+  /** Sin tope diario propio con la key del alumno.
+   * @param dayParam dia de reinicio
+   * @param hourParam hora, 0 a 23
+   * @param minuteParam minuto, 0 a 59
+   * @param notebookParam disponibilidad
+   * @param studentKeyParam uso de key propia */
+  public NotebookCourseExtras(Integer dayParam, Integer hourParam, Integer minuteParam, Boolean notebookParam,
+      Boolean studentKeyParam) {
+    this(dayParam, hourParam, minuteParam, notebookParam, studentKeyParam, null);
+  }
+
+  /** @param institution tope diario de la institución
+   * @return el tope con key propia en el curso, nunca sobre el institucional */
+  public int ownKeyDailyOn(int institution) {
+    return studentKeyDailyLimit == null ? institution : Math.min(studentKeyDailyLimit, institution);
   }
 
   /** @param institutionEnabled si la institución tiene el cuaderno disponible

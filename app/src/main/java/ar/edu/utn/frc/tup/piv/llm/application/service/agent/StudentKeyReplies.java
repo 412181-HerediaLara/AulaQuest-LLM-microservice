@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -8,8 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /** Respuesta del cuaderno con la key del alumno: nunca cae a la key del
@@ -18,11 +15,11 @@ import java.util.Optional;
  * vencido o un modelo del curso retirado siguen como cualquier falla. */
 final class StudentKeyReplies {
   /** Motivo cuando el proveedor rechazó la key (401/403 o revocada). */
-  static final String INVALID_KEY = "invalid_key";
+  static final String INVALID_KEY = StudentKeyFailures.INVALID_KEY;
   /** Motivo cuando el proveedor limitó la key (429). */
-  static final String RATE_LIMITED = "rate_limited";
+  static final String RATE_LIMITED = StudentKeyFailures.RATE_LIMITED;
   /** Motivo cuando la cuenta de la key se quedó sin saldo. */
-  static final String QUOTA_EXHAUSTED = "quota_exhausted";
+  static final String QUOTA_EXHAUSTED = StudentKeyFailures.QUOTA_EXHAUSTED;
 
   private StudentKeyReplies() { }
 
@@ -72,9 +69,7 @@ final class StudentKeyReplies {
   }
 
   private static CodedException failed(StudentKeyUse key, String reason, RuntimeException cause) {
-    return new CodedException(CatalogCodes.LLM_STUDENT_KEY_FAILED,
-        "Tu key de " + key.provider() + " no respondió. Revisala o quitala para seguir con la del curso.",
-        Map.of("provider", key.provider(), "reason", reason), List.of(), cause);
+    return StudentKeyFailures.failed(key.provider(), reason, cause);
   }
 
   /** @param system instrucciones del sistema

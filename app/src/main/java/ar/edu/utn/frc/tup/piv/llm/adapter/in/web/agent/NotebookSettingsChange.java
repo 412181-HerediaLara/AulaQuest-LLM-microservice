@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSettingsPatch.Field;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.InteractionPeriod;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookInstitutionPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Locale;
 import java.util.Map;
@@ -33,13 +34,16 @@ final class NotebookSettingsChange {
   private static final String NOTEBOOK_ENABLED = "notebook_enabled";
   /** Campo de la key del alumno. */
   private static final String STUDENT_KEY_ENABLED = "student_key_enabled";
+  /** Campo del tope diario con la key propia. */
+  private static final String STUDENT_KEY_DAILY_LIMIT = "student_key_daily_limit";
   /** Última hora del día. */
   private static final int MAX_HOUR = 23;
   /** Último minuto de la hora. */
   private static final int MAX_MINUTE = 59;
   /** Campos que se aceptan. */
   private static final Set<String> KNOWN = Set.of(MAX_FILE_MB, MAX_FILES, MAX_LINKS_AND_NOTES, INTERACTION_LIMIT,
-      INTERACTION_PERIOD, RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED);
+      INTERACTION_PERIOD, RESET_DAY, RESET_HOUR, RESET_MINUTE, NOTEBOOK_ENABLED, STUDENT_KEY_ENABLED,
+      STUDENT_KEY_DAILY_LIMIT);
 
   private NotebookSettingsChange() { }
 
@@ -56,7 +60,7 @@ final class NotebookSettingsChange {
     });
     var extras = new NotebookSettingsPatch.Extras(integer(request, RESET_DAY),
         between(request, RESET_HOUR, MAX_HOUR), between(request, RESET_MINUTE, MAX_MINUTE),
-        bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED));
+        bool(request, NOTEBOOK_ENABLED), bool(request, STUDENT_KEY_ENABLED), ownKeyDaily(request));
     return new NotebookSettingsPatch(number(request, MAX_FILE_MB), integer(request, MAX_FILES),
         integer(request, INTERACTION_LIMIT), period(request), extras, integer(request, MAX_LINKS_AND_NOTES));
   }
@@ -65,6 +69,17 @@ final class NotebookSettingsChange {
     Field<Integer> raw = integer(request, field);
     if (raw.value() != null && (raw.value() < 0 || raw.value() > max)) {
       throw invalid(field, "tiene que estar entre 0 y " + max + ", o null");
+    }
+    return raw;
+  }
+
+  // El techo real es el de la institución: lo valida el servicio con el curso.
+  private static Field<Integer> ownKeyDaily(JsonNode request) {
+    Field<Integer> raw = integer(request, STUDENT_KEY_DAILY_LIMIT);
+    int max = NotebookInstitutionPolicy.Switches.MAX_STUDENT_KEY_DAILY_LIMIT;
+    if (raw.value() != null && (raw.value() < 1 || raw.value() > max)) {
+      throw CatalogCodes.unprocessable("El valor de " + STUDENT_KEY_DAILY_LIMIT + " tiene que estar entre 1 y " + max
+          + ", o null", STUDENT_KEY_DAILY_LIMIT, CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", max));
     }
     return raw;
   }
