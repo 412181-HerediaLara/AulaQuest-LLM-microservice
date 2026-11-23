@@ -56,6 +56,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le roba
       // el job a los ITs que manejan el worker a mano (RagIngestionRetryFlowIT).
       "llm.rag.worker-initial-delay-ms=3600000",
+      // El worker de PDF del cuaderno (SDD 22) le robaría a NotebookSummaryPdfIT los trabajos que
+      // reclama a mano: los contextos con el cuaderno prendido comparten la base.
+      "llm.agent.notebook.pdf.worker-delay-ms=3600000",
       // El worker de re-moderación (EP-08) reclama TODA la cola: si corriera de fondo le robaría los
       // trabajos a los ITs que lo manejan a mano (ModerationQueueRecoveryIT).
       "llm.moderation.queue.poll-delay-ms=3600000",
