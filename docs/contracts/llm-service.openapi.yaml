@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 4.133.0 (cuaderno: key del alumno de otro proveedor con los modelos fijados del curso)
 
-    Aditiva. El cuaderno reusa los modelos que el docente fijó por proveedor para la ayuda de código (`code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado por el ADMIN, retención aceptada). Una key ACTIVE del alumno de otro proveedor que el modelo del curso ya no da `PROVIDER_MISMATCH` si ese proveedor tiene un modelo fijado usable: responde con ese modelo (`key.source = student`, `applicable = true`). `GET .../agent/notebook` y `PUT .../agent/notebook/key` no cambian de forma. Nueva `GET/PUT /courses/{courseId}/agent/notebook/key/model`: los modelos fijados que el alumno puede elegir con sus keys, el que responde hoy, y la elección (`deployment_id`, o `null` para volver al de por defecto). 422 `VALIDATION_ERROR` con `errors[0].params.reason = MODEL_NOT_AVAILABLE` si el modelo no está entre los ofrecidos. Migración V333.
+    Aditiva. El cuaderno reusa los modelos que el docente fijó por proveedor para la ayuda de código (`code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado por el ADMIN, retención aceptada). Una key ACTIVE del alumno de otro proveedor que el modelo del curso ya no da `PROVIDER_MISMATCH` si ese proveedor tiene un modelo fijado usable: responde con ese modelo (`key.source = student`, `applicable = true`). `GET .../agent/notebook` y `PUT .../agent/notebook/key` no cambian de forma. Nueva `GET/PUT /courses/{courseId}/agent/notebook/key/model`: los modelos fijados que el alumno puede elegir con sus keys, el que responde hoy (`selected_deployment_id`), el que eligió el alumno mientras siga entre los ofrecidos (`chosen_deployment_id`, `null` si responde el de por defecto), y la elección (`deployment_id`, o `null` para volver al de por defecto). 422 `VALIDATION_ERROR` con `errors[0].params.reason = MODEL_NOT_AVAILABLE` si el modelo no está entre los ofrecidos. Migración V333.
 
     ## Cambios de la 4.132.0 (el respaldo de la organización se programa junto con el modo)
 
@@ -13063,11 +13063,12 @@ components:
     NotebookKeyModels:
       type: object
       description: 'Models the student key can answer the notebook with. Since 4.133.0'
-      required: [pinned_providers, models, selected_deployment_id]
+      required: [pinned_providers, models, selected_deployment_id, chosen_deployment_id]
       properties:
         pinned_providers: {type: array, items: {type: string}, description: 'Providers of the usable models pinned by the course, to tell the student which key they need'}
         models: {type: array, items: {$ref: '#/components/schemas/NotebookKeyModel'}, description: 'Models the student can choose with their ACTIVE keys, in the course order'}
-        selected_deployment_id: {type: string, format: uuid, nullable: true, description: 'Model the student key answers with now; null when the course key answers'}
+        selected_deployment_id: {type: string, format: uuid, nullable: true, description: 'Model the student key answers with now, chosen or default; may be outside models (the course model). null when the course key answers'}
+        chosen_deployment_id: {type: string, format: uuid, nullable: true, description: 'Model the student chose with PUT, while it is still in models; null for the default one (no choice, a choice no longer usable, or SWITCH_OFF). Since 4.133.0'}
     NotebookKeyModel:
       type: object
       required: [deployment_id, model_id, display_name, provider, provider_label]

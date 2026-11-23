@@ -95,23 +95,31 @@ public class NotebookKeyModelController {
   private NotebookKeyModelsView viewOf(UUID courseId, CallerIdentity student) {
     NotebookKeyChoice choice = resolver.resolve(courseId, student);
     if (NotebookKeyChoice.SWITCH_OFF.equals(choice.reason())) {
-      return new NotebookKeyModelsView(List.of(), List.of(), null);
+      return new NotebookKeyModelsView(List.of(), List.of(), null, null);
     }
     List<String> providers = pinned.usable(courseId).stream().map(Option::provider).distinct().toList();
     List<ModelView> models = pinned.forStudent(courseId, student.delegatedUserId()).stream()
         .map(ModelView::of).toList();
     UUID selected = choice.use() == null ? null : choice.use().call().deploymentId();
-    return new NotebookKeyModelsView(providers, models, selected);
+    // Solo cuenta como elegida la preferencia que todavía se ofrece; si dejó de ser usable, rige el predeterminado.
+    UUID chosen = pinned.preference(courseId, student.delegatedUserId())
+        .filter(id -> models.stream().anyMatch(model -> model.deploymentId().equals(id))).orElse(null);
+    return new NotebookKeyModelsView(providers, models, selected, chosen);
   }
 
   /** @param pinnedProviders proveedores de los modelos fijados usables del curso
    * @param models modelos que puede elegir con sus keys activas
-   * @param selectedDeploymentId modelo con el que responde su key, o {@code null} */
+   * @param selectedDeploymentId modelo con el que responde hoy su key, haya elección o no; {@code null} si
+   *     responde la key del curso
+   * @param chosenDeploymentId modelo que eligió con {@code PUT} mientras siga en {@code models}, o {@code null}
+   *     para el predeterminado */
   public record NotebookKeyModelsView(
       @JsonProperty("pinned_providers") List<String> pinnedProviders,
       @JsonProperty("models") List<ModelView> models,
       @JsonProperty("selected_deployment_id") @JsonInclude(JsonInclude.Include.ALWAYS)
-      UUID selectedDeploymentId) {
+      UUID selectedDeploymentId,
+      @JsonProperty("chosen_deployment_id") @JsonInclude(JsonInclude.Include.ALWAYS)
+      UUID chosenDeploymentId) {
     /** Copia defensiva de las listas. */
     public NotebookKeyModelsView {
       pinnedProviders = List.copyOf(pinnedProviders);

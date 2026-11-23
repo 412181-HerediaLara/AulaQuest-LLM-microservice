@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -203,11 +204,16 @@ class AgentNotebookPinnedKeysIT extends AbstractIntegrationIT {
     notebook.perform(get(base)).andExpect(status().isOk())
         .andExpect(jsonPath("$.pinned_providers[0]").value("openai"))
         .andExpect(jsonPath("$.models.length()").value(2))
-        .andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()));
+        .andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nullValue()));
 
     notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON)
             .content("{\"deployment_id\":\"" + nano + "\"}"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(nano.toString()));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(nano.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nano.toString()));
+    notebook.perform(get(base)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.selected_deployment_id").value(nano.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nano.toString()));
     ask().andExpect(status().isOk());
     verifyStudentCallWith(NANO);
 
@@ -219,7 +225,16 @@ class AgentNotebookPinnedKeysIT extends AbstractIntegrationIT {
     // Un deployment_id que no es UUID no llega a la validación del modelo.
     notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON).content("{\"deployment_id\":\"no-es-uuid\"}"))
         .andExpect(status().isBadRequest());
+    // Fijar a propósito el predeterminado queda como elección; null vuelve al predeterminado sin elección.
+    notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"deployment_id\":\"" + mini + "\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(mini.toString()));
     notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON).content("{\"deployment_id\":null}"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nullValue()));
+    notebook.perform(get(base)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nullValue()));
   }
 }

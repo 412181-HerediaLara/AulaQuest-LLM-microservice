@@ -110,6 +110,33 @@ class NotebookKeyModelControllerTest {
     assertThat(first.get("provider").asText()).isEqualTo("groq");
     assertThat(first.get("provider_label").asText()).isEqualTo("Groq");
     assertThat(json.get("selected_deployment_id").asText()).isEqualTo(GROQ_A.toString());
+    // Sin preferencia responde el predeterminado y no hay modelo elegido, pero el campo viaja igual.
+    assertThat(json.has("chosen_deployment_id")).isTrue();
+    assertThat(json.get("chosen_deployment_id").isNull()).isTrue();
+  }
+
+  @Test
+  void aSavedPreferenceThatIsStillOfferedIsTheChosenOne() {
+    signIn();
+    when(pinned.preference(COURSE, STUDENT)).thenReturn(Optional.of(GROQ_B));
+    answersWith(GROQ_B);
+
+    var view = controller.models(COURSE);
+
+    assertThat(view.chosenDeploymentId()).isEqualTo(GROQ_B);
+    assertThat(view.selectedDeploymentId()).isEqualTo(GROQ_B);
+  }
+
+  @Test
+  void aSavedPreferenceThatIsNoLongerOfferedIsNotChosenAndTheDefaultAnswers() {
+    signIn();
+    // OPENAI es un modelo fijado del curso, pero no está entre los que ofrecen sus keys.
+    when(pinned.preference(COURSE, STUDENT)).thenReturn(Optional.of(OPENAI));
+
+    var view = controller.models(COURSE);
+
+    assertThat(view.chosenDeploymentId()).isNull();
+    assertThat(view.selectedDeploymentId()).isEqualTo(GROQ_A);
   }
 
   @Test
@@ -125,11 +152,14 @@ class NotebookKeyModelControllerTest {
     assertThat(json.get("models")).isEmpty();
     assertThat(json.has("selected_deployment_id")).isTrue();
     assertThat(json.get("selected_deployment_id").isNull()).isTrue();
+    assertThat(json.has("chosen_deployment_id")).isTrue();
+    assertThat(json.get("chosen_deployment_id").isNull()).isTrue();
   }
 
   @Test
   void withTheSwitchOffBothListsAreEmpty() {
     signIn();
+    when(pinned.preference(COURSE, STUDENT)).thenReturn(Optional.of(GROQ_A));
     when(resolver.resolve(eq(COURSE), any(CallerIdentity.class)))
         .thenReturn(new NotebookKeyChoice(null, NotebookKeyChoice.SWITCH_OFF, List.of(), true));
 
@@ -138,6 +168,7 @@ class NotebookKeyModelControllerTest {
     assertThat(view.pinnedProviders()).isEmpty();
     assertThat(view.models()).isEmpty();
     assertThat(view.selectedDeploymentId()).isNull();
+    assertThat(view.chosenDeploymentId()).isNull();
     assertThatThrownBy(() -> controller.choose(COURSE, new NotebookKeyModelController.ModelRequest(GROQ_A)))
         .isInstanceOf(CodedException.class);
     verify(pinned, never()).choose(any(), any(), any());

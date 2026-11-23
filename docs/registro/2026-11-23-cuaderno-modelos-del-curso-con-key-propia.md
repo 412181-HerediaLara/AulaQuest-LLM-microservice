@@ -30,6 +30,11 @@ Migración V333 (el plan decía V330; develop la ocupó con el tool calling), ap
   (`source = student`, `applicable = true`, `reason = null` donde antes daba `PROVIDER_MISMATCH`).
 - **Endpoint.** `NotebookKeyModelController`: `GET/PUT /courses/{courseId}/agent/notebook/key/model`, mismos permisos y
   puerta que `PUT .../key`. 422 `deployment_id` con `params.reason = MODEL_NOT_AVAILABLE` si el modelo no se ofrece.
+- **Elegido y predeterminado.** La vista suma `chosen_deployment_id`: la preferencia guardada con `PUT` mientras siga en
+  `models`; `null` sin preferencia, con una que dejó de ser usable (la fila puede quedar) o con `SWITCH_OFF`.
+  `selected_deployment_id` no cambia de significado: el modelo que responde hoy, elegido o por defecto, que puede ser el
+  del curso y no estar en `models`. Así el front muestra «Predeterminado» y el alumno puede fijar a propósito el que ya
+  responde por defecto, sin que un reordenamiento del docente se lo cambie. Un cliente que ignora el campo sigue igual.
 
 ## Pruebas
 
