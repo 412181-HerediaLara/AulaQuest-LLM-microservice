@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.PageBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.PdfConfig;
 import java.nio.charset.StandardCharsets;
@@ -182,15 +183,24 @@ public class NotebookPdfService {
   /** @param courseCohortId curso
    * @param student alumno autenticado
    * @param sourceId fuente PDF
-   * @return el archivo; 404 si no es un PDF del alumno, 409 si todavía no está */
+   * @return el archivo; 404 si no es un PDF del alumno o si falló, 409
+   *     si todavía se está generando */
   public NotebookPdfJobPort.StoredFile download(UUID courseCohortId, CallerIdentity student, UUID sourceId) {
     UUID learner = student.delegatedUserId();
     NotebookSource source = find(courseCohortId, learner, sourceId);
     if (source.kind() != NotebookSourceKind.PDF) {
       throw notFound();
     }
-    return jobs.file(sourceId, courseCohortId, learner).orElseThrow(() -> new CodedException(
-        CatalogCodes.LLM_NOTEBOOK_PDF_NOT_READY, "El PDF todavía se está generando"));
+    var file = jobs.file(sourceId, courseCohortId, learner);
+    if (file.isPresent()) {
+      return file.get();
+    }
+    // Uno que falló no tiene archivo ni lo tendrá sin reintentarlo.
+    if (source.state() == NotebookSourceState.FAILED) {
+      throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND,
+          "El PDF no se pudo generar: reintentalo desde «Mis fuentes»");
+    }
+    throw new CodedException(CatalogCodes.LLM_NOTEBOOK_PDF_NOT_READY, "El PDF todavía se está generando");
   }
 
   /** @param courseCohortId curso

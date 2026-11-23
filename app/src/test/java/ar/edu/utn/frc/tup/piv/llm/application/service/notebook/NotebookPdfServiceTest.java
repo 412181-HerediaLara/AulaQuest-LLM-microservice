@@ -248,4 +248,15 @@ class NotebookPdfServiceTest {
     assertThatThrownBy(() -> service.download(COURSE, STUDENT, UUID.randomUUID()))
         .isInstanceOf(CodedException.class);
   }
+
+  // Un PDF que falló al generarse no tiene archivo ni lo va a tener: no es «todavía».
+  @Test
+  void aPdfThatFailedToBeGeneratedIsNotFoundInsteadOfNotReady() {
+    var failed = source(NotebookSourceKind.PDF, NotebookSourceState.FAILED, "PDF_GENERATION_FAILED");
+    when(sources.find(failed.id(), COURSE, STUDENT_ID)).thenReturn(Optional.of(failed));
+    when(jobs.file(failed.id(), COURSE, STUDENT_ID)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.download(COURSE, STUDENT, failed.id()))
+        .extracting(failure -> ((CodedException) failure).code()).isEqualTo(CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND);
+  }
 }
