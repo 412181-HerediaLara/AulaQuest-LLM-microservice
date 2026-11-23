@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookFileGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookInstitutionDefaults;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.PdfConfig;
@@ -180,6 +181,47 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
 
     sources.delete(source, course, student);
     assertThat(jobs.claimNext(Duration.ofMinutes(5))).isEmpty();
+  }
+
+  // Un intento que se cortó sin cerrarse (el proceso cayó o tiró un Error) deja el
+  // trabajo RUNNING con el reclamo vencido: con intentos disponibles se vuelve a
+  // tomar; con los intentos agotados no, queda fallido junto con su fuente.
+  @Test
+  void aJobThatExhaustedItsAttemptsWithoutClosingIsNotClaimedAgainButFailed() {
+    UUID message = summary("summary");
+    UUID key = UUID.randomUUID();
+    UUID source = pdfSource(key);
+    jobs.insert(job(source, message, key));
+    var claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
+    jdbc.update("update llm.notebook_pdf_jobs set claimed_until = now() - interval '1 minute' where id = ?",
+        claimed.id());
+    assertThat(jobs.abandonExhausted("PDF_GENERATION_FAILED")).isEmpty();
+    claimed = jobs.claimNext(Duration.ofMinutes(5)).orElseThrow();
+    assertThat(claimed.attempts()).isEqualTo(2);
+
+    jdbc.update("update llm.notebook_pdf_jobs set attempts = ?, claimed_until = now() - interval '1 minute'"
+        + " where id = ?", NotebookPdfJobPort.MAX_ATTEMPTS, claimed.id());
+    assertThat(jobs.claimNext(Duration.ofMinutes(5))).isEmpty();
+
+    var abandoned = jobs.abandonExhausted("PDF_GENERATION_FAILED");
+    assertThat(abandoned).extracting(NotebookPdfJobPort.Job::sourceId).containsExactly(source);
+    assertThat(abandoned.get(0).charge().count()).isEqualTo(2);
+    assertThat(jobs.hasActive(course, student)).isFalse();
+    assertThat(sources.find(source, course, student).orElseThrow().state()).isEqualTo(NotebookSourceState.FAILED);
+    assertThat(jobs.failed(source, course, student)).isPresent();
+    assertThat(jobs.abandonExhausted("PDF_GENERATION_FAILED")).isEmpty();
+  }
+
+  @Test
+  void theLimitsOfACourseOfAnotherOrganizationAreNotOverwritten() {
+    pdfSettings.saveCourse(course, new NotebookPdfSettingsPort.Course(false, 6, 8), UUID.randomUUID());
+    jdbc.update("update llm.notebook_course_settings set organization_id = ? where course_cohort_id = ?",
+        UUID.randomUUID(), course);
+
+    assertThatThrownBy(() -> pdfSettings.saveCourse(course, new NotebookPdfSettingsPort.Course(true, 50, 40),
+        UUID.randomUUID())).isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+    assertThat(jdbc.queryForObject("select pdf_max_pages from llm.notebook_course_settings"
+        + " where course_cohort_id = ?", Integer.class, course)).isEqualTo(6);
   }
 
   @Test

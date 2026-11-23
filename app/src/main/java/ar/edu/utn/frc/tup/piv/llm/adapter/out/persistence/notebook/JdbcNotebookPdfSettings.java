@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfSettingsPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,13 +52,19 @@ public class JdbcNotebookPdfSettings implements NotebookPdfSettingsPort {
   /** {@inheritDoc} */
   @Override
   public void saveCourse(UUID courseCohortId, Course values, UUID actor) {
-    jdbc.update("insert into llm.notebook_course_settings (course_cohort_id, organization_id, pdf_enabled,"
-        + " pdf_max_pages, max_files, updated_by, updated_at) values (?, ?, ?, ?, ?, ?, now())"
+    // El curso es de una sola organización: otra no pisa la fila ajena y
+    // responde 404 como cualquier recurso de otra organización.
+    int written = jdbc.update("insert into llm.notebook_course_settings (course_cohort_id, organization_id,"
+        + " pdf_enabled, pdf_max_pages, max_files, updated_by, updated_at) values (?, ?, ?, ?, ?, ?, now())"
         + " on conflict (course_cohort_id) do update set pdf_enabled = excluded.pdf_enabled,"
         + " pdf_max_pages = excluded.pdf_max_pages, max_files = excluded.max_files,"
-        + " updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+        + " updated_by = excluded.updated_by, updated_at = excluded.updated_at"
+        + " where llm.notebook_course_settings.organization_id = excluded.organization_id",
         courseCohortId, organizations.organizationForWrite(), values.pdfEnabled(), values.pdfMaxPages(),
         values.maxFiles(), actor);
+    if (written == 0) {
+      throw new OrganizationScopeUnavailableException();
+    }
   }
 
   /** {@inheritDoc} */
