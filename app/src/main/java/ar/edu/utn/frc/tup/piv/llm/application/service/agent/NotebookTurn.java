@@ -218,6 +218,21 @@ final class NotebookTurn {
             + SummaryPlanReply.block(previousPlan));
   }
 
+  // El plan del resumen anterior, solo cuando responde el cuaderno.
+  Optional<SummaryPlan> previousPlan(boolean notebook, UUID courseCohortId, CallerIdentity student,
+      Optional<Found> found) {
+    return notebook ? previousPlan(courseCohortId, student, found.flatMap(Found::previousSummaryId))
+        : Optional.empty();
+  }
+
+  // El plan que queda atado a un resumen del cuaderno (SDD 22, F13); otra
+  // respuesta no lleva plan.
+  SummaryPlan planOf(boolean notebook, AgentReply.Kind kind, Optional<SummaryPlan> proposed, String body,
+      Optional<SummaryPlan> previous) {
+    return notebook && kind == AgentReply.Kind.SUMMARY
+        ? SummaryPlanReply.resolve(proposed, body, previous).orElse(null) : null;
+  }
+
   /** @param courseCohortId cohorte
    * @param student alumno autenticado
    * @param messageId resumen anterior, si lo hay

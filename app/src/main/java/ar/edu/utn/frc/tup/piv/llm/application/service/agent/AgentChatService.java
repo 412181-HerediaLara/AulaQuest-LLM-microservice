@@ -348,8 +348,8 @@ public class AgentChatService {
     StudentMaterialScope.Scope scope = selection.scope();
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
-    Optional<SummaryPlan> previousPlan = notebook ? notebookTurn.previousPlan(courseCohortId, student,
-        retrieved.found().flatMap(NotebookTurn.Found::previousSummaryId)) : Optional.empty();
+    Optional<SummaryPlan> previousPlan = notebookTurn.previousPlan(notebook, courseCohortId, student,
+        retrieved.found());
     var prompts = notebookTurn.prompts(notebook, courseCohortId, student, chosen.conversationId(),
         retrieved.found().flatMap(NotebookTurn.Found::previousSummary), previousPlan);
     var background = new MentionContext.Background(null, null, retrieved.found().map(NotebookTurn.Found::prior)
@@ -389,8 +389,7 @@ public class AgentChatService {
             .toList()
         : List.of();
     LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", kind, courseCohortId);
-    SummaryPlan plan = notebook && kind == AgentReply.Kind.SUMMARY
-        ? SummaryPlanReply.resolve(split.plan(), body, previousPlan).orElse(null) : null;
+    SummaryPlan plan = notebookTurn.planOf(notebook, kind, split.plan(), body, previousPlan);
     return new Reply(AgentReply.publishable(kind, body, notebook), kind, citations, null, plan);
   }
 
