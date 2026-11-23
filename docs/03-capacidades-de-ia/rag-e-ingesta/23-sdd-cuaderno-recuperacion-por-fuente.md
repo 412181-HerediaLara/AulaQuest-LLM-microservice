@@ -260,8 +260,8 @@ Cuaderno: recuperación cohort=<id> candidatos=<n> evidencia=<n> cercanos=<n> re
 |---|---|---|
 | F1 | `SourceBalancedSelection` y sus tests (incluida la equivalencia con una fuente) | `SourceBalancedSelectionTest` |
 | F2 | `RagQueryService.retrieveCohortContextBalanced` (un embedding, global + por documento) | `RagQueryServiceBalancedTest` |
-| F3 | `NotebookRetrieval` con candidatos por fuente propia, selección, cercanos intercalados y log | `NotebookRetrievalTest`, `NotebookRetrievalIT` (sin cambios, regresión) |
-| F4 | Prompt D4 | `AgentPromptBuilderTest`, `AgentChatServiceTest` (resumen parcial → `[RESUMEN]` sin aviso) |
+| F3 | `NotebookRetrieval` con candidatos por fuente propia, selección, cercanos intercalados y log | `NotebookRetrievalTest`, `NotebookRetrievalIT` (dos casos nuevos, §9.1) |
+| F4 | Prompt D4 | `AgentPromptBuilderTest`, `AgentChatNotebookGuardsTest` (resumen parcial → `[RESUMEN]` sin aviso, con plan y `uncovered`) |
 | F5 | Gate completo (§9.3), despliegue en el server y reproducción del incidente (§9.2) | Evidencia en el PR |
 
 Cada fase es un commit `fix(cuaderno): …`, en el orden F1 → F5.
@@ -315,7 +315,7 @@ Cada fase es un commit `fix(cuaderno): …`, en el orden F1 → F5.
 | AC2 | `SourceBalancedSelection` + `RagReranker` | Fuente con prosa y tablas: el cupo toma la prosa |
 | AC1, AC2 | `RagQueryService`, `NotebookRetrieval` | `RagQueryServiceBalancedTest`: la fuente B aparece aunque quede fuera del top global, con un solo embedding; `NotebookRetrievalTest`: búsqueda por fuente propia |
 | AC1, AC5 | `NotebookRetrieval` | `NotebookRetrievalTest`: el caso del incidente y los cercanos intercalados |
-| AC6 | `AgentPromptBuilder`, `AgentChatService` | Texto del prompt; modelo fake que responde `[RESUMEN]` parcial → sin aviso, plan con `uncovered` |
+| AC6 | `AgentPromptBuilder`, `AgentChatService` | `AgentPromptBuilderTest`: texto del prompt. `AgentChatNotebookGuardsTest`: modelo fake que responde `[RESUMEN]` parcial → sin aviso, citas de las dos fuentes y plan con `uncovered`; y sin cobertura alguna → `[TEMA_DEL_CURSO]` con el aviso. Que el modelo real obedezca el prompt solo se ve en el server (AC8) |
 | AC7 | `NotebookRetrieval` | Test con appender de log: conteos por fuente y sin contenido |
 | AC8 | — | Reproducción en el server (§9.2) |
 | AC9 | — | `./mvnw verify` |
@@ -326,10 +326,19 @@ Cada fase es un commit `fix(cuaderno): …`, en el orden F1 → F5.
 
 ### 9.1. IT del incidente
 
-`NotebookRetrievalIT` suma un caso con dos documentos sintéticos. A tiene 20 chunks de prosa
-cercanos a la pregunta y B tiene chunks un poco menos cercanos, solo prosa en las posiciones bajas.
-El caso verifica que B aporta `floor` fragmentos, que hay respaldo y que el resultado con solo A es
-igual al de `develop`.
+`NotebookRetrievalIT` (Postgres real, Flyway) suma dos casos con dos documentos del curso. Los
+vectores se arman con la similitud exacta que se quiere frente a la pregunta y se indexan con el
+proveedor y el modelo del embedding de la pregunta (que es el modelo activo del curso: con otro, la
+búsqueda los filtra).
+
+- Observability: 20 fragmentos de prosa con similitud 0,950 a 0,931.
+- Despliegue: una tabla (0,80), un diagrama (0,79) y dos de prosa (0,75 y 0,74), todos por debajo
+  del top global de 15 candidatos.
+
+Casos: (1) con las dos fuentes elegidas la evidencia trae las dos, y los fragmentos de Despliegue
+son sus dos de prosa y no la tabla ni el diagrama; (2) con solo Observability elegida, la evidencia
+es exactamente el `top_k` de antes (5 fragmentos, páginas 1 a 5). Se corrieron el 2026-11-23: los 6
+casos de la clase pasan.
 
 ### 9.2. Reproducción en el server (antes y después)
 
@@ -354,7 +363,7 @@ test -f .code_quality/checkstyle_rules.xml && test -f .code_quality/pmd_rules.xm
 rg -n "maven-checkstyle-plugin|maven-pmd-plugin" pom.xml
 git diff --check
 ~/.local/bin/tpi-limited ./mvnw clean compile
-~/.local/bin/tpi-limited ./mvnw test -Dtest='SourceBalancedSelectionTest,NotebookRetrievalTest,RagQueryServiceTest,AgentPromptBuilderTest,AgentChatServiceTest'
+~/.local/bin/tpi-limited ./mvnw test -Dtest='SourceBalancedSelectionTest,NotebookRetrievalTest,RagQueryServiceTest,AgentPromptBuilderTest,AgentChatServiceTest,AgentChatNotebookGuardsTest'
 ~/.local/bin/tpi-limited ./mvnw verify
 ~/.local/bin/tpi-limited ./mvnw jacoco:report   # ≥ 90 %
 ```
