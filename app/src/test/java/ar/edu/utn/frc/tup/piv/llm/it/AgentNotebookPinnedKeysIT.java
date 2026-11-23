@@ -216,6 +216,9 @@ class AgentNotebookPinnedKeysIT extends AbstractIntegrationIT {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.errors[0].field").value("deployment_id"))
         .andExpect(jsonPath("$.errors[0].params.reason").value("MODEL_NOT_AVAILABLE"));
+    // Un deployment_id que no es UUID no llega a la validación del modelo.
+    notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON).content("{\"deployment_id\":\"no-es-uuid\"}"))
+        .andExpect(status().isBadRequest());
     notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON).content("{\"deployment_id\":null}"))
         .andExpect(status().isOk()).andExpect(jsonPath("$.selected_deployment_id").value(mini.toString()));
   }

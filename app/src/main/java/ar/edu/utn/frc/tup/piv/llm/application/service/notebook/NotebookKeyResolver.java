@@ -20,10 +20,12 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** Con qué key responde el cuaderno a un alumno: si el curso lo permite y tiene
- * una key del proveedor del modelo del curso (nunca amplía los modelos), la que
- * él elige. Si eligió la suya y está fallando, no responde con ninguna: nunca
- * cae sola a la del curso. Sin key aplicable, la del curso y sus límites. */
+/** Con qué key responde el cuaderno a un alumno: si el curso lo permite, la que
+ * él elige. Su key responde con el modelo del curso si es de ese proveedor, o con
+ * un modelo que el curso fijó para la ayuda de código si es de otro (nunca fuera
+ * de esos). Si eligió la suya del proveedor del curso y está fallando, no responde
+ * con ninguna: nunca cae sola a la del curso. Sin key aplicable, la del curso y
+ * sus límites. */
 @Service
 public class NotebookKeyResolver {
   /** Interruptor del docente, que hace otra persona. */
