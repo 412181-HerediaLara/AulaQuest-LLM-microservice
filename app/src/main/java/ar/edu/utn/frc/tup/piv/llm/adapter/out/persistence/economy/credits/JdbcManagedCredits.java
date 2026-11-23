@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ManagedCreditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort.Scope;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,6 +46,7 @@ public final class JdbcManagedCredits implements ManagedCreditPort {
           if (updated == 0) {
             throw new IllegalStateException("Tracking checkpoint does not match");
           }
+          ResourceChangedSignals.credits(jdbc, course);
           var ledger = new CreditLedgerJournal(jdbc);
           ledger.begin();
           ledger.prepare(course);

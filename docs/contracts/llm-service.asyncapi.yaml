@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.31.0
+  version: 9.32.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -64,7 +64,8 @@ channels:
       (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `rubric_version_id`
       para otros CALIBRATION_*; `llm-budget` para LLM_BUDGET_ALERT; `attempt_id` para
       ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un UUID nuevo
-      (la key recibida no se reusa); `credential_id` para los PROVIDER_CREDENTIAL_* (propuestos).
+      (la key recibida no se reusa); `credential_id` para los PROVIDER_CREDENTIAL_* (propuestos); `<resource>:<course_id>` o, si es de
+      plataforma, `<resource>` para RESOURCE_CHANGED.
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
@@ -103,6 +104,7 @@ channels:
       inferenceStatusChanged: { $ref: '#/components/messages/InferenceStatusChanged' }
       parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
       providerCredentialAudited: { $ref: '#/components/messages/ProviderCredentialAudited' }
+      resourceChanged: { $ref: '#/components/messages/ResourceChanged' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -482,6 +484,20 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
     x-message-key: material_id
+  publishResourceChanged:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    messages:
+      - { $ref: '#/channels/llm.events/messages/resourceChanged' }
+    x-implementation-status: implemented
+    x-message-key: "<resource>:<course_id> (o <resource> si es de plataforma)"
+    description: >
+      Señal sin datos de negocio para que Notificaciones (tpi-notifications#467) reenvíe por su SSE
+      `/api/notifications/stream` que una tabla de consumo o de créditos de IA cambió y el front la vuelva a pedir
+      (issue #555). Se escribe en `llm.event_outbox` en la misma transacción que el cambio, justo antes del commit:
+      si la transacción se revierte, no hay señal. Una transacción produce como mucho un evento por (resource,
+      scope), y no se agrega otro mientras haya uno igual sin publicar, así una ráfaga de llamadas a la IA se avisa
+      una vez. Los consumidores que no lo usan lo ignoran por event_type.
   publishParameterCatalogDeclared:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -620,6 +636,9 @@ components:
     MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
+    ResourceChanged:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ResourceChangedEvent' }
     AiTeacherKeySuspended:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AiTeacherKeySuspendedEvent' }
@@ -2250,9 +2269,49 @@ components:
                     - INVALID_FILE
                     - EMBEDDING_UNAVAILABLE
                     - QUALITY_CHECK_FAILED
+    ResourceChangedEvent:
+      description: >
+        Señal de invalidación de una tabla de IA (issue #555), sin datos de negocio ni importes. El sobre lleva
+        `organization_id` de la cohorte en los recursos de curso y no lo lleva en los de plataforma. Un curso sin
+        organización dueña registrada no emite.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: RESOURCE_CHANGED }
+            payload:
+              type: object
+              required: [resource, scope, audience]
+              additionalProperties: false
+              properties:
+                resource:
+                  type: string
+                  description: >
+                    `llm.ai-consumption` (Admin > Consumo IA), `llm.course-ai-consumption` (Curso > Consumo IA) o
+                    `llm.course-ai-credits` (Curso > Créditos IA).
+                  enum: [llm.ai-consumption, llm.course-ai-consumption, llm.course-ai-credits]
+                scope:
+                  type: object
+                  description: Claves planas en snake_case; vacío para `platform_admins`.
+                  additionalProperties: false
+                  properties:
+                    course_id: { type: string, format: uuid, description: "Id de la cohorte." }
+                audience:
+                  type: string
+                  enum: [course_staff, platform_admins]
+          examples:
+            - payload:
+                resource: llm.course-ai-credits
+                scope: { course_id: 1c07cc86-2beb-493e-b134-a24ab1823cc0 }
+                audience: course_staff
 
 # Historial de versiones
 
+# - **v9.32.0 (2026-11-22):** aditivo. Nuevo `RESOURCE_CHANGED` en `llm.events` (issue #555): señal sin datos para que
+#   Notificaciones avise por su SSE que cambió una tabla de consumo o de créditos de IA. Recursos
+#   `llm.ai-consumption` (`platform_admins`), `llm.course-ai-consumption` y `llm.course-ai-credits` (`course_staff`).
+#   Los consumidores existentes de `llm.events` lo ignoran por event_type.
+#
 # - **v9.31.0 (2026-11-21):** integración con develop. Une las dos líneas que publicaron en paralelo: la nuestra (v9.26.0 a v9.30.0, evaluador sostenible y calibración) y la de develop (`PROVIDER_CREDENTIAL_*` y la disponibilidad del material del RAG). Los números v9.25.0 y v9.26.0 aparecen dos veces, una por cada línea, y las dos entradas de cada número se conservan: primero las nuestras y después las de develop.
 #
 # - **v9.30.0 (2026-11-19):** pendientes de la integración, ambos aditivos. (1) `SCORE_CALCULATED` documenta `uncalibrated`
