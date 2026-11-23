@@ -91,6 +91,26 @@ class ResourceChangedSignalsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aSignalTheRelayIsAlreadySendingDoesNotSwallowTheNextChange() {
+    UUID course = ownedCourse();
+    String key = ResourceChangedSignals.COURSE_AI_CREDITS + ":" + course;
+    ResourceChangedSignals.credits(jdbc, course);
+    assertThat(rows(key)).hasSize(1);
+    TransactionTemplate relay = new TransactionTemplate(transactionManager);
+    TransactionTemplate change = new TransactionTemplate(transactionManager);
+    change.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+    relay.executeWithoutResult(status -> {
+      // El relay toma la fila con for update hasta terminar el envío.
+      jdbc.queryForList("select event_id from llm.event_outbox where event_type = 'RESOURCE_CHANGED'"
+          + " and message_key = ? for update", key);
+      change.executeWithoutResult(nested -> ResourceChangedSignals.credits(jdbc, course));
+    });
+
+    assertThat(rows(key)).hasSize(2);
+  }
+
+  @Test
   void anInnerRequiresNewTransactionWritesItsOwnSignalWithItsCommit() {
     UUID outerCourse = ownedCourse();
     UUID innerCourse = ownedCourse();

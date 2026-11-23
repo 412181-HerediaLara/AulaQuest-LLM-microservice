@@ -20,7 +20,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 // Se escribe en llm.event_outbox dentro de la transacción del cambio, justo
 // antes del commit: si se revierte, no queda señal. Una transacción deja una
 // fila por (recurso, alcance) y no se agrega otra mientras haya una igual sin
-// publicar: una ráfaga de llamadas a la IA se avisa una vez. Es estático porque
+// publicar: una ráfaga de llamadas a la IA se avisa una vez. Una fila que el
+// relay ya tiene bloqueada para enviarla no cuenta: salió antes de este cambio
+// y el front podría haber refrescado sin verlo. Es estático porque
 // lo llaman los adaptadores JDBC que ya escriben esas tablas con su JdbcTemplate.
 /** Señal {@code RESOURCE_CHANGED} hacia {@code llm.events} (issue #555): una
  * tabla de consumo o de créditos de IA cambió. No lleva datos de negocio;
@@ -56,7 +58,8 @@ public final class ResourceChangedSignals {
       from (select %s as organization_id) o
       where o.organization_id is not null
         and not exists (select 1 from llm.event_outbox p where p.published_at is null
-          and p.attempts < ? and p.event_type = ? and p.message_key = ?)
+          and p.attempts < ? and p.event_type = ? and p.message_key = ?
+          for key share of p skip locked)
       """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL);
 
   /** Inserta la señal de plataforma: sin organización y con scope vacío. */
@@ -66,7 +69,8 @@ public final class ResourceChangedSignals {
       select ?, ?, ?, ?, ?, clock_timestamp(),
         jsonb_build_object('resource', ?::text, 'scope', '{}'::jsonb, 'audience', ?::text), ?, ?
       where not exists (select 1 from llm.event_outbox p where p.published_at is null
-          and p.attempts < ? and p.event_type = ? and p.message_key = ?)
+          and p.attempts < ? and p.event_type = ? and p.message_key = ?
+          for key share of p skip locked)
       """;
 
   private ResourceChangedSignals() {
