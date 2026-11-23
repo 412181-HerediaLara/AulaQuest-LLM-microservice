@@ -14,6 +14,10 @@ final class OpenAiCompatibleResponseParser {
   }
 
   ProviderReply parse(String body) throws JsonProcessingException {
-    return ChatReplyMapper.map(json.readTree(body));
+    return parse(body, null);
+  }
+
+  ProviderReply parse(String body, ToolCallNormalizer normalizer) throws JsonProcessingException {
+    return ChatReplyMapper.map(json.readTree(body), normalizer);
   }
 }
