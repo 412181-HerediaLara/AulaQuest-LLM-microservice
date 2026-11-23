@@ -374,6 +374,7 @@ RagController.listJobs	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_REA
 RagController.retryJob	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagController.uploadDocument	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagController.uploadSample	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+RagLinkCheckController.check	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagMaterialVersionController.listVersions	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagSupportPolicyController.get	llm.rag-admin.read	ADMIN
 RagSupportPolicyController.put	llm.rag-admin.write	ADMIN
