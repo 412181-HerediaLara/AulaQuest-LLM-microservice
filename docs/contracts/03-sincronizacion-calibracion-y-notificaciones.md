@@ -421,7 +421,7 @@ partir de un borrador persistente y privado. Se proponen estos recursos:
 
 | Operación propuesta | Cuerpo final propuesto | Resultado |
 |---|---|---|
-| `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Sin body; el servidor materializa el snapshot del borrador. | `202`, corrida y `Location` de consulta. |
+| `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Body opcional con `deployment_id` para elegir un modelo ofrecido al curso; si se omite, se usa el predeterminado. El servidor materializa el snapshot del borrador. | `202`, corrida y `Location` de consulta. |
 | `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate-preview` | Sin body; `Idempotency-Key`. | `200`, `ActivationPreview`: token de la previsualización y desafíos migrables o bloqueados. |
 | `POST /api/llm/courses/{courseId}/calibrations/{runId}/activate` | `preview_token` y `challenge_ids`; `Idempotency-Key`. | `200`, calibración activa. |
 | `POST /api/llm/courses/{courseId}/calibration-verifications` | `reason` obligatorio para origen manual; `Idempotency-Key`. | `202`, verificación encolada o reutilizada. |

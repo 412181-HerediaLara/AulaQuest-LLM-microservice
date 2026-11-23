@@ -7817,6 +7817,15 @@ paths:
         - {$ref: '#/components/parameters/IdempotencyKey'}
         - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
         - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      requestBody:
+        required: false
+        description: Modelo elegido entre los ofrecidos al curso; si se omite, se usa el predeterminado.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deployment_id: {type: string, format: uuid, nullable: true}
       responses:
         '202': {description: Run queued, headers: {Location: {schema: {type: string, format: uri-reference}}}, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}
         '400': {$ref: '#/components/responses/Problem'}
@@ -8386,11 +8395,19 @@ components:
             error: calibration_dependency_unavailable
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
     DraftRunProviderNotCertified:
-      description: 'El deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
+      description: 'El borrador ya tiene una corrida con otro modelo (code=CALIBRATION_DRAFT_RUN_MODEL_MISMATCH), el deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
       content:
         application/problem+json:
           schema: {type: object}
           examples:
+            draftRunModelMismatch:
+              value:
+                type: 'about:blank'
+                title: Conflict
+                status: 409
+                detail: Este borrador ya tiene una corrida con otro modelo
+                code: CALIBRATION_DRAFT_RUN_MODEL_MISMATCH
+                request_id: req-1
             providerLimitsUnavailable:
               value:
                 type: 'urn:tpi:llm:problem:provider-limits-unavailable'
@@ -11125,8 +11142,8 @@ components:
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 12}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se generan los niveles y los casos de prueba. Sin él rige el del generador del curso o, si no, el global. En el curso es uno de los items de GET /courses/{courseId}/calibration-models; en el admin, un candidato vigente de la plataforma (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se encola nada). La validación previa y la propuesta llevan el mismo; con otro, la propuesta responde 409 AUTHORING_PREFLIGHT_REQUIRED'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
-    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}
-    CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el objetivo de calibración de la organización; si no existe, el evaluador del curso y luego el vigente de la plataforma. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}
+    CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el objetivo de calibración de la organización; si no existe, el evaluador del curso y luego el vigente de la plataforma; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
     CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE, PERSONAL_KEY], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden. PERSONAL_KEY: modelo de una key del docente que consulta'}}}
     RubricBundleConfirmation: {type: object, required: [rubric_version_id, golden_set_version_id, calibration_run_id, state, links], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     RubricDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, origin, approved_at], properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, origin: {type: string, enum: [GENERATED, EDITED]}, generator_version: {type: string}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time}}}

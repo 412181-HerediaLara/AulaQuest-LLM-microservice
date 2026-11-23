@@ -89,7 +89,7 @@ class CalibrationRunControllerTest {
   }
 
   @Test
-  void courseEvaluatorIsCalibratedInsteadOfTheGlobalCandidate() {
+  void courseEvaluatorIsCalibratedWhenThereIsNoGlobalCandidate() {
     var service = mock(CalibrationRunService.class);
     var auth = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
@@ -113,7 +113,7 @@ class CalibrationRunControllerTest {
     var request = org.mockito.ArgumentCaptor.forClass(CalibrationRunService.EnqueueRequest.class);
     verify(service).enqueue(request.capture());
     assertThat(request.getValue().modelDeploymentId()).isEqualTo(courseModel);
-    verify(deployments, never()).calibrationTarget();
+    verify(deployments).calibrationTarget();
   }
 
   @Test
@@ -140,7 +140,7 @@ class CalibrationRunControllerTest {
   }
 
   @Test
-  void withoutCourseEvaluatorTheEvaluatorInUseIsCalibratedNotTheCandidate() {
+  void withoutCourseEvaluatorTheCandidateIsCalibratedInsteadOfTheEvaluatorInUse() {
     var service = mock(CalibrationRunService.class);
     var auth = mock(GoldenSetAuthorization.class);
     var deployments = mock(ProviderCredentialRepository.class);
@@ -150,16 +150,17 @@ class CalibrationRunControllerTest {
     when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     when(deployments.activeCandidate()).thenReturn(java.util.Optional.of(candidate(inUse)));
+    UUID target = UUID.randomUUID();
     when(deployments.calibrationTarget())
-        .thenReturn(java.util.Optional.of(candidate(UUID.randomUUID())));
-    when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class))).thenReturn(courseRun(inUse));
+        .thenReturn(java.util.Optional.of(candidate(target)));
+    when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class))).thenReturn(courseRun(target));
 
     controller.create(UUID.randomUUID(),
         new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID());
 
     var request = org.mockito.ArgumentCaptor.forClass(CalibrationRunService.EnqueueRequest.class);
     verify(service).enqueue(request.capture());
-    assertThat(request.getValue().modelDeploymentId()).isEqualTo(inUse);
+    assertThat(request.getValue().modelDeploymentId()).isEqualTo(target);
   }
 
   @Test
