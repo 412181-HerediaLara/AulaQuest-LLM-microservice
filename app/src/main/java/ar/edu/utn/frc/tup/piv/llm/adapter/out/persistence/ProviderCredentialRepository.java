@@ -28,7 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 /** Persistencia de credenciales y deployments neutrales al provider. El
  * comportamiento de los providers pertenece a módulos SPI. */
 @Repository
-public class ProviderCredentialRepository implements ProviderCredentialPort {
+public class ProviderCredentialRepository implements ProviderCredentialPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.ToolCallingVerificationPort {
+  /** Huella de lo que verificó el probe de tool calling: proveedor,
+   * configuración pública de la credencial (base URL), modelo y versión.
+   * Alias SQL: {@code d} deployment, {@code c} credencial. */
+  private static final String TOOL_CALLS_FINGERPRINT = "encode(sha256(convert_to(concat_ws('|', c.provider_key,"
+      + " c.public_configuration::text, d.provider_key, d.adapter_version, d.model_id, d.model_version),"
+      + " 'UTF8')), 'hex')";
   /** Filas afectadas esperadas de un `update` puntual por id. */
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
@@ -514,6 +521,47 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         "update llm.model_deployments set chat_verified_at=now() where id=? and"
             + " candidate_archived_at is null",
         id);
+  }
+
+  /** @param deploymentIds modelos a consultar
+   * @return los que nunca obtuvieron una llamada a herramienta válida, o cuya
+   *     configuración (proveedor, base URL, modelo) cambió desde entonces
+   *     (también los inexistentes) */
+  @Override
+  public java.util.Set<UUID> unverified(java.util.Collection<UUID> deploymentIds) {
+    var missing = new java.util.HashSet<>(deploymentIds);
+    for (UUID id : deploymentIds) {
+      boolean verified = Boolean.TRUE.equals(jdbc.queryForObject(
+          "select exists(select 1 from llm.model_deployments d join llm.provider_credentials c"
+              + " on c.id=d.credential_id where d.id=? and d.tool_calls_verified_at is not null"
+              + " and d.tool_calls_verified_config = " + TOOL_CALLS_FINGERPRINT + ")",
+          Boolean.class, id));
+      if (verified) {
+        missing.remove(id);
+      }
+    }
+    return missing;
+  }
+
+  /** @param id modelo
+   * @return huella de su configuración actual, o null si no existe */
+  @Override
+  public String fingerprint(UUID id) {
+    return jdbc.queryForList("select " + TOOL_CALLS_FINGERPRINT + " from llm.model_deployments d"
+        + " join llm.provider_credentials c on c.id=d.credential_id where d.id=?", String.class, id)
+        .stream().findFirst().orElse(null);
+  }
+
+  /** Marca que el modelo devolvió una llamada a herramienta estructurada
+   * válida, solo si su configuración sigue siendo la que se probó.
+   * @param id modelo verificado
+   * @param fingerprint huella de la configuración que usó el probe
+   * @return false si la configuración cambió durante la prueba */
+  @Override
+  public boolean markVerified(UUID id, String fingerprint) {
+    return fingerprint != null && jdbc.update("update llm.model_deployments d set tool_calls_verified_at=now(),"
+        + " tool_calls_verified_config=? from llm.provider_credentials c where d.id=? and c.id=d.credential_id"
+        + " and " + TOOL_CALLS_FINGERPRINT + " = ?", fingerprint, id, fingerprint) == EXPECTED_UPDATED_ROWS;
   }
 
   /** Una calibración institucional aprobada cuenta como verificación del chat:

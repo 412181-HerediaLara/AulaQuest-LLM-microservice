@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -21,6 +22,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
@@ -197,6 +201,45 @@ class AssistantStreamingTest {
 
     assertThatThrownBy(() -> service.stream(command(Assistance.ASSISTED, List.of(), null), actor,
         new Collector())).isInstanceOf(RuntimeException.class);
+  }
+
+  private static RuntimeException leakedMarkup() {
+    return new ProviderException("TOOL_CALL_MARKUP_UNPARSED", "unreadable", null,
+        ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+  }
+
+  @Test
+  void aStreamedStepThatAlreadyReleasedTextIsNotRetriedAfterLeakedMarkup() {
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
+      conversation.streaming().begin().listener().onTextDelta("Already shown.\n");
+      throw leakedMarkup();
+    });
+
+    assertThatThrownBy(() -> service.stream(command(Assistance.ASSISTED, List.of(), null), actor, new Collector()))
+        .isInstanceOf(CodedException.class);
+    verify(models, org.mockito.Mockito.times(1))
+        .invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void aStreamedStepThatSentNothingIsRetriedOnceAfterLeakedMarkup() {
+    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
+      var attempt = conversation.streaming().begin();
+      if (attempts.incrementAndGet() == 1) {
+        throw leakedMarkup();
+      }
+      attempt.listener().onTextDelta("Fixed.\n");
+      return new ModelInvocationResult("Fixed.\n", "anthropic", "claude", 1, 1);
+    });
+    var live = new Collector();
+
+    service.stream(command(Assistance.ASSISTED, List.of(), null), actor, live);
+
+    assertThat(attempts).hasValue(2);
+    assertThat(live.text.toString()).contains("Fixed.");
   }
 
   @Test

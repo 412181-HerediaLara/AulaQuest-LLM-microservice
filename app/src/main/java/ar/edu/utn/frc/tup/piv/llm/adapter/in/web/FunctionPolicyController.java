@@ -63,7 +63,7 @@ public class FunctionPolicyController {
   private static final String EFFECTIVE_AT = "effective_at";
   /** JSON field for acknowledging dependent functions. */
   private static final String ACKNOWLEDGE_DEPENDENTS = "acknowledge_dependents";
-  /** Respaldo del cambio programado (4.130.0); nulo si mantiene el vigente. */
+  /** Respaldo del cambio programado (4.132.0); nulo si mantiene el vigente. */
   private static final String PENDING_FALLBACK_TO_ORGANIZATION = "pending_fallback_to_organization";
   /** Tope del respaldo programado. */
   private static final String PENDING_FALLBACK_CAP_USD = "pending_fallback_cap_usd";

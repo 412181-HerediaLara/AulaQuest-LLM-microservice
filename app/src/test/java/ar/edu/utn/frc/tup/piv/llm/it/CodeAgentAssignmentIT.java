@@ -19,6 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 class CodeAgentAssignmentIT extends AbstractIntegrationIT {
   private static final UUID ADMIN = UUID.randomUUID();
   private static final String GLOBAL = "/api/llm/model-assignments/code_agent/candidates";
+  private static final String UNVERIFIED = "LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED";
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository deployments;
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
     return request.header("X-Principal-Type", "user").header("X-User-Id", ADMIN.toString())
@@ -44,6 +48,16 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
         + " model_version, capabilities, evaluator_state, state) values (?, ?, 'fake', '1', ?, 'v1', '{}'::jsonb,"
         + " 'CANDIDATE', 'ENABLED')", deployment, credential, "fake-code-agent-" + suffix);
     return deployment;
+  }
+
+  /** Same seal the verify-tool-calling endpoint leaves after a successful probe. */
+  private UUID verified(UUID deployment) {
+    assertThat(deployments.markVerified(deployment, deployments.fingerprint(deployment))).isTrue();
+    return deployment;
+  }
+
+  private JsonNode assignChain(String chain, int status) throws Exception {
+    return call(put(GLOBAL).header("Idempotency-Key", UUID.randomUUID().toString()).content(chain), status);
   }
 
   private String chain(UUID principal, UUID... backups) {
@@ -76,9 +90,9 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
 
   @Test
   void theAdminAssignsAChainWithTwoBackupsAndTheSameCredentialIsRejected() throws Exception {
-    UUID principal = deployment("p");
-    UUID first = deployment("b1");
-    UUID second = deployment("b2");
+    UUID principal = verified(deployment("p"));
+    UUID first = verified(deployment("b1"));
+    UUID second = verified(deployment("b2"));
 
     call(put(GLOBAL).header("Idempotency-Key", UUID.randomUUID().toString())
         .content(chain(principal, first, second)), 200);
@@ -92,6 +106,73 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anUnverifiedPrincipalIsRejectedAndTheStoredAssignmentDoesNotChange() throws Exception {
+    UUID stored = verified(deployment("stored"));
+    assignChain(chain(stored), 200);
+    UUID unverified = deployment("unverified-principal");
+
+    var error = assignChain(chain(unverified), 409);
+
+    assertThat(error.toString()).contains(UNVERIFIED).contains("CODE_AGENT").contains(unverified.toString());
+    assertThat(call(get(GLOBAL), 200).get("principal_model_deployment_id").asText()).isEqualTo(stored.toString());
+  }
+
+  @Test
+  void anUnverifiedBackupIsRejectedAndTheStoredAssignmentDoesNotChange() throws Exception {
+    UUID stored = verified(deployment("stored-b"));
+    UUID storedBackup = verified(deployment("stored-backup"));
+    assignChain(chain(stored, storedBackup), 200);
+    UUID principal = verified(deployment("new-principal"));
+    UUID unverifiedBackup = deployment("unverified-backup");
+
+    var error = assignChain(chain(principal, unverifiedBackup), 409);
+
+    assertThat(error.toString()).contains(UNVERIFIED).contains(unverifiedBackup.toString())
+        .doesNotContain(principal.toString());
+    var read = call(get(GLOBAL), 200);
+    assertThat(read.get("principal_model_deployment_id").asText()).isEqualTo(stored.toString());
+    assertThat(read.get("backups")).hasSize(1);
+    assertThat(read.get("backups").get(0).get("model_deployment_id").asText()).isEqualTo(storedBackup.toString());
+  }
+
+  @Test
+  void aSealIsLostWhenTheCredentialConfigurationChangesAfterTheProbe() throws Exception {
+    UUID model = verified(deployment("moved"));
+    jdbc.update("update llm.provider_credentials set public_configuration = '{\"base_url\":\"https://other.example\"}'"
+        + "::jsonb where id = (select credential_id from llm.model_deployments where id = ?)", model);
+
+    assertThat(assignChain(chain(model), 409).toString()).contains(UNVERIFIED);
+  }
+
+  @Test
+  void aConfigurationSavedWhileTheProbeRanIsNeverSealed() {
+    UUID model = deployment("racing");
+    String probed = deployments.fingerprint(model);
+    jdbc.update("update llm.provider_credentials set public_configuration = '{\"base_url\":\"https://b.example\"}'"
+        + "::jsonb where id = (select credential_id from llm.model_deployments where id = ?)", model);
+
+    assertThat(deployments.markVerified(model, probed)).isFalse();
+    assertThat(deployments.unverified(java.util.List.of(model))).containsExactly(model);
+    assertThat(deployments.markVerified(model, deployments.fingerprint(model))).isTrue();
+  }
+
+  @Test
+  void aCourseCannotAssignAnUnverifiedModelToCodeAgent() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course;
+    String key = call(post(base + "/provider-credentials").content(
+        "{\"provider_key\":\"fake\",\"display_name\":\"Fake del curso\",\"configuration\":{},\"secrets\":{}}"), 200)
+        .get("id").asText();
+    String own = call(post(base + "/provider-credentials/" + key + "/models")
+        .content("{\"model_id\":\"fake-evaluator-v1\"}"), 200).get("id").asText();
+
+    var error = call(put(base + "/model-assignments/code_agent")
+        .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 409);
+
+    assertThat(error.toString()).contains(UNVERIFIED).contains(own);
+  }
+
+  @Test
   void aCourseAssignsReadsAndResetsCodeAgent() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course;
@@ -100,6 +181,7 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
         .get("id").asText();
     String own = call(post(base + "/provider-credentials/" + key + "/models")
         .content("{\"model_id\":\"fake-evaluator-v1\"}"), 200).get("id").asText();
+    verified(UUID.fromString(own));
 
     var assigned = call(put(base + "/model-assignments/code_agent")
         .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 200);

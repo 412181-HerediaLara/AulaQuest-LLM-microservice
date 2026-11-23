@@ -104,9 +104,10 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     assertThat(fresh).isNotIn(archived);
   }
 
+  // Contrato 4.125.0: ya no hay tope de 3 modelos por credencial, así que
+  // registrar 3 no recorta lo que ofrece el descubrimiento.
   @Test
-  void aProviderWithRegisteredModelsStillOffersItsWholeCatalog() throws Exception {
-    // PR 552: sin tope de modelos por credencial, la prueba de conexión ofrece siempre el catálogo.
+  void withThreeRegisteredModelsTheProviderStillOffersItsWholeCatalog() throws Exception {
     String credential = body(post(BASE + "/provider-credentials").content(
         "{\"provider_key\":\"fake\",\"display_name\":\"Lleno " + UUID.randomUUID()
             + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")).get("id").asText();

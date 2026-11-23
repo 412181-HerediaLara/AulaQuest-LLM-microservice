@@ -55,6 +55,12 @@ public record NotebookFileLimits(long maxFileBytes, int maxFiles, int maxLinksAn
     return new NotebookFileLimits(bytes, maxFiles, maxLinksAndNotes);
   }
 
+  /** @param files cantidad máxima de archivos
+   * @return los mismos topes con otra cantidad de archivos */
+  public NotebookFileLimits withMaxFiles(int files) {
+    return new NotebookFileLimits(maxFileBytes, files, maxLinksAndNotes);
+  }
+
   /** Topes que fija el docente; cada uno en {@code null} deja el default.
    * @param maxFileBytes tamaño máximo de cada archivo, en bytes
    * @param maxFiles cantidad máxima de archivos

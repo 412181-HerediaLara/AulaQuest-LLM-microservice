@@ -10,6 +10,7 @@
     ]},
     {"role": "tool", "tool_call_id": "call_1", "content": "public class Main {}"}
   ],
+  "tool_choice": "auto",
   "tools": [{
     "type": "function",
     "function": {

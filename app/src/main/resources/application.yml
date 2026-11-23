@@ -898,6 +898,15 @@ llm:
       student-key-default: ${LLM_NOTEBOOK_STUDENT_KEY_DEFAULT:false}
       # Largo máximo de un resumen del cuaderno (SDD 19, F10).
       summary-max-chars: ${LLM_NOTEBOOK_SUMMARY_MAX_CHARS:4000}
+      # Resumen en PDF (SDD 22). Apagado por defecto; además rige lo que fijan el ADMIN y el docente.
+      pdf:
+        enabled: ${LLM_NOTEBOOK_PDF_ENABLED:false}
+        # Guarda técnica de hojas, también cuando paga el alumno con su key (Q12).
+        technical-max-pages: ${LLM_NOTEBOOK_PDF_TECHNICAL_MAX_PAGES:100}
+        # Hojas máximas de una organización que todavía no guardó su configuración.
+        default-max-pages: ${LLM_NOTEBOOK_PDF_DEFAULT_MAX_PAGES:10}
+        invocation-timeout-ms: ${LLM_NOTEBOOK_PDF_INVOCATION_TIMEOUT_MS:60000}
+        worker-delay-ms: ${LLM_NOTEBOOK_PDF_WORKER_DELAY_MS:5000}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:

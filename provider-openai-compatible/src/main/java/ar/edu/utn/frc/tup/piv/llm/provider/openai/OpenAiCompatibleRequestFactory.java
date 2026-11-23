@@ -194,6 +194,9 @@ final class OpenAiCompatibleRequestFactory {
 
   private void addTools(ObjectNode payload, List<ToolDefinition> tools) throws JsonProcessingException {
     ArrayNode array = payload.putArray("tools");
+    // Explicit, so a host that defaults to "none" or to prose still answers with
+    // a structured call. The invocation carries no other choice today.
+    payload.put("tool_choice", "auto");
     for (ToolDefinition tool : tools) {
       ObjectNode function = array.addObject().put("type", FUNCTION).putObject(FUNCTION);
       function.put("name", tool.name());

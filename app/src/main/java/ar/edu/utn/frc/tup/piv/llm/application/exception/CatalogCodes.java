@@ -107,6 +107,18 @@ public final class CatalogCodes {
   public static final String LLM_NOTEBOOK_TURN_CANCELLED = "LLM_NOTEBOOK_TURN_CANCELLED";
   /** La pregunta del cuaderno ya terminó: no se puede cancelar. */
   public static final String LLM_NOTEBOOK_TURN_ALREADY_COMPLETED = "LLM_NOTEBOOK_TURN_ALREADY_COMPLETED";
+  /** El docente o la organización apagaron el resumen en PDF. */
+  public static final String LLM_NOTEBOOK_PDF_DISABLED = "LLM_NOTEBOOK_PDF_DISABLED";
+  /** El alumno ya tiene un PDF en preparación en el curso. */
+  public static final String LLM_NOTEBOOK_PDF_IN_PROGRESS = "LLM_NOTEBOOK_PDF_IN_PROGRESS";
+  /** El PDF todavía no está listo para descargar. */
+  public static final String LLM_NOTEBOOK_PDF_NOT_READY = "LLM_NOTEBOOK_PDF_NOT_READY";
+  /** El resumen no tiene plan, o el plan no tiene fuentes elegidas. */
+  public static final String LLM_NOTEBOOK_PLAN_EMPTY = "LLM_NOTEBOOK_PLAN_EMPTY";
+  /** El plan cambió desde que el alumno lo leyó. */
+  public static final String LLM_NOTEBOOK_PLAN_VERSION_CONFLICT = "LLM_NOTEBOOK_PLAN_VERSION_CONFLICT";
+  /** Solo se retoca el plan del último resumen de la conversación. */
+  public static final String LLM_NOTEBOOK_PLAN_NOT_LATEST = "LLM_NOTEBOOK_PLAN_NOT_LATEST";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */
@@ -309,6 +321,8 @@ public final class CatalogCodes {
   public static final String LLM_MODEL_NOT_ALLOWED_FOR_GRADING = "LLM_MODEL_NOT_ALLOWED_FOR_GRADING";
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   public static final String LLM_DEPLOYMENT_KIND_MISMATCH = "LLM_DEPLOYMENT_KIND_MISMATCH";
+  /** La función usa herramientas y el modelo no pasó la verificación de tool calling. */
+  public static final String LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED = "LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED";
   /** El proveedor del modelo no está instalado. */
   public static final String LLM_PROVIDER_NOT_INSTALLED = "LLM_PROVIDER_NOT_INSTALLED";
   /** La función no se puede personalizar por curso. */

@@ -121,6 +121,14 @@ public enum ModelFunction {
     return this == EVALUATOR_B || this == EVALUATOR_ARBITER;
   }
 
+  /** Solo los pasos del asistente de código declaran herramientas al modelo
+   * (el Tutor, el agente y el resto no): un modelo que no devuelve llamadas
+   * estructuradas no sirve para ella.
+   * @return true si la función envía herramientas (tool calling) al modelo */
+  public boolean usesTools() {
+    return this == CODE_AGENT;
+  }
+
   /** @return true si la función corre con el perfil de ejecución del Tutor */
   public boolean tutorProfile() {
     return this == TUTOR || this == CODE_AGENT;

@@ -667,3 +667,10 @@ Los tres puntos que el requerimiento exige, y dónde están:
 
 Y el requisito de forma —*"de forma expresa y en lenguaje llano"*— se cumple con el resumen inicial
 de seis puntos y con la redacción en segunda persona a lo largo del documento.
+
+## Cuaderno: resumen en PDF (SDD 22, 2026-11-22)
+
+El PDF generado de un resumen (`llm.notebook_source_files`) es la única fuente propia cuyo archivo se conserva: vive lo
+que vive la fuente y se borra con ella o al archivarse la cohorte. El plan de cada resumen
+(`llm.notebook_summary_plans`) se borra con su mensaje y al archivarse la cohorte. Los trabajos de generación
+(`llm.notebook_pdf_jobs`) caen con la fuente. Ningún log lleva texto del plan, de las fuentes ni del PDF.

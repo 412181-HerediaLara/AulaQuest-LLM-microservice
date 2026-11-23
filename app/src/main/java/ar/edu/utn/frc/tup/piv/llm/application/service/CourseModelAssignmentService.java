@@ -62,6 +62,10 @@ public class CourseModelAssignmentService {
    * curso; nulo si no está cableado. */
   private EvaluationTeamChangeNotifier teamChanges;
 
+  /** Exige tool calling verificado a las funciones que envían herramientas; nulo
+   * si no está cableado. */
+  private ToolCallingGuard toolGuard;
+
   /** @param coursesParam asignaciones por curso
    * @param globalChainsParam cadenas globales
    * @param providersParam proveedores instalados */
@@ -77,6 +81,13 @@ public class CourseModelAssignmentService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setTeamChanges(EvaluationTeamChangeNotifier teamChangesParam) {
     this.teamChanges = teamChangesParam;
+  }
+
+  /** @param toolGuardParam verificación de tool calling de las funciones
+   *     con herramientas */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setToolCallingGuard(ToolCallingGuard toolGuardParam) {
+    this.toolGuard = toolGuardParam;
   }
 
   /** Función como queda tras asignarla, con su advertencia.
@@ -138,6 +149,9 @@ public class CourseModelAssignmentService {
         throw new CodedException(CatalogCodes.LLM_CHAIN_PROVIDERS_NOT_DISTINCT,
             "Los candidatos TUTOR deben usar providers distintos");
       }
+    }
+    if (toolGuard != null) {
+      toolGuard.require(function, chain);
     }
     String state = function == ModelFunction.EVALUATOR ? "PENDING_CALIBRATION" : ACTIVE;
     var assignment = new Assignment(principal, chain.subList(1, chain.size()), state);

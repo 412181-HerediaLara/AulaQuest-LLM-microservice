@@ -109,28 +109,27 @@ class ProposedCaseScorerTest {
     verify(credentials).recordUsage(PLATFORM_MODEL, "EVALUATION", 10, 5);
   }
 
+  // Como la corrida del borrador (CalibrationModelDefault): el candidato que
+  // eligió administración gana; sin candidato, el evaluador del curso.
   @Test
-  void theCourseEvaluatorWinsOverThePlatformModelLikeTheDraftRun() {
-    // Como la corrida (PR 558): sin objetivo de administración,
-    // el evaluador del curso gana al vigente.
-    when(targets.calibrationTarget()).thenReturn(Optional.empty());
-    when(targets.activeEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(PLATFORM_MODEL)));
-    when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
-    answer(BOTH);
-
-    inCourse();
-
-    verify(provider).invoke(eq(COURSE_MODEL), any(), any());
-  }
-
-  @Test
-  void theAdministrationTargetWinsOverTheCourseEvaluatorLikeTheDraftRun() {
+  void theCandidateOfAdministrationWinsOverTheCourseEvaluatorLikeTheDraftRun() {
     when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
     answer(BOTH);
 
     inCourse();
 
     verify(provider).invoke(eq(PLATFORM_MODEL), any(), any());
+  }
+
+  @Test
+  void withoutACandidateTheCourseEvaluatorWinsLikeTheDraftRun() {
+    when(targets.calibrationTarget()).thenReturn(Optional.empty());
+    when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
+    answer(BOTH);
+
+    inCourse();
+
+    verify(provider).invoke(eq(COURSE_MODEL), any(), any());
   }
 
   @Test
