@@ -121,7 +121,7 @@ class NotebookPdfSettingsServiceTest {
     when(defaults.fallback()).thenReturn(fallback);
     when(rows.find(ORG)).thenReturn(Optional.empty());
     service.updatePlatform(ORG, new Platform(true, 8), ACTOR);
-    verify(rows).save(ORG, fallback, ACTOR);
+    verify(rows).save(ORG, fallback, ACTOR, false);
     verify(port).savePlatform(ORG, new Platform(true, 8), ACTOR);
 
     assertThatThrownBy(() -> service.updatePlatform(ORG, new Platform(true, 0), ACTOR))

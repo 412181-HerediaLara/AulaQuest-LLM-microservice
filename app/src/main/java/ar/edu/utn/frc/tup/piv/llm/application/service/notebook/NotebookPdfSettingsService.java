@@ -142,7 +142,7 @@ public class NotebookPdfSettingsService {
       throw unprocessable(PDF_MAX_PAGES, "El valor de pdf_max_pages tiene que ser 1 o más", Map.of("min", 1));
     }
     if (institutionRows.find(organizationId).isEmpty()) {
-      institutionRows.save(organizationId, institutionDefaults.fallback(), actor);
+      institutionRows.save(organizationId, institutionDefaults.fallback(), actor, false);
     }
     settings.savePlatform(organizationId, change, actor);
     return platform(organizationId);

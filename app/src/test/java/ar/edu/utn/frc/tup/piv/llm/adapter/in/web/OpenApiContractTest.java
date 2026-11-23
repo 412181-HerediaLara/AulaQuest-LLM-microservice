@@ -272,15 +272,16 @@ class OpenApiContractTest {
     assertThat(source).containsKey("generated");
   }
 
-  // 4.127.0 (SDD 22): the plan of each summary, the PDF from a summary and its limits.
+  // 4.129.0 (SDD 22): the plan of each summary, the PDF from a summary and its limits; the PDF is
+  // downloaded from the file route of any own source (4.128.0).
   @Test
   @SuppressWarnings("unchecked")
-  void notebookSummaryPdfContractPublished4127WithItsRoutesSchemasAndCodes() throws IOException {
+  void notebookSummaryPdfContractPublished4129WithItsRoutesSchemasAndCodes() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
     assertThat(((Map<String, Object>) doc.get("info")).get("description").toString())
-        .contains("## Cambios de la 4.127.0");
+        .contains("## Cambios de la 4.129.0");
     assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan"))
         .containsOnlyKeys("get", "put");
     assertThat((Map<String, Object>) paths.get("/courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf"))

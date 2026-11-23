@@ -195,7 +195,7 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
     assertThat(pdfSettings.savePlatform(organization, new NotebookPdfSettingsPort.Platform(true, 8),
         UUID.randomUUID())).isFalse();
 
-    institutionRows.save(organization, institutionDefaults.fallback(), UUID.randomUUID());
+    institutionRows.save(organization, institutionDefaults.fallback(), UUID.randomUUID(), false);
     assertThat(pdfSettings.platform(organization)).contains(new NotebookPdfSettingsPort.Platform(false, 10));
     assertThat(pdfSettings.savePlatform(organization, new NotebookPdfSettingsPort.Platform(true, 8),
         UUID.randomUUID())).isTrue();
@@ -209,7 +209,7 @@ class NotebookSummaryPdfIT extends AbstractIntegrationIT {
   void theAdminChangesOnlyThePdfLimitsOfTheirOrganization() throws Exception {
     UUID other = UUID.randomUUID();
     jdbc.update("delete from llm.notebook_platform_settings where organization_id = ?", TestOrganization.ID);
-    institutionRows.save(other, institutionDefaults.fallback(), UUID.randomUUID());
+    institutionRows.save(other, institutionDefaults.fallback(), UUID.randomUUID(), false);
     String path = "/api/llm/admin/notebook/settings/pdf";
 
     var read = mvc.perform(admin(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)))
