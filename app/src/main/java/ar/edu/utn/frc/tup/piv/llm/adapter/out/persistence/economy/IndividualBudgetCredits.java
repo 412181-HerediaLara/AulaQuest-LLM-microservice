@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditAllocationJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
@@ -94,6 +95,7 @@ final class IndividualBudgetCredits {
            credit_delta_usd, reason, created_at)
         values (?, ?, ?, ?, 'AUTO_INITIAL', ?, 'llm-service', ?, 'Configuración inicial prospectiva', clock_timestamp())
         """, allocationId, account.courseCohortId(), account.studentId(), originalAmount, account.id(), originalAmount);
+    ResourceChangedSignals.credits(jdbc, account.courseCohortId());
     ready(account.id(), originalAmount, allocationId);
     audit.record("AI_BUDGET_INITIALIZED", "student-ai-allocation", allocationId, system,
         "{\"account_id\":\"" + account.id() + "\",\"amount_usd\":\"" + originalAmount.toPlainString() + "\"}");
@@ -160,6 +162,7 @@ final class IndividualBudgetCredits {
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp())
         """, id, command.course(), command.student(), total, command.admin() ? "ADMIN_TOP_UP" : "PROFESSOR_TOP_UP",
         command.reason(), command.key(), command.actor().delegatedUserId(), command.actor().serviceId(), amount);
+    ResourceChangedSignals.credits(jdbc, command.course());
     audit.record("AI_BUDGET_TOP_UP", "student-ai-allocation", id, command.actor(),
         "{\"amount_usd\":\"" + amount.toPlainString() + "\",\"allocated_usd\":\"" + total.toPlainString() + "\"}");
     return latest(command.course(), command.student()).getFirst();

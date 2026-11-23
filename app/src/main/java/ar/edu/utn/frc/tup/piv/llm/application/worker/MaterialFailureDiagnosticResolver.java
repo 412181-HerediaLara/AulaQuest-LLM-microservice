@@ -18,7 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Resuelve el diagnóstico granular de fallos de indexación de material. */
-final class MaterialFailureDiagnosticResolver {
+public final class MaterialFailureDiagnosticResolver {
 
   /** Sub-código de contraseña. */
   static final String SUB_PASSWORD_PROTECTED = "DOCUMENT_PASSWORD_PROTECTED";
@@ -100,7 +100,7 @@ final class MaterialFailureDiagnosticResolver {
 
   /** @param failure fallo de ingesta
    * @return diagnóstico granular */
-  static MaterialFailureDiagnostic diagnosticFor(RuntimeException failure) {
+  public static MaterialFailureDiagnostic diagnosticFor(RuntimeException failure) {
     if (failure == null) {
       return defaultDiagnostic();
     }

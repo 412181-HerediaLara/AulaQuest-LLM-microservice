@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingBackingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialRevision;
@@ -51,6 +52,7 @@ public final class JdbcFundingBacking implements FundingBackingPort {
           if (changed != ONE_ROW) {
             throw new IllegalStateException("Teacher backing version conflict");
           }
+          ResourceChangedSignals.credits(jdbc, context.checkpoint().scope().courseCohortId());
         });
   }
 

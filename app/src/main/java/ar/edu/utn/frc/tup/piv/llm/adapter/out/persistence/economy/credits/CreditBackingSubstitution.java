@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ResourceChangedSignals;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingBackingPort.Substitution;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -38,6 +39,7 @@ final class CreditBackingSubstitution {
         + "requested_usd,approval,backing,evidence_reference) values (?,?,?,'ADMIN',?,?,'APPROVED','ACTIVE',?)",
         source, scope.courseCohortId(), scope.organizationId(), change.context().actor(), change.amountUsd(),
         change.context().checkpoint().evidenceReference());
+    ResourceChangedSignals.credits(jdbc, scope.courseCohortId());
     UUID oldRoot = jdbc.queryForObject("select id from llm.credit_lots where source_id=? and student_id is null and cap_id is null",
         UUID.class, change.source());
     jdbc.update("insert into llm.credit_lots(id,course_cohort_id,source_id,parent_id,acquisition,fifo_at)"

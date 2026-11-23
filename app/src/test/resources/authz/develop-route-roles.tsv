@@ -293,6 +293,8 @@ NotebookCourseSettingsController.reset	llm.course-agent.write	DOCENTE,GESTOR,PRO
 NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.createLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.deleteLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookKeyController.choose	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceFileController.file	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.info	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.listLabels	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.sources	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
@@ -372,6 +374,7 @@ RagController.listJobs	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_REA
 RagController.retryJob	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagController.uploadDocument	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagController.uploadSample	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+RagLinkCheckController.check	llm.rag.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagMaterialVersionController.listVersions	llm.rag.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 RagSupportPolicyController.get	llm.rag-admin.read	ADMIN
 RagSupportPolicyController.put	llm.rag-admin.write	ADMIN
