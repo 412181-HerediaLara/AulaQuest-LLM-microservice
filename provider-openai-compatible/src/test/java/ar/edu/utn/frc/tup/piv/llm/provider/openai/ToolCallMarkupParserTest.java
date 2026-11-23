@@ -148,11 +148,8 @@ class ToolCallMarkupParserTest {
 
   @Test
   void aTokenBatchWithoutItsEndTokenIsUnparsedEvenAfterCompleteCalls() {
-    String markup = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file
-"
-        + "```json
-{\"path\":\"a.cs\"}
-```<｜tool▁call▁end｜>";
+    String markup = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file\n"
+        + "```json\n{\"path\":\"a.cs\"}\n```<｜tool▁call▁end｜>";
     var result = parser().parse(markup, TOOLS);
     assertEquals(Outcome.UNPARSED, result.outcome());
     assertTrue(result.calls().isEmpty());
@@ -160,8 +157,7 @@ class ToolCallMarkupParserTest {
 
   @Test
   void aHermesBatchCutInsideASecondBlockIsUnparsedAndTheFirstCallIsNotExecuted() {
-    String markup = "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.cs\"}}</tool_call>
-"
+    String markup = "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.cs\"}}</tool_call>\n"
         + "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"b.cs\"}}";
     var result = parser().parse(markup, TOOLS);
     assertEquals(Outcome.UNPARSED, result.outcome());

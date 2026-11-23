@@ -92,8 +92,7 @@ class OpenAiCompatibleToolMarkupTest {
   @Test
   void jsonReplyWithNativeCallsAndMarkupKeepsTheNativeCallsAndStripsTheMarkup() throws Exception {
     String body = JSON.writeValueAsString(Map.of("choices", List.of(Map.of("message", Map.of(
-        "role", "assistant", "content", "Let me read it.
-" + DSML,
+        "role", "assistant", "content", "Let me read it.\n" + DSML,
         "tool_calls", List.of(Map.of("id", "call_native", "type", "function", "function",
             Map.of("name", "read_file", "arguments", "{\"path\":\"Main.java\"}")))),
         "finish_reason", "tool_calls"))));

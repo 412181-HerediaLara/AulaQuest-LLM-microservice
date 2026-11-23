@@ -63,8 +63,12 @@ class AssistantStepFunctionTest {
   }
 
   private AssistantStepService service(IndividualBudgetInvocation budget) {
+    return service(budget, Duration.ofSeconds(30));
+  }
+
+  private AssistantStepService service(IndividualBudgetInvocation budget, Duration stepTimeout) {
     var settings = new AssistantSettings();
-    settings.setStepTimeoutMs(Duration.ofSeconds(30).toMillis());
+    settings.setStepTimeoutMs(stepTimeout.toMillis());
     settings.setMaxBlockLines(10);
     settings.setMaxContextChars(2000);
     settings.setMaxRequestChars(100_000);
@@ -155,6 +159,39 @@ class AssistantStepFunctionTest {
 
     assertThatThrownBy(() -> service(null).step(command(Assistance.AGENT), actor))
         .isInstanceOf(CodedException.class);
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void theRetryGetsWhatIsLeftOfTheStepTimeoutNotAFreshOne() {
+    var timeouts = ArgumentCaptor.forClass(Duration.class);
+    when(models.invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), timeouts.capture(), any(),
+        nullable(CallerIdentity.class)))
+        .thenAnswer(call -> {
+          Thread.sleep(300);
+          throw leakedMarkup();
+        })
+        .thenReturn(new ModelInvocationResult("fixed", "fake", "model", 1, 1));
+
+    service(null).step(command(Assistance.AGENT), actor);
+
+    assertThat(timeouts.getAllValues()).hasSize(2);
+    assertThat(timeouts.getAllValues().get(0)).isEqualTo(Duration.ofSeconds(30));
+    assertThat(timeouts.getAllValues().get(1)).isLessThanOrEqualTo(Duration.ofMillis(29_700))
+        .isGreaterThan(Duration.ofSeconds(28));
+  }
+
+  @Test
+  void withTooLittleOfTheStepTimeoutLeftTheLeakedMarkupIsNotRetried() {
+    when(models.invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class)))
+        .thenAnswer(call -> {
+          Thread.sleep(700);
+          throw leakedMarkup();
+        });
+
+    assertThatThrownBy(() -> service(null, Duration.ofMillis(2_500)).step(command(Assistance.AGENT), actor))
+        .isInstanceOf(CodedException.class)
+        .satisfies(failure -> assertThat(((CodedException) failure).code()).isEqualTo(CatalogCodes.SERVICE_UNAVAILABLE));
     verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), any(), nullable(CallerIdentity.class));
   }
 }
