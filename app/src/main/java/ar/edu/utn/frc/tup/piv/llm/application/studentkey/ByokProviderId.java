@@ -76,6 +76,14 @@ public final class ByokProviderId {
     return head + "-" + hash(raw);
   }
 
+  /** @param catalogProviderId id público de un proveedor del catálogo
+   * @return el adaptador de sus modelos: nativo para gemini y anthropic,
+   *     si no OpenAI-compatible */
+  public static String adapterOf(String catalogProviderId) {
+    return GEMINI.equals(catalogProviderId) || ANTHROPIC.equals(catalogProviderId)
+        ? catalogProviderId : OPENAI_COMPATIBLE;
+  }
+
   /** @param providerKey deployment protocol
    * @param baseUrl deployment URL
    * @return destination host, including fixed-provider hosts */

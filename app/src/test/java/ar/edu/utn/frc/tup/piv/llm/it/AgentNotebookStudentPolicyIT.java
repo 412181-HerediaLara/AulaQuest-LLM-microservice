@@ -87,7 +87,9 @@ class AgentNotebookStudentPolicyIT extends AbstractIntegrationIT {
   void fixture() throws Exception {
     PROVIDER.resetAll();
     ownCourse(course);
-    deployment = ByokCatalogSeed.openAi(jdbc, TEACHER);
+    // Modelo del sistema del curso (con credencial de la organización): la key del alumno se elige por su proveedor.
+    deployment = ByokCatalogSeed.credentialModel(jdbc, TEACHER, TestOrganization.ID, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "gpt-4.1-mini");
     ByokCatalogSeed.enableStudentKeys(jdbc, TestOrganization.ID);
     var secret = crypto.encrypt(json.writeValueAsString(Map.of("apiKey", SECRET)));
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
@@ -129,7 +131,10 @@ class AgentNotebookStudentPolicyIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.provider_credentials where id = ?", credential);
+    UUID systemCredential = jdbc.queryForObject("select credential_id from llm.model_deployments where id = ?",
+        UUID.class, deployment);
     ByokCatalogSeed.withdraw(jdbc, deployment);
+    jdbc.update("delete from llm.provider_credentials where id = ?", systemCredential);
   }
 
   private org.springframework.test.web.servlet.ResultActions ask() throws Exception {

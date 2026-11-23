@@ -45,8 +45,7 @@ public class ByokProviderRepository implements ByokProviderPort {
   /** {@inheritDoc} */
   @Override
   public void lockOrganization(UUID organizationId) {
-    jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended(?, 0))", Object.class,
-        "llm.byok-catalog:" + organizationId);
+    ByokCatalogLock.lock(jdbc, organizationId);
   }
 
   /** {@inheritDoc} */

@@ -90,6 +90,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", pinnedDeployment);
     jdbc.update("delete from llm.model_deployments where id in (?, ?)", systemDeployment, pinnedDeployment);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
@@ -104,7 +105,9 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
         TestOrganization.ID, systemCredential, "Sistema " + systemCredential, providerConfiguration(),
         secret.value(), secret.nonce(), TEACHER);
     deployment(systemDeployment, "sys-model");
-    deployment(pinnedDeployment, "pinned-model");
+    // El modelo que el curso fija para la key del alumno es del catálogo BYOK.
+    ByokCatalogSeed.catalogModel(jdbc, pinnedDeployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "pinned-model");
     for (String function : List.of("tutor", "code_agent", "moderator")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);

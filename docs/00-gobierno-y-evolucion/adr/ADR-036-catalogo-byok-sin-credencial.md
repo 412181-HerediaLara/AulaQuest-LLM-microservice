@@ -1,6 +1,6 @@
 # ADR-036 — Catálogo BYOK sin credencial de la organización
 
-Estado: propuesto.
+Estado: propuesto. Reemplazado parcialmente por ADR-037 (BYOK solo desde su catálogo): la coexistencia con los modelos de credenciales y la regla de B3 (solo compatibles con OpenAI) ya no rigen.
 Fecha: 2026-11-21.
 Relacionados: ADR-034 (BYOK del alumno en el asistente), ADR-035 (integración con Codex y modelos habilitados),
 ADR-032 (modo por función), ADR-033 (asistente por niveles).

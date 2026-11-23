@@ -57,9 +57,9 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
         + " values (?,?,'openai-compatible',?,?::jsonb,?,?,'sk-t...6789',?,'ACTIVE')",
         TestOrganization.ID, systemCredential, "Sistema " + systemCredential, configuration, secret.value(),
         secret.nonce(), TEACHER);
-    jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,"
-        + "model_version,capabilities,evaluator_state) values (?,?,'openai-compatible','1','pinned-model','1',"
-        + "'{}'::jsonb,'CANDIDATE')", deployment, systemCredential);
+    // El modelo que el curso fija para la key del alumno es del catálogo BYOK.
+    ByokCatalogSeed.catalogModel(jdbc, deployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "pinned-model");
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,"
         + "owner_user_id) values (?,?,'openai-compatible','Asistente OpenAI',?::jsonb,?,?,'sk-t...6789',?,'ACTIVE',"
@@ -89,6 +89,7 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", deployment);
     jdbc.update("delete from llm.model_deployments where id = ?", deployment);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
   }
 

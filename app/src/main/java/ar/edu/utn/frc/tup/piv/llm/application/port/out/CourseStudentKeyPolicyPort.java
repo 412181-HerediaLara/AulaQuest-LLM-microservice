@@ -35,6 +35,11 @@ public interface CourseStudentKeyPolicyPort {
    * @param deploymentIds despliegues que el curso quitó de su catálogo */
   void unpin(UUID organizationId, UUID courseId, Collection<UUID> deploymentIds);
 
+  /** Toma el lock del catálogo BYOK de la organización hasta el fin de la
+   * transacción: el mismo que las altas y la promoción de modelos.
+   * @param organizationId organización del curso */
+  void lockCatalog(UUID organizationId);
+
   /** Modelos de chat del sistema que el curso puede fijar: despliegues activos
    * de keys globales de la organización o de keys del curso.
    * @param organizationId organización del curso

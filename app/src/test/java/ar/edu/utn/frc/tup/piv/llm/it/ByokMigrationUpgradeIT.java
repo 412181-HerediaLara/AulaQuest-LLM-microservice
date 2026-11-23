@@ -74,8 +74,8 @@ class ByokMigrationUpgradeIT {
     head.migrate();
 
     assertThat(head.info().pending()).isEmpty();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("333");
-    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301,302,303,304,305,306,307,308,309,310,311,312,313,314,315,316,317,318,319,320,321,322,323,324,325,326,327,328,329,330,331,332,333");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("334");
+    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271,272,273,274,276,277,278,279,280,281,282,286,288,289,290,291,292,293,294,295,300,301,302,303,304,305,306,307,308,309,310,311,312,313,314,315,316,317,318,319,320,321,322,323,324,325,326,327,328,329,330,331,332,333,334");
     head.validate();
     assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
   }
@@ -92,17 +92,17 @@ class ByokMigrationUpgradeIT {
 
     assertThat(head.info().pending()).isEmpty();
     head.validate();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("333");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("334");
     // V307 a V327 (evaluador sostenible), V328–V329 (key y tope diario del cuaderno), V330 (tool calling
     // verificado) y V331 (plan del resumen y PDF del cuaderno, SDD 22).
-    // V332 schedules fallback settings; V333 stores the notebook model choice.
-    assertThat(result.migrationsExecuted).isEqualTo(27);
+    // V332 schedules fallback settings; V333 stores the notebook model choice; V334 is BYOK catalog-only.
+    assertThat(result.migrationsExecuted).isEqualTo(28);
     List<Integer> appliedAbove306 = jdbc.queryForList(
         "select version::int from llm.flyway_schema_history where success and version is not null"
             + " and version::int > 306 order by installed_rank",
         Integer.class);
     assertThat(appliedAbove306).containsExactly(
-        307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333);
+        307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334);
   }
 
   @Test

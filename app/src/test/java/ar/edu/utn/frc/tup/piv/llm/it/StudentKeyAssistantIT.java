@@ -71,6 +71,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
   private final UUID pinnedDeployment = UUID.randomUUID();
+  private final UUID pinnedSystemDeployment = UUID.randomUUID();
   private final UUID tutorDeployment = UUID.randomUUID();
   private final UUID classifierDeployment = UUID.randomUUID();
   private final UUID studentCredential = UUID.randomUUID();
@@ -215,8 +216,9 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?)", pinnedDeployment,
         tutorDeployment);
-    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?)", systemDeployment, pinnedDeployment,
-        tutorDeployment, classifierDeployment);
+    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?, ?)", systemDeployment, pinnedDeployment,
+        pinnedSystemDeployment, tutorDeployment, classifierDeployment);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
@@ -231,7 +233,10 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         TestOrganization.ID, systemCredential, "Sistema " + systemCredential, providerConfiguration(),
         secret.value(), secret.nonce(), TEACHER);
     deployment(systemDeployment, "sys-model");
-    deployment(pinnedDeployment, "pinned-model");
+    // Lo que el curso fija para la key del alumno es del catálogo BYOK; el modelo del sistema, de una credencial.
+    ByokCatalogSeed.catalogModel(jdbc, pinnedDeployment, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"" + StudentKeyCatalog.OPENAI_BASE_URL + "\"}", "pinned-model");
+    deployment(pinnedSystemDeployment, "pinned-model");
     deployment(tutorDeployment, "tutor-model");
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
@@ -674,7 +679,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         .containsEntry("attempt_id", attempt);
     assertThat(row.get("secret_version")).isNull();
     jdbc.update("update llm.course_function_model_config set model_deployment_id = ? where course_cohort_id = ?",
-        pinnedDeployment, course);
+        pinnedSystemDeployment, course);
 
     JsonNode retry = practice("turn-1");
 

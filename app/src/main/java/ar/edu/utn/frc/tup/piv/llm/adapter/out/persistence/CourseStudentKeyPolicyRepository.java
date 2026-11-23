@@ -20,24 +20,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyPort {
   /** Columna del modelo. */
   private static final String MODEL_ID = "model_id";
-  /** Despliegues activos de chat de keys globales de la organización o del
-   * curso, de cualquier adaptador que el servicio sabe invocar, y los del
-   * catálogo de Codex (sin credencial del sistema). El proveedor público se
-   * deriva en Java ({@code ByokProviderId}) del adaptador y de la URL del
-   * despliegue. */
+  /** Despliegues activos de chat del catálogo BYOK (de la organización o de
+   * este curso) y los del catálogo de Codex (sin credencial del sistema). Las
+   * credenciales de la organización no son BYOK. El proveedor público se deriva
+   * en Java ({@code ByokProviderId}) del adaptador y de la URL del proveedor. */
   private static final String AVAILABLE_SQL =
-      "select coalesce(c.provider_key,d.provider_key) provider_key,coalesce(c.public_configuration->>'baseUrl',p.base_url) base_url,"
-          + "d.id deployment_id,d.model_id from llm.model_deployments d"
-          + " left join llm.provider_credentials c on c.id=d.credential_id"
+      "select d.provider_key,p.base_url,d.id deployment_id,d.model_id from llm.model_deployments d"
           + " left join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
-          + " where d.state='ENABLED' and d.candidate_archived_at is null"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null and d.credential_id is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and ((d.credential_id is not null and c.state='ACTIVE'"
-          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + "   and c.organization_id=?))"
-          + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
-          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?)"
-          // Catálogo sin credencial: de la organización o de este curso.
+          + " and ((d.provider_key='chatgpt-codex' and d.organization_id=?)"
+          // Catálogo: de la organización o de este curso.
           + "  or (p.id is not null and d.organization_id=? and (d.byok_course_cohort_id is null"
           + "   or d.byok_course_cohort_id=?)))"
           + " order by 1,2,d.model_id,d.id";
@@ -45,22 +38,15 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   /** Lo mismo, pero solo los habilitados por el ADMIN para BYOK, con sus dos
    * marcas, su retención y su aceptación. */
   private static final String AVAILABLE_BY_FUNCTION_SQL =
-      "select coalesce(c.provider_key,d.provider_key) provider_key,coalesce(c.public_configuration->>'baseUrl',p.base_url) base_url,"
-          + "d.id deployment_id,d.model_id,"
+      "select d.provider_key,p.base_url,d.id deployment_id,d.model_id,"
           + "b.tutor_enabled,b.code_agent_enabled,b.retention_class,b.accepted_for_assisted_levels"
           + " from llm.model_deployments d"
-          + " left join llm.provider_credentials c on c.id=d.credential_id"
           + " left join llm.byok_provider p on p.id=d.byok_provider_id and p.removed_at is null"
           + " join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
-          + " where d.state='ENABLED' and d.candidate_archived_at is null"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null and d.credential_id is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and (d.credential_id is null or c.state='ACTIVE')"
-          + " and ((d.credential_id is not null"
-          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + "   and c.organization_id=?))"
-          + "   and c.provider_key in ('openai-compatible','gemini','anthropic'))"
-          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?)"
-          // Catálogo sin credencial: de la organización o de este curso.
+          + " and ((d.provider_key='chatgpt-codex' and d.organization_id=?)"
+          // Catálogo: de la organización o de este curso.
           + "  or (p.id is not null and d.organization_id=? and (d.byok_course_cohort_id is null"
           + "   or d.byok_course_cohort_id=?)))"
           + " order by 1,2,d.model_id,d.id";
@@ -124,6 +110,12 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
 
   /** {@inheritDoc} */
   @Override
+  public void lockCatalog(UUID organizationId) {
+    ByokCatalogLock.lock(jdbc, organizationId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean delete(UUID organizationId, UUID courseId) {
     return jdbc.update("delete from llm.course_student_key_policy where organization_id=? and course_cohort_id=?",
         organizationId, courseId) > 0;
@@ -133,7 +125,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   @Override
   public List<AvailableModel> availableModels(UUID organizationId, UUID courseId, List<String> admittedProviders) {
     return jdbc.query(AVAILABLE_SQL, (rs, row) -> available(rs),
-        organizationId, courseId, organizationId, organizationId, organizationId, courseId).stream()
+        organizationId, organizationId, courseId).stream()
         .filter(model -> model != null && admittedProviders.contains(model.provider())).toList();
   }
 
@@ -160,7 +152,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
           models.add(new FunctionModel(provider, CODE_AGENT, deployment, model, model, label, retention, accepted));
         }
       }
-    }, organizationId, organizationId, courseId, organizationId, organizationId, organizationId, courseId);
+    }, organizationId, organizationId, organizationId, courseId);
     return models;
   }
 

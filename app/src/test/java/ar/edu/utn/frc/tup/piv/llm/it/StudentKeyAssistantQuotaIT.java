@@ -111,7 +111,10 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
         TestOrganization.ID, SYSTEM_CREDENTIAL, json.writeValueAsString(systemConfiguration()),
         system.value(), system.nonce(), TEACHER);
     deployment(SYSTEM_DEPLOYMENT, "sys-model-quota");
-    deployment(PINNED_DEPLOYMENT, "pinned-model-quota");
+    // El modelo fijado por el curso es del catálogo BYOK, no de una credencial de la organización.
+    jdbc.update("delete from llm.model_deployments where id = ?", PINNED_DEPLOYMENT);
+    ByokCatalogSeed.catalogModel(jdbc, PINNED_DEPLOYMENT, TEACHER, TestOrganization.ID, null, "openai-compatible",
+        "{\"baseUrl\":\"https://api.openai.com/v1\"}", "pinned-model-quota");
     jdbc.update("insert into llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_output,"
         + "effective_from) values (?,'openai-compatible','sys-model-quota',0.001,0.002,'2026-01-01')"
         + " on conflict (id) do nothing", SYSTEM_PRICE);
@@ -141,6 +144,8 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course());
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", PINNED_DEPLOYMENT);
+    jdbc.update("delete from llm.model_deployments where id = ?", PINNED_DEPLOYMENT);
+    ByokCatalogSeed.dropEmptyProviders(jdbc);
     jdbc.update("delete from llm.provider_credentials where id = ?", studentCredential);
   }
 
