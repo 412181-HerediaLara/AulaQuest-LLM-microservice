@@ -2,14 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.util.UUID;
 
-/** Atribución opcional de una llamada de IA.
- * @param domain dominio, {@link AiCallDomain#UNATTRIBUTED} si falta
+/** @param domain dominio de la llamada, {@link AiCallDomain#UNATTRIBUTED} si falta
  * @param courseCohortId curso asociado, si lo hay
  * @param userId usuario que originó la llamada, si se conoce
  * @param routingReason motivo del enrutamiento, si se informa
- * @param notebookCreditUsage marca de un turno cosmético del cuaderno */
-public record AiCallAttribution(
-    AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason, boolean notebookCreditUsage) {
+ * @param notebookCreditUsage marca de un turno cosmético del cuaderno
+ * @param studentKeyTurn turno con la key del alumno: no es consumo del curso */
+public record AiCallAttribution(AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason,
+    boolean notebookCreditUsage, boolean studentKeyTurn) {
 
   /** Llamada sin atribucion. */
   public static final AiCallAttribution NONE =
@@ -33,6 +33,25 @@ public record AiCallAttribution(
   public AiCallAttribution(AiCallDomain domainParam, UUID courseCohortIdParam, UUID userIdParam,
       String routingReasonParam) {
     this(domainParam, courseCohortIdParam, userIdParam, routingReasonParam, false);
+  }
+
+  /** @param domainParam dominio de la llamada
+   * @param courseCohortIdParam curso-cohorte
+   * @param userIdParam usuario que originó la llamada
+   * @param routingReasonParam motivo del enrutamiento
+   * @param notebookCreditUsageParam marca de un turno cosmético del cuaderno */
+  public AiCallAttribution(AiCallDomain domainParam, UUID courseCohortIdParam, UUID userIdParam,
+      String routingReasonParam, boolean notebookCreditUsageParam) {
+    this(domainParam, courseCohortIdParam, userIdParam, routingReasonParam, notebookCreditUsageParam, false);
+  }
+
+  /** Las llamadas auxiliares de un turno con la key del alumno salen por la key
+   * de la plataforma, pero no son consumo del curso ni de la organización.
+   * @param studentKeyTurnParam si el turno responde con la key del alumno
+   * @return la misma atribución con esa marca */
+  public AiCallAttribution withStudentKeyTurn(boolean studentKeyTurnParam) {
+    return new AiCallAttribution(domain, courseCohortId, userId, routingReason, notebookCreditUsage,
+        studentKeyTurnParam);
   }
 
   /** @param domainParam dominio de la llamada

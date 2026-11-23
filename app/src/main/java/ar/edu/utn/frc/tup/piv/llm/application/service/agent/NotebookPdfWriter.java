@@ -240,7 +240,7 @@ public class NotebookPdfWriter {
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, course, learner, null,
         !ownKey && limits.policy().usesCosmeticCredits());
     if (ownKey) {
-      return AiCallScope.with(attribution, () -> AiCallScope.withSystemKeyOnly(body));
+      return AiCallScope.with(attribution.withStudentKeyTurn(true), () -> AiCallScope.withSystemKeyOnly(body));
     }
     if (attribution.notebookCreditUsage()) {
       return AiCallScope.with(attribution, body);
