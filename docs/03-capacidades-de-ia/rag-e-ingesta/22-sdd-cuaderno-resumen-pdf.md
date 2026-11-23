@@ -251,9 +251,7 @@ de edición. Las filas existentes no cambian. Retención: el archivo vive lo que
 
 ## 9. Diseño de frontend (`2026-PIV-TPI-FE`)
 
-> **Mock:** [`22-maqueta-cuaderno-resumen-pdf/index.html`](22-maqueta-cuaderno-resumen-pdf/index.html), estático, con los
-> estilos del UI-KIT `@2026-p4-fe/ui` 0.21.0 copiados en `kit/`. Cuatro pantallas: chat y plan, modal «Crear PDF», Mis
-> fuentes y configuración del docente. Todos los componentes e íconos (`download` incluido) ya existen en el kit oficial `@2026-p4-fe/ui` y en los componentes existentes del FE, sin requerir nuevos componentes ni issues al UI-Kit.
+> Cuatro pantallas: chat y plan, modal «Crear PDF», Mis fuentes y configuración del docente. Todos los componentes e íconos (`download` incluido) ya existen en el kit oficial `@2026-p4-fe/ui` y en los componentes existentes del FE, sin requerir nuevos componentes ni issues al UI-Kit.
 
 - **Panel ancho (R3):** cuando la conversación tiene un resumen, `course-notebook-page` pasa de `19rem | 1fr` a
   `minmax(24rem, 32rem) | 1fr` (`[class.is-summarizing]`); `notebook-sources-panel` suma la pestaña «Resumen» (`notebook-summary-panel`)
