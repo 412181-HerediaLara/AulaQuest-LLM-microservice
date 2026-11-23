@@ -191,9 +191,11 @@ alcanza. «Crear PDF» manda el `POST`, cierra el modal y lleva la vista a «Mis
 ### 5.6 «Mis fuentes» y descarga (R5)
 
 - `GET /sources` lista la fuente con `kind: pdf`, `generated: true`, `state`, `page_count` y `download_url`.
-- `GET /sources/{sourceId}/file` → `200 application/pdf`, `Content-Disposition: attachment` con nombre saneado y
-  `filename*` UTF-8, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`. Solo el dueño (404
-  `LLM_NOTEBOOK_SOURCE_NOT_FOUND`); sin `READY`: 409 `LLM_NOTEBOOK_PDF_NOT_READY`.
+- `GET /sources/{sourceId}/file` es la misma ruta del original de una fuente (4.128.0, `NotebookSourceFileController`),
+  que resuelve por `kind`: un PDF generado sale de lo que escribió el worker y cualquier otra fuente, del original. Sigue
+  sus reglas: `200 application/pdf` incrustado para un PDF válido, `filename*` UTF-8 con nombre saneado,
+  `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`. Solo el dueño (404
+  `LLM_NOTEBOOK_SOURCE_NOT_FOUND`); mientras se genera, 409 `LLM_NOTEBOOK_PDF_NOT_READY`; si falló al generarse, 404.
 - Renombrar, etiquetar, borrar y «Ver texto» funcionan con las rutas de siempre. Borrar el mensaje del resumen no
   borra el PDF (queda sin `generated_from_message_id`, como las notas).
 
@@ -220,9 +222,9 @@ los logs. Los logs no llevan texto del plan, de las fuentes ni del PDF.
 |---|---|
 | `AgentChatMessage` suma `plan` (nullable) en los mensajes `summary` | En `POST /messages` y `GET /messages`. Un FE viejo lo ignora |
 | `GET` / `PUT /agent/notebook/messages/{messageId}/summary-plan` | `GET` 200 con el plan (404 si el mensaje no es un resumen del alumno o no tiene plan); `PUT` retoca (body `SummaryPlanInput` con `version`; 409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT`; 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST`; 422 de validación) |
-| `POST /agent/notebook/messages/{messageId}/summary-pdf` | Gemela de `save-as-note`. Body `NotebookPdfRequest` (§5.3), `Idempotency-Key`. 202 con la `NotebookSource` en `queued`. Errores: 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (mensaje ajeno o que no es resumen), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (`maxFiles`), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS`, 409 `LLM_NOTEBOOK_PDF_DISABLED`, 409 `LLM_AGENT_CHAT_UNAVAILABLE`, 429 interacciones / saldo / techo de la key propia (Q10), 422 `VALIDATION_ERROR` `field=pages` (Q14) |
+| `POST /agent/notebook/messages/{messageId}/summary-pdf` | Gemela de `save-as-note`. Body `NotebookPdfRequest` (§5.3), `Idempotency-Key`. 202 con la `NotebookSource` en `queued`. Errores: 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (mensaje ajeno o que no es resumen), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (`maxFiles`), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS`, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` (no es el último resumen de la conversación), 409 `LLM_NOTEBOOK_PDF_DISABLED`, 409 `LLM_AGENT_CHAT_UNAVAILABLE`, 429 interacciones / saldo / techo de la key propia (Q10), 422 `VALIDATION_ERROR` `field=pages` (Q14) |
 | `POST /messages/{messageId}/save-as-note` | **Sin cambios** |
-| `GET /agent/notebook/sources/{sourceId}/file` | `application/pdf`; 404 / 409 `LLM_NOTEBOOK_PDF_NOT_READY` |
+| `GET /agent/notebook/sources/{sourceId}/file` (la del original, 4.128.0) | `application/pdf`; 404 (ajena o PDF fallido) / 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera |
 | `NotebookSource.kind` suma `pdf`; suma `page_count` y `download_url` (nullable) | Aditivo |
 | `GET /agent/notebook` suma `features.pdf_summary`, `limits.pdf_max_pages` (null con la key propia), `limits.pdf_technical_max_pages` (100) y `limits.pdf_pages_per_interaction` (2) | Para el modal |
 | `GET`/`PUT /courses/{courseId}/agent/notebook/settings` suman `pdf_enabled`, `pdf_max_pages`, `pdf_editable` y `files_editable` | D14 y Q11: editables con cualquier key (`max_files` solo para bajar con la de la organización); con la de la organización, 422 si se intenta prender lo apagado por el ADMIN o subir por encima de su `pdf_max_pages` |

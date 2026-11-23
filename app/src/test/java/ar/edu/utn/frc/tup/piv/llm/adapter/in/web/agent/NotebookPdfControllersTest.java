@@ -5,14 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.ActiveStudentAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookPdfJobPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SummaryPlanPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
@@ -33,9 +33,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -146,26 +144,13 @@ class NotebookPdfControllersTest {
   }
 
   @Test
-  void downloadsThePdfAsAnAttachmentThatIsNotCached() {
-    UUID source = UUID.randomUUID();
-    when(pdfs.download(eq(COURSE), any(CallerIdentity.class), eq(source)))
-        .thenReturn(new NotebookPdfJobPort.StoredFile("Micro: Kafka", new byte[] {37, 80}, 2));
-
-    var response = new NotebookPdfController(access, pdfs).download(COURSE, source);
-
-    assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PDF);
-    assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
-        .startsWith("attachment").contains("filename*=UTF-8''Micro-%20Kafka.pdf");
-    assertThat(response.getHeaders().getCacheControl()).contains("no-store");
-    assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
-    assertThat(response.getBody()).containsExactly(37, 80);
-  }
-
-  @Test
   void aStudentWithoutAccessGetsNothing() {
-    when(enablementPort.isEnabled(COURSE)).thenReturn(false);
+    when(courses.require(eq(COURSE), any())).thenThrow(LlmErrorCode.LLM_STUDENT_NOT_ACTIVE.exception("no"));
     var controller = new NotebookPdfController(access, pdfs);
 
-    assertThatThrownBy(() -> controller.download(COURSE, UUID.randomUUID())).isInstanceOf(RuntimeException.class);
+    var request = new NotebookPdfController.PdfRequest("Micro", 3, null, null, null, null, null, null);
+
+    assertThatThrownBy(() -> controller.create(COURSE, MESSAGE, null, request)).isInstanceOf(RuntimeException.class);
+    verify(pdfs, never()).request(any(), any(), any(), any(), any());
   }
 }

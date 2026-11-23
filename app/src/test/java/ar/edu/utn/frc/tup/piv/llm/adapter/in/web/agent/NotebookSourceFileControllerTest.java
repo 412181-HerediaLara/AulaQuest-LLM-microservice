@@ -25,7 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookSourcePort.Origin
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
-import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceOriginalService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceFileService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceOriginalService.OriginalFile;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +51,7 @@ class NotebookSourceFileControllerTest {
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
-  private final NotebookSourceOriginalService originals = mock(NotebookSourceOriginalService.class);
+  private final NotebookSourceFileService originals = mock(NotebookSourceFileService.class);
   private MockMvc mvc;
 
   @BeforeEach
@@ -124,6 +124,17 @@ class NotebookSourceFileControllerTest {
     mvc.perform(get(url())).andExpect(status().isNotFound())
         .andExpect(header().string("Content-Type", startsWith("application/problem+json")))
         .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_SOURCE_NOT_FOUND"));
+  }
+
+  // SDD 22: la misma ruta sirve el PDF generado; mientras se genera es un 409.
+  @Test
+  void aGeneratedPdfThatIsStillBeingWrittenIsAProblemConflict() throws Exception {
+    when(originals.file(eq(COURSE), any(), eq(SOURCE))).thenThrow(new CodedException(
+        CatalogCodes.LLM_NOTEBOOK_PDF_NOT_READY, "El PDF todavía se está generando"));
+
+    mvc.perform(get(url())).andExpect(status().isConflict())
+        .andExpect(header().string("Content-Type", startsWith("application/problem+json")))
+        .andExpect(jsonPath("$.code").value("LLM_NOTEBOOK_PDF_NOT_READY"));
   }
 
   @Test
