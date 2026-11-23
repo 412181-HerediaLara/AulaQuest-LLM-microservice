@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingFallback;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PolicyHistoryAction;
 import java.time.Clock;
@@ -157,11 +158,13 @@ public class CourseFunctionPolicyAdminService {
     Instant now = clock.instant();
     Instant effective = FunctionAvailabilityPolicy.schedule(now, change.mode(), change.effectiveAt());
     boolean immediate = !effective.isAfter(now);
-    FunctionMode storedMode = immediate ? change.mode() : current.mode();
-    FunctionAvailabilityPolicy target = new FunctionAvailabilityPolicy(organizationId, function, storedMode,
-        change.fallbackToOrganization(), change.fallbackCapUsd(), change.fallbackCapPeriod(),
-        change.aiHoldHours() == null ? current.aiHoldHours() : change.aiHoldHours(), null, current.version(), actor,
-        null);
+    int hold = change.aiHoldHours() == null ? current.aiHoldHours() : change.aiHoldHours();
+    // Programado: modo y respaldo quedan pendientes; lo vigente no cambia.
+    FunctionAvailabilityPolicy target = immediate
+        ? new FunctionAvailabilityPolicy(organizationId, function, change.mode(), change.fallbackToOrganization(),
+            change.fallbackCapUsd(), change.fallbackCapPeriod(), hold, null, current.version(), actor, null)
+        : new FunctionAvailabilityPolicy(organizationId, function, current.mode(), current.fallbackToOrganization(),
+            current.fallbackCapUsd(), current.fallbackCapPeriod(), hold, null, current.version(), actor, null);
     try {
       CourseFunctionPolicyException result;
       if (immediate) {
@@ -169,11 +172,12 @@ public class CourseFunctionPolicyAdminService {
         policyHistory.append(courseEntry(new HistoryChange(result.policy(), current.mode(), change.mode(),
             PolicyHistoryAction.CHANGED, now, actor, change.reason(), courseId)));
       } else {
-        PendingModeChange pending = new PendingModeChange(change.mode(), effective, actor, now);
+        PendingFallback fallback = FunctionPolicyAdminService.pendingFallback(change);
+        PendingModeChange pending = new PendingModeChange(change.mode(), effective, actor, now, fallback);
         result = coursePolicies.schedule(new CourseFunctionPolicyPort.Schedule(courseId, target, pending, false,
             current.version()));
-        policyHistory.append(courseEntry(new HistoryChange(result.policy(), current.mode(), change.mode(),
-            PolicyHistoryAction.SCHEDULED, effective, actor, change.reason(), courseId)));
+        policyHistory.append(courseEntry(new HistoryChange(scheduledView(result.policy(), fallback), current.mode(),
+            change.mode(), PolicyHistoryAction.SCHEDULED, effective, actor, change.reason(), courseId)));
       }
       notifyCourse(organizationId, courseId, function, change.mode(), result.policy().version(),
           immediate ? null : effective);
@@ -330,6 +334,14 @@ public class CourseFunctionPolicyAdminService {
     if (wakeup != null) {
       AfterCommit.run(wakeup::review);
     }
+  }
+
+  // La política con el respaldo programado, para anotarlo en SCHEDULED.
+  private static FunctionAvailabilityPolicy scheduledView(FunctionAvailabilityPolicy policy,
+      PendingFallback fallback) {
+    return new FunctionAvailabilityPolicy(policy.organizationId(), policy.function(), policy.mode(),
+        fallback.toOrganization(), fallback.capUsd(), fallback.capPeriod(), policy.aiHoldHours(), null,
+        policy.version(), policy.updatedBy(), policy.updatedAt());
   }
 
   private static FunctionPolicyHistoryEntry courseEntry(HistoryChange change) {

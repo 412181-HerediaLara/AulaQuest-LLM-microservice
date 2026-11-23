@@ -42,12 +42,22 @@ final class NotebookSummaries {
    * @return el texto del resumen si la última respuesta del agente fue uno y
    *     solo cita material visible */
   static Optional<String> previous(List<AgentChatPort.Message> recent, Set<UUID> visible) {
+    return previousMessage(recent, visible).map(AgentChatPort.Message::content);
+  }
+
+  /** @param recent últimos mensajes de la conversación, del más viejo al más
+   *     nuevo
+   * @param visible documentos y fuentes propias que el alumno puede ver
+   * @return el mensaje del resumen si la última respuesta del agente fue uno y
+   *     solo cita material visible; su id trae el plan de esa versión (SDD 22)
+   */
+  static Optional<AgentChatPort.Message> previousMessage(List<AgentChatPort.Message> recent, Set<UUID> visible) {
     for (int index = recent.size() - 1; index >= 0; index--) {
       AgentChatPort.Message message = recent.get(index);
       if (AgentChatPort.AGENT.equals(message.role())) {
         boolean usable = NotebookSummary.isSummary(message.kind())
             && message.citations().stream().allMatch(citation -> visible.contains(citation.documentId()));
-        return usable ? Optional.of(message.content()) : Optional.empty();
+        return usable ? Optional.of(message) : Optional.empty();
       }
     }
     return Optional.empty();

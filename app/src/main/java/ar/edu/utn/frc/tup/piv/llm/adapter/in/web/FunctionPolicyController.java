@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.CourseFunctionPolicyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingFallback;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -62,6 +63,12 @@ public class FunctionPolicyController {
   private static final String EFFECTIVE_AT = "effective_at";
   /** JSON field for acknowledging dependent functions. */
   private static final String ACKNOWLEDGE_DEPENDENTS = "acknowledge_dependents";
+  /** Respaldo del cambio programado (4.132.0); nulo si mantiene el vigente. */
+  private static final String PENDING_FALLBACK_TO_ORGANIZATION = "pending_fallback_to_organization";
+  /** Tope del respaldo programado. */
+  private static final String PENDING_FALLBACK_CAP_USD = "pending_fallback_cap_usd";
+  /** Período del tope programado. */
+  private static final String PENDING_FALLBACK_CAP_PERIOD = "pending_fallback_cap_period";
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.model-assignment.manage";
   /** Permiso de lectura del catálogo. */
@@ -338,7 +345,8 @@ public class FunctionPolicyController {
         pending == null ? null : pending.effectiveAt(),
         pending == null ? null : pending.requestedBy(),
         pending == null ? null : pending.requestedAt(),
-        policy.version(), policy.updatedBy(), policy.updatedAt(), view.defaulted(), view.courseExceptions());
+        pendingFallbackOn(pending), pendingCap(pending), pendingPeriod(pending), policy.version(),
+        policy.updatedBy(), policy.updatedAt(), view.defaulted(), view.courseExceptions());
   }
 
   private static ImpactResponse toResponse(Impact impact) {
@@ -366,7 +374,21 @@ public class FunctionPolicyController {
         policy.mode() == null ? null : policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(),
         policy.fallbackCapPeriod() == null ? null : policy.fallbackCapPeriod().name(), policy.aiHoldHours(),
         pending == null ? null : pending.mode().name(), pending == null ? null : pending.effectiveAt(),
-        exception.pendingRemoval(), policy.version(), exception.active(), policy.updatedBy(), policy.updatedAt());
+        pendingFallbackOn(pending), pendingCap(pending), pendingPeriod(pending), exception.pendingRemoval(),
+        policy.version(), exception.active(), policy.updatedBy(), policy.updatedAt());
+  }
+
+  private static Boolean pendingFallbackOn(PendingModeChange pending) {
+    return pending == null || pending.fallback() == null ? null : pending.fallback().toOrganization();
+  }
+
+  private static BigDecimal pendingCap(PendingModeChange pending) {
+    return pending == null || pending.fallback() == null ? null : pending.fallback().capUsd();
+  }
+
+  private static String pendingPeriod(PendingModeChange pending) {
+    PendingFallback fallback = pending == null ? null : pending.fallback();
+    return fallback == null || fallback.capPeriod() == null ? null : fallback.capPeriod().name();
   }
 
   // Cuerpo del PUT (adenda §1.2). Los enums viajan como texto para que un
@@ -460,6 +482,9 @@ public class FunctionPolicyController {
       @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
       @JsonProperty(AI_HOLD_HOURS) int aiHoldHours, @JsonProperty("pending_mode") String pendingMode,
       @JsonProperty("pending_effective_at") Instant pendingEffectiveAt,
+      @JsonProperty(PENDING_FALLBACK_TO_ORGANIZATION) Boolean pendingFallbackToOrganization,
+      @JsonProperty(PENDING_FALLBACK_CAP_USD) BigDecimal pendingFallbackCapUsd,
+      @JsonProperty(PENDING_FALLBACK_CAP_PERIOD) String pendingFallbackCapPeriod,
       @JsonProperty("pending_removal") boolean pendingRemoval, int version, boolean active,
       @JsonProperty("updated_by") UUID updatedBy, @JsonProperty("updated_at") Instant updatedAt) { }
 
@@ -478,6 +503,9 @@ public class FunctionPolicyController {
       @JsonProperty("pending_effective_at") Instant pendingEffectiveAt,
       @JsonProperty("pending_requested_by") UUID pendingRequestedBy,
       @JsonProperty("pending_requested_at") Instant pendingRequestedAt,
+      @JsonProperty(PENDING_FALLBACK_TO_ORGANIZATION) Boolean pendingFallbackToOrganization,
+      @JsonProperty(PENDING_FALLBACK_CAP_USD) BigDecimal pendingFallbackCapUsd,
+      @JsonProperty(PENDING_FALLBACK_CAP_PERIOD) String pendingFallbackCapPeriod,
       int version,
       @JsonProperty("updated_by") UUID updatedBy,
       @JsonProperty("updated_at") Instant updatedAt,

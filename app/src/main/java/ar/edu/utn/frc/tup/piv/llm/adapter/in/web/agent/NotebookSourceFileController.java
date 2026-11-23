@@ -5,7 +5,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceOriginalService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceFileService;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
@@ -19,9 +19,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** El alumno ve o descarga el archivo original de una fuente propia, tal cual
- * lo subió: un PDF válido va incrustado y lo demás como descarga. Solo el dueño;
- * sin original guardado o ajena responde 404. */
+/** El alumno ve o descarga el archivo de una fuente propia: el original
+ * tal cual lo subió o el PDF que generó el cuaderno (SDD 22). Un PDF
+ * válido va incrustado y lo demás como descarga. Solo el dueño: ajena o
+ * sin archivo responde 404, y un PDF que todavía se genera, 409. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/sources")
 public class NotebookSourceFileController {
@@ -30,12 +31,12 @@ public class NotebookSourceFileController {
 
   /** Quién puede abrir el cuaderno y dónde. */
   private final NotebookAccess access;
-  /** Originales de las fuentes propias. */
-  private final NotebookSourceOriginalService originals;
+  /** Archivos de las fuentes propias: el original o el PDF generado. */
+  private final NotebookSourceFileService originals;
 
   /** @param accessParam quién puede abrir el cuaderno y dónde
-   * @param originalsParam originales de las fuentes propias */
-  public NotebookSourceFileController(NotebookAccess accessParam, NotebookSourceOriginalService originalsParam) {
+   * @param originalsParam archivos de las fuentes propias */
+  public NotebookSourceFileController(NotebookAccess accessParam, NotebookSourceFileService originalsParam) {
     this.access = accessParam;
     this.originals = originalsParam;
   }

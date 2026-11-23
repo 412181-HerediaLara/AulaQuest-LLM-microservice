@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Modelo que eligió el alumno para el cuaderno de un curso (V330).
+/** Modelo que eligió el alumno para el cuaderno de un curso (V333).
  * Toda lectura y escritura lleva la organización. */
 public interface NotebookModelPreferencePort {
 

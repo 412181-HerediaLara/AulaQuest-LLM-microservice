@@ -122,6 +122,22 @@ class NotebookSourceControllerTest {
     verify(sources).delete(eq(COURSE), any(CallerIdentity.class), eq(done.id()));
   }
 
+  // SDD 22: un PDF que falló al generarse vuelve a su cola de PDF; lo demás, a la de lectura.
+  @Test
+  void aPdfThatFailedToGenerateIsRetriedInItsOwnQueue() {
+    var pdfs = mock(ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPdfService.class);
+    controller.usePdfs(pdfs);
+    var pdf = source(NotebookSourceState.QUEUED);
+    var other = source(NotebookSourceState.QUEUED);
+    when(pdfs.retryGeneration(eq(COURSE), any(CallerIdentity.class), eq(pdf.id()))).thenReturn(true);
+    when(sources.get(eq(COURSE), any(CallerIdentity.class), eq(pdf.id()))).thenReturn(pdf);
+    when(sources.retry(eq(COURSE), any(CallerIdentity.class), eq(other.id()))).thenReturn(other);
+
+    assertThat(controller.retry(COURSE, pdf.id()).getBody().id()).isEqualTo(pdf.id());
+    assertThat(controller.retry(COURSE, other.id()).getBody().id()).isEqualTo(other.id());
+    verify(sources, org.mockito.Mockito.never()).retry(eq(COURSE), any(CallerIdentity.class), eq(pdf.id()));
+  }
+
   @Test
   void renamingWithLabelsAssignsThemAndShowsTheNames() {
     var done = source(NotebookSourceState.READY);

@@ -197,7 +197,12 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       }
       HttpRequest request = withSessionHeader(credential, invocation, requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format));
-      return responses.parse(responseTransport.apply(request));
+      return responses.parse(responseTransport.apply(request),
+          ToolCallNormalizer.forInvocation(json, invocation));
+    } catch (ProviderException unparsed) {
+      // Keeps its own code so the gateway can tell leaked markup from other failures.
+      throw ToolCallNormalizer.UNPARSED_CODE.equals(unparsed.code())
+          ? unparsed : OpenAiCompatibleFailureMapper.normalize(unparsed);
     } catch (Exception exception) {
       throw OpenAiCompatibleFailureMapper.normalize(exception);
     }
@@ -215,9 +220,11 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       HttpRequest request = withSessionHeader(credential, invocation, requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, null, true));
       return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
-          new OpenAiStreamParser(json));
+          new OpenAiStreamParser(json, ToolCallNormalizer.forInvocation(json, invocation)));
     } catch (Exception exception) {
-      throw SseStreaming.failure(exception, OpenAiCompatibleFailureMapper::normalize);
+      throw SseStreaming.failure(exception, failure -> failure instanceof ProviderException unparsed
+          && ToolCallNormalizer.UNPARSED_CODE.equals(unparsed.code())
+          ? unparsed : OpenAiCompatibleFailureMapper.normalize(failure));
     }
   }
 

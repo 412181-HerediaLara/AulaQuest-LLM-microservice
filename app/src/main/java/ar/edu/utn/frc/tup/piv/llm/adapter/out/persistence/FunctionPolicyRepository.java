@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyConflictException;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingFallback;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -34,7 +35,19 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
   /** Columnas de la política, en el orden del insert. */
   private static final String COLUMNS = "organization_id,function,mode,fallback_to_org,fallback_cap_usd,"
       + "fallback_cap_period,ai_hold_hours,pending_mode,pending_effective_at,pending_requested_by,"
-      + "pending_requested_at,version,updated_by,updated_at";
+      + "pending_requested_at,pending_fallback_to_org,pending_fallback_cap_usd,pending_fallback_cap_period,"
+      + "version,updated_by,updated_at";
+
+  /** Promueve el respaldo programado; NULL mantiene el vigente. */
+  static final String PROMOTE_PENDING_FALLBACK =
+      "fallback_to_org=coalesce(pending_fallback_to_org,fallback_to_org),"
+      + "fallback_cap_usd=case when pending_fallback_to_org is null then fallback_cap_usd"
+      + " else pending_fallback_cap_usd end,"
+      + "fallback_cap_period=case when pending_fallback_to_org is null then fallback_cap_period"
+      + " else pending_fallback_cap_period end,";
+  /** Limpia el respaldo programado. */
+  static final String CLEAR_PENDING_FALLBACK =
+      "pending_fallback_to_org=null,pending_fallback_cap_usd=null,pending_fallback_cap_period=null,";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -130,11 +143,12 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
     } else {
       int rows = jdbc.update(
           "update llm.function_availability_policy set pending_mode=?,pending_effective_at=?,"
-              + "pending_requested_by=?,pending_requested_at=?,version=version+1,updated_by=?,updated_at=now()"
+              + "pending_requested_by=?,pending_requested_at=?,pending_fallback_to_org=?,pending_fallback_cap_usd=?,"
+              + "pending_fallback_cap_period=?,version=version+1,updated_by=?,updated_at=now()"
               + " where organization_id=? and function=? and version=?",
           pending.mode().name(), Timestamp.from(pending.effectiveAt()), pending.requestedBy(),
-          Timestamp.from(pending.requestedAt()), pending.requestedBy(),
-          organizationId, key(function), expectedVersion);
+          Timestamp.from(pending.requestedAt()), pendingFallbackOn(pending), pendingCap(pending),
+          pendingPeriod(pending), pending.requestedBy(), organizationId, key(function), expectedVersion);
       conflictUnless(rows == 1, organizationId, function, expectedVersion);
     }
     return reload(organizationId, function);
@@ -147,7 +161,8 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
     assertScope(organizationId);
     int rows = jdbc.update(
         "update llm.function_availability_policy set pending_mode=null,pending_effective_at=null,"
-            + "pending_requested_by=null,pending_requested_at=null,version=version+1,updated_by=?,updated_at=now()"
+            + "pending_requested_by=null,pending_requested_at=null," + CLEAR_PENDING_FALLBACK
+            + "version=version+1,updated_by=?,updated_at=now()"
             + " where organization_id=? and function=? and version=?",
         actor, organizationId, key(function), expectedVersion);
     conflictUnless(rows == 1, organizationId, function, expectedVersion);
@@ -171,8 +186,9 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
       UUID organizationId, ModelFunction function, int expectedVersion) {
     assertScope(organizationId);
     int rows = jdbc.update(
-        "update llm.function_availability_policy set mode=pending_mode,pending_mode=null,"
-            + "pending_effective_at=null,pending_requested_by=null,pending_requested_at=null,"
+        "update llm.function_availability_policy set mode=pending_mode," + PROMOTE_PENDING_FALLBACK
+            + "pending_mode=null,pending_effective_at=null,pending_requested_by=null,pending_requested_at=null,"
+            + CLEAR_PENDING_FALLBACK
             + "version=version+1,updated_by=null,updated_at=now()"
             + " where organization_id=? and function=? and version=? and pending_mode is not null",
         organizationId, key(function), expectedVersion);
@@ -183,7 +199,7 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
   private void insert(FunctionAvailabilityPolicy policy, PendingModeChange pending) {
     try {
       jdbc.update(
-          "insert into llm.function_availability_policy(" + COLUMNS + ") values(?,?,?,?,?,?,?,?,?,?,?,1,?,now())",
+          "insert into llm.function_availability_policy(" + COLUMNS + ") values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,now())",
           policy.organizationId(), key(policy.function()), modeName(policy.mode()),
           policy.fallbackToOrganization(), policy.fallbackCapUsd(), periodName(policy.fallbackCapPeriod()),
           policy.aiHoldHours(),
@@ -191,6 +207,7 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
           pending == null ? null : Timestamp.from(pending.effectiveAt()),
           pending == null ? null : pending.requestedBy(),
           pending == null ? null : Timestamp.from(pending.requestedAt()),
+          pendingFallbackOn(pending), pendingCap(pending), pendingPeriod(pending),
           pending == null ? policy.updatedBy() : pending.requestedBy());
     } catch (DuplicateKeyException e) {
       throw new FunctionPolicyConflictException(
@@ -225,7 +242,8 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
         FunctionMode.valueOf(pendingMode),
         rs.getObject("pending_effective_at", OffsetDateTime.class).toInstant(),
         rs.getObject("pending_requested_by", UUID.class),
-        rs.getObject("pending_requested_at", OffsetDateTime.class).toInstant());
+        rs.getObject("pending_requested_at", OffsetDateTime.class).toInstant(),
+        pendingFallback(rs));
     String mode = rs.getString("mode");
     String period = rs.getString("fallback_cap_period");
     // wasNull() se refiere a la última columna leída: va justo después de getInt.
@@ -243,6 +261,38 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
         rs.getInt("version"),
         rs.getObject("updated_by", UUID.class),
         rs.getObject("updated_at", OffsetDateTime.class).toInstant());
+  }
+
+  /** Lee el respaldo programado; sin él, el pendiente mantiene el vigente.
+   * @param rs fila de una política (de organización o de curso)
+   * @return el respaldo programado, o {@code null}
+   * @throws SQLException si falla la lectura */
+  static PendingFallback pendingFallback(ResultSet rs) throws SQLException {
+    boolean on = rs.getBoolean("pending_fallback_to_org");
+    if (rs.wasNull()) {
+      return null;
+    }
+    String period = rs.getString("pending_fallback_cap_period");
+    return new PendingFallback(on, rs.getObject("pending_fallback_cap_usd", BigDecimal.class),
+        period == null ? null : FallbackCapPeriod.valueOf(period));
+  }
+
+  /** @param pending cambio programado, o {@code null}
+   * @return el respaldo programado, o {@code null} si mantiene el vigente */
+  static Boolean pendingFallbackOn(PendingModeChange pending) {
+    return pending == null || pending.fallback() == null ? null : pending.fallback().toOrganization();
+  }
+
+  /** @param pending cambio programado, o {@code null}
+   * @return el tope programado, o {@code null} */
+  static BigDecimal pendingCap(PendingModeChange pending) {
+    return pending == null || pending.fallback() == null ? null : pending.fallback().capUsd();
+  }
+
+  /** @param pending cambio programado, o {@code null}
+   * @return el período del tope programado, o {@code null} */
+  static String pendingPeriod(PendingModeChange pending) {
+    return pending == null || pending.fallback() == null ? null : periodName(pending.fallback().capPeriod());
   }
 
   private static String key(ModelFunction function) {

@@ -44,7 +44,21 @@ public record NotebookFailure(String message, boolean retryable) {
               + " público."),
       retryable("SOURCE_UNREACHABLE",
           "No pudimos abrir el enlace. Revisá que la dirección sea correcta y que la página sea"
-              + " pública."));
+              + " pública."),
+      retryable("PDF_GENERATION_FAILED",
+          "No pudimos terminar el PDF porque el modelo no respondió. Las interacciones se devolvieron:"
+              + " probá de nuevo en unos minutos."),
+      retryable("PDF_CREDITS_EXHAUSTED",
+          "El curso se quedó sin créditos mientras se armaba el PDF. Las interacciones se devolvieron:"
+              + " probá de nuevo cuando el docente recargue."),
+      retryable("PDF_STUDENT_KEY_FAILED",
+          "Tu key no respondió mientras se armaba el PDF. Revisala en tu perfil y probá de nuevo."),
+      terminal("PDF_NO_MATERIAL",
+          "Tus fuentes no traen material para ninguna sección del resumen, así que no armamos el PDF."
+              + " Elegí otras fuentes y pedí un resumen nuevo."),
+      terminal("PDF_UNREADABLE",
+          "No pudimos leer lo que pediste para este PDF. Las interacciones se devolvieron: pedí un resumen"
+              + " nuevo y armá el PDF otra vez."));
 
   /** @param code motivo interno del worker, o {@code null}
    * @return lo que se le dice al alumno; un motivo desconocido es nuestro */

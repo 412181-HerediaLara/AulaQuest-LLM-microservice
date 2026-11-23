@@ -1,14 +1,32 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.130.0
+  version: 4.133.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.130.0 (cuaderno: key del alumno de otro proveedor con los modelos fijados del curso)
+    ## Cambios de la 4.133.0 (cuaderno: key del alumno de otro proveedor con los modelos fijados del curso)
 
-    Aditiva. El cuaderno reusa los modelos que el docente fijó por proveedor para la ayuda de código (`code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado por el ADMIN, retención aceptada). Una key ACTIVE del alumno de otro proveedor que el modelo del curso ya no da `PROVIDER_MISMATCH` si ese proveedor tiene un modelo fijado usable: responde con ese modelo (`key.source = student`, `applicable = true`). `GET .../agent/notebook` y `PUT .../agent/notebook/key` no cambian de forma. Nueva `GET/PUT /courses/{courseId}/agent/notebook/key/model`: los modelos fijados que el alumno puede elegir con sus keys, el que responde hoy, y la elección (`deployment_id`, o `null` para volver al de por defecto). 422 `VALIDATION_ERROR` con `errors[0].params.reason = MODEL_NOT_AVAILABLE` si el modelo no está entre los ofrecidos.
+    Aditiva. El cuaderno reusa los modelos que el docente fijó por proveedor para la ayuda de código (`code_agent`), con los mismos filtros (proveedor admitido, modelo habilitado por el ADMIN, retención aceptada). Una key ACTIVE del alumno de otro proveedor que el modelo del curso ya no da `PROVIDER_MISMATCH` si ese proveedor tiene un modelo fijado usable: responde con ese modelo (`key.source = student`, `applicable = true`). `GET .../agent/notebook` y `PUT .../agent/notebook/key` no cambian de forma. Nueva `GET/PUT /courses/{courseId}/agent/notebook/key/model`: los modelos fijados que el alumno puede elegir con sus keys, el que responde hoy, y la elección (`deployment_id`, o `null` para volver al de por defecto). 422 `VALIDATION_ERROR` con `errors[0].params.reason = MODEL_NOT_AVAILABLE` si el modelo no está entre los ofrecidos. Migración V333.
+
+    ## Cambios de la 4.132.0 (el respaldo de la organización se programa junto con el modo)
+
+    Aditiva en la respuesta, con cambio de semántica en el pedido programado. En `PUT /function-policies/{function}`, en la excepción de curso y en la aplicación masiva, un cambio a `TEACHER_KEY_ONLY` u `OFF` con fecha futura ya no guarda en el acto `fallback_to_organization`, `fallback_cap_usd` ni `fallback_cap_period`: quedan programados y rigen junto con el modo en `effective_at`. Hasta esa fecha rige el respaldo anterior. `ORGANIZATION`, o una fecha pasada, sigue rigiendo en el acto como antes; `ai_hold_hours` se sigue guardando en el acto.
+
+    `FunctionPolicy` y `CourseFunctionPolicy` suman `pending_fallback_to_organization`, `pending_fallback_cap_usd` y `pending_fallback_cap_period`: el respaldo que rige con el cambio programado. Son nulos sin cambio programado y también en uno programado antes de la 4.132.0, que mantiene el respaldo vigente al aplicarse. Cancelar el cambio programado descarta también su respaldo. La entrada `SCHEDULED` del historial anota el respaldo programado.
+
+    ## Cambios de la 4.131.0 (cuaderno: plan del resumen y resumen en PDF, SDD 22)
+
+    Aditiva. Un resumen del cuaderno (`kind: summary`) trae su plan en `plan` (nullable; no aparece en la burbuja): título, objetivo, nivel, secciones en orden con `id` estable entre versiones, foco, profundidad, si llevan ejemplos y si las fuentes no traen material (`uncovered`), y qué enfatizar o dejar afuera. Si el modelo no devuelve un plan válido, el plan sale de los subtítulos del resumen; sin subtítulos, el resumen no tiene plan. Nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan`: leer y retocar a mano (reordenar, renombrar, quitar) el plan del último resumen de la conversación, sin modelo ni cuota; `PUT` lleva la `version` leída (409 `LLM_NOTEBOOK_PLAN_VERSION_CONFLICT` si cambió, 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` si no es el último resumen, 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si un texto intenta cambiar las reglas, 404 si el mensaje no es un resumen del alumno o no tiene plan). Nueva ruta `POST /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf` (con `Idempotency-Key`): crea un PDF desde ese resumen y su plan, con las fuentes elegidas de la conversación, y responde 202 con la fuente `kind: pdf` en cola; cuesta una interacción cada dos hojas (con la key del curso, del límite del curso y créditos por costo real; con la key propia, del techo antiabuso). Errores: 409 `LLM_NOTEBOOK_PDF_DISABLED` (apagado por el servicio, el ADMIN o el docente), 409 `LLM_NOTEBOOK_PDF_IN_PROGRESS` (ya hay uno en preparación), 409 `LLM_NOTEBOOK_PLAN_NOT_LATEST` (no es el último resumen de la conversación), 409 `LLM_NOTEBOOK_FILE_LIMIT_REACHED` (el PDF ocupa un lugar del tope de archivos), 422 `LLM_NOTEBOOK_PLAN_EMPTY` (sin plan o sin fuentes elegidas), 422 `VALIDATION_ERROR` con `field=pages` y `params.max` (pasa el máximo del docente o la guarda técnica), 429 `LLM_NOTEBOOK_INTERACTION_LIMIT_REACHED`. `GET /courses/{courseId}/agent/notebook/sources/{sourceId}/file` (la del original, 4.128.0) también sirve el PDF generado, con las mismas reglas (un PDF válido va incrustado); 409 `LLM_NOTEBOOK_PDF_NOT_READY` mientras se genera y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` si falló al generarse. `NotebookSource.kind` suma `pdf` (con `generated: true`) y suma `page_count` y `download_url` (ruta relativa al cuaderno del curso), null salvo en un PDF listo. Reintentar un PDF que falló al generarse (`POST /sources/{sourceId}/retry`) lo vuelve a generar y vuelve a cobrar con las reglas vigentes (409 `LLM_NOTEBOOK_PDF_DISABLED`, 422 `field=pages`, 429). `GET /courses/{courseId}/agent/notebook` suma `pdf` (`enabled`, `max_pages`, null con la key propia, `technical_max_pages`, `pages_per_interaction`). Límites: nuevas rutas `GET`/`PUT /courses/{courseId}/agent/notebook/settings/pdf` (docente, con cualquier key del curso: `pdf_enabled`, `pdf_max_pages` y `max_files`, que si no viene conserva lo guardado; con la key de la institución solo puede bajarlos y nunca prende lo que apagó el ADMIN; con la política cortada, 422 `field=answers_with`) y `GET`/`PUT /admin/notebook/settings/pdf` (ADMIN: `pdf_enabled` y `pdf_max_pages`; una organización sin configuración guardada tiene el PDF apagado). Migración V331.
+
+    ## Cambios de la 4.130.0 (tool calling verificado para las funciones con herramientas)
+
+    Aditiva. Un modelo que contesta la llamada a una herramienta como texto (por ejemplo el marcado DSML de DeepSeek) en lugar del campo estructurado `tool_calls` dejaba ese texto en el chat del alumno y no ejecutaba nada. Ahora el proveedor `openai-compatible` recupera esas llamadas cuando el pedido ofreció herramientas (DSML, la forma antigua de DeepSeek y `<tool_call>` de Qwen/Hermes; solo con nombres de herramientas ofrecidas), y si el marcado no se puede leer falla con el código interno `TOOL_CALL_MARKUP_UNPARSED` (reintentable: no se ejecutó nada) en vez de mostrarlo. El paso `/assistant/steps` repite una vez la llamada al modelo antes de responder 503: el segundo intento usa lo que queda del plazo del paso (no uno nuevo) y se omite si quedan menos de 2 s; en un paso con streaming solo se repite mientras no se haya emitido, retenido ni enviado al cliente texto ni llamadas a herramienta. Si el reintento no corresponde, la falla llega como 503 (`SERVICE_UNAVAILABLE`) en el flujo JSON y en un streaming que todavía no envió nada (la respuesta aún no empezó); en un streaming ya iniciado la respuesta HTTP es 200 y la falla llega como evento `event: error` con el mismo problema (`status` 503, `code` `SERVICE_UNAVAILABLE`), sin segundo intento para no repetir ni pegar texto. Una respuesta JSON con `tool_calls` nativos y además marcado en `content` conserva las llamadas nativas y quita el marcado del texto, igual que el streaming, sin duplicar llamadas. Un lote de marcado cortado antes de su cierre (`</｜DSML｜function_calls>`, `<｜tool▁calls▁end｜>` o un `</tool_call>` faltante) no se recupera, ni siquiera las llamadas completas que traiga: falla como `TOOL_CALL_MARKUP_UNPARSED`. Los pedidos con herramientas envían `tool_choice: "auto"`.
+
+    Nuevo `POST /admin/deployments/{deploymentId}/verify-tool-calling` (ADMIN o Back Office, permiso `llm.provider.write`): manda un pedido mínimo con una herramienta trivial y marca el modelo como verificado (`llm.model_deployments.tool_calls_verified_at` y `tool_calls_verified_config`, migración V330, ambas nullable) solo si responde con una llamada estructurada a la herramienta de prueba cuyos argumentos cumplen su esquema (objeto JSON con `value` string obligatorio; una llamada recuperada del marcado cuenta). La verificación queda atada a la configuración probada (la huella se toma antes de la llamada y solo se sella si sigue siendo la actual): `tool_calls_verified_config` guarda una huella (sha256) del proveedor, la configuración pública de la credencial (base URL), el modelo y su versión, y si alguno cambia el modelo vuelve a contar como no verificado y hay que verificarlo de nuevo. Responde `200` con `tool_calls_verified` y, si no pasó, `reason` (`NO_TOOL_CALL`, `WRONG_TOOL`, `INVALID_ARGUMENTS`, este último también cuando falta `value` o no es string, o `CONFIG_CHANGED` si la configuración del modelo o de su credencial cambió mientras el proveedor respondía: no se marca nada y hay que verificar de nuevo); `404` si el modelo es de otra organización. Una falla del proveedor responde como en `test-model`.
+
+    Las funciones que envían herramientas (hoy solo `code_agent`) rechazan con `409 LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED` (`params.function` y `params.deploymentIds`) la asignación nueva de un modelo no verificado (o cuya configuración cambió desde que se verificó): `PUT /model-assignments/code_agent`, `PUT /model-assignments/code_agent/candidates` (principal y respaldos) y `PUT /courses/{courseId}/model-assignments/code_agent`; esas tres operaciones documentan el `409`, y la asignación guardada no cambia cuando responde. Las asignaciones que ya existen no cambian; volver a guardar el mismo modelo sí exige verificarlo antes. La key personal del docente no pasa por esta verificación.
 
     ## Cambios de la 4.129.0 (probar un enlace antes de cargarlo como material)
 
@@ -2462,6 +2480,61 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {title: {type: string, maxLength: 255, description: 'Title of the note; without it, the title of the summary'}}}}}}
       responses: {'202': {description: The note, queued if new, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages/{messageId}/summary-plan:
+    get:
+      summary: 'Plan of a summary of the notebook'
+      description: 'Only the active student of the course, for their own summaries. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when the message is not a summary of the student or has no plan. Since 4.131.0.'
+      operationId: getNotebookSummaryPlan
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Retouch the plan of the last summary by hand'
+      description: 'Reorder, rename or remove sections without the model and without spending interactions. Only the plan of the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST); version must be the one read (409 LLM_NOTEBOOK_PLAN_VERSION_CONFLICT); 400 LLM_AGENT_GUARDRAIL_BLOCKED when a text tries to change the rules. Section ids are kept; uncovered is set by the server. Since 4.131.0.'
+      operationId: putNotebookSummaryPlan
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlanInput'}}}}
+      responses: {'200': {description: The stored plan, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSummaryPlan'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages/{messageId}/summary-pdf:
+    post:
+      summary: 'Create a PDF from a summary and its plan'
+      description: 'Only the active student of the course. Uses the sources chosen in the conversation of the summary; the PDF is written section by section in the background and the source appears queued. Costs one interaction every two pages. Repeating the Idempotency-Key returns the same source, also when two requests with it arrive at the same time. Only the last summary of its conversation (409 LLM_NOTEBOOK_PLAN_NOT_LATEST). Since 4.131.0.'
+      operationId: createNotebookSummaryPdf
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: messageId, in: path, required: true, schema: {type: string, format: uuid}}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPdfRequest'}}}}
+      responses: {'202': {description: The PDF source, queued, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/settings/pdf:
+    get:
+      summary: 'PDF limits of the notebook in the course'
+      description: 'Active human teacher of the course. What the teacher set (null takes the organization), what rules, what the organization sets and with which key the course answers. Since 4.131.0.'
+      operationId: getNotebookCoursePdfSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Set the PDF limits of the notebook in the course'
+      description: 'Human teacher with write permission, with any key of the course. Replaces what was set; null takes the organization. max_files is also set from /settings: when it is absent the stored value is kept, and when it is null it takes the organization. With the institution key the teacher can only restrict (422 with the field and params.max over the organization); pdf_enabled true when the ADMIN turned it off is 422; with the policy cut, 422 field=answers_with. Since 4.131.0.'
+      operationId: setNotebookCoursePdfSettings
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}}}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookCoursePdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/notebook/settings/pdf:
+    get:
+      summary: 'PDF limits of the organization'
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Sin configuración guardada, el PDF está apagado. Desde 4.131.0.'
+      operationId: getNotebookInstitutionPdfSettings
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Replace the PDF limits of the organization'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los dos campos son obligatorios (422 si falta uno o pdf_max_pages es menor que 1). Si la organización no guardó todavía la configuración del cuaderno, se guarda con lo que rige hoy. Desde 4.131.0.'
+      operationId: putNotebookInstitutionPdfSettings
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}
+      responses: {'200': {description: The PDF limits, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookPlatformPdfSettings'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
     delete:
       summary: 'Clear the chat of a conversation of the notebook'
@@ -2562,7 +2635,7 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/file:
     get:
       summary: 'Get the original file of an own source of the notebook, as it was uploaded'
-      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.128.0'
+      description: 'Only the owner, where the notebook is available. A valid PDF (application/pdf with the %PDF signature) comes inline to show it in the page; anything else comes as an attachment with its stored type (application/octet-stream when it cannot be read). Always with filename*, X-Content-Type-Options: nosniff and Cache-Control: private, no-store. A source without a stored original (uploaded before 4.128.0, a link, a video, a note or a file that failed for good), of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.131.0 a generated PDF (kind pdf) is served by the same route with the same rules, from what the notebook generated: 409 LLM_NOTEBOOK_PDF_NOT_READY while it is generated and 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND when it failed to be generated (retry it first). Since 4.128.0'
       operationId: getNotebookSourceFile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2570,11 +2643,11 @@ paths:
   /courses/{courseId}/agent/notebook/sources/{sourceId}/retry:
     post:
       summary: 'Read an own source again after a failure that can pass'
-      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise.'
+      description: 'Only the owner, and only when failure.retryable is true. 409 LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE otherwise. Since 4.131.0 a PDF that failed to be generated is generated again and charged again under the rules in force: 409 LLM_NOTEBOOK_PDF_DISABLED when the PDF is off, 409 LLM_NOTEBOOK_PDF_IN_PROGRESS when another one is being generated, 422 VALIDATION_ERROR with field=pages over the current page limit and 429 without interactions left.'
       operationId: retryNotebookSource
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/labels:
     get:
       summary: 'List labels of the student in the notebook'
@@ -2858,7 +2931,7 @@ paths:
       operationId: assignCourseModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent, code_agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
-      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: 'The function sends tools to the model and the deployment (principal or a backup) has not passed the tool-calling probe, or its configuration changed since it did (LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED, with params.function and params.deploymentIds, the ones to verify with POST /admin/deployments/{deploymentId}/verify-tool-calling). Nothing is stored: the previous assignment stays as it was', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
@@ -3223,6 +3296,14 @@ paths:
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
       responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/deployments/{deploymentId}/verify-tool-calling:
+    post:
+      summary: Verify that a deployment answers with a structured tool call
+      description: 'Sends one minimal request with a trivial tool and records the deployment as tool-calling verified only when the reply carries a structured call to that tool with arguments that satisfy the probe schema (a JSON object with a required string `value`; a call recovered from text markup by the provider adapter counts), bound to the configuration probed (provider, credential base URL, model): if it changes, the deployment is unverified again. Required before assigning the deployment to a function that sends tools (`code_agent`): otherwise those assignments answer 409 LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED.'
+      operationId: verifyDeploymentToolCalling
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Result of the probe, content: {application/json: {schema: {$ref: '#/components/schemas/ToolCallingVerification'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -3474,7 +3555,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {description: 'Asignación aplicada. `warning` solo viaja si se asignó EVALUATOR_B de la misma familia que el evaluador principal', content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}, inherited_from: {type: string, nullable: true, description: 'Siempre null'}, warning: {$ref: '#/components/schemas/AssignmentWarning'}}}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: 'Asignación aplicada. `warning` solo viaja si se asignó EVALUATOR_B de la misma familia que el evaluador principal', content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}, inherited_from: {type: string, nullable: true, description: 'Siempre null'}, warning: {$ref: '#/components/schemas/AssignmentWarning'}}}}}}, '409': {description: 'The function sends tools to the model and the deployment (principal or a backup) has not passed the tool-calling probe, or its configuration changed since it did (LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED, with params.function and params.deploymentIds, the ones to verify with POST /admin/deployments/{deploymentId}/verify-tool-calling). Nothing is stored: the previous assignment stays as it was', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/agent:
     delete:
       summary: Remove the global AGENT model (the agent is left without a global model)
@@ -3502,7 +3583,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
-      responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'The function sends tools to the model and the deployment (principal or a backup) has not passed the tool-calling probe, or its configuration changed since it did (LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED, with params.function and params.deploymentIds, the ones to verify with POST /admin/deployments/{deploymentId}/verify-tool-calling). Nothing is stored: the previous assignment stays as it was', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /tutor/materials:
     get:
       summary: Lista el material disponible para el tutor
@@ -8675,6 +8756,9 @@ components:
         pending_effective_at: {type: string, format: date-time, nullable: true}
         pending_requested_by: {type: string, format: uuid, nullable: true}
         pending_requested_at: {type: string, format: date-time, nullable: true}
+        pending_fallback_to_organization: {type: boolean, nullable: true, description: 'Desde 4.132.0: respaldo que rige con el cambio programado; nulo sin cambio programado o si mantiene el vigente'}
+        pending_fallback_cap_usd: {type: number, nullable: true, description: 'Desde 4.132.0: tope del respaldo programado'}
+        pending_fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true, description: 'Desde 4.132.0: período del tope programado'}
         version: {type: integer, minimum: 0, description: 0 mientras la función no tiene fila (default)}
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
@@ -8702,6 +8786,9 @@ components:
         ai_hold_hours: {type: integer, minimum: 1}
         pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
         pending_effective_at: {type: string, format: date-time, nullable: true}
+        pending_fallback_to_organization: {type: boolean, nullable: true, description: 'Desde 4.132.0: respaldo que rige con el cambio programado; nulo sin cambio programado, en una baja programada o si mantiene el vigente'}
+        pending_fallback_cap_usd: {type: number, nullable: true, description: 'Desde 4.132.0: tope del respaldo programado'}
+        pending_fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true, description: 'Desde 4.132.0: período del tope programado'}
         version: {type: integer, minimum: 0}
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
@@ -8769,7 +8856,7 @@ components:
       properties:
         mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
         effective_at: {type: string, format: date-time, description: 'Omitida, +7 días para TEACHER_KEY_ONLY y OFF. Para ORGANIZATION se ignora. Una fecha pasada rige en el acto'}
-        fallback_to_organization: {type: boolean}
+        fallback_to_organization: {type: boolean, description: 'Con un cambio programado (TEACHER_KEY_ONLY u OFF con fecha futura) rige junto con el modo en effective_at, desde 4.132.0'}
         fallback_cap_usd: {type: number, exclusiveMinimum: 0, nullable: true, description: Exige respaldo habilitado y período}
         fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
         ai_hold_hours: {type: integer, minimum: 1, maximum: 8760, nullable: true, description: Por defecto conserva el valor vigente (72 en el default)}
@@ -10616,6 +10703,12 @@ components:
         - LLM_NOTEBOOK_TURN_IN_PROGRESS
         - LLM_NOTEBOOK_TURN_CANCELLED
         - LLM_NOTEBOOK_TURN_ALREADY_COMPLETED
+        - LLM_NOTEBOOK_PDF_DISABLED
+        - LLM_NOTEBOOK_PDF_IN_PROGRESS
+        - LLM_NOTEBOOK_PDF_NOT_READY
+        - LLM_NOTEBOOK_PLAN_EMPTY
+        - LLM_NOTEBOOK_PLAN_VERSION_CONFLICT
+        - LLM_NOTEBOOK_PLAN_NOT_LATEST
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -10695,6 +10788,7 @@ components:
         - LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL
         - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
+        - LLM_DEPLOYMENT_TOOL_CALLING_UNVERIFIED
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_MODEL_NOT_ALLOWED_FOR_GRADING
         - LLM_PROVIDER_NOT_INSTALLED
@@ -11190,6 +11284,7 @@ components:
     CredentialPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CredentialSummary'}}}}
     ModelDescriptor: {type: object, required: [model_id, display_name, capabilities, metadata], properties: {model_id: {type: string}, display_name: {type: string}, revision: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, metadata: {type: object, additionalProperties: true}}}
     ModelPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDescriptor'}}}}
+    ToolCallingVerification: {type: object, required: [deployment_id, tool_calls_verified], properties: {deployment_id: {type: string, format: uuid}, tool_calls_verified: {type: boolean}, reason: {type: [string, 'null'], enum: [NO_TOOL_CALL, WRONG_TOOL, INVALID_ARGUMENTS, CONFIG_CHANGED, null], description: 'NO_TOOL_CALL, WRONG_TOOL, INVALID_ARGUMENTS or CONFIG_CHANGED (the configuration changed while the provider answered: nothing was recorded). Why the probe did not verify the deployment; absent or null when it did'}}}
     ChatResponse: {type: object, required: [text, input_tokens, output_tokens], properties: {text: {type: string}, input_tokens: {type: integer}, output_tokens: {type: integer}}}
     Deployment: {type: object, required: [id, credential_id, provider_key, credential_name, model_id, state, created_at], properties: {id: {type: string, format: uuid}, credential_id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, state: {type: string}, created_at: {type: string, format: date-time}, candidate_slot: {type: integer}, chat_verified_at: {type: string, format: date-time}, capabilities: {type: object, additionalProperties: {type: string}}, limits_certified: {type: boolean, description: 'Optional (4.106.0). Whether the deployment has a certified context window.'}, limits_source: {type: string, enum: [PROVIDER, MANUAL], description: 'Optional (4.106.0). Origin of the certified limits; omitted when not certified.'}}}
     DeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Deployment'}}}}
@@ -12828,6 +12923,105 @@ components:
         usage: {$ref: '#/components/schemas/NotebookUsage'}
         credits: {$ref: '#/components/schemas/NotebookCredits'}
         key: {$ref: '#/components/schemas/NotebookKey'}
+        pdf:
+          type: object
+          nullable: true
+          description: 'Since 4.131.0: what the PDF modal needs'
+          required: [enabled, max_pages, technical_max_pages, pages_per_interaction]
+          properties:
+            enabled: {type: boolean, description: 'Whether the student can create a PDF in the course'}
+            max_pages: {type: integer, nullable: true, description: 'Most pages when the course pays; null with the student key'}
+            technical_max_pages: {type: integer, description: 'Technical guard of any PDF; shown only when exceeded'}
+            pages_per_interaction: {type: integer, description: 'Pages that cost one interaction'}
+    NotebookSummaryPlan:
+      type: object
+      required: [message_id, title, level, sections, emphasis, exclude, version]
+      properties:
+        message_id: {type: string, format: uuid}
+        title: {type: string, minLength: 3, maxLength: 120}
+        goal: {type: string, maxLength: 300}
+        level: {type: string, enum: [basic, intermediate, advanced]}
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [id, title, depth, examples, uncovered]
+            properties:
+              id: {type: string, description: 'Stable between versions'}
+              title: {type: string, maxLength: 120}
+              focus: {type: string, maxLength: 300}
+              depth: {type: string, enum: [brief, normal, deep]}
+              examples: {type: boolean}
+              uncovered: {type: boolean, description: 'Set by the server: the sources have nothing about it'}
+        emphasis: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        exclude: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        version: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+    NotebookSummaryPlanInput:
+      type: object
+      required: [title, sections, version]
+      properties:
+        title: {type: string, minLength: 3, maxLength: 120}
+        goal: {type: string, maxLength: 300}
+        level: {type: string, enum: [basic, intermediate, advanced]}
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [title]
+            properties:
+              id: {type: string, maxLength: 40, description: 'The id that was read; absent for a new section'}
+              title: {type: string, minLength: 1, maxLength: 120}
+              focus: {type: string, maxLength: 300}
+              depth: {type: string, enum: [brief, normal, deep]}
+              examples: {type: boolean}
+        emphasis: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        exclude: {type: array, maxItems: 5, items: {type: string, maxLength: 120}}
+        version: {type: integer, minimum: 1}
+    NotebookPdfRequest:
+      type: object
+      required: [name, pages]
+      properties:
+        name: {type: string, minLength: 3, maxLength: 120, description: 'Name of the source and of the file'}
+        pages: {type: integer, minimum: 1, description: 'Approximate pages (±1)'}
+        page_size: {type: string, enum: [a4, letter], default: a4}
+        font_size: {type: string, enum: [normal, large], default: normal}
+        cover: {type: boolean, default: true}
+        toc: {type: boolean, default: true, description: 'Only from three pages'}
+        sources_list: {type: boolean, default: true}
+        label_ids: {type: array, maxItems: 20, items: {type: string, format: uuid}}
+    NotebookPlatformPdfSettings:
+      type: object
+      required: [pdf_enabled, pdf_max_pages]
+      properties:
+        pdf_enabled: {type: boolean}
+        pdf_max_pages: {type: integer, minimum: 1}
+    NotebookCoursePdfSettingsInput:
+      type: object
+      properties:
+        pdf_enabled: {type: boolean, nullable: true}
+        pdf_max_pages: {type: integer, nullable: true, minimum: 1}
+        max_files: {type: integer, nullable: true, minimum: 1}
+    NotebookCoursePdfSettings:
+      type: object
+      required: [stored, effective, organization, answers_with, editable, restrict_only]
+      properties:
+        stored: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
+        effective: {$ref: '#/components/schemas/NotebookCoursePdfSettingsInput'}
+        organization:
+          type: object
+          required: [pdf_enabled, pdf_max_pages, max_files]
+          properties:
+            pdf_enabled: {type: boolean}
+            pdf_max_pages: {type: integer}
+            max_files: {type: integer}
+        answers_with: {type: string, enum: [TEACHER, INSTITUTION, CUT]}
+        editable: {type: boolean}
+        restrict_only: {type: boolean, description: 'With the institution key the teacher can only lower the limits'}
     NotebookUsage:
       type: object
       description: 'Interactions of the student in the lane that rules: the course limit, or the daily abuse ceiling of the student key. Since 4.107.0'
@@ -12911,7 +13105,7 @@ components:
         id: {type: string, format: uuid, description: 'The document id document_ids takes'}
         name: {type: string}
         origin: {type: string, enum: [course, own]}
-        kind: {type: string, enum: [file, link, video, note, other], description: 'note since 4.87.0'}
+        kind: {type: string, enum: [file, link, video, note, pdf, other], description: 'note since 4.87.0; pdf since 4.131.0 (a PDF generated from a summary, always generated)'}
         unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
@@ -12920,6 +13114,8 @@ components:
         content_id: {type: string, nullable: true, description: 'Since 4.99.0: identity of the material in Courses (courseContentId) of a course source, so the client can open the Courses viewer; null for an own source and for a document that does not come from Courses. The file is never served by this service.'}
         url: {type: string, nullable: true, description: 'Since 4.109.0: address of an own link or video, to open it in a new tab; null for files, notes and course sources.'}
         has_original: {type: boolean, description: 'Since 4.128.0: whether the original file of an own source is stored, to get it from .../sources/{sourceId}/file. Always false for links, videos, notes, course sources and files uploaded before 4.128.0.'}
+        page_count: {type: integer, nullable: true, description: 'Since 4.131.0: pages of a generated PDF that is ready; null otherwise'}
+        download_url: {type: string, nullable: true, description: 'Since 4.131.0: path of the download, relative to /courses/{courseId}/agent/notebook (sources/{id}/file); null otherwise'}
     NotebookSourceText:
       type: object
       required: [id, name, kind, state, pages]
@@ -13053,6 +13249,7 @@ components:
         kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic, summary], description: 'summary since 4.98.0, only in the notebook: a summary of a topic with its citations, that can be saved as a note. Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
         citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
         created_at: {type: string, format: date-time}
+        plan: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSummaryPlan'}], description: 'Since 4.131.0, only in the notebook: the plan of a summary; absent in the other messages and in the bubble'}
     AgentChatCitation:
       type: object
       required: [document_id, document_name, page_number]

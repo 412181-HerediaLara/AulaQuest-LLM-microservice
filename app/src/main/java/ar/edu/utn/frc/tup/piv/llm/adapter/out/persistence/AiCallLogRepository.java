@@ -108,7 +108,6 @@ public class AiCallLogRepository implements AiCallLogPort {
         attribution.routingReason() != null ? attribution.routingReason()
             : call.routingReason() == null ? null : call.routingReason().name(),
         attribution.notebookCreditUsage());
-    ResourceChangedSignals.aiCall(jdbc, attribution.courseCohortId());
   }
 
   /** {@inheritDoc} */

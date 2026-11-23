@@ -1,8 +1,8 @@
 # Cuaderno: la key del alumno de otro proveedor responde con los modelos que fijó el curso
 
-Fecha: 2026-11-23. Feature aditiva del back (el front, en paralelo, contra el mismo contrato). Contrato 4.130.0 (el plan
-decía 4.129.0; develop ya la usaba para la prueba de enlaces).
-Migración V330, aprobada por Lucas el 2026-11-23 junto con el plan (opción 1, aditiva).
+Fecha: 2026-11-23. Feature aditiva del back (el front, en paralelo, contra el mismo contrato). Contrato 4.133.0 (el plan
+decía 4.129.0; develop ya llegó a la 4.132.0).
+Migración V333 (el plan decía V330; develop la ocupó con el tool calling), aprobada por Lucas el 2026-11-23.
 
 ## Reglas
 
@@ -22,7 +22,7 @@ Migración V330, aprobada por Lucas el 2026-11-23 junto con el plan (opción 1, 
 ## Qué cambió
 
 - **Preferencia de modelo.** `NotebookModelPreferencePort` + `JdbcNotebookModelPreference` sobre
-  `llm.notebook_model_preference` (V330, PK organización + curso + alumno, FK al despliegue con `ON DELETE CASCADE`).
+  `llm.notebook_model_preference` (V333, PK organización + curso + alumno, FK al despliegue con `ON DELETE CASCADE`).
 - **Modelos fijados.** `NotebookPinnedKeys` (nuevo) lee la política del curso, el catálogo de proveedores admitidos y la
   habilitación/retención del ADMIN, solo lectura; `StudentKeyChain` y `StudentKeyModelPicker` no se tocaron.
 - **Resolver.** `NotebookKeyResolver` recibe `NotebookPinnedKeys` por un setter opcional (`usePinnedKeys`, sin tocar el
@@ -36,7 +36,7 @@ Migración V330, aprobada por Lucas el 2026-11-23 junto con el plan (opción 1, 
 Unitarias: `NotebookPinnedKeysTest` (filtros, orden, prioridad, preferencia válida y obsoleta),
 `NotebookKeyResolverPinnedKeysTest` (sin servicio igual que antes, mismatch con y sin pin, elección curso, preferencia,
 `SWITCH_OFF`, `NO_KEY`, `NO_COURSE_MODEL`) y `NotebookKeyModelControllerTest`. Siguen verdes los existentes del cuaderno.
-`FlywayMigrationResolutionTest` sube la cabeza a V330. Con Testcontainers: `FlywayV330NotebookModelPreferenceTest` y
+`FlywayMigrationResolutionTest` sube la cabeza a V333. Con Testcontainers: `FlywayV333NotebookModelPreferenceTest` y
 `AgentNotebookPinnedKeysIT` (llamada real cruzada de proveedor contra WireMock).
 
 ## Fuera de alcance

@@ -47,9 +47,11 @@ public class NotebookFileGate {
    * @param learner alumno, con su lock de altas tomado
    * @param kind qué fuente se quiere sumar */
   public void requireRoom(UUID courseCohortId, UUID learner, NotebookSourceKind kind) {
-    int files = sources.countByKind(courseCohortId, learner, NotebookSourceKind.FILE);
+    // Un PDF generado ocupa un lugar de archivo, como un archivo subido (SDD 22, D10).
+    int files = sources.countByKind(courseCohortId, learner, NotebookSourceKind.FILE)
+        + sources.countByKind(courseCohortId, learner, NotebookSourceKind.PDF);
     NotebookFileLimits limits = limits(courseCohortId);
-    if (kind == NotebookSourceKind.FILE) {
+    if (kind.countsAsFile()) {
       int maxFiles = limits.maxFiles();
       if (files >= maxFiles) {
         throw new CodedException(CatalogCodes.LLM_NOTEBOOK_FILE_LIMIT_REACHED,

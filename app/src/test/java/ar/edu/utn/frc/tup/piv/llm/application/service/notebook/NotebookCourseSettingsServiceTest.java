@@ -247,4 +247,20 @@ class NotebookCourseSettingsServiceTest {
           assertThat(e.errors()).anySatisfy(error -> assertThat(error).containsValue(field));
         });
   }
+
+  // SDD 22 (Q11): con la key de la institución, un tope de archivos más bajo del docente rige; uno más alto no.
+  @Test
+  void withTheInstitutionKeyALowerFileTopOfTheTeacherRulesAndAHigherOneDoesNot() {
+    var lower = new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, 4),
+        new NotebookInteractionRule.Overrides(null, null), NotebookCourseExtras.NONE);
+    when(port.find(COURSE)).thenReturn(Optional.of(new Stored(lower, TEACHER, null)));
+    assertThat(service.policy(COURSE).files().maxFiles()).isEqualTo(4);
+    assertThat(service.courseKeyOf(COURSE)).isEqualTo(NotebookCourseSettingsService.CourseKey.INSTITUTION);
+    assertThat(teacherKey.courseKeyOf(COURSE)).isEqualTo(NotebookCourseSettingsService.CourseKey.TEACHER);
+
+    var higher = new NotebookCoursePolicy.Overrides(new NotebookFileLimits.Overrides(null, 30),
+        new NotebookInteractionRule.Overrides(null, null), NotebookCourseExtras.NONE);
+    when(port.find(COURSE)).thenReturn(Optional.of(new Stored(higher, TEACHER, null)));
+    assertThat(service.policy(COURSE)).isEqualTo(DEFAULTS);
+  }
 }

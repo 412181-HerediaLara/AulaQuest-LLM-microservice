@@ -14,9 +14,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** V330 guarda qué modelo eligió cada alumno para su key en el cuaderno de cada
+/** V333 guarda qué modelo eligió cada alumno para su key en el cuaderno de cada
  * curso; al borrar el despliegue la elección se va con él. */
-class FlywayV330NotebookModelPreferenceTest {
+class FlywayV333NotebookModelPreferenceTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
 
   @Test
@@ -28,7 +28,7 @@ class FlywayV330NotebookModelPreferenceTest {
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
           .schemas("llm").defaultSchema("llm").createSchemas(true)
           .placeholders(Map.of("existing_data_organization_id", DEFAULT_ORG.toString()));
-      flyway.target("329").load().migrate();
+      flyway.target("332").load().migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       UUID first = deployment(jdbc, "llama-a");

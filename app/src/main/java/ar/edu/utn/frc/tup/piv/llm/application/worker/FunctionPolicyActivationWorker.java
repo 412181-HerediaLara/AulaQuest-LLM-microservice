@@ -152,6 +152,11 @@ public class FunctionPolicyActivationWorker {
             + " effectiveAt={}, requestedBy={}, version={}]", policy.organizationId(), policy.function(),
             policy.mode(), pending.mode(), pending.effectiveAt(), pending.requestedBy(), applied.version());
         announce(applied, pending.mode(), pending.requestedBy());
+        if (pending.mode() != FunctionMode.ORGANIZATION && applied.fallbackToOrganization()
+            && !policy.fallbackToOrganization() && wakeup != null) {
+          // Se habilitó el respaldo programado: lo retenido puede salir.
+          AfterCommit.run(wakeup::review);
+        }
       }
       return true;
     }
@@ -185,8 +190,8 @@ public class FunctionPolicyActivationWorker {
           exception.organizationId(), exception.function(), current.version()));
       history.append(new FunctionPolicyHistoryEntry(exception.organizationId(), exception.function(),
           exception.pendingRemoval() ? PolicyHistoryAction.REMOVED : PolicyHistoryAction.APPLIED,
-          current.mode(), appliedMode, current.fallbackToOrganization(), current.fallbackCapUsd(),
-          current.fallbackCapPeriod(), current.aiHoldHours(), pending.effectiveAt(), pending.requestedBy(),
+          current.mode(), appliedMode, applied.policy().fallbackToOrganization(), applied.policy().fallbackCapUsd(),
+          applied.policy().fallbackCapPeriod(), current.aiHoldHours(), pending.effectiveAt(), pending.requestedBy(),
           reason, null, exception.courseCohortId()));
       if (notices != null) {
         notices.courseModeChanged(new TeacherNoticePort.CourseModeChange(exception.organizationId(),

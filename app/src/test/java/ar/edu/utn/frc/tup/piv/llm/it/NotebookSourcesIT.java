@@ -78,7 +78,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   @Autowired TextChunker chunker;
   @Autowired EmbeddingInvocationService embeddings;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceTextService texts;
-  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceOriginalService originals;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceFileService originals;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();

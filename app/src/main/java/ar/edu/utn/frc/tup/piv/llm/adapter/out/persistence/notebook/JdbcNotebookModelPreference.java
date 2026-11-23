@@ -6,7 +6,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Modelo que eligió el alumno para el cuaderno, en PostgreSQL (V330). */
+/** Modelo que eligió el alumno para el cuaderno, en PostgreSQL (V333). */
 @Repository
 public class JdbcNotebookModelPreference implements NotebookModelPreferencePort {
   /** Acceso JDBC a la base propia del servicio. */
