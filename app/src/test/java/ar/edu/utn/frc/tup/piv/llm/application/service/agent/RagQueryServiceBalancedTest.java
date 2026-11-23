@@ -79,7 +79,7 @@ class RagQueryServiceBalancedTest {
         });
 
     List<DocumentChunk> result = service.retrieveCohortContextBalanced(
-        cohort, "pregunta", 12, 6, true, Set.copyOf(chosen));
+        new RagQueryService.BalancedQuery(cohort, "pregunta", 12, 6, true, Set.copyOf(chosen)));
 
     assertThat(result).containsExactly(top, second, fromLeftOut);
     verify(embeddings, times(1)).embed(eq("pregunta"), any());
@@ -93,7 +93,7 @@ class RagQueryServiceBalancedTest {
     when(vectorStore.searchTopK(eq(cohort), any(), any(), anyInt())).thenReturn(List.of(chunk(dominant, 0.9)));
 
     List<DocumentChunk> result = service.retrieveCohortContextBalanced(
-        cohort, "pregunta", 12, 6, false, Set.of(dominant));
+        new RagQueryService.BalancedQuery(cohort, "pregunta", 12, 6, false, Set.of(dominant)));
 
     assertThat(result).hasSize(1);
     verify(vectorStore, times(1)).searchTopK(any(), any(), any(), anyInt());
@@ -104,7 +104,7 @@ class RagQueryServiceBalancedTest {
     when(vectorStore.searchTopK(eq(cohort), any(), any(), anyInt())).thenReturn(null);
 
     List<DocumentChunk> result = service.retrieveCohortContextBalanced(
-        cohort, "pregunta", 12, 0, false, Set.of(dominant, leftOut));
+        new RagQueryService.BalancedQuery(cohort, "pregunta", 12, 0, false, Set.of(dominant, leftOut)));
 
     assertThat(result).isEmpty();
     verify(vectorStore, times(1)).searchTopK(any(), any(), any(), anyInt());
@@ -112,8 +112,10 @@ class RagQueryServiceBalancedTest {
 
   @Test
   void withNothingToSearchItDoesNotEmbed() {
-    assertThat(service.retrieveCohortContextBalanced(cohort, " ", 12, 6, true, Set.of(dominant))).isEmpty();
-    assertThat(service.retrieveCohortContextBalanced(cohort, "pregunta", 12, 6, true, Set.of(UUID.randomUUID())))
+    assertThat(service.retrieveCohortContextBalanced(
+        new RagQueryService.BalancedQuery(cohort, " ", 12, 6, true, Set.of(dominant)))).isEmpty();
+    assertThat(service.retrieveCohortContextBalanced(
+        new RagQueryService.BalancedQuery(cohort, "pregunta", 12, 6, true, Set.of(UUID.randomUUID()))))
         .isEmpty();
     verify(embeddings, never()).embed(anyString(), any());
   }
@@ -122,7 +124,8 @@ class RagQueryServiceBalancedTest {
   void aFailedEmbeddingLeavesNoContext() {
     when(embeddings.embed(anyString(), any())).thenThrow(new IllegalStateException("caído"));
 
-    assertThat(service.retrieveCohortContextBalanced(cohort, "pregunta", 12, 6, true, Set.of(dominant, leftOut)))
+    assertThat(service.retrieveCohortContextBalanced(
+        new RagQueryService.BalancedQuery(cohort, "pregunta", 12, 6, true, Set.of(dominant, leftOut))))
         .isEmpty();
     verify(vectorStore, never()).searchTopKExcludingSuspects(any(), any(), any(), anyInt());
   }

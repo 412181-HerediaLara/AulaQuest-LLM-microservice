@@ -6,12 +6,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
-/** Reparte la evidencia entre las fuentes que eligió el alumno (SDD 23): cada
- * fuente con material sobre el umbral aporta un mínimo de fragmentos, con su
- * prosa primero, antes de que el resto se complete por relevancia. Con una sola fuente el resultado es
- * el mismo que cortar los {@code topK} primeros. */
+/** Reparte la evidencia entre las fuentes que eligió el alumno (SDD 23):
+ * cada fuente con material sobre el umbral aporta un mínimo de fragmentos,
+ * con su prosa primero, antes de completar por relevancia. Con una sola
+ * fuente el resultado es el mismo que cortar los {@code topK} primeros. */
 public final class SourceBalancedSelection {
+  /** Tope mínimo permitido para {@code maxEvidence}. */
+  private static final int MIN_MAX_EVIDENCE = 1;
+  /** Hasta esta cantidad de fuentes con material no se aplica cupo. */
+  private static final int SINGLE_SOURCE = 1;
 
   private SourceBalancedSelection() { }
 
@@ -25,7 +30,7 @@ public final class SourceBalancedSelection {
       if (floor < 0) {
         throw new IllegalArgumentException("floor debe ser >= 0: " + floor);
       }
-      if (maxEvidence < 1) {
+      if (maxEvidence < MIN_MAX_EVIDENCE) {
         throw new IllegalArgumentException("maxEvidence debe ser >= 1: " + maxEvidence);
       }
     }
@@ -57,9 +62,14 @@ public final class SourceBalancedSelection {
     List<DocumentChunk> eligible = reranked == null ? List.of() : reranked.stream()
         .filter(chunk -> chunk.similarityScore() >= policy.minScore())
         .toList();
-    Map<UUID, List<Integer>> bySource = new LinkedHashMap<>();
-    for (int i = 0; i < eligible.size(); i++) {
-      bySource.computeIfAbsent(eligible.get(i).documentId(), key -> new ArrayList<>()).add(i);
+    Map<UUID, List<Integer>> bySource = groupBySource(eligible);
+    // Con una sola fuente con material no hay nada que repartir: el corte es el
+    // de siempre, topK por re-ranking. Si se aplicara el cupo, la prosa de más
+    // abajo —pero sobre minScore— entraría y desplazaría a un fragmento mejor
+    // rankeado, que es justo lo que AC3 prohíbe.
+    if (bySource.size() <= SINGLE_SOURCE) {
+      int legacy = policy.topK();
+      return new Selection(eligible.stream().limit(legacy).toList(), legacy);
     }
     // Dentro del cupo de cada fuente va primero su prosa: una tabla o una figura
     // suelta no le alcanza al modelo para explicar el tema de esa fuente. Las
@@ -67,18 +77,22 @@ public final class SourceBalancedSelection {
     bySource.values().forEach(positions ->
         positions.sort(Comparator.comparingInt((Integer i) -> SupportPolicy.pageTypeRank(eligible.get(i)))
             .thenComparingInt(i -> i)));
-    // Con una sola fuente con material no hay nada que repartir: el corte es el
-    // de siempre, topK por re-ranking. Si se aplicara el cupo, la prosa de más
-    // abajo —pero sobre minScore— entraría y desplazaría a un fragmento mejor
-    // rankeado, que es justo lo que AC3 prohíbe.
-    if (bySource.size() <= 1) {
-      int legacy = policy.topK();
-      return new Selection(eligible.stream().limit(legacy).toList(), legacy);
-    }
     int budget = budget(policy.topK(), limits, bySource.size());
+    return new Selection(selectBalanced(eligible, bySource, limits.floor(), budget), budget);
+  }
+
+  private static Map<UUID, List<Integer>> groupBySource(List<DocumentChunk> eligible) {
+    Map<UUID, List<Integer>> bySource = new LinkedHashMap<>();
+    IntStream.range(0, eligible.size())
+        .forEach(i -> bySource.computeIfAbsent(eligible.get(i).documentId(), key -> new ArrayList<>()).add(i));
+    return bySource;
+  }
+
+  private static List<DocumentChunk> selectBalanced(
+      List<DocumentChunk> eligible, Map<UUID, List<Integer>> bySource, int floor, int budget) {
     boolean[] taken = new boolean[eligible.size()];
     int count = 0;
-    for (int round = 0; round < limits.floor(); round++) {
+    for (int round = 0; round < floor; round++) {
       for (List<Integer> positions : bySource.values()) {
         if (count < budget && round < positions.size()) {
           taken[positions.get(round)] = true;
@@ -92,13 +106,10 @@ public final class SourceBalancedSelection {
         count++;
       }
     }
-    List<DocumentChunk> chosen = new ArrayList<>(count);
-    for (int i = 0; i < eligible.size(); i++) {
-      if (taken[i]) {
-        chosen.add(eligible.get(i));
-      }
-    }
-    return new Selection(chosen, budget);
+    return IntStream.range(0, eligible.size())
+        .filter(i -> taken[i])
+        .mapToObj(eligible::get)
+        .toList();
   }
 
   /** Ordena por similitud y alterna las fuentes: el primero de cada una, luego

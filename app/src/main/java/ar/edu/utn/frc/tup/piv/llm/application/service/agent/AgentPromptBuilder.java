@@ -126,8 +126,9 @@ final class AgentPromptBuilder {
           + NotebookSummaries.REQUESTED_MAX_CHARS + " caracteres. Si pide varios temas y las fuentes cubren"
           + " solo algunos, resumí los que cubren, decí en una línea cuál no aparece en las fuentes"
           + " elegidas y marcá esa sección con uncovered: true en el plan; usá "
-          + AgentReply.COURSE_TOPIC_TAG + " solo si las fuentes no cubren ninguno. Si llega <resumen_anterior> y te pide cambios, devolvé el"
-          + " resumen completo con los cambios, también con " + AgentReply.SUMMARY_TAG + "."
+          + AgentReply.COURSE_TOPIC_TAG + " solo si las fuentes no cubren ninguno. Si llega"
+          + " <resumen_anterior> y te pide cambios, devolvé el resumen completo con los cambios,"
+          + " también con " + AgentReply.SUMMARY_TAG + "."
           + " Después del texto de un resumen agregá un bloque <plan>…</plan> con un objeto JSON con"
           + " estas claves: title (el título), goal (para qué lo quiere el alumno, o vacío), level"
           + " (basic, intermediate o advanced), sections (de 1 a 10, en el orden del resumen; cada una"
@@ -250,7 +251,11 @@ final class AgentPromptBuilder {
       prompt.append("<fuentes_elegidas>\n").append(chosen(sources.chosen())).append("\n</fuentes_elegidas>\n\n");
     }
     prompt.append(state(material, supported, sources.strict())).append("\n\n");
-    for (DocumentChunk chunk : material.subList(0, Math.min(material.size(), MATERIAL_MAX_SOURCES))) {
+    // En el cuaderno la evidencia ya viene acotada y equilibrada por fuente
+    // (SDD 23): recortar en 5 dejaría afuera las fuentes de menor similitud.
+    List<DocumentChunk> included = sources.strict() ? material
+        : material.subList(0, Math.min(material.size(), MATERIAL_MAX_SOURCES));
+    for (DocumentChunk chunk : included) {
       appendSource(prompt, chunk.documentName(), chunk.pageNumber(),
           sources.unitOfDocument().get(chunk.documentId()), cut(chunk.contentText(), MATERIAL_MAX_CHARS));
     }

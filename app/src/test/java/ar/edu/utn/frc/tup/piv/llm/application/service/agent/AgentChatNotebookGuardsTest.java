@@ -692,4 +692,34 @@ class AgentChatNotebookGuardsTest {
     assertThat(turn.reply().content()).endsWith(AgentReply.NOT_IN_SOURCES_NOTICE);
     verify(runtime, never()).saveSummaryPlan(any(), any(), any(), any());
   }
+
+  // Con top_k = 8 (6 chunks de una fuente y 2 de otra con menor similitud),
+  // la fuente secundaria al final de la lista igual llega al prompt del modelo.
+  @Test
+  void withMoreThanFiveEvidenceChunksTheLowerSimilaritySourceStillReachesTheModel() {
+    UUID deployment = UUID.randomUUID();
+    var evidence = new java.util.ArrayList<DocumentChunk>();
+    for (int i = 1; i <= 6; i++) {
+      evidence.add(DocumentChunk.nuevo(COURSE, DOC, "observability.pdf", i, 0,
+          "Observabilidad apartado " + i + ": métricas, logs y trazas.").conSimilitud(0.95 - i * 0.005));
+    }
+    evidence.add(DocumentChunk.nuevo(COURSE, deployment, "despliegue.pdf", 21, 0,
+        "El despliegue canary envía parte del tráfico a la versión nueva.").conSimilitud(0.84));
+    evidence.add(DocumentChunk.nuevo(COURSE, deployment, "despliegue.pdf", 30, 0,
+        "Shadow deployment duplica el tráfico sin impactar al usuario.").conSimilitud(0.83));
+    when(runtime.retrieve(eq(COURSE), eq(ACTOR), anyString(), any(), any()))
+        .thenReturn(new NotebookRuntime.Retrieved(evidence, List.of()));
+    modelSays("[RESUMEN] ## Observabilidad y despliegue\nResumen con ambas fuentes.\n"
+        + "<plan>{\"title\":\"Observabilidad y despliegue\",\"sections\":[{\"title\":\"Observabilidad\"},"
+        + "{\"title\":\"Despliegue\"}]}</plan>");
+
+    var turn = askNotebook("haceme un resumen sobre observabilidad y despliegue", CONVERSATION);
+
+    assertThat(turn.reply().kind()).isEqualTo("summary");
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue())
+        .contains("Observabilidad apartado 1", "Observabilidad apartado 6")
+        .contains("despliegue canary", "Shadow deployment");
+  }
 }

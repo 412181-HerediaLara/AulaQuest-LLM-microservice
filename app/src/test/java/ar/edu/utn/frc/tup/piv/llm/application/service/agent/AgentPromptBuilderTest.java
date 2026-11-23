@@ -171,4 +171,33 @@ class AgentPromptBuilderTest {
         .contains("si responden una parte, respondé esa parte con " + AgentReply.MATERIAL_TAG + " o "
             + AgentReply.SUMMARY_TAG + " y decí qué parte no cubren");
   }
+
+  // En el cuaderno (strict) llegan todos los fragmentos equilibrados (>5);
+  // el chat común (no strict) mantiene su tope de 5.
+  @Test
+  void inStrictNotebookModeAllBalancedEvidenceReachesThePromptWhileChatKeepsItsLimit() {
+    UUID obs = UUID.randomUUID();
+    UUID dep = UUID.randomUUID();
+    List<ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk> evidence = new ArrayList<>();
+    for (int i = 1; i <= 6; i++) {
+      evidence.add(ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+          UUID.randomUUID(), obs, "observability.pdf", i, 0, "prosa-obs-" + i).conSimilitud(0.95 - i * 0.01));
+    }
+    evidence.add(ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+        UUID.randomUUID(), dep, "despliegue.pdf", 21, 0, "prosa-despliegue-canary").conSimilitud(0.84));
+    evidence.add(ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
+        UUID.randomUUID(), dep, "despliegue.pdf", 30, 0, "prosa-despliegue-shadow").conSimilitud(0.83));
+    var units = ar.edu.utn.frc.tup.piv.llm.domain.rag.StudentSections.Units.NONE;
+    var turn = new AgentPromptBuilder.ChatTurn(MentionContext.Background.EMPTY, "resumí ambos");
+    var strict = new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(),
+        List.of("observability.pdf", "despliegue.pdf"), true);
+    var regularChat = new AgentPromptBuilder.ChatMaterial(units, java.util.Map.of(),
+        List.of("observability.pdf", "despliegue.pdf"), false);
+
+    assertThat(AgentPromptBuilder.chatUserPrompt(evidence, true, strict, turn))
+        .contains("prosa-obs-1", "prosa-obs-6", "prosa-despliegue-canary", "prosa-despliegue-shadow");
+    assertThat(AgentPromptBuilder.chatUserPrompt(evidence, true, regularChat, turn))
+        .contains("prosa-obs-1", "prosa-obs-5")
+        .doesNotContain("prosa-obs-6", "prosa-despliegue-canary", "prosa-despliegue-shadow");
+  }
 }
