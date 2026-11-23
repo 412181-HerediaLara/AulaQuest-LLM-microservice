@@ -36,11 +36,25 @@ class ProviderCredentialRepositoryToolCallingTest {
   }
 
   @Test
-  void marksTheDeploymentVerifiedNow() {
+  void sealsOnlyWhileTheConfigurationStillHasTheProbedFingerprint() {
     UUID id = UUID.randomUUID();
+    when(jdbc.update(contains("tool_calls_verified_config=?"), eq("fp"), eq(id), eq("fp"))).thenReturn(1);
+    when(jdbc.update(contains("tool_calls_verified_config=?"), eq("old"), eq(id), eq("old"))).thenReturn(0);
 
-    repository.markVerified(id);
+    assertThat(repository.markVerified(id, "fp")).isTrue();
+    // The credential was saved with another configuration while the probe ran:
+    // the conditional update matches no row.
+    assertThat(repository.markVerified(id, "old")).isFalse();
+    assertThat(repository.markVerified(id, null)).isFalse();
+    verify(jdbc).update(contains("sha256"), eq("fp"), eq(id), eq("fp"));
+  }
 
-    verify(jdbc).update(contains("tool_calls_verified_at=now(), tool_calls_verified_config"), eq(id));
+  @Test
+  void fingerprintsTheCurrentConfigurationOrNullWhenGone() {
+    UUID id = UUID.randomUUID();
+    when(jdbc.queryForList(contains("sha256"), eq(String.class), eq(id))).thenReturn(List.of("fp"));
+
+    assertThat(repository.fingerprint(id)).isEqualTo("fp");
+    assertThat(repository.fingerprint(UUID.randomUUID())).isNull();
   }
 }

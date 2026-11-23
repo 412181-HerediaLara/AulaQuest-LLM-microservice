@@ -543,13 +543,25 @@ public class ProviderCredentialRepository implements ProviderCredentialPort,
     return missing;
   }
 
-  /** Marca que el modelo devolvió una llamada a herramienta estructurada
-   * válida, atada a la configuración actual del modelo y su credencial.
-   * @param id modelo verificado */
+  /** @param id modelo
+   * @return huella de su configuración actual, o null si no existe */
   @Override
-  public void markVerified(UUID id) {
-    jdbc.update("update llm.model_deployments d set tool_calls_verified_at=now(), tool_calls_verified_config = "
-        + TOOL_CALLS_FINGERPRINT + " from llm.provider_credentials c where d.id=? and c.id=d.credential_id", id);
+  public String fingerprint(UUID id) {
+    return jdbc.queryForList("select " + TOOL_CALLS_FINGERPRINT + " from llm.model_deployments d"
+        + " join llm.provider_credentials c on c.id=d.credential_id where d.id=?", String.class, id)
+        .stream().findFirst().orElse(null);
+  }
+
+  /** Marca que el modelo devolvió una llamada a herramienta estructurada
+   * válida, solo si su configuración sigue siendo la que se probó.
+   * @param id modelo verificado
+   * @param fingerprint huella de la configuración que usó el probe
+   * @return false si la configuración cambió durante la prueba */
+  @Override
+  public boolean markVerified(UUID id, String fingerprint) {
+    return fingerprint != null && jdbc.update("update llm.model_deployments d set tool_calls_verified_at=now(),"
+        + " tool_calls_verified_config=? from llm.provider_credentials c where d.id=? and c.id=d.credential_id"
+        + " and " + TOOL_CALLS_FINGERPRINT + " = ?", fingerprint, id, fingerprint) == EXPECTED_UPDATED_ROWS;
   }
 
   /** Una calibración institucional aprobada cuenta como verificación del chat:

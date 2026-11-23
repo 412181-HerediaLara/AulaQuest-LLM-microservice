@@ -72,6 +72,9 @@ public final class ToolCallingProbeAdapter implements ToolCallingProbePort {
 
   @Override
   public Optional<Outcome> probe(UUID deploymentId) {
+    // Taken before the configuration is read, so a later change is detected
+    // when the result is sealed.
+    String fingerprint = repository.fingerprint(deploymentId);
     var deployment = repository.runtimeDeployment(deploymentId)
         .filter(value -> repository.inRequestOrganization(value.credentialId()));
     var credential = deployment.flatMap(value -> repository.get(value.credentialId()))
@@ -82,7 +85,7 @@ public final class ToolCallingProbeAdapter implements ToolCallingProbePort {
     ProviderReply reply = send(deploymentId, credential.get(), deployment.get().modelId(),
         deployment.get().providerKey());
     String reason = failure(reply);
-    return Optional.of(new Outcome(reason == null, reason));
+    return Optional.of(new Outcome(reason == null, reason, fingerprint));
   }
 
   private ProviderReply send(UUID id, ProviderCredentialPort.Credential credential, String modelId,

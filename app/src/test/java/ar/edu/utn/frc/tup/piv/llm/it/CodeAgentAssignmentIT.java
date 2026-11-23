@@ -52,7 +52,7 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
 
   /** Same seal the verify-tool-calling endpoint leaves after a successful probe. */
   private UUID verified(UUID deployment) {
-    deployments.markVerified(deployment);
+    assertThat(deployments.markVerified(deployment, deployments.fingerprint(deployment))).isTrue();
     return deployment;
   }
 
@@ -142,6 +142,18 @@ class CodeAgentAssignmentIT extends AbstractIntegrationIT {
         + "::jsonb where id = (select credential_id from llm.model_deployments where id = ?)", model);
 
     assertThat(assignChain(chain(model), 409).toString()).contains(UNVERIFIED);
+  }
+
+  @Test
+  void aConfigurationSavedWhileTheProbeRanIsNeverSealed() {
+    UUID model = deployment("racing");
+    String probed = deployments.fingerprint(model);
+    jdbc.update("update llm.provider_credentials set public_configuration = '{\"base_url\":\"https://b.example\"}'"
+        + "::jsonb where id = (select credential_id from llm.model_deployments where id = ?)", model);
+
+    assertThat(deployments.markVerified(model, probed)).isFalse();
+    assertThat(deployments.unverified(java.util.List.of(model))).containsExactly(model);
+    assertThat(deployments.markVerified(model, deployments.fingerprint(model))).isTrue();
   }
 
   @Test

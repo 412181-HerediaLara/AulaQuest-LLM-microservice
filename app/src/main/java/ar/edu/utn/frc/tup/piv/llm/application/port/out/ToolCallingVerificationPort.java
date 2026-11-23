@@ -11,7 +11,14 @@ public interface ToolCallingVerificationPort {
    *     configuration changed since, including ids that do not exist */
   Set<UUID> unverified(Collection<UUID> deploymentIds);
 
-  /** Records that the deployment returned a valid tool call.
-   * @param deploymentId verified deployment */
-  void markVerified(UUID deploymentId);
+  /** @param deploymentId deployment to fingerprint
+   * @return fingerprint of its current configuration, or null if it is gone */
+  String fingerprint(UUID deploymentId);
+
+  /** Records that the deployment returned a valid tool call, only if its
+   * configuration still has the fingerprint that was probed.
+   * @param deploymentId verified deployment
+   * @param fingerprint fingerprint of the configuration the probe used
+   * @return false when the configuration changed meanwhile: nothing sealed */
+  boolean markVerified(UUID deploymentId, String fingerprint);
 }

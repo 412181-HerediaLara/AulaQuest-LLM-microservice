@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 public class ToolCallingVerificationService {
   /** Same text for a deployment of another organization and one that does not exist. */
   private static final String MODEL_NOT_FOUND = "El modelo no existe";
+  /** Reason when the configuration changed while the probe was running. */
+  static final String CONFIG_CHANGED = "CONFIG_CHANGED";
   /** Probe log. */
   private static final Logger LOG = LoggerFactory.getLogger(ToolCallingVerificationService.class);
 
@@ -35,9 +37,11 @@ public class ToolCallingVerificationService {
    * @throws ResourceNotFoundException if it does not exist or is of another
    *     organization */
   public ToolCallingProbePort.Outcome verify(UUID deploymentId) {
-    var outcome = probe.probe(deploymentId).orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
-    if (outcome.verified()) {
-      verifications.markVerified(deploymentId);
+    ToolCallingProbePort.Outcome outcome = probe.probe(deploymentId).orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
+    if (outcome.verified() && !verifications.markVerified(deploymentId, outcome.fingerprint())) {
+      // The configuration changed while the provider answered: the probe
+      // verified something that is no longer the deployment.
+      outcome = new ToolCallingProbePort.Outcome(false, CONFIG_CHANGED);
     }
     LOG.info("event=tool_calling_probe deployment={} verified={} reason={}", deploymentId, outcome.verified(),
         outcome.reason());

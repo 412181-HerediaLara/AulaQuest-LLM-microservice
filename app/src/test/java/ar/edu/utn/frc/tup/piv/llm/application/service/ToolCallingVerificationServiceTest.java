@@ -24,10 +24,22 @@ class ToolCallingVerificationServiceTest {
 
   @Test
   void aPassingProbeIsRecorded() {
-    when(probe.probe(id)).thenReturn(Optional.of(new ToolCallingProbePort.Outcome(true, null)));
+    when(probe.probe(id)).thenReturn(Optional.of(new ToolCallingProbePort.Outcome(true, null, "fp")));
+    when(verifications.markVerified(id, "fp")).thenReturn(true);
 
     assertThat(service.verify(id).verified()).isTrue();
-    verify(verifications).markVerified(id);
+    verify(verifications).markVerified(id, "fp");
+  }
+
+  @Test
+  void aConfigurationChangedWhileProbingIsNotSealed() {
+    when(probe.probe(id)).thenReturn(Optional.of(new ToolCallingProbePort.Outcome(true, null, "old")));
+    when(verifications.markVerified(id, "old")).thenReturn(false);
+
+    var outcome = service.verify(id);
+
+    assertThat(outcome.verified()).isFalse();
+    assertThat(outcome.reason()).isEqualTo("CONFIG_CHANGED");
   }
 
   @Test
@@ -35,7 +47,7 @@ class ToolCallingVerificationServiceTest {
     when(probe.probe(id)).thenReturn(Optional.of(new ToolCallingProbePort.Outcome(false, "NO_TOOL_CALL")));
 
     assertThat(service.verify(id).reason()).isEqualTo("NO_TOOL_CALL");
-    verify(verifications, never()).markVerified(id);
+    verify(verifications, never()).markVerified(org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.any());
   }
 
   @Test
@@ -43,7 +55,7 @@ class ToolCallingVerificationServiceTest {
     when(probe.probe(id)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.verify(id)).isInstanceOf(ResourceNotFoundException.class);
-    verify(verifications, never()).markVerified(id);
+    verify(verifications, never()).markVerified(org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.any());
   }
 
   @Test

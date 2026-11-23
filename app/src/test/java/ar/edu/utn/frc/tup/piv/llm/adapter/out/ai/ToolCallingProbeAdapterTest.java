@@ -80,6 +80,21 @@ class ToolCallingProbeAdapterTest {
   }
 
   @Test
+  void theFingerprintIsTakenBeforeTheCallAndTravelsWithTheOutcome() {
+    when(repository.fingerprint(deploymentId)).thenReturn("before");
+    when(gateway.invoke(any(UUID.class), any(Credential.class), any(ProviderInvocation.class))).thenAnswer(call -> {
+      // An admin saves another configuration while the provider is answering.
+      when(repository.fingerprint(deploymentId)).thenReturn("after");
+      return reply("", new ToolCall("call_1", "record_check", "{\"value\":\"ok\"}"));
+    });
+
+    var outcome = adapter.probe(deploymentId).orElseThrow();
+
+    assertThat(outcome.verified()).isTrue();
+    assertThat(outcome.fingerprint()).isEqualTo("before");
+  }
+
+  @Test
   void textOnlyWrongToolAndBadArgumentsDoNotVerify() {
     answer(reply("I would call the tool"));
     assertThat(adapter.probe(deploymentId).orElseThrow().reason()).isEqualTo("NO_TOOL_CALL");
