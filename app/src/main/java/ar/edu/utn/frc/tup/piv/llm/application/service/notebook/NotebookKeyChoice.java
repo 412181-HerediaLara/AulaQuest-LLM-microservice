@@ -17,7 +17,7 @@ public record NotebookKeyChoice(StudentKeyUse use, String reason, List<String> c
   public static final String SWITCH_OFF = "SWITCH_OFF";
   /** El alumno no tiene una key cargada. */
   public static final String NO_KEY = "NO_KEY";
-  /** Su key no es del proveedor del modelo del curso y el curso no fijó un modelo usable para ella. */
+  /** Neither the course model nor a usable pin matches the key provider. */
   public static final String PROVIDER_MISMATCH = "PROVIDER_MISMATCH";
   /** El curso no tiene un modelo habilitado para el cuaderno. */
   public static final String NO_COURSE_MODEL = "NO_COURSE_MODEL";
@@ -62,7 +62,7 @@ public record NotebookKeyChoice(StudentKeyUse use, String reason, List<String> c
     return use == null ? "course" : "student";
   }
 
-  /** @return si su key podría responder: activa y del proveedor del curso, o con un modelo fijado por el curso */
+  /** @return whether an active key can use the course model or a course pin */
   public boolean applicable() {
     return use != null || (CHOSEN_COURSE.equals(reason) && failure == null);
   }

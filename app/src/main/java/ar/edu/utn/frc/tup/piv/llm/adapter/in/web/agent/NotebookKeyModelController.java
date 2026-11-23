@@ -64,7 +64,7 @@ public class NotebookKeyModelController {
   }
 
   /** @param courseId cohorte
-   * @param request {@code {"deployment_id": uuid | null}}; {@code null} vuelve al de por defecto
+   * @param request selected deployment, or null to restore the default
    * @return los modelos que puede elegir y con cuál responde desde ahora */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
@@ -101,7 +101,7 @@ public class NotebookKeyModelController {
     List<ModelView> models = pinned.forStudent(courseId, student.delegatedUserId()).stream()
         .map(ModelView::of).toList();
     UUID selected = choice.use() == null ? null : choice.use().call().deploymentId();
-    // Solo cuenta como elegida la preferencia que todavía se ofrece; si dejó de ser usable, rige el predeterminado.
+    // Ignore a saved preference when its model is no longer offered.
     UUID chosen = pinned.preference(courseId, student.delegatedUserId())
         .filter(id -> models.stream().anyMatch(model -> model.deploymentId().equals(id))).orElse(null);
     return new NotebookKeyModelsView(providers, models, selected, chosen);
@@ -109,10 +109,10 @@ public class NotebookKeyModelController {
 
   /** @param pinnedProviders proveedores de los modelos fijados usables del curso
    * @param models modelos que puede elegir con sus keys activas
-   * @param selectedDeploymentId modelo con el que responde hoy su key, haya elección o no; {@code null} si
-   *     responde la key del curso
-   * @param chosenDeploymentId modelo que eligió con {@code PUT} mientras siga en {@code models}, o {@code null}
-   *     para el predeterminado */
+   * @param selectedDeploymentId current student-key model, or null
+   *     when the course key answers
+   * @param chosenDeploymentId saved choice while it is still offered,
+   *     or null for the default */
   public record NotebookKeyModelsView(
       @JsonProperty("pinned_providers") List<String> pinnedProviders,
       @JsonProperty("models") List<ModelView> models,
@@ -147,5 +147,6 @@ public class NotebookKeyModelController {
   }
 
   /** @param deploymentId modelo elegido, o {@code null} para el de por defecto */
-  public record ModelRequest(@JsonProperty("deployment_id") UUID deploymentId) { }
+  public record ModelRequest(
+      @JsonProperty(value = "deployment_id", required = true) UUID deploymentId) { }
 }

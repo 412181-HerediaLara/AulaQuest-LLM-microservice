@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPinnedKey
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookPinnedKeys.Option;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookKeySource;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -183,6 +184,16 @@ class NotebookKeyModelControllerTest {
 
     verify(pinned).choose(COURSE, STUDENT, GROQ_B);
     assertThat(view.selectedDeploymentId()).isEqualTo(GROQ_B);
+  }
+
+  @Test
+  void theRequestRequiresTheFieldButAllowsAnExplicitNull() throws Exception {
+    var json = new ObjectMapper();
+
+    assertThatThrownBy(() -> json.readValue("{}", NotebookKeyModelController.ModelRequest.class))
+        .isInstanceOf(JsonProcessingException.class);
+    assertThat(json.readValue("{\"deployment_id\":null}", NotebookKeyModelController.ModelRequest.class)
+        .deploymentId()).isNull();
   }
 
   @Test

@@ -97,13 +97,13 @@ public class NotebookPinnedKeys {
     return matching(usable(course), stored);
   }
 
-  /** Con la preferencia, solo el modelo que eligió el alumno si sigue usable;
-   * sin ella, el primer modelo fijado de la primera key activa que tenga uno.
-   * @param course curso
-   * @param student alumno
-   * @param stored keys del alumno, de la principal al respaldo
-   * @param useSavedPreference si se busca el modelo que eligió el alumno
-   * @return la key y el modelo con que responde el cuaderno, si hay uno */
+  /** @param course course identifier
+   * @param student student identifier
+   * @param stored keys in priority order
+   * @param useSavedPreference whether to require the saved model
+   * @return the saved or first usable pin, with its active key */
+
+
   public Optional<StudentKeyUse> pick(UUID course, UUID student, List<StoredKey> stored,
       boolean useSavedPreference) {
     Optional<UUID> saved = useSavedPreference ? preference(course, student) : Optional.empty();

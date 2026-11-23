@@ -44,6 +44,14 @@ Unitarias: `NotebookPinnedKeysTest` (filtros, orden, prioridad, preferencia vál
 `FlywayMigrationResolutionTest` sube la cabeza a V333. Con Testcontainers: `FlywayV333NotebookModelPreferenceTest` y
 `AgentNotebookPinnedKeysIT` (llamada real cruzada de proveedor contra WireMock).
 
+## Review corrections
+
+- The authorization matrix includes both new routes with the existing notebook read/write permissions and roles.
+- Migration upgrade fixtures include V333 in their exact version lists and counts.
+- `deployment_id` is required even though its value may be `null`: an empty object returns 400 without deleting
+  the saved choice. An explicit `null` still resets the preference. Unit and HTTP integration tests cover both cases.
+- ADR-036 C2 now records the notebook extension introduced by this change.
+
 ## Fuera de alcance
 
 Respaldo entre keys y cooldown ("opción 2"), curso sin modelo `AGENT`, cambios a la configuración del agente y a

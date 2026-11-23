@@ -217,6 +217,13 @@ class AgentNotebookPinnedKeysIT extends AbstractIntegrationIT {
     ask().andExpect(status().isOk());
     verifyStudentCallWith(NANO);
 
+    // An omitted field must not clear the saved choice; only an explicit null resets it.
+    notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isBadRequest());
+    notebook.perform(get(base)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.selected_deployment_id").value(nano.toString()))
+        .andExpect(jsonPath("$.chosen_deployment_id").value(nano.toString()));
+
     notebook.perform(put(base).contentType(MediaType.APPLICATION_JSON)
             .content("{\"deployment_id\":\"" + courseModel + "\"}"))
         .andExpect(status().isUnprocessableEntity())

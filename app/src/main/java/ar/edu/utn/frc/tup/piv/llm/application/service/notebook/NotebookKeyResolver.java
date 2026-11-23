@@ -120,13 +120,13 @@ public class NotebookKeyResolver {
         key.provider()), courseProviders);
   }
 
-  // Sin modelos fijados por el curso (o sin el servicio) no hay key de otro proveedor.
+  // Other providers require course pins and the pinned-key service.
   private Optional<StudentKeyUse> pinnedUse(UUID courseCohortId, UUID studentId, List<StoredKey> loaded,
       boolean saved) {
     return pinned == null ? Optional.empty() : pinned.pick(courseCohortId, studentId, loaded, saved);
   }
 
-  // Key de otro proveedor que el modelo del curso: responde con un modelo fijado si hay.
+  // A key from another provider can answer with a usable course pin.
   private static NotebookKeyChoice mismatch(Optional<StudentKeyUse> fixed, List<String> courseProviders,
       NotebookKeySource choice) {
     if (fixed.isEmpty()) {
