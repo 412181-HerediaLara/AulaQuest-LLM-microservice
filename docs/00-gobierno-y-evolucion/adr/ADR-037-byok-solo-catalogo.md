@@ -31,7 +31,7 @@ despliegue (varias para el mismo modelo) y un curso podía quedar atado a la cre
 - **D4 — Una entrada por modelo.** Un `model_id` aparece una vez por proveedor y alcance: uno por (organización,
   proveedor) y uno por (curso, proveedor), sin repetir el que la organización ya tiene. El alta repetida es 409
   `CONFLICT` con el lugar donde ya está cargado.
-- **D5 — Contrato.** OpenAPI 4.128.0 → 4.133.0, aditivo.
+- **D5 — Contrato.** OpenAPI 4.132.0 → 4.133.0, aditivo.
 - **Sin cambios.** `admitted-providers` (sigue limitando lo que ya limitaba), credenciales de la organización,
   Codex device login, `/model-assignments`, `/function-policies` y el Cuaderno.
 
