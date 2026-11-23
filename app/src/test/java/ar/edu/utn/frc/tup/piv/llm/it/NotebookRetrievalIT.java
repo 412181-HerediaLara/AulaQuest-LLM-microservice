@@ -217,4 +217,31 @@ class NotebookRetrievalIT extends AbstractIntegrationIT {
         .extracting(DocumentChunk::documentId).containsOnly(observability);
     assertThat(result.evidence()).extracting(DocumentChunk::pageNumber).containsExactlyInAnyOrder(1, 2, 3, 4, 5);
   }
+
+  // AC3 con una sola fuente mixta (revisión de la PR #567): la prosa que quedó
+  // fuera del top-K viejo, pero sobre el umbral, no entra por el cupo ni
+  // desplaza a una tabla mejor rankeada.
+  @Test
+  void withASingleMixedChosenSourceTheProseBelowTheTopKDoesNotEnter() {
+    EmbeddingResult question = embeddings.embed(TWO_TOPICS, Duration.ofSeconds(5));
+    List<Indexed> mixed = new ArrayList<>();
+    for (int i = 0; i < POLICY.topK(); i++) {
+      mixed.add(new Indexed(0.95 - i * 0.01, "TABLE",
+          "| Estrategia " + i + " | Riesgo |\n| --- | --- |\n| Canary | Bajo |"));
+    }
+    // Sin palabras de la pregunta: así el bono léxico del re-ranking no la sube
+    // por encima de las tablas y sigue siendo el caso «prosa debajo del top-K».
+    mixed.add(new Indexed(0.80, null, "Contenido general del apunte sobre el tema " + 1 + "."));
+    mixed.add(new Indexed(0.79, null, "Contenido general del apunte sobre el tema " + 2 + "."));
+    UUID mixedSource = indexCourseDocument("mixta.pdf", question, mixed);
+
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(course, actor(student), TWO_TOPICS,
+        Set.of(mixedSource), Set.of()), POLICY);
+
+    assertThat(result.evidence()).hasSize(POLICY.topK())
+        .extracting(DocumentChunk::documentId).containsOnly(mixedSource);
+    assertThat(result.evidence()).extracting(DocumentChunk::pageNumber)
+        .containsExactlyInAnyOrder(1, 2, 3, 4, 5);
+    assertThat(result.evidence()).extracting(DocumentChunk::pageType).containsOnly("TABLE");
+  }
 }

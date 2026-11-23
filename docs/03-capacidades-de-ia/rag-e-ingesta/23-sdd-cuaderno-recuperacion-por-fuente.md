@@ -181,22 +181,28 @@ las fuentes propias.
 
 1. `eligible` = `reranked` con `similarityScore ≥ policy.minScore()` (sin cortar en `topK`).
 2. `covered` = fuentes con al menos un elegible, ordenadas por la posición de su mejor fragmento.
-3. `budget = min(maxEvidence, max(policy.topK(), floor × |covered|))`.
+3. `budget = min(maxEvidence, max(policy.topK(), floor × |covered|))`, solo cuando hay más de una fuente
+   con material.
 4. **Vueltas de cupo:** los elegibles de cada fuente se ordenan con la prosa primero (mismo
    `SupportPolicy.pageTypeRank` que usa el desempate) y, dentro de cada grupo, por re-ranking. Para
    `r = 1..floor`, para cada fuente de `covered` en orden, se toma su siguiente fragmento en ese orden, mientras `size < budget`. Si `floor × |covered| > maxEvidence`, las
    fuentes con mejor fragmento reciben su cupo primero.
 5. **Relleno:** se agregan los elegibles restantes en orden de `reranked` hasta `budget`.
-6. **Orden final:** el de `reranked` (estable), para que el prompt y `AgentCitationBuilder` vean
-   lo más relevante primero.
+6. **Orden final:** el que devuelve `SupportPolicy.orderWithinTolerance` al evaluar la selección:
+   similitud descendente y, dentro de la banda de tolerancia de 0,02, la prosa antes que tablas y
+   figuras (SDD 09, D9). No es el orden estable de `reranked`.
 7. **Respaldo:** `new SupportPolicy(minScore, budget, minChunks).evaluate(seleccion)`. Con
    `size ≤ budget`, `evaluate` no recorta nada. Hay que **evitar** `policy.evaluate(...)` con el
    `topK` original, porque `orderWithinTolerance(...).limit(topK)` descartaría el cupo.
 8. **Cercanos (sin respaldo):** los fragmentos (sobre y bajo el umbral, sin `NaN`) se agrupan por
    fuente, cada grupo ordenado por similitud, y se intercalan uno por fuente por vuelta (AC5).
 
-Con una sola fuente, los pasos 2–5 dan `budget = topK` y la misma lista que hoy (AC3). Esto se
-fija con un test.
+Con una sola fuente con material (`|covered| ≤ 1`) no hay reparto y los pasos 4–5 no se aplican:
+se cortan los `eligible` en `policy.topK()`, igual que el camino anterior (AC3). Hace falta el corte
+explícito: si el cupo corriera igual, la prosa de más abajo —pero sobre `minScore`— entraría por el
+cupo y desplazaría a un fragmento mejor rankeado (en el incidente, prosa en el puesto 24 con
+similitud 0,8375 sobre un umbral de 0,818). La equivalencia se fija con un test de una sola fuente
+**mixta**, con tablas en el top‑K y prosa por debajo pero sobre el umbral.
 
 ### 4.3. Búsqueda por fuente
 
@@ -212,8 +218,10 @@ fija con un test.
 - **Diferencia con la primera versión del diseño:** se descartó una consulta nueva con
   `row_number() over (partition by …)`. La consulta actual ya filtra en un CTE `MATERIALIZED` por
   los documentos pedidos, así que una búsqueda por documento escanea solo ese documento y no hace
-  falta SQL nuevo ni cambiar `VectorStorePort` ni `NotebookChunkSearchPort`. Si el log de AC7
-  muestra latencia con muchas fuentes, la consulta particionada queda como optimización.
+  falta SQL nuevo ni cambiar `VectorStorePort` ni `NotebookChunkSearchPort`. El costo es a lo sumo
+  una consulta extra por fuente elegida (lineal en la cantidad de fuentes del turno): el log de AC7
+  —`candidatos`, `presupuesto` y `porFuente`— es el punto de vigilancia, y si muestra latencia con
+  muchas fuentes la consulta particionada queda como optimización.
 
 ### 4.4. Prompt del cuaderno (D4)
 
@@ -311,10 +319,10 @@ Cada fase es un commit `fix(cuaderno): …`, en el orden F1 → F5.
 
 | AC | Unidad | Prueba |
 |---|---|---|
-| AC1, AC3, AC4 | `SourceBalancedSelection` | `SourceBalancedSelectionTest`: dos fuentes con una dominante; una fuente (equivalencia); tope `max_evidence`; fuente bajo el umbral sin cupo |
+| AC1, AC3, AC4 | `SourceBalancedSelection` | `SourceBalancedSelectionTest`: dos fuentes con una dominante; una fuente (equivalencia); una fuente mixta con prosa debajo del top‑K; tope `max_evidence`; fuente bajo el umbral sin cupo |
 | AC2 | `SourceBalancedSelection` + `RagReranker` | Fuente con prosa y tablas: el cupo toma la prosa |
 | AC1, AC2 | `RagQueryService`, `NotebookRetrieval` | `RagQueryServiceBalancedTest`: la fuente B aparece aunque quede fuera del top global, con un solo embedding; `NotebookRetrievalTest`: búsqueda por fuente propia |
-| AC1, AC5 | `NotebookRetrieval` | `NotebookRetrievalTest`: el caso del incidente y los cercanos intercalados |
+| AC1, AC3, AC5 | `NotebookRetrieval` | `NotebookRetrievalTest`: el caso del incidente, los cercanos intercalados y el log con `presupuesto`; `NotebookRetrievalIT`: una fuente mixta conserva el top‑K anterior |
 | AC6 | `AgentPromptBuilder`, `AgentChatService` | `AgentPromptBuilderTest`: texto del prompt. `AgentChatNotebookGuardsTest`: modelo fake que responde `[RESUMEN]` parcial → sin aviso, citas de las dos fuentes y plan con `uncovered`; y sin cobertura alguna → `[TEMA_DEL_CURSO]` con el aviso. Que el modelo real obedezca el prompt solo se ve en el server (AC8) |
 | AC7 | `NotebookRetrieval` | Test con appender de log: conteos por fuente y sin contenido |
 | AC8 | — | Reproducción en el server (§9.2) |
@@ -337,8 +345,9 @@ búsqueda los filtra).
 
 Casos: (1) con las dos fuentes elegidas la evidencia trae las dos, y los fragmentos de Despliegue
 son sus dos de prosa y no la tabla ni el diagrama; (2) con solo Observability elegida, la evidencia
-es exactamente el `top_k` de antes (5 fragmentos, páginas 1 a 5). Se corrieron el 2026-11-23: los 6
-casos de la clase pasan.
+es exactamente el `top_k` de antes (5 fragmentos, páginas 1 a 5); (3) con una sola fuente mixta
+—cinco tablas en el top‑K y dos de prosa por debajo pero sobre el umbral— la evidencia sigue siendo
+el `top_k` de tablas y la prosa no entra por el cupo (AC3).
 
 ### 9.2. Reproducción en el server (antes y después)
 

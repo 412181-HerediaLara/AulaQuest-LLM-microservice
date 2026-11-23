@@ -155,14 +155,14 @@ public class NotebookRetrieval {
     }
 
     if (candidates.isEmpty()) {
-      return logged(courseCohortId, 0, new Result(List.of(), List.of()), false);
+      return logged(courseCohortId, 0, null, new Result(List.of(), List.of()), false);
     }
 
     List<DocumentChunk> clean = candidates.stream()
         .filter(c -> !StructuralNoiseFilter.isStructuralNoise(c))
         .toList();
     if (clean.isEmpty()) {
-      return logged(courseCohortId, candidates.size(), new Result(List.of(), List.of()), false);
+      return logged(courseCohortId, candidates.size(), null, new Result(List.of(), List.of()), false);
     }
 
     List<DocumentChunk> reranked = RagReranker.rerank(clean, question);
@@ -170,7 +170,8 @@ public class NotebookRetrieval {
 
     SupportAssessment support = selection.policyFor(policy).evaluate(selection.chunks());
     if (support instanceof SupportAssessment.Supported supported) {
-      return logged(courseCohortId, candidates.size(), new Result(supported.evidence(), List.of()), true);
+      return logged(courseCohortId, candidates.size(), selection.budget(),
+          new Result(supported.evidence(), List.of()), true);
     }
 
     List<DocumentChunk> nearby = Stream.concat(selection.chunks().stream(),
@@ -178,7 +179,7 @@ public class NotebookRetrieval {
         .filter(c -> !Double.isNaN(c.similarityScore()))
         .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
         .toList();
-    return logged(courseCohortId, candidates.size(),
+    return logged(courseCohortId, candidates.size(), selection.budget(),
         new Result(List.of(), SourceBalancedSelection.interleaveBySource(nearby)), false);
   }
 
@@ -206,13 +207,15 @@ public class NotebookRetrieval {
     return List.copyOf(union.values());
   }
 
-  private static Result logged(UUID courseCohortId, int candidates, Result result, boolean supported) {
+  // presupuesto es null cuando todavía no hubo selección (AC7, SDD 23 §4.5).
+  private static Result logged(
+      UUID courseCohortId, int candidates, Integer budget, Result result, boolean supported) {
     if (LOG.isInfoEnabled()) {
       Map<UUID, Long> perSource = Stream.concat(result.evidence().stream(), result.nearby().stream())
           .collect(Collectors.groupingBy(DocumentChunk::documentId, LinkedHashMap::new, Collectors.counting()));
       LOG.info("Cuaderno: recuperación cohort={} candidatos={} evidencia={} cercanos={} respaldo={}"
-          + " porFuente={}", courseCohortId, candidates, result.evidence().size(), result.nearby().size(),
-          supported, perSource);
+          + " presupuesto={} porFuente={}", courseCohortId, candidates, result.evidence().size(),
+          result.nearby().size(), supported, budget == null ? "n/a" : budget, perSource);
     }
     return result;
   }

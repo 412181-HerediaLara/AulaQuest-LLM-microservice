@@ -199,7 +199,8 @@ class NotebookRetrievalTest {
     }
 
     assertThat(appender.list).singleElement().satisfies(event -> {
-      assertThat(event.getFormattedMessage()).contains("evidencia=1", "respaldo=true", courseDoc + "=1")
+      assertThat(event.getFormattedMessage()).contains("evidencia=1", "respaldo=true", "presupuesto=" + POLICY.topK(),
+          courseDoc + "=1")
           .doesNotContain("Contenido privado", "pregunta secreta");
     });
   }

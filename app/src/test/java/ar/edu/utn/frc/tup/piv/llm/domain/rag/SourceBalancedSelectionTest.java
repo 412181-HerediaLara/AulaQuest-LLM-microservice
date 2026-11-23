@@ -84,6 +84,25 @@ class SourceBalancedSelectionTest {
     assertThat(selection.budget()).isEqualTo(POLICY.topK());
   }
 
+  // AC3 con la fuente mixta: la prosa que quedó fuera del top-K viejo pero
+  // sigue sobre el umbral no entra por el cupo y no desplaza a una tabla mejor
+  // rankeada. Es el dato del incidente (prosa de Despliegue en el puesto 24).
+  @Test
+  void withASingleMixedSourceTheProseBelowTheTopKDoesNotDisplaceTheLegacyCut() {
+    List<DocumentChunk> reranked = new ArrayList<>();
+    for (int i = 0; i < POLICY.topK(); i++) {
+      reranked.add(chunk(DEPLOYMENT, 0.95 - i * 0.01).conClasificacion("TABLE", null));
+    }
+    DocumentChunk proseOverTheThreshold = chunk(DEPLOYMENT, 0.81);
+    reranked.add(proseOverTheThreshold);
+
+    var selection = SourceBalancedSelection.select(reranked, POLICY, LIMITS);
+
+    assertThat(selection.budget()).isEqualTo(POLICY.topK());
+    assertThat(selection.chunks()).containsExactlyElementsOf(reranked.subList(0, POLICY.topK()));
+    assertThat(selection.chunks()).doesNotContain(proseOverTheThreshold);
+  }
+
   @Test
   void aSourceBelowTheThresholdGetsNoQuota() {
     List<DocumentChunk> reranked = new ArrayList<>(dominated().subList(0, 10));

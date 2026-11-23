@@ -67,6 +67,14 @@ public final class SourceBalancedSelection {
     bySource.values().forEach(positions ->
         positions.sort(Comparator.comparingInt((Integer i) -> SupportPolicy.pageTypeRank(eligible.get(i)))
             .thenComparingInt(i -> i)));
+    // Con una sola fuente con material no hay nada que repartir: el corte es el
+    // de siempre, topK por re-ranking. Si se aplicara el cupo, la prosa de más
+    // abajo —pero sobre minScore— entraría y desplazaría a un fragmento mejor
+    // rankeado, que es justo lo que AC3 prohíbe.
+    if (bySource.size() <= 1) {
+      int legacy = policy.topK();
+      return new Selection(eligible.stream().limit(legacy).toList(), legacy);
+    }
     int budget = budget(policy.topK(), limits, bySource.size());
     boolean[] taken = new boolean[eligible.size()];
     int count = 0;
