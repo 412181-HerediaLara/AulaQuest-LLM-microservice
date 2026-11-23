@@ -496,8 +496,9 @@ operations:
       `/api/notifications/stream` que una tabla de consumo o de créditos de IA cambió y el front la vuelva a pedir
       (issue #555). Se escribe en `llm.event_outbox` en la misma transacción que el cambio, justo antes del commit:
       si la transacción se revierte, no hay señal. Una transacción produce como mucho un evento por (resource,
-      scope), y no se agrega otro mientras haya uno igual sin publicar, así una ráfaga de llamadas a la IA se avisa
-      una vez. Los consumidores que no lo usan lo ignoran por event_type.
+      scope), y no se agrega otro mientras haya uno igual esperando su envío (uno que el relay ya está enviando no
+      cuenta), así una ráfaga de llamadas a la IA se avisa una vez. Los consumidores que no lo usan lo ignoran por
+      event_type.
   publishParameterCatalogDeclared:
     action: send
     channel: { $ref: '#/channels/llm.events' }
