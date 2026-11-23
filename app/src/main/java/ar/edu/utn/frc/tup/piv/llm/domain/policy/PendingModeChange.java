@@ -26,12 +26,13 @@ public record PendingModeChange(
   }
 
   /** Cambio que mantiene el respaldo vigente.
-   * @param mode modo al que pasa
-   * @param effectiveAt desde cuándo rige
-   * @param requestedBy quién lo pidió
-   * @param requestedAt cuándo se pidió */
-  public PendingModeChange(FunctionMode mode, Instant effectiveAt, UUID requestedBy, Instant requestedAt) {
-    this(mode, effectiveAt, requestedBy, requestedAt, null);
+   * @param modeParam modo al que pasa
+   * @param effectiveAtParam desde cuándo rige
+   * @param requestedByParam quién lo pidió
+   * @param requestedAtParam cuándo se pidió */
+  public PendingModeChange(FunctionMode modeParam, Instant effectiveAtParam, UUID requestedByParam,
+      Instant requestedAtParam) {
+    this(modeParam, effectiveAtParam, requestedByParam, requestedAtParam, null);
   }
 
   /** @param now instante de la consulta

@@ -51,7 +51,8 @@ final class PolicyResolution {
     this.scope = AiCallScope.current();
     this.organization = organizationOf(policiesParam, scope.courseCohortId());
     var selected = policiesParam.selectedPolicy(organization, scope.courseCohortId(), queryParam.function());
-    // Un pendiente vencido rige con su modo y su respaldo aunque el worker no lo aplicó.
+    // Un pendiente vencido rige con su modo y su respaldo
+    // aunque el worker todavía no lo aplicó.
     this.policy = selected.policy().inForceAt(policiesParam.now());
     this.coursePolicy = selected.course();
   }
